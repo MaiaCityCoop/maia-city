@@ -128,48 +128,65 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	const alice = await newUser(await browser.newContext());
 	await signUp(alice, `Alice-${run}`);
 	await expect(alice.locator('strong.admin')).toBeVisible();
-	await expect(alice.getByText('● live')).toBeVisible();
+	await expect(alice.locator('.status[data-status=live]')).toBeVisible();
 	await expect(alice.getByText('Found Maia City')).toBeVisible(); // seed data
 
 	const bob = await newUser(await browser.newContext());
 	await signUp(bob, `Bob-${run}`);
 	await expect(bob.locator('strong.traveler')).toBeVisible();
 	await expect(bob.getByText('read only')).toBeVisible();
-	await expect(bob.getByPlaceholder('New task')).toHaveCount(0);
+	await expect(bob.getByPlaceholder('New idea')).toHaveCount(0);
 
-	// --- CRUD by the admin, seen live by the traveler
+	// --- Intents by the admin, seen live by the traveler
 	const card = `Build the city ${run}`;
-	await alice.getByPlaceholder('New task').fill(card);
+	await alice.getByPlaceholder('New idea').fill(card);
 	await alice.getByRole('button', { name: 'Add' }).click();
 	const aliceCard = alice.locator('article', { hasText: card });
 	await expect(aliceCard).toBeVisible();
-	await expect(bob.locator('article', { hasText: card }).getByRole('button')).toHaveCount(0);
+	await expect(bob.locator('article', { hasText: card })).toBeVisible();
+	await expect(
+		bob.locator('article', { hasText: card }).getByRole('button', { name: 'Move right' })
+	).toHaveCount(0);
 
 	await aliceCard.getByRole('button', { name: 'Move right' }).click();
-	await expect(bob.locator('section', { hasText: 'Doing' }).getByText(card)).toBeVisible();
-	await aliceCard.getByRole('button', { name: 'Edit' }).click();
-	const editInput = alice.locator('article form input');
-	await editInput.fill(`${card} v2`);
-	await editInput.press('Enter');
-	await expect(bob.getByText(`${card} v2`)).toBeVisible();
+	await expect(bob.locator('section[data-state=defined]').getByText(card)).toBeVisible();
 
-	// --- Object storage: admin attaches, traveler downloads via presigned URL
-	const card2 = alice.locator('article', { hasText: `${card} v2` });
-	await card2.locator('input[type=file]').setInputFiles({
+	// The detail view: title, todos, trace and a file stored by its BLAKE3 hash
+	await aliceCard.getByRole('button', { name: new RegExp(card) }).click();
+	await expect(alice.getByRole('heading', { name: card })).toBeVisible();
+	await expect(alice.getByText('idea -> defined')).toBeVisible();
+	await alice.getByRole('button', { name: 'Edit title' }).click();
+	await alice.getByLabel('Title', { exact: true }).fill(`${card} v2`);
+	await alice.getByRole('button', { name: 'Save' }).click();
+	await expect(alice.getByRole('heading', { name: `${card} v2` })).toBeVisible();
+	await alice.getByPlaceholder('New todo').fill('Write the migration');
+	await alice.getByRole('button', { name: 'Add', exact: true }).click();
+	await expect(alice.getByText('Write the migration')).toBeVisible();
+	await alice.getByLabel('Trace kind').selectOption('decided');
+	await alice.getByPlaceholder('What (one line)').fill('Gates stand alone');
+	await alice.getByRole('button', { name: 'Record' }).click();
+	await expect(alice.locator('.pinned', { hasText: 'Gates stand alone' })).toBeVisible();
+	await alice.locator('label.file input[type=file]').setInputFiles({
 		name: 'plan.txt',
 		mimeType: 'text/plain',
 		buffer: Buffer.from(`hello from ${run}`)
 	});
-	await expect(bob.getByRole('button', { name: '📎 plan.txt' })).toBeVisible();
+	await expect(alice.getByRole('button', { name: 'plan.txt' })).toBeVisible();
+
+	await expect(bob.getByText(`${card} v2`)).toBeVisible();
+	await bob.getByRole('button', { name: new RegExp(`${card} v2`) }).click();
+	await expect(bob.getByText('Write the migration')).toBeVisible();
+	await expect(bob.getByPlaceholder('New todo')).toHaveCount(0);
 	const popup = bob.waitForEvent('popup');
-	await bob.getByRole('button', { name: '📎 plan.txt' }).click();
+	await bob.getByRole('button', { name: 'plan.txt' }).click();
 	const file = await popup;
 	await file.waitForLoadState();
 	expect(await file.content()).toContain(`hello from ${run}`);
 	await file.close();
 
-	// --- Storage test upload: admins only
-	await expect(bob.getByText('Test upload')).toHaveCount(0);
+	// --- Storage test upload: admins only, on the Members page
+	await expect(bob.getByRole('button', { name: 'Members' })).toHaveCount(0);
+	await alice.getByRole('button', { name: 'Members' }).click();
 	await alice.locator('.test-upload input[type=file]').setInputFiles({
 		name: 'probe.txt',
 		mimeType: 'text/plain',
@@ -190,7 +207,7 @@ test('one account system, roles per environment, live board, storage', async ({ 
 		const { token } = await (
 			await fetch(`${AUTH}/api/auth/token`, { headers: { 'x-auth-cookies': cookies } })
 		).json();
-		const res = await fetch(`${AUTH}/api/todos`, {
+		const res = await fetch(`${AUTH}/api/op/intent.create`, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
 			body: JSON.stringify({ title: 'sneaky' })
@@ -216,14 +233,14 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await expect(bob.locator('strong.traveler')).toBeVisible(); // still traveler on live
 
 	// --- An agent signs in the way Claude does (OAuth + PKCE, approved with Alice's passkey
-	// session on the live app), then adds a card through the localhost MCP; it shows up live.
+	// session on the live app), then adds an intent through the localhost MCP; it shows up live.
 	const agentCard = `Planted by an agent ${run}`;
 	const token = await agentToken(alice, 'http://localhost:8787/mcp');
 	const result = await mcpCall('http://localhost:8787/mcp', token, {
 		method: 'tools/call',
 		params: {
 			name: 'execute',
-			arguments: { calls: [{ op: 'card.create', input: { title: agentCard } }] }
+			arguments: { calls: [{ op: 'intent.create', input: { title: agentCard } }] }
 		}
 	});
 	expect(result.result.isError).toBeFalsy();
@@ -246,13 +263,14 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	const bobToken = await agentToken(bob, 'http://localhost:8788/mcp');
 	expect((await fetch('http://localhost:8788/mcp', mcpInit(bobToken, {}))).status).toBe(403);
 
-	// --- Delete, sign out, sign back in with the stored passkey (live)
+	// --- Archive, sign out, sign back in with the stored passkey (live)
 	await alice.goto(LIVE);
-	await alice
-		.locator('article', { hasText: `${card} v2` })
-		.getByRole('button', { name: 'Delete' })
-		.click();
+	await alice.getByRole('button', { name: new RegExp(`${card} v2`) }).click();
+	await alice.getByLabel('State').selectOption('archived');
+	await bob.goto(LIVE);
+	await expect(bob.locator('strong.traveler')).toBeVisible();
 	await expect(bob.getByText(`${card} v2`)).toHaveCount(0);
+	await alice.getByRole('button', { name: 'Intents', exact: true }).click();
 	await alice.getByRole('button', { name: 'Sign out' }).click();
 	await alice.getByRole('button', { name: 'Sign in with passkey' }).click();
 	await expect(alice.locator('strong.admin')).toBeVisible();
