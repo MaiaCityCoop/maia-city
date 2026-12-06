@@ -151,6 +151,9 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	const alice = await newUser(await browser.newContext());
 	await signUp(alice, `Alice-${run}`);
 	await expect(alice.locator('strong.admin')).toBeVisible();
+	// Admins land on the dashboard; its Intents card opens the board
+	await expect(alice.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+	await alice.getByRole('button', { name: 'Open intents' }).click();
 	await expect(alice.locator('.status[data-status=live]')).toBeVisible();
 	await expect(alice.getByText('Found Maia City')).toBeVisible(); // seed data
 
@@ -214,6 +217,18 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	expect(await file.content()).toContain(`hello from ${run}`);
 	await file.close();
 
+	// --- Resource library: blobs and links alike, admins only
+	await expect(bob.getByRole('button', { name: 'Resources' })).toHaveCount(0);
+	await expect(bob.getByRole('button', { name: 'Dashboard' })).toHaveCount(0);
+	await alice.getByRole('button', { name: 'Dashboard' }).click();
+	await alice.getByRole('button', { name: 'Open resources' }).click();
+	await alice.getByRole('button', { name: /^Files/ }).click();
+	await alice.locator('.grid .card', { hasText: 'plan.txt' }).click();
+	await expect(alice.locator('pre', { hasText: `hello from ${run}` })).toBeVisible();
+	await expect(alice.getByRole('button', { name: new RegExp(card) })).toBeVisible();
+	await alice.getByRole('button', { name: new RegExp(card) }).click();
+	await expect(alice.getByRole('heading', { name: card })).toBeVisible();
+
 	// --- Storage test upload: admins only, on the Members page
 	await expect(bob.getByRole('button', { name: 'Members' })).toHaveCount(0);
 	await alice.getByRole('button', { name: 'Members' }).click();
@@ -274,7 +289,7 @@ test('one account system, roles per environment, live board, storage', async ({ 
 		}
 	});
 	expect(result.result.isError).toBeFalsy();
-	await alice.goto(LOCAL);
+	await alice.goto(`${LOCAL}/?v=intents`);
 	await expect(alice.getByText(agentCard)).toBeVisible();
 
 	// The official MCP client library (what Claude Code builds on) discovers live too.

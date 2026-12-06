@@ -168,7 +168,7 @@ const traceKind = z.enum([
 	'measured',
 	'state'
 ]);
-const resourceKind = z.enum([
+export const resourceKind = z.enum([
 	'paper',
 	'article',
 	'doc',
@@ -270,7 +270,7 @@ export const intentOps = [
 				),
 				ctx.db.query(
 					`SELECT s.id, s.kind, s.title, s.note, s.url, s.locator, s.blob_hash, s.target_id,
-					        b.size AS blob_size, b.content_type AS blob_type
+					        b.size::int AS blob_size, b.content_type AS blob_type
 					 FROM ref r JOIN resource s ON s.id = r.to_id LEFT JOIN blob b ON b.hash = s.blob_hash
 					 WHERE r.from_id = $1 AND r.rel = 'resource' ORDER BY r.position`,
 					[id]

@@ -87,6 +87,13 @@ function diskFiles(
 			await writeFile(p, body);
 			await writeFile(`${p}.type`, contentType);
 		},
+		async get(key) {
+			try {
+				return new Uint8Array(await readFile(pathFor(key)));
+			} catch {
+				return null;
+			}
+		},
 		async downloadUrl(key, expiresIn) {
 			const exp = Math.floor(Date.now() / 1000) + expiresIn;
 			return `${apiUrl}/files/${encodeURIComponent(key)}?exp=${exp}&sig=${sign(key, exp)}`;
