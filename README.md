@@ -31,8 +31,8 @@ The app and the API are on different sites, so Better Auth's cookies are relayed
 | ------------------------ | ------------ | ------------------------------------------------------- |
 | feature branches / local | `localhost`  | http://localhost:5173 (API on :8787)                    |
 | `main` (integration)     | — (CI only)  | —                                                       |
-| `next`                   | `next`       | https://maiacitycoop.github.io/maia-city-the-game/next/ |
-| `prod`                   | `production` | https://maiacitycoop.github.io/maia-city-the-game/      |
+| `next`                   | `next`       | https://maiacitycoop.github.io/maia-city/next/ |
+| `prod`                   | `production` | https://maiacitycoop.github.io/maia-city/      |
 
 Flow: `feature/*` → PR → `main` → PR → `next` → PR → `prod`. Pushing to `next` or `prod` runs
 `.github/workflows/deploy.yml`: DB migration, `neon deploy` (function, bucket, realtime), health
