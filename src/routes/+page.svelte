@@ -12,10 +12,11 @@
 	import Auth from '#lib/Auth.svelte';
 	import KanbanBoard from '#lib/KanbanBoard.svelte';
 	import Members from '#lib/Members.svelte';
+	import AgentKeys from '#lib/AgentKeys.svelte';
 
 	let me = $state<Me | null>(null);
 	let loading = $state(true);
-	let showMembers = $state(false);
+	let view = $state<'board' | 'members' | 'keys'>('board');
 	let error = $state<string | null>(null);
 	/** Set on the live site when localhost asked to borrow a session. */
 	const handoffTo = new URLSearchParams(location.search).get('handoff');
@@ -55,11 +56,11 @@
 		<h1>Maia City <span class="env" data-env={ENV_NAME}>{ENV_NAME}</span></h1>
 		{#if me}
 			<span class="who">{me.name} · <strong class={me.role}>{me.role}</strong></span>
-			{#if me.role === 'admin'}
-				<button onclick={() => (showMembers = !showMembers)}>
-					{showMembers ? 'Board' : 'Members'}
-				</button>
+			{#if view !== 'board'}<button onclick={() => (view = 'board')}>Board</button>{/if}
+			{#if me.role === 'admin' && view !== 'members'}
+				<button onclick={() => (view = 'members')}>Members</button>
 			{/if}
+			{#if view !== 'keys'}<button onclick={() => (view = 'keys')}>Agent keys</button>{/if}
 			<button onclick={signOut}>Sign out</button>
 		{/if}
 	</header>
@@ -74,8 +75,10 @@
 			<button onclick={continueHandoff}>Continue to {handoffTo}</button>
 		</section>
 	{:else if me}
-		{#if showMembers}
+		{#if view === 'members'}
 			<Members {me} />
+		{:else if view === 'keys'}
+			<AgentKeys />
 		{:else}
 			<KanbanBoard {me} />
 		{/if}

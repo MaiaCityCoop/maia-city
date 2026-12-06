@@ -1,12 +1,5 @@
-import { PUBLIC_REALTIME_URL } from '$app/env/public';
-import {
-	createRealtimeClient,
-	QueryRefreshController,
-	type LiveQueryState,
-	type MaterializedLiveQuerySubscription,
-	type SealedLiveQuery
-} from '@neon/realtime/client';
 import { apiJson } from './api';
+import { subscribeLive, type LiveHandle, type LiveStatus, type LiveSubscription } from './live';
 
 export type Status = 'todo' | 'doing' | 'done';
 export type Todo = {
@@ -15,46 +8,31 @@ export type Todo = {
 	status: Status;
 	position: number;
 	attachment_name: string | null;
-	created_at: Date;
+	created_at: Date | string;
 };
 type Write = { id: string; txid: string };
 
-const fetchSealed = () => apiJson<SealedLiveQuery<Todo>>('/api/todos/live', { method: 'POST' });
-
-/** The Kanban board as a live query: Postgres → Neon Realtime → this rune state. */
+/** The Kanban board as a live query; transport-agnostic (see src/lib/live). */
 export class Board {
 	todos = $state<Todo[]>([]);
-	status = $state<LiveQueryState['status']>('connecting');
+	status = $state<LiveStatus>('connecting');
 	error = $state<string | null>(null);
 
-	#client = createRealtimeClient({ url: PUBLIC_REALTIME_URL });
-	#sub?: MaterializedLiveQuerySubscription<Todo>;
-	#refresh?: QueryRefreshController<Todo>;
+	#sub?: LiveSubscription<Todo>;
 
 	async start() {
-		const sealed = await fetchSealed();
-		const sub = this.#client.subscribe(sealed);
-		this.#sub = sub;
-		sub.onChange((snap) => {
-			this.todos = [...(snap.data ?? [])];
-			this.status = snap.status;
-			this.error = snap.error?.message ?? null;
+		this.#sub = await subscribeLive<Todo>(() =>
+			apiJson<LiveHandle>('/api/todos/live', { method: 'POST' })
+		);
+		this.#sub.onChange(({ rows, status, error }) => {
+			this.todos = rows;
+			this.status = status;
+			this.error = error;
 		});
-		// Sealed queries are short-lived: renew before they expire.
-		this.#refresh = new QueryRefreshController<Todo>({
-			query: sealed,
-			refreshQuery: fetchSealed,
-			renewSubscription: (q) => sub.renew(q),
-			onRefreshExhausted: (e) => (this.error = String(e)),
-			subscription: sub
-		});
-		this.#refresh.start();
 	}
 
 	stop() {
-		this.#refresh?.stop();
-		this.#sub?.unsubscribe();
-		this.#client.close();
+		this.#sub?.close();
 	}
 
 	/** Wait until our own write is visible in the live result. */

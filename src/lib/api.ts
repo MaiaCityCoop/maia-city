@@ -7,6 +7,7 @@ import {
 } from '$app/env/public';
 import { createAuthClient } from 'better-auth/client';
 import { passkeyClient } from '@better-auth/passkey/client';
+import { apiKeyClient } from '@better-auth/api-key/client';
 
 const trim = (u: string) => u.replace(/\/$/, '');
 export const API_URL = trim(PUBLIC_API_URL);
@@ -56,7 +57,7 @@ async function authFetch(path: string, init: RequestInit = {}): Promise<Response
 
 export const authClient = createAuthClient({
 	baseURL: `${AUTH_URL}/api/auth`,
-	plugins: [passkeyClient()],
+	plugins: [passkeyClient(), apiKeyClient()],
 	fetchOptions: {
 		credentials: 'omit',
 		customFetchImpl: (input, init) => {
