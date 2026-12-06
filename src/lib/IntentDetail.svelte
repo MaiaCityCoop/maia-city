@@ -419,7 +419,7 @@
 		font-size: 0.85rem;
 	}
 	.error {
-		color: #ff7a7a;
+		color: var(--red);
 	}
 	header {
 		margin-bottom: 1rem;
@@ -433,15 +433,17 @@
 	}
 	.name,
 	.muted {
-		color: #8a8f9c;
+		color: var(--muted);
 	}
 	h2 {
-		margin: 0.4rem 0 0.2rem;
-		font-size: 1.3rem;
+		margin: 0.5rem 0 0.3rem;
+		font-size: 2.8rem;
+		line-height: 1.05;
 	}
 	.desc {
-		margin: 0 0 0.4rem;
-		color: #c9cdd6;
+		margin: 0 0 0.6rem;
+		font-size: 1.1rem;
+		color: var(--text);
 	}
 	.progress {
 		display: inline-flex;
@@ -450,16 +452,16 @@
 	}
 	.bar {
 		display: inline-block;
-		width: 80px;
-		height: 6px;
-		border-radius: 3px;
-		background: #2a2f3a;
+		width: 120px;
+		height: 8px;
+		border-radius: 4px;
+		background: var(--line);
 		overflow: hidden;
 	}
 	.bar span {
 		display: block;
 		height: 100%;
-		background: #5fd38d;
+		background: var(--green);
 	}
 	.grid {
 		display: grid;
@@ -467,15 +469,19 @@
 		gap: 1rem;
 	}
 	section {
-		background: #171a21;
-		border: 1px solid #262a33;
-		border-radius: 10px;
-		padding: 0.8rem;
+		background: var(--card);
+		border-radius: var(--radius);
+		box-shadow: var(--shadow);
+		padding: 1.3rem 1.4rem;
 		margin-bottom: 1rem;
 	}
 	h3 {
-		font-size: 0.9rem;
-		margin: 0 0 0.5rem;
+		font-size: 0.72rem;
+		font-weight: 500;
+		letter-spacing: 0.16em;
+		text-transform: uppercase;
+		color: var(--muted);
+		margin: 0 0 0.8rem;
 		display: flex;
 		gap: 0.5rem;
 		align-items: center;
@@ -483,7 +489,7 @@
 	h4 {
 		font-size: 0.8rem;
 		margin: 0.8rem 0 0.3rem;
-		color: #a0a4ae;
+		color: var(--muted);
 	}
 	.md {
 		white-space: pre-wrap;
@@ -542,12 +548,14 @@
 	}
 	.done {
 		text-decoration: line-through;
-		color: #6b7080;
+		color: var(--muted);
 	}
 	.pinned li {
 		font-size: 0.85rem;
 		padding: 0.2rem 0.4rem;
-		border-left: 3px solid #f5b94a;
+		border-left: 3px solid var(--amber);
+		background: var(--card-2);
+		border-radius: 0 10px 10px 0;
 		margin-bottom: 0.3rem;
 	}
 	.filters {
@@ -557,8 +565,9 @@
 		margin: 0.4rem 0;
 	}
 	.on {
-		border-color: #6cc4ff;
-		color: #6cc4ff;
+		background: var(--navy);
+		border-color: var(--navy);
+		color: var(--navy-ink);
 	}
 	.trace li {
 		display: grid;
@@ -566,35 +575,35 @@
 		gap: 0.5rem;
 		font-size: 0.82rem;
 		padding: 0.25rem 0;
-		border-bottom: 1px solid #22262f;
+		border-bottom: 1px solid var(--line);
 	}
 	.kind {
-		color: #6cc4ff;
+		color: var(--navy);
 		font-size: 0.78rem;
 	}
 	.trace li[data-kind='decided'] .kind {
-		color: #f5b94a;
+		color: #9a6a0b;
 	}
 	.trace li[data-kind='rejected'] .kind {
-		color: #ff7a7a;
+		color: var(--red);
 	}
 	.when {
-		color: #6b7080;
+		color: var(--muted);
 	}
 	.dot {
 		width: 0.6rem;
 		height: 0.6rem;
 		border-radius: 50%;
-		border: 1px solid #6b7080;
+		border: 1px solid var(--muted);
 		display: inline-block;
 	}
 	.dot.pass {
-		background: #5fd38d;
-		border-color: #5fd38d;
+		background: var(--green);
+		border-color: var(--green);
 	}
 	.dot.fail {
-		background: #ff7a7a;
-		border-color: #ff7a7a;
+		background: var(--red);
+		border-color: var(--red);
 	}
 	.note {
 		width: 100%;
@@ -605,21 +614,21 @@
 		padding: 0.1rem 0.45rem;
 	}
 	.danger {
-		color: #ff7a7a;
+		color: var(--red);
 	}
 	.link {
 		border: none;
 		background: none;
 		padding: 0;
-		color: #6cc4ff;
+		color: var(--navy);
 		cursor: pointer;
 	}
 	a {
-		color: #6cc4ff;
+		color: var(--navy);
 	}
 	.file {
-		border: 1px solid #3a3f4b;
-		border-radius: 6px;
+		border: 1px solid var(--line);
+		border-radius: 999px;
 		padding: 0.2rem 0.5rem;
 		cursor: pointer;
 		font-size: 0.85rem;

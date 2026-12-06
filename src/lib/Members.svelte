@@ -87,10 +87,10 @@
 
 <style>
 	.hint {
-		color: #a0a4ae;
+		color: var(--muted);
 	}
 	.error {
-		color: #ff7a7a;
+		color: var(--red);
 	}
 	table {
 		width: 100%;
@@ -100,12 +100,12 @@
 	td {
 		text-align: left;
 		padding: 0.5rem;
-		border-bottom: 1px solid #262a33;
+		border-bottom: 1px solid var(--line);
 	}
 	select {
-		background: #15171d;
+		background: var(--card-2);
 		color: inherit;
-		border: 1px solid #3a3f4b;
+		border: 1px solid var(--line);
 		border-radius: 6px;
 		padding: 0.3rem;
 	}

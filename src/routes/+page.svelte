@@ -67,7 +67,7 @@
 
 <main>
 	<header>
-		<h1>Maia City <span class="env" data-env={ENV_NAME}>{ENV_NAME}</span></h1>
+		<h1>Maia City <span class="env eyebrow" data-env={ENV_NAME}>{ENV_NAME}</span></h1>
 		{#if me}
 			<span class="who">{me.name} · <strong class={me.role}>{me.role}</strong></span>
 			{#if view !== 'board' || openIntent}<button onclick={() => showIntent(null)}>
@@ -112,44 +112,49 @@
 	}
 	header {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		gap: 1rem;
+		gap: 0.8rem;
 		margin-bottom: 1.5rem;
+		padding: 1rem 1.4rem;
+		background: var(--card);
+		border-radius: var(--radius);
+		box-shadow: var(--shadow);
 	}
 	h1 {
 		margin: 0;
-		font-size: 1.3rem;
+		font-size: 2rem;
 		flex: 1;
+		display: flex;
+		align-items: center;
+		gap: 0.8rem;
 	}
 	.env {
-		font-size: 0.75rem;
-		font-weight: 500;
-		padding: 0.1rem 0.5rem;
+		font-family: var(--sans);
+		padding: 0.25rem 0.7rem;
 		border-radius: 999px;
-		background: #2a2f3a;
-		color: #c9cdd6;
-		vertical-align: middle;
+		background: var(--bg);
 	}
 	.env[data-env='live'] {
-		background: #1f4d33;
-		color: #8ff0b5;
+		background: #e2eedb;
+		color: var(--green);
 	}
 	.who {
-		color: #a0a4ae;
+		color: var(--muted);
 	}
 	.admin {
-		color: #f5b94a;
+		color: #9a6a0b;
 	}
 	.traveler {
-		color: #6cc4ff;
+		color: var(--navy);
 	}
 	.handoff {
-		background: #171a21;
-		border: 1px solid #262a33;
-		border-radius: 10px;
-		padding: 1.2rem;
+		background: var(--card);
+		border-radius: var(--radius);
+		box-shadow: var(--shadow);
+		padding: 1.4rem;
 	}
 	.error {
-		color: #ff7a7a;
+		color: var(--red);
 	}
 </style>
