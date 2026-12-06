@@ -69,16 +69,16 @@
 		margin: 0;
 	}
 	.hint {
-		color: #a0a4ae;
+		color: var(--muted);
 		margin: 0;
 	}
 	.link {
 		border: none;
 		background: none;
-		color: #6cc4ff;
+		color: var(--navy);
 		padding: 0;
 	}
 	.error {
-		color: #ff7a7a;
+		color: var(--red);
 	}
 </style>

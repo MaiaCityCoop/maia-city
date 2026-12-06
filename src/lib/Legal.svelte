@@ -21,7 +21,7 @@
 		line-height: 1.55;
 	}
 	.back {
-		color: #a0a4ae;
+		color: var(--muted);
 		text-decoration: none;
 		font-size: 0.9rem;
 	}
@@ -35,9 +35,9 @@
 	}
 	.legal :global(p),
 	.legal :global(li) {
-		color: #c9cdd6;
+		color: var(--text);
 	}
 	.legal :global(a) {
-		color: #6cc4ff;
+		color: var(--navy);
 	}
 </style>
