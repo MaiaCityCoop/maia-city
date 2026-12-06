@@ -74,8 +74,8 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.6rem;
-		background: #171a21;
-		border: 1px solid #262a33;
+		background: var(--card);
+		border: 1px solid var(--line);
 		border-radius: 10px;
 		padding: 1.2rem;
 	}
@@ -85,10 +85,10 @@
 	}
 	p {
 		margin: 0;
-		color: #a0a4ae;
+		color: var(--muted);
 	}
 	.error {
 		grid-column: 1 / -1;
-		color: #ff7a7a;
+		color: var(--red);
 	}
 </style>
