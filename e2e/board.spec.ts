@@ -177,8 +177,10 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await liveOp(alice, 'trace.append', {
 		intent: id,
 		kind: 'decided',
-		what: 'Gates stand alone',
-		why: 'Many intents share them'
+		title: 'Gates stand alone',
+		description: 'Many intents share them',
+		summary: 'Most rules are **global**.',
+		resources: [{ kind: 'commit', title: 'Add ref table', locator: '2b13989' }]
 	});
 	const { body: blob } = await liveOp(alice, 'blob.put', {
 		base64: Buffer.from(`hello from ${run}`).toString('base64'),
@@ -196,7 +198,13 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await expect(bob.getByRole('heading', { name: card })).toBeVisible();
 	await expect(bob.locator('strong', { hasText: 'it' })).toBeVisible(); // Markdown
 	await expect(bob.getByText('Write the migration')).toBeVisible();
-	await expect(bob.locator('.decisions', { hasText: 'Gates stand alone' })).toBeVisible();
+	const record = bob.locator('.trace .item', { hasText: 'Gates stand alone' });
+	await record.getByRole('button').click();
+	await expect(record.locator('strong', { hasText: 'global' })).toBeVisible(); // summary
+	await expect(record.getByRole('link', { name: /Add ref table/ })).toHaveAttribute(
+		'href',
+		'https://github.com/MaiaCityCoop/maia.city/commit/2b13989'
+	);
 	await expect(bob.getByText('idea -> defined')).toBeVisible();
 	await expect(bob.locator('input, textarea, select')).toHaveCount(0);
 	const popup = bob.waitForEvent('popup');

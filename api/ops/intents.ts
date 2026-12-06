@@ -78,42 +78,79 @@ async function link(ctx: OpContext, from: string, rel: string, to: string) {
 	return now.txid;
 }
 
-/** Appends one trace record about the given entities. */
+/** A resource to create: exactly one target (url, locator, blob_hash or target_id). */
+type ResourceIn = {
+	kind: string;
+	title: string;
+	note?: string;
+	url?: string;
+	locator?: string;
+	blob_hash?: string;
+	target_id?: string;
+};
+
+async function createResource(ctx: OpContext, r: ResourceIn): Promise<Write> {
+	const targets = [r.url, r.locator, r.blob_hash, r.target_id].filter((v) => v !== undefined);
+	if (targets.length !== 1)
+		throw new OpError(400, 'bad_input: give exactly one of url, locator, blob_hash, target_id');
+	const [w] = await ctx.db.query<Write>(
+		`INSERT INTO resource (id, kind, title, note, url, locator, blob_hash, target_id, created_by)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, ${TXID}`,
+		[
+			crypto.randomUUID(),
+			r.kind,
+			r.title,
+			r.note ?? '',
+			r.url ?? null,
+			r.locator ?? null,
+			r.blob_hash ?? null,
+			r.target_id ?? null,
+			ctx.user.id
+		]
+	);
+	return w;
+}
+
+/** Appends one trace record about the given entities, with its resources. */
 async function appendTrace(
 	ctx: OpContext,
 	t: {
 		about: string[];
 		kind: string;
-		what: string;
-		why?: string;
-		detail?: string;
+		title: string;
+		description?: string;
+		summary?: string;
 		outcome?: string;
-		evidence?: string[];
 		session?: string;
+		resources?: ResourceIn[];
 	}
 ): Promise<Write> {
 	const id = crypto.randomUUID();
 	const [row] = await ctx.db.query<Write>(
 		`WITH t AS (
-		   INSERT INTO trace (id, kind, what, why, outcome, evidence, session, actor, detail)
-		   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10) RETURNING id
+		   INSERT INTO trace (id, kind, title, description, summary, outcome, session, actor)
+		   VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id
 		 ), r AS (
 		   INSERT INTO ref (from_id, rel, to_id) SELECT $1, 'about', unnest($9::uuid[]) RETURNING 1
 		 ) SELECT (SELECT id FROM t) AS id, ${TXID}`,
 		[
 			id,
 			t.kind,
-			t.what,
-			t.why ?? '',
+			t.title,
+			t.description ?? '',
+			t.summary ?? '',
 			t.outcome ?? 'ok',
-			t.evidence ?? [],
 			t.session ?? null,
 			ctx.user.name,
-			t.about,
-			t.detail ?? ''
+			t.about
 		]
 	);
-	return row;
+	let txid = row.txid;
+	for (const r of t.resources ?? []) {
+		const res = await createResource(ctx, r);
+		txid = await link(ctx, id, 'resource', res.id);
+	}
+	return { id, txid };
 }
 
 export function blobHash(bytes: Uint8Array) {
@@ -137,6 +174,9 @@ const resourceKind = z.enum([
 	'doc',
 	'issue',
 	'pr',
+	'commit',
+	'branch',
+	'path',
 	'design',
 	'file',
 	'code',
@@ -144,6 +184,23 @@ const resourceKind = z.enum([
 	'intent',
 	'other'
 ]);
+/** What a resource points at: one of url, locator (commit sha, PR number, branch, repo path), blob_hash, target_id. */
+const resourceIn = z.object({
+	kind: resourceKind,
+	title: title(200),
+	note: z.string().max(1000).optional(),
+	url: z
+		.url()
+		.regex(/^https?:\/\//)
+		.optional(),
+	locator: z.string().trim().min(1).max(500).optional(),
+	blob_hash: z
+		.string()
+		.regex(/^[0-9a-f]{64}$/)
+		.optional(),
+	target_id: uuid.optional()
+});
+
 const gateFields = {
 	title: title(120),
 	description: z.string().max(4000).optional(),
@@ -212,14 +269,19 @@ export const intentOps = [
 					[id]
 				),
 				ctx.db.query(
-					`SELECT s.id, s.kind, s.title, s.note, s.url, s.blob_hash, s.target_id,
+					`SELECT s.id, s.kind, s.title, s.note, s.url, s.locator, s.blob_hash, s.target_id,
 					        b.size AS blob_size, b.content_type AS blob_type
 					 FROM ref r JOIN resource s ON s.id = r.to_id LEFT JOIN blob b ON b.hash = s.blob_hash
 					 WHERE r.from_id = $1 AND r.rel = 'resource' ORDER BY r.position`,
 					[id]
 				),
 				ctx.db.query(
-					`SELECT t.id, t.kind, t.what, t.why, t.detail, t.outcome, t.evidence, t.session, t.actor, t.at
+					`SELECT t.id, t.kind, t.title, t.description, t.summary, t.outcome, t.session, t.actor, t.at,
+					        coalesce((SELECT json_agg(json_build_object('id', s.id, 'kind', s.kind, 'title', s.title,
+					                    'note', s.note, 'url', s.url, 'locator', s.locator, 'blob_hash', s.blob_hash,
+					                    'target_id', s.target_id) ORDER BY x.position)
+					                  FROM ref x JOIN resource s ON s.id = x.to_id
+					                  WHERE x.from_id = t.id AND x.rel = 'resource'), '[]') AS resources
 					 FROM ref r JOIN trace t ON t.id = r.from_id
 					 WHERE r.to_id = $1 AND r.rel = 'about' ORDER BY t.at DESC LIMIT 500`,
 					[id]
@@ -347,8 +409,8 @@ export const intentOps = [
 			const t = await appendTrace(ctx, {
 				about: [id],
 				kind: 'state',
-				what: `${before.state} -> ${i.state}`,
-				why: i.why
+				title: `${before.state} -> ${i.state}`,
+				description: i.why
 			});
 			return { id, txid: t.txid };
 		}
@@ -448,56 +510,26 @@ export const intentOps = [
 		kind: 'mutation',
 		role: 'admin',
 		description:
-			'Add a resource and link it to an intent (or to any entity, as about). Exactly one target: url, blob_hash (from blob.put) or target_id (e.g. another intent).',
-		input: z.object({
-			intent: intentKey.optional(),
-			about: uuid.optional(),
-			kind: resourceKind,
-			title: title(200),
-			note: z.string().max(1000).optional(),
-			url: z
-				.url()
-				.regex(/^https?:\/\//)
-				.optional(),
-			blob_hash: z
-				.string()
-				.regex(/^[0-9a-f]{64}$/)
-				.optional(),
-			target_id: uuid.optional()
-		}),
-		run: async (ctx, i) => {
-			if ([i.url, i.blob_hash, i.target_id].filter((v) => v !== undefined).length !== 1)
-				throw new OpError(400, 'bad_input: give exactly one of url, blob_hash, target_id');
-			const owner = i.about ?? (i.intent !== undefined ? await intentId(ctx, i.intent) : null);
-			const id = crypto.randomUUID();
-			const [w] = await ctx.db.query<Write>(
-				`INSERT INTO resource (id, kind, title, note, url, blob_hash, target_id, created_by)
-				 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, ${TXID}`,
-				[
-					id,
-					i.kind,
-					i.title,
-					i.note ?? '',
-					i.url ?? null,
-					i.blob_hash ?? null,
-					i.target_id ?? null,
-					ctx.user.id
-				]
-			);
+			'Add a resource and link it to an intent (or to any entity, as about). kind: paper, article, doc, issue, pr, commit, branch, file, path, design, code, video, intent, other. Exactly one target: url, locator (a commit sha, PR number, branch name or repo path, for kinds commit, pr, branch, file, path), blob_hash (from blob.put) or target_id (e.g. another intent).',
+		input: resourceIn.extend({ intent: intentKey.optional(), about: uuid.optional() }),
+		run: async (ctx, { intent, about, ...r }) => {
+			const owner = about ?? (intent !== undefined ? await intentId(ctx, intent) : null);
+			const w = await createResource(ctx, r);
 			if (!owner) return w;
-			return { id, txid: await link(ctx, owner, 'resource', id) };
+			return { id: w.id, txid: await link(ctx, owner, 'resource', w.id) };
 		}
 	}),
 	defineOp({
 		name: 'resource.list',
 		kind: 'query',
 		role: 'traveler',
-		description: 'All resources, newest first. q finds words in the title, note or URL.',
+		description: 'All resources, newest first. q finds words in the title, note, URL or locator.',
 		input: z.object({ q: z.string().max(200).optional() }),
 		run: (ctx, { q }) =>
 			ctx.db.query(
-				`SELECT id, kind, title, note, url, blob_hash, target_id, created_at FROM resource
-				 WHERE $1::text IS NULL OR title || ' ' || note || ' ' || coalesce(url, '') ILIKE '%' || $1 || '%'
+				`SELECT id, kind, title, note, url, locator, blob_hash, target_id, created_at FROM resource
+				 WHERE $1::text IS NULL
+				    OR title || ' ' || note || ' ' || coalesce(url, '') || ' ' || coalesce(locator, '') ILIKE '%' || $1 || '%'
 				 ORDER BY created_at DESC LIMIT 500`,
 				[q ?? null]
 			)
@@ -543,16 +575,16 @@ export const intentOps = [
 		kind: 'mutation',
 		role: 'admin',
 		description:
-			'Write one structured memory record while working, at every checkpoint: kind (note, tried, rejected, tested, decided, learned, blocked, measured), what and why in one line each (max 200 chars), detail (Markdown, max 4000 chars: the context, what exactly happened or was measured, what it means for the next step), outcome (ok, fail, open), evidence (commits, blob hashes, URLs), about (the intent, plus any other entity ids). Records are never edited.',
+			'Write one memory record at every checkpoint while working. Shape: kind (note, tried, rejected, tested, decided, learned, blocked, measured); title (one line, max 200: what happened or was decided); description (one line, max 280: why it matters); summary (Markdown, max 8000: context, what exactly happened or was measured, what it means next); outcome (ok, fail, open); resources (what it rests on: commits, PRs, branches, files and paths by locator, links by url, blobs by hash); about (the intent, plus any other entity ids). Records are never edited.',
 		input: z.object({
 			intent: intentKey.optional(),
 			about: z.array(uuid).max(20).optional(),
 			kind: traceKind.exclude(['state']),
-			what: title(200),
-			why: z.string().trim().max(200).optional(),
-			detail: z.string().max(4000).optional(),
+			title: title(200),
+			description: z.string().trim().max(280).optional(),
+			summary: z.string().max(8000).optional(),
 			outcome: z.enum(['ok', 'fail', 'open']).optional(),
-			evidence: z.array(z.string().max(500)).max(20).optional(),
+			resources: z.array(resourceIn).max(20).optional(),
 			session: z.string().max(200).optional()
 		}),
 		run: async (ctx, i) => {

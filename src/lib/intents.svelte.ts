@@ -55,19 +55,36 @@ export type Resource = {
 	title: string;
 	note: string;
 	url: string | null;
+	locator: string | null;
 	blob_hash: string | null;
 	target_id: string | null;
-	blob_size: number | null;
-	blob_type: string | null;
+	blob_size?: number | null;
+	blob_type?: string | null;
 };
+
+/** The repository commits, PRs, branches and paths point into. */
+export const REPO = 'https://github.com/MaiaCityCoop/maia.city';
+
+/** Where a resource opens: its URL, or GitHub for commits, PRs, branches, files and paths. */
+export function resourceHref(r: Resource): string | null {
+	if (r.url) return r.url;
+	const l = r.locator?.trim();
+	if (!l) return null;
+	if (r.kind === 'commit' && /^[0-9a-f]{7,40}$/i.test(l)) return `${REPO}/commit/${l}`;
+	if (r.kind === 'pr' && /^#?\d+$/.test(l)) return `${REPO}/pull/${l.replace('#', '')}`;
+	if (r.kind === 'branch' && /^[\w./-]+$/.test(l)) return `${REPO}/tree/${l}`;
+	if ((r.kind === 'file' || r.kind === 'path') && /^[\w./-]+$/.test(l))
+		return `${REPO}/blob/main/${l}`;
+	return null;
+}
 export type Trace = {
 	id: string;
 	kind: string;
-	what: string;
-	why: string;
-	detail: string;
+	title: string;
+	description: string;
+	summary: string;
 	outcome: 'ok' | 'fail' | 'open';
-	evidence: string[];
+	resources: Resource[];
 	session: string | null;
 	actor: string;
 	at: string;
