@@ -1,0 +1,118 @@
+// The MCP as an agent sees it: search the catalog, execute JSON plans, roles enforced.
+import { afterAll, beforeAll, expect, test } from 'bun:test';
+import type { User } from '../api/identity';
+
+let handleMcp: (req: Request, user: User) => Promise<Response>;
+let stop = async () => {};
+const admin: User = { id: 'u-admin', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
+const traveler: User = {
+	id: 'u-trav',
+	name: 'Tom',
+	role: 'traveler',
+	liveRole: 'traveler',
+	agent: true
+};
+
+beforeAll(async () => {
+	const { startLocal } = await import('../api/local');
+	const local = await startLocal({
+		dataDir: 'memory://',
+		apiUrl: 'http://localhost:0',
+		filesDir: `/tmp/maia-mcp-${Date.now()}`
+	});
+	stop = local.stop;
+	({ handleMcp } = await import('../api/mcp'));
+});
+afterAll(() => stop());
+
+let nextId = 1;
+async function call(user: User, name: string, args: Record<string, unknown>) {
+	const res = await handleMcp(
+		new Request('http://localhost/mcp', {
+			method: 'POST',
+			headers: {
+				'content-type': 'application/json',
+				accept: 'application/json, text/event-stream'
+			},
+			body: JSON.stringify({
+				jsonrpc: '2.0',
+				id: nextId++,
+				method: 'tools/call',
+				params: { name, arguments: args }
+			})
+		}),
+		user
+	);
+	const body = (await res.json()) as { result: { content: { text: string }[]; isError?: boolean } };
+	return { isError: body.result.isError ?? false, data: JSON.parse(body.result.content[0].text) };
+}
+
+test('tools/list offers exactly search and execute', async () => {
+	const res = await handleMcp(
+		new Request('http://localhost/mcp', {
+			method: 'POST',
+			headers: {
+				'content-type': 'application/json',
+				accept: 'application/json, text/event-stream'
+			},
+			body: JSON.stringify({ jsonrpc: '2.0', id: 0, method: 'tools/list' })
+		}),
+		admin
+	);
+	const { result } = (await res.json()) as { result: { tools: { name: string }[] } };
+	expect(result.tools.map((t) => t.name).sort()).toEqual(['execute', 'search']);
+});
+
+test('search lists ops with roles and input schemas, without browser plumbing', async () => {
+	const { data } = await call(admin, 'search', {});
+	const names = data.operations.map((o: { name: string }) => o.name);
+	expect(names).toContain('card.create');
+	expect(names).not.toContain('board.live');
+	expect(
+		data.operations.find((o: { name: string }) => o.name === 'card.create').input.properties.title
+	).toBeTruthy();
+	expect((await call(admin, 'search', { query: 'attach' })).data.operations.length).toBeGreaterThan(
+		0
+	);
+});
+
+test('execute runs a plan in order and returns txids', async () => {
+	const { isError, data } = await call(admin, 'execute', {
+		calls: [{ op: 'card.create', input: { title: 'From an agent' } }, { op: 'board.list' }]
+	});
+	expect(isError).toBe(false);
+	const created = data.results[0].result;
+	expect(created.txid).toMatch(/^\d+$/);
+	expect(data.results[1].result.some((c: { title: string }) => c.title === 'From an agent')).toBe(
+		true
+	);
+
+	const moved = await call(admin, 'execute', {
+		calls: [{ op: 'card.update', input: { id: created.id, status: 'done' } }]
+	});
+	expect(moved.isError).toBe(false);
+});
+
+test('roles hold for agents: a traveler can read but not write', async () => {
+	expect((await call(traveler, 'execute', { calls: [{ op: 'board.list' }] })).isError).toBe(false);
+	const denied = await call(traveler, 'execute', {
+		calls: [
+			{ op: 'board.list' },
+			{ op: 'card.create', input: { title: 'nope' } },
+			{ op: 'board.list' }
+		]
+	});
+	expect(denied.isError).toBe(true);
+	expect(denied.data.stoppedAt).toBe(1);
+	expect(denied.data.results[1].error).toBe('forbidden');
+});
+
+test('bad input and unknown ops are reported, not run', async () => {
+	expect(
+		(await call(admin, 'execute', { calls: [{ op: 'card.create', input: {} }] })).data.results[0]
+			.error
+	).toMatch(/^bad_input/);
+	expect(
+		(await call(admin, 'execute', { calls: [{ op: 'db.drop_everything' }] })).data.results[0].error
+	).toBe('unknown_op');
+});

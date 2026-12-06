@@ -32,10 +32,12 @@ function apiUrl(): string {
 const env = process.env.NEON_BRANCH ?? 'localhost';
 const self = apiUrl();
 const isAccountSystem = process.env.AUTH_MODE === 'provider' || env === 'live';
+/** PGlite: local dev, cloud sessions, CI. Set by api/dev.ts. */
+export const isPglite = process.env.MAIA_DB === 'pglite';
 const isLocal = env === 'localhost';
 
 export const config = {
-	/** Environment name = Neon branch name (live, next, main, preview/…, localhost). */
+	/** Environment name: the Neon branch (live, next), or localhost for PGlite runs. */
 	env,
 	apiUrl: self,
 	isAccountSystem,
@@ -57,7 +59,6 @@ export const config = {
 	passkeyOrigins: process.env.APP_ORIGIN ? [process.env.APP_ORIGIN] : [LIVE_ORIGIN, STAGING_ORIGIN],
 	rpID: process.env.RP_ID ?? RP_ID,
 	databaseUrl: required('DATABASE_URL'),
-	realtimeSecret: required('NEON_REALTIME_SECRET'),
 	bucket: 'uploads'
 };
 

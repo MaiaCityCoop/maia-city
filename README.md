@@ -1,68 +1,90 @@
-# Maia City — the game
+# Maia City
 
-SvelteKit (TypeScript) SPA + Neon backend. Passkey accounts, a live Kanban board, roles per environment.
-
-## One account system, roles per environment
-
-- **Accounts live only on `live`.** Better Auth (passkeys) runs in the live API and issues 15-minute
-  JWTs. Every other environment verifies those JWTs and has no accounts of its own. Sign up once,
-  use the same account everywhere.
-- **Roles are per environment.** Each environment's database has its own `member` table. Your role
-  there is your **live** role unless an admin of that environment overrides it (Members panel).
-  On live, the Members panel edits the account's live role, the default everywhere.
-- **The first account ever is `admin`** (full CRUD), everyone after is a **`traveler`** (read only).
-- Passkeys are bound to `maia.city`, so one passkey works on `maia.city` (live) and
-  `next.maia.city` (next, main and PR previews). Create the first (master admin) account on
-  https://maia.city.
-- **Localhost** can't use the github.io passkeys, so it signs in through a hand-off: the live site
-  issues a 60-second one-time code that only a `http://localhost:*` origin can receive.
+SvelteKit (TypeScript, Bun) app on a Neon backend. Passkey accounts, a live Kanban board,
+roles per environment, and an MCP server so admins' AI agents can use the same operations.
 
 ## Environments
 
-| Git branch  | Neon branch    | Data                        | URL                                             |
-| ----------- | -------------- | --------------------------- | ----------------------------------------------- |
-| `feat/*` PR | `preview/pr-N` | seed (branched from `main`) | https://next.maia.city/pr-N/ (removed on close) |
-| `main`      | `main`         | seed (testnet)              | https://next.maia.city/main/                    |
-| `next`      | `next`         | stable seed (staging)       | https://next.maia.city/                         |
-| `live`      | `live`         | production (mainnet)        | https://maia.city/                              |
-| local       | `localhost`    | seed                        | http://localhost:5173 (API :8787)               |
+Only two environments run in the cloud. Everything else runs on **PGlite** (Postgres in
+WebAssembly), in-process and throwaway.
 
-Flow: `feat/*` → PR → `main` → PR → `next` → PR → `live`. Each push to `main`, `next` or `live`
-migrates its database (seed data only fills an empty board), deploys its API with `neon deploy`,
-builds its app and publishes only its own site or folder: live to this repo's `gh-pages`
-(`maia.city`), everything else to `MaiaCityCoop/next.maia.city`. Staging keeps its data; run the
-**Reset next** workflow to start it over. DNS for both domains is in `scripts/hetzner-dns.sh`
-(workflow **DNS (Hetzner)**).
+| Where                                 | Database             | URL                               |
+| ------------------------------------- | -------------------- | --------------------------------- |
+| Feature branch, Claude session, CI    | PGlite (in memory)   | n/a                               |
+| Your machine (`bun run dev`)          | PGlite in `.pglite/` | http://localhost:5173 (API :8787) |
+| `next`: staging                       | Neon branch `next`   | https://next.maia.city            |
+| `live`: production, owns all accounts | Neon branch `live`   | https://maia.city                 |
+
+Flow: `feat/*` → PR → `main` → PR → `next` → PR → `live`. `main` is integration only (CI on
+PGlite). Pushing to `next` or `live` migrates that database, deploys its API with `neon deploy`
+and publishes its site (`live` → this repo's Pages, `next` → `MaiaCityCoop/next.maia.city`).
+`next` keeps its data between deploys; run the **Reset next** workflow to start it over.
+
+## One account system, roles per environment
+
+- **Accounts live only on `live`.** Better Auth + passkeys run in the live API, which issues
+  15-minute JWTs. Every other environment only verifies those JWTs.
+- **Roles are per environment.** Each database has a `member` table: your role there is your
+  live role unless an admin of that environment overrides it (Members panel). The first
+  account ever is `admin`, everyone after is a `traveler` (read only).
+- Passkeys are bound to `maia.city`, so one passkey works on `maia.city` and `next.maia.city`.
+- **Localhost** signs in through a hand-off: the live site issues a 60-second one-time code that
+  only an `http://localhost:*` origin can receive.
 
 ## Architecture
 
-| Piece                             | Where                                                         |
-| --------------------------------- | ------------------------------------------------------------- |
-| Frontend (static SPA)             | `src/` → GitHub Pages (`gh-pages` branch, one folder per env) |
-| API: Hono (+ Better Auth on live) | `api/` → Neon Function `api` on each Neon branch              |
-| Accounts (live only)              | Better Auth tables + `db/accounts.sql`                        |
-| Per-environment data              | `db/env.sql` (`member`, `todo`), `db/seed.sql`                |
-| Live data                         | Neon Realtime (`api/realtime.ts`, `src/lib/board.svelte.ts`)  |
-| Files                             | Neon Object Storage bucket `uploads`                          |
+| Piece                     | Where                                                               |
+| ------------------------- | ------------------------------------------------------------------- |
+| Frontend (static SPA)     | `src/` → GitHub Pages                                               |
+| API (Hono)                | `api/` → Neon Function `api` on `next` and `live`; Bun locally      |
+| Operations                | `api/ops/`: every query and mutation, used by the app and the MCP   |
+| MCP (admins only)         | `api/mcp.ts`: `search` + `execute` over the operations              |
+| Adapters                  | `api/adapters/`: the only code that differs between Neon and PGlite |
+| Live updates (browser)    | `src/lib/live/`: Neon Realtime or a PGlite stream, one interface    |
+| Migrations                | `db/migrations/{accounts,env}/NNNN_*.sql`, applied once, in order   |
+| Seed data (never on live) | `db/seed.sql`, fills an empty board                                 |
 
-The app and the APIs are on different sites, so live's session cookies are relayed through
-`x-auth-cookies` / `x-auth-set-cookies` headers (`api/cookie-relay.ts`, `src/lib/api.ts`).
+The adapters are the only place where environments differ:
+
+|              | Neon (`next`, `live`)         | PGlite (local, sessions, CI)                              |
+| ------------ | ----------------------------- | --------------------------------------------------------- |
+| Database     | Neon Postgres                 | PGlite (+ Postgres socket for Better Auth and migrations) |
+| Live queries | Neon Realtime, sealed queries | PGlite live queries over SSE                              |
+| Files        | Neon Object Storage           | a folder on disk, signed URLs                             |
+
+`test/contract.test.ts` is one contract for both: CI runs it on PGlite, and every `next` deploy
+runs it against Neon.
+
+## MCP for agents
+
+Every environment serves `POST /mcp` with two tools: `search` (find operations, their role and
+input schema) and `execute` (run a JSON list of operation calls, in order). No SQL, no code: an
+agent can do exactly what the app can, as the account it signs in with, and **only admins** of
+that environment are allowed. Today agents authenticate with an agent key (Agent keys panel);
+one-click sign-in with your live passkey is next.
+
+## Changing the database
+
+1. Add `db/migrations/env/NNNN_what.sql` (or `accounts/` for account-only tables, live only).
+2. Add or change operations in `api/ops/`.
+3. `bun run test` runs migrations + operations + MCP on PGlite in seconds.
+4. PR → `main` (CI) → `next` (real Neon) → `live`.
+
+Never change a migration that has run on `next` or `live`; add a new one.
 
 ## Local development
 
 ```bash
-cp .env.example .env.local   # values for the Neon "localhost" branch
-npm install
-npm run db:migrate
-npm run dev:api              # API on http://localhost:8787
-npm run dev                  # app on http://localhost:5173 → "Sign in with your Maia City account"
+bun install
+bun run dev:api   # API on http://localhost:8787 (PGlite in .pglite/)
+bun run dev       # app on http://localhost:5173 → "Sign in with your Maia City account"
 ```
 
-End-to-end test: a local stand-in for live (account system :8788, app :5174) plus a localhost
-environment (:8787, :5173) using the hand-off. It resets the **localhost** Neon branch only.
+`.env.local` holds only public settings (see `.env.example`); no database secrets are needed.
 
 ```bash
-npm run test:e2e
+bun run test      # adapter contract + operations + MCP (PGlite)
+bun run test:e2e  # two environments on PGlite: passkeys, hand-off, roles, live board, storage, MCP
 ```
 
 ## Secrets (GitHub → Settings → Secrets and variables → Actions)
@@ -70,4 +92,4 @@ npm run test:e2e
 - `NEON_API_KEY`: Neon API key
 - `BETTER_AUTH_SECRET`: live only. Losing it signs everyone out once; accounts and passkeys stay.
 - `NEXT_PAGES_DEPLOY_KEY`: write deploy key for `MaiaCityCoop/next.maia.city`
-- `HETZNER_API_KEY`: DNS for maia.city
+- `HETZNER_API_KEY`: DNS for maia.city (workflow **DNS (Hetzner)**)
