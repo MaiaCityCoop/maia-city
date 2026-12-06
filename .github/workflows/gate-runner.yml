@@ -1,0 +1,34 @@
+# The gate runner (I-7). Reusable, and always taken from main: callers use
+# MaiaCityCoop/maia.city/.github/workflows/gate-runner.yml@main, so a PR cannot change how
+# gates run. Live's judge trusts reports only from this file at refs/heads/main.
+name: Gate runner
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the commit to judge
+        uses: actions/checkout@v4
+        with:
+          path: ws
+      - name: Check out the runner from main
+        uses: actions/checkout@v4
+        with:
+          repository: MaiaCityCoop/maia.city
+          ref: main
+          path: runner
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+        working-directory: runner
+      - run: bun install --frozen-lockfile
+        working-directory: ws
+      - name: Measure every gate and report to live's judge
+        run: bun runner/scripts/gate-runner.ts ws
