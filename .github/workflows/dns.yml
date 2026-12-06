@@ -1,0 +1,23 @@
+name: DNS (Hetzner)
+
+# maia.city → GitHub Pages (live), next.maia.city → staging Pages site.
+# Run without "apply" first to see the current records.
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Change the records (otherwise only show them)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  dns:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/hetzner-dns.sh ${{ inputs.apply && '--apply' || '' }}
+        env:
+          HETZNER_API_KEY: ${{ secrets.HETZNER_API_KEY }}

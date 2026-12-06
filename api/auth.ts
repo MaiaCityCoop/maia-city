@@ -2,7 +2,7 @@
 import { betterAuth } from 'better-auth';
 import { jwt } from 'better-auth/plugins';
 import { passkey } from '@better-auth/passkey';
-import { config, JWT_AUDIENCE, PAGES_ORIGIN } from './config';
+import { config, JWT_AUDIENCE } from './config';
 import { pool } from './db';
 import { handoff } from './handoff';
 
@@ -37,8 +37,7 @@ export const auth = betterAuth({
 	trustedOrigins: (request) => {
 		const origin = request?.headers.get('origin');
 		return [
-			PAGES_ORIGIN,
-			config.passkeyOrigin,
+			...config.passkeyOrigins,
 			...(origin && config.isAllowedOrigin(origin) ? [origin] : [])
 		];
 	},
@@ -48,7 +47,7 @@ export const auth = betterAuth({
 		passkey({
 			rpID: config.rpID,
 			rpName: 'Maia City',
-			origin: config.passkeyOrigin,
+			origin: config.passkeyOrigins,
 			registration: {
 				requireSession: false,
 				resolveUser: ({ context }) => ({ id: crypto.randomUUID(), name: displayName(context) }),

@@ -11,24 +11,28 @@ SvelteKit (TypeScript) SPA + Neon backend. Passkey accounts, a live Kanban board
   there is your **live** role unless an admin of that environment overrides it (Members panel).
   On live, the Members panel edits the account's live role, the default everywhere.
 - **The first account ever is `admin`** (full CRUD), everyone after is a **`traveler`** (read only).
-- All Pages environments share one origin (`maiacitycoop.github.io`), so one passkey and one
-  sign-in work across live, next, main and PR previews.
+- Passkeys are bound to `maia.city`, so one passkey works on `maia.city` (live) and
+  `next.maia.city` (next, main and PR previews). Create the first (master admin) account on
+  https://maia.city.
 - **Localhost** can't use the github.io passkeys, so it signs in through a hand-off: the live site
   issues a 60-second one-time code that only a `http://localhost:*` origin can receive.
 
 ## Environments
 
-| Git branch  | Neon branch    | Data                        | URL                                                               |
-| ----------- | -------------- | --------------------------- | ----------------------------------------------------------------- |
-| `feat/*` PR | `preview/pr-N` | seed (branched from `main`) | https://maiacitycoop.github.io/maia-city/pr-N/ (removed on close) |
-| `main`      | `main`         | seed (testnet)              | https://maiacitycoop.github.io/maia-city/main/                    |
-| `next`      | `next`         | seed (staging / devnet)     | https://maiacitycoop.github.io/maia-city/next/                    |
-| `live`      | `live`         | production (mainnet)        | https://maiacitycoop.github.io/maia-city/                         |
-| local       | `localhost`    | seed                        | http://localhost:5173 (API :8787)                                 |
+| Git branch  | Neon branch    | Data                        | URL                                             |
+| ----------- | -------------- | --------------------------- | ----------------------------------------------- |
+| `feat/*` PR | `preview/pr-N` | seed (branched from `main`) | https://next.maia.city/pr-N/ (removed on close) |
+| `main`      | `main`         | seed (testnet)              | https://next.maia.city/main/                    |
+| `next`      | `next`         | stable seed (staging)       | https://next.maia.city/                         |
+| `live`      | `live`         | production (mainnet)        | https://maia.city/                              |
+| local       | `localhost`    | seed                        | http://localhost:5173 (API :8787)               |
 
 Flow: `feat/*` → PR → `main` → PR → `next` → PR → `live`. Each push to `main`, `next` or `live`
-migrates its database (and seeds outside live), deploys its API with `neon deploy`, builds its app
-and publishes only its own folder of the `gh-pages` branch.
+migrates its database (seed data only fills an empty board), deploys its API with `neon deploy`,
+builds its app and publishes only its own site or folder: live to this repo's `gh-pages`
+(`maia.city`), everything else to `MaiaCityCoop/next.maia.city`. Staging keeps its data; run the
+**Reset next** workflow to start it over. DNS for both domains is in `scripts/hetzner-dns.sh`
+(workflow **DNS (Hetzner)**).
 
 ## Architecture
 
@@ -65,3 +69,5 @@ npm run test:e2e
 
 - `NEON_API_KEY`: Neon API key
 - `BETTER_AUTH_SECRET`: live only. Losing it signs everyone out once; accounts and passkeys stay.
+- `NEXT_PAGES_DEPLOY_KEY`: write deploy key for `MaiaCityCoop/next.maia.city`
+- `HETZNER_API_KEY`: DNS for maia.city

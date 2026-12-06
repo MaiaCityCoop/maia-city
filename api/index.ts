@@ -13,7 +13,7 @@ app.use('*', secureHeaders());
 app.use(
 	'*',
 	cors({
-		origin: (origin) => (config.isAllowedOrigin(origin) ? origin : null),
+		origin: (origin, c) => (config.isAllowedOrigin(origin, c.req.path) ? origin : null),
 		allowMethods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
 		allowHeaders: ['content-type', 'authorization', 'x-auth-cookies'],
 		exposeHeaders: ['x-auth-set-cookies'],
@@ -38,7 +38,14 @@ if (config.isAccountSystem) {
 	);
 }
 
-// Everything else is locked: a valid live-account JWT is required.
+// Everything else is locked: a valid live-account JWT is required, and a browser
+// request must come from an origin allowed for this path (CORS only covers reads).
+app.use('/api/*', async (c, next) => {
+	const origin = c.req.header('origin');
+	if (origin && !config.isAllowedOrigin(origin, c.req.path))
+		return c.json({ error: 'forbidden_origin' }, 403);
+	await next();
+});
 app.use('/api/*', requireUser);
 app.get('/api/me', (c) => c.json({ ...c.get('user'), env: config.env }));
 app.route('/api/members', members);

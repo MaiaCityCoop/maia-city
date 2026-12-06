@@ -2,7 +2,12 @@ name: Deploy environment
 description: Migrate + deploy the API to a Neon branch, then build the app for it.
 inputs:
   neon-branch: { required: true, description: 'Neon branch name (live, next, main, preview/pr-N)' }
-  base-path: { required: true, description: 'Pages base path, e.g. /maia-city/next' }
+  base-path:
+    {
+      required: false,
+      default: '',
+      description: 'Base path on its site, e.g. /main or /pr-3 (empty at a site root)'
+    }
 outputs:
   api-url: { description: 'Deployed API URL', value: '${{ steps.env.outputs.api }}' }
 runs:
@@ -41,5 +46,5 @@ runs:
         PUBLIC_AUTH_URL: ${{ env.LIVE_API_URL }}
         PUBLIC_REALTIME_URL: ${{ steps.env.outputs.realtime }}
         PUBLIC_SIGNIN: passkey
-        PUBLIC_LIVE_APP_URL: https://maiacitycoop.github.io/maia-city/
+        PUBLIC_LIVE_APP_URL: https://maia.city/
       run: npm run build && touch build/.nojekyll
