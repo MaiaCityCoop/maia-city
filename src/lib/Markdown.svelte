@@ -20,17 +20,18 @@
 
 <style>
 	.md {
-		line-height: 1.6;
+		line-height: 1.55;
+		font-size: 0.93rem;
 		color: var(--text);
 	}
 	.md :global(h1),
 	.md :global(h2) {
-		font-size: 1.6rem;
-		margin: 1.4rem 0 0.5rem;
+		font-size: 1.2rem;
+		margin: 1rem 0 0.35rem;
 	}
 	.md :global(h3) {
-		font-size: 1.05rem;
-		margin: 1.2rem 0 0.4rem;
+		font-size: 0.98rem;
+		margin: 0.9rem 0 0.3rem;
 	}
 	.md :global(:first-child) {
 		margin-top: 0;
@@ -38,7 +39,7 @@
 	.md :global(p),
 	.md :global(ul),
 	.md :global(ol) {
-		margin: 0 0 0.8rem;
+		margin: 0 0 0.6rem;
 	}
 	.md :global(code) {
 		font-size: 0.88em;
@@ -55,7 +56,7 @@
 	.md :global(th),
 	.md :global(td) {
 		text-align: left;
-		padding: 0.5rem 0.6rem;
+		padding: 0.35rem 0.5rem;
 		border-bottom: 1px solid var(--line);
 		vertical-align: top;
 	}

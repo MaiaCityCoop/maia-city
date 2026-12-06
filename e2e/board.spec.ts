@@ -169,7 +169,7 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	});
 	expect(created.status).toBe(200);
 	const id = created.body.id;
-	await expect(bob.locator('article', { hasText: card })).toBeVisible();
+	await expect(bob.locator('.card', { hasText: card })).toBeVisible();
 	await liveOp(alice, 'intent.move', { intent: id, state: 'defined' });
 	await expect(bob.locator('section[data-state=defined]').getByText(card)).toBeVisible();
 
