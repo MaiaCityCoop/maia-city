@@ -12,11 +12,10 @@
 	import Auth from '#lib/Auth.svelte';
 	import KanbanBoard from '#lib/KanbanBoard.svelte';
 	import Members from '#lib/Members.svelte';
-	import AgentKeys from '#lib/AgentKeys.svelte';
 
 	let me = $state<Me | null>(null);
 	let loading = $state(true);
-	let view = $state<'board' | 'members' | 'keys'>('board');
+	let view = $state<'board' | 'members'>('board');
 	let error = $state<string | null>(null);
 	/** Set on the live site when localhost asked to borrow a session. */
 	const handoffTo = new URLSearchParams(location.search).get('handoff');
@@ -60,7 +59,6 @@
 			{#if me.role === 'admin' && view !== 'members'}
 				<button onclick={() => (view = 'members')}>Members</button>
 			{/if}
-			{#if view !== 'keys'}<button onclick={() => (view = 'keys')}>Agent keys</button>{/if}
 			<button onclick={signOut}>Sign out</button>
 		{/if}
 	</header>
@@ -77,8 +75,6 @@
 	{:else if me}
 		{#if view === 'members'}
 			<Members {me} />
-		{:else if view === 'keys'}
-			<AgentKeys />
 		{:else}
 			<KanbanBoard {me} />
 		{/if}

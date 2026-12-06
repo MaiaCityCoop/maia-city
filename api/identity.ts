@@ -12,33 +12,20 @@ const jwks = createRemoteJWKSet(new URL(`${config.authUrl}/api/auth/jwks`), {
 });
 const asRole = (v: unknown): Role => (v === 'admin' ? 'admin' : 'traveler');
 
-/** Agent keys (mc_…) are exchanged on live for the same short-lived JWT a browser gets. */
-const AGENT_KEY = /^mc_[A-Za-z0-9_-]{20,}$/;
-const exchanged = new Map<string, { token: string; exp: number }>();
-async function jwtForAgentKey(key: string): Promise<string | null> {
-	const hit = exchanged.get(key);
-	if (hit && hit.exp - 60 > Date.now() / 1000) return hit.token;
-	const res = await fetch(`${config.authUrl}/agent/token`, {
-		method: 'POST',
-		headers: { 'x-api-key': key }
-	});
-	if (!res.ok) return null;
-	const { token } = (await res.json()) as { token: string };
-	exchanged.set(key, { token, exp: JSON.parse(atob(token.split('.')[1])).exp });
-	return token;
-}
+/** Browser sessions: live's JWT for the app (audience maia-city). */
+export const resolveUser = (authorization: string | undefined) =>
+	resolve(authorization, JWT_AUDIENCE);
 
-/** Resolves the caller from `Authorization: Bearer <JWT | agent key>`, or null. */
-export async function resolveUser(authorization: string | undefined): Promise<User | null> {
-	let token = authorization?.startsWith('Bearer ') ? authorization.slice(7) : null;
-	if (token && AGENT_KEY.test(token)) token = await jwtForAgentKey(token);
+/** Agents: live's OAuth access token, bound to this environment's MCP URL. */
+export const resolveAgent = (authorization: string | undefined) =>
+	resolve(authorization, config.mcpUrl);
+
+async function resolve(authorization: string | undefined, audience: string): Promise<User | null> {
+	const token = authorization?.startsWith('Bearer ') ? authorization.slice(7) : null;
 	if (!token) return null;
 	let claims;
 	try {
-		({ payload: claims } = await jwtVerify(token, jwks, {
-			issuer: config.authUrl,
-			audience: JWT_AUDIENCE
-		}));
+		({ payload: claims } = await jwtVerify(token, jwks, { issuer: config.authUrl, audience }));
 	} catch {
 		return null;
 	}

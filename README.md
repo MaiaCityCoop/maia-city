@@ -72,9 +72,22 @@ ever fails to start, the API stays up, logs the stack, `/health` reports it and 
 
 Every environment serves `POST /mcp` with two tools: `search` (find operations, their role and
 input schema) and `execute` (run a JSON list of operation calls, in order). No SQL, no code: an
-agent can do exactly what the app can, as the account it signs in with, and **only admins** of
-that environment are allowed. Today agents authenticate with an agent key (Agent keys panel);
-one-click sign-in with your live passkey is next.
+agent can do exactly what the app can, as the account that approved it, and **only admins** of
+that environment are allowed.
+
+**Connecting an agent is one click with your live passkey** (OAuth 2.1, Better Auth `mcp`
+plugin on live):
+
+```bash
+claude mcp add --transport http maia https://br-silent-hall-bh3dqkli-api.compute.c-10.eu-central-1.aws.neon.tech/mcp   # live
+claude mcp add --transport http maia-next https://br-wild-fog-bhxug8xx-api.compute.c-10.eu-central-1.aws.neon.tech/mcp # next
+claude mcp add --transport http maia-local http://localhost:8787/mcp                                                     # local
+```
+
+The MCP answers 401 and points the client at live (`/.well-known/oauth-protected-resource`);
+the client registers itself, opens `maia.city/login/` (passkey, or "Continue as" when you're
+signed in) and `maia.city/consent/`, and receives a short-lived token bound to that one
+environment's MCP URL, carrying your name and live role.
 
 ## Changing the database
 
