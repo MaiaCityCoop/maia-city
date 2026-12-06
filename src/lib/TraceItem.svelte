@@ -27,18 +27,26 @@
 
 <li class="item" data-kind={t.kind} data-outcome={t.outcome}>
 	<button class="row" aria-expanded={open} disabled={!hasMore} onclick={() => (open = !open)}>
-		<span class="kind" title={t.kind}><Icon name={ICON[t.kind] ?? 'note'} size={13} /></span>
+		<span class="kind"><Icon name={ICON[t.kind] ?? 'note'} size={13} /></span>
 		<span class="text">
 			<span class="title">{t.title}</span>
 			{#if t.description}<span class="desc">{t.description}</span>{/if}
 		</span>
-		<span class="meta">
-			{#if t.outcome !== 'ok'}<span class="outcome">{t.outcome}</span>{/if}
-			{#if t.resources.length}<span class="res">
-					<Icon name="link" size={11} />{t.resources.length}
-				</span>{/if}
-			<span class="ago" title={when}>{since(t.at, now)}</span>
-			<span class="chev" class:open class:hidden={!hasMore}><Icon name="chevron" size={12} /></span>
+		<span class="side">
+			<span class="badges">
+				{#if t.outcome !== 'ok'}<span class="badge outcome">{t.outcome}</span>{/if}
+				<span class="badge type">{t.kind}</span>
+			</span>
+			<span class="meta">
+				{#if t.resources.length}<span class="res">
+						<Icon name="link" size={11} />{t.resources.length}
+					</span>{/if}
+				<span title={when}>{since(t.at, now)}</span>
+				<span>{t.actor}</span>
+				<span class="chev" class:open class:hidden={!hasMore}>
+					<Icon name="chevron" size={11} />
+				</span>
+			</span>
 		</span>
 	</button>
 	{#if open}
@@ -50,7 +58,7 @@
 				</div>
 			{/if}
 			<p class="by">
-				<span class="eyebrow">{t.kind}</span> · {when} · {t.actor}{#if t.session}
+				{when} · {t.actor}{#if t.session}
 					· {t.session}{/if}
 			</p>
 		</div>
@@ -70,9 +78,9 @@
 		width: 100%;
 		display: grid;
 		grid-template-columns: 1.6rem minmax(0, 1fr) auto;
-		align-items: center;
-		gap: 0.6rem;
-		padding: 0.45rem 0.2rem;
+		align-items: start;
+		gap: 0.7rem;
+		padding: 0.55rem 0.2rem;
 		cursor: pointer;
 	}
 	.row:disabled {
@@ -109,46 +117,71 @@
 		color: var(--muted);
 	}
 	.text {
-		display: flex;
-		align-items: baseline;
-		gap: 0.55rem;
+		display: grid;
+		gap: 0.1rem;
 		min-width: 0;
 	}
 	.title {
-		flex: none;
-		max-width: 60%;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
 		color: var(--ink);
 		font-weight: 500;
-		font-size: 0.9rem;
+		font-size: 0.92rem;
+		line-height: 1.3;
 	}
 	.desc {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
 		color: var(--muted);
 		font-size: 0.84rem;
+		line-height: 1.35;
+	}
+	.side {
+		display: grid;
+		justify-items: end;
+		gap: 0.25rem;
+	}
+	.badges {
+		display: flex;
+		gap: 0.3rem;
+	}
+	.badge {
+		font-size: 0.6rem;
+		letter-spacing: 0.12em;
+		text-transform: uppercase;
+		padding: 0.12rem 0.5rem;
+		border-radius: 999px;
+		border: 1px solid var(--line);
+		background: var(--card-2);
+		color: var(--muted);
+		white-space: nowrap;
+	}
+	[data-kind='decided'] .type {
+		background: var(--amber);
+		border-color: var(--amber);
+		color: var(--amber-ink);
+	}
+	[data-kind='rejected'] .type,
+	[data-kind='blocked'] .type {
+		color: var(--red);
+		border-color: currentColor;
+	}
+	[data-kind='tested'] .type,
+	[data-kind='learned'] .type {
+		color: var(--green);
+		border-color: currentColor;
 	}
 	.meta {
 		display: flex;
 		align-items: center;
-		gap: 0.6rem;
-		font-size: 0.72rem;
+		gap: 0.5rem;
+		font-size: 0.7rem;
 		color: var(--muted);
+		white-space: nowrap;
 	}
 	.res {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.15rem;
 	}
-	.outcome {
-		padding: 0 0.4rem;
-		border-radius: 999px;
-		border: 1px solid currentColor;
-	}
 	[data-outcome='fail'] .outcome {
+		border-color: currentColor;
 		color: var(--red);
 	}
 	.chev {
@@ -162,7 +195,7 @@
 		visibility: hidden;
 	}
 	.body {
-		margin: 0 0 0.6rem 2.2rem;
+		margin: 0 0 0.6rem 2.3rem;
 		padding: 0.6rem 0.8rem;
 		background: var(--card-2);
 		border-radius: var(--radius-sm);
@@ -178,16 +211,13 @@
 		font-size: 0.72rem;
 		color: var(--muted);
 	}
-	.by .eyebrow {
-		font-size: 0.62rem;
-	}
 	@media (max-width: 700px) {
-		.text {
-			flex-direction: column;
-			gap: 0;
+		.row {
+			grid-template-columns: 1.6rem minmax(0, 1fr);
 		}
-		.title {
-			max-width: 100%;
+		.side {
+			grid-column: 2;
+			justify-items: start;
 		}
 	}
 </style>
