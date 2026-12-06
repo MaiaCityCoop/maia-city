@@ -74,7 +74,12 @@ test('a PR run is planned, measured and judged; main tightens the ratchet', asyn
 	expect(plan.gates.map((g: { gate_id: string }) => g.gate_id)).toEqual([metric.id]);
 	const src = await ci('gate.source', { hash: plan.gates[0].source_hash }, pr(61, sha('a')));
 	expect(Buffer.from(src.base64, 'base64').toString()).toBe('console.log(900)');
-	expect((await ci('gate.plan', {}, main(sha('b')))).gates).toHaveLength(2);
+	// On main: only global gates and gates of delivered intents; this intent is still an idea.
+	expect((await ci('gate.plan', {}, main(sha('b')))).gates).toHaveLength(0);
+	await run('intent.move', { intent: intent.id, state: 'merged' });
+	expect(
+		(await ci('gate.plan', {}, main(sha('b')))).gates.map((g: { gate_id: string }) => g.gate_id)
+	).toEqual([metric.id]);
 
 	// On the PR: 1200 fails, 900 passes; the baseline does not move.
 	const fail = await ci(
