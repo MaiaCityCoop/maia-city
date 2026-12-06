@@ -35,6 +35,7 @@
 		--navy-ink: #f4eee2;
 		--amber: #f2b33d;
 		--amber-ink: #16294a;
+		--amber-dark: #9a6a0b;
 		--green: #3e8a3a;
 		--red: #b8432f;
 		--serif: 'DM Serif Display', Georgia, serif;
