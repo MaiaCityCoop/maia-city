@@ -1,4 +1,4 @@
-<script lang="ts">
+<script lang="ts" module>
 	// Drawn line icons, one per stage, plus a few for the UI. No emoji, no icon font.
 	export type IconName =
 		| 'idea'
@@ -13,8 +13,19 @@
 		| 'back'
 		| 'link'
 		| 'file'
-		| 'check';
+		| 'check'
+		| 'x'
+		| 'stop'
+		| 'gauge'
+		| 'commit'
+		| 'branch'
+		| 'pr'
+		| 'path'
+		| 'note'
+		| 'chevron';
+</script>
 
+<script lang="ts">
 	let { name, size = 20 }: { name: IconName; size?: number } = $props();
 </script>
 
@@ -69,6 +80,33 @@
 	{:else if name === 'file'}
 		<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" />
 		<path d="M14 3v5h5" />
+	{:else if name === 'x'}
+		<path d="M6 6l12 12M18 6L6 18" />
+	{:else if name === 'stop'}
+		<circle cx="12" cy="12" r="8.5" />
+		<path d="M6 6l12 12" />
+	{:else if name === 'gauge'}
+		<path d="M4 16a8 8 0 1 1 16 0" />
+		<path d="M12 16l4-5" />
+	{:else if name === 'commit'}
+		<circle cx="12" cy="12" r="3.5" />
+		<path d="M3 12h5.5M15.5 12H21" />
+	{:else if name === 'branch'}
+		<circle cx="6" cy="5" r="2" />
+		<circle cx="6" cy="19" r="2" />
+		<circle cx="18" cy="7" r="2" />
+		<path d="M6 7v10M18 9c0 5-12 3-12 8" />
+	{:else if name === 'pr'}
+		<circle cx="6" cy="5" r="2" />
+		<circle cx="6" cy="19" r="2" />
+		<circle cx="18" cy="19" r="2" />
+		<path d="M6 7v10M18 17V9a3 3 0 0 0-3-3h-4M13 4l-2 2 2 2" />
+	{:else if name === 'path'}
+		<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+	{:else if name === 'note'}
+		<path d="M5 5h14M5 10h14M5 15h9" />
+	{:else if name === 'chevron'}
+		<path d="M9 6l6 6-6 6" />
 	{:else if name === 'check'}
 		<path d="M5 12.5l4.5 4.5L19 7.5" />
 	{/if}
