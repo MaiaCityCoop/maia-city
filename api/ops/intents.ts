@@ -112,7 +112,7 @@ async function createResource(ctx: OpContext, r: ResourceIn): Promise<Write> {
 }
 
 /** Appends one trace record about the given entities, with its resources. */
-async function appendTrace(
+export async function appendTrace(
 	ctx: OpContext,
 	t: {
 		about: string[];
