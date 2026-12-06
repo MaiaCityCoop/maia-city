@@ -65,7 +65,9 @@ test('an intent gathers todos, resources, trace and gates; moves are traced', as
 		intent: id,
 		kind: 'decided',
 		what: 'Gates stand alone',
-		why: 'Many intents share them'
+		why: 'Many intents share them',
+		detail: 'Tried owning gates per intent first; most rules are global.',
+		evidence: ['https://example.com/notes']
 	});
 	const gate = await run('gate.create', {
 		title: 'Migrations apply on PGlite',
@@ -89,6 +91,8 @@ test('an intent gathers todos, resources, trace and gates; moves are traced', as
 	expect(full.resources[1].blob_size).toBe(13);
 	expect(full.trace.map((t: { kind: string }) => t.kind)).toEqual(['state', 'decided']);
 	expect(full.trace[0].what).toBe('idea -> defined');
+	expect(full.trace[1].detail).toContain('most rules are global');
+	expect(full.trace[1].evidence).toEqual(['https://example.com/notes']);
 	expect(
 		full.gates.map((g: { title: string; required: boolean }) => [g.title, g.required])
 	).toEqual(
