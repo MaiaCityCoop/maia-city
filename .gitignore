@@ -35,3 +35,4 @@ vite.config.ts.timestamp-*
 # Local PGlite data and files
 /.pglite
 /.local-files
+/dist
