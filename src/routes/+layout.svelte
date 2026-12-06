@@ -40,12 +40,13 @@
 		--red: #b8432f;
 		--serif: 'DM Serif Display', Georgia, serif;
 		--sans: 'DM Sans Variable', system-ui, sans-serif;
-		--radius: 28px;
-		--radius-sm: 16px;
+		--radius: 20px;
+		--radius-sm: 12px;
 		--shadow: 0 1px 2px rgb(22 41 74 / 4%), 0 8px 24px rgb(22 41 74 / 6%);
 	}
 	:global(body) {
 		margin: 0;
+		font-size: 15px;
 		font-family: var(--sans);
 		background: var(--bg);
 		color: var(--text);
@@ -110,7 +111,7 @@
 		background: var(--card-2);
 		color: var(--ink);
 		border-radius: 999px;
-		padding: 0.4rem 0.9rem;
+		padding: 0.3rem 0.8rem;
 		font-weight: 500;
 	}
 	:global(button:hover:not(:disabled)) {
@@ -122,8 +123,8 @@
 		color: var(--amber-ink);
 	}
 	:global(button.round) {
-		width: 2.4rem;
-		height: 2.4rem;
+		width: 2rem;
+		height: 2rem;
 		padding: 0;
 		display: inline-grid;
 		place-items: center;
