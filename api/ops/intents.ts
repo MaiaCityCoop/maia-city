@@ -112,7 +112,7 @@ async function createResource(ctx: OpContext, r: ResourceIn): Promise<Write> {
 }
 
 /** Appends one trace record about the given entities, with its resources. */
-async function appendTrace(
+export async function appendTrace(
 	ctx: OpContext,
 	t: {
 		about: string[];
@@ -155,6 +155,20 @@ async function appendTrace(
 
 export function blobHash(bytes: Uint8Array) {
 	return bytesToHex(blake3(bytes));
+}
+
+/** Stores bytes by their BLAKE3 hash (once) and returns the hash. */
+export async function storeBlob(ctx: OpContext, bytes: Uint8Array, contentType: string) {
+	if (bytes.length > MAX_BLOB) throw new OpError(400, 'too_large');
+	const hash = blobHash(bytes);
+	const [known] = await ctx.db.query('SELECT 1 FROM blob WHERE hash = $1', [hash]);
+	if (!known) await ctx.files.put(`blobs/${hash}`, bytes, contentType);
+	await ctx.db.query(
+		`INSERT INTO blob (hash, size, content_type, created_by) VALUES ($1, $2, $3, $4)
+		 ON CONFLICT (hash) DO NOTHING`,
+		[hash, bytes.length, contentType, ctx.user.id]
+	);
+	return hash;
 }
 
 const traceKind = z.enum([
@@ -200,20 +214,6 @@ const resourceIn = z.object({
 		.optional(),
 	target_id: uuid.optional()
 });
-
-const gateFields = {
-	title: title(120),
-	description: z.string().max(4000).optional(),
-	runner: z.enum(['test', 'proof', 'metric', 'review', 'manual']),
-	spec: z.record(z.string(), z.unknown()).optional(),
-	rule: z
-		.string()
-		.regex(/^(>=|<=|==|>|<) -?[0-9.]+$/)
-		.optional(),
-	strength: z.enum(['proved', 'tested', 'measured', 'reviewed', 'guideline']),
-	scope: z.enum(['global', 'referenced']).optional(),
-	baseline: z.number().nullable().optional()
-};
 
 export const intentOps = [
 	// --- Reading -------------------------------------------------------------
@@ -292,7 +292,7 @@ export const intentOps = [
 					        EXISTS (SELECT 1 FROM ref r WHERE r.from_id = $1 AND r.rel = 'requires' AND r.to_id = g.id) AS required,
 					        (SELECT v.pass FROM verdict v WHERE v.gate_id = g.id ORDER BY v.at DESC LIMIT 1) AS pass
 					 FROM gate g
-					 WHERE g.scope = 'global'
+					 WHERE (g.scope = 'global' AND g.state = 'active')
 					    OR g.id IN (SELECT to_id FROM ref WHERE from_id = $1 AND rel = 'requires')
 					 ORDER BY g.scope DESC, g.seq`,
 					[id]
@@ -481,16 +481,7 @@ export const intentOps = [
 		}),
 		run: async (ctx, { base64, contentType }) => {
 			const bytes = new Uint8Array(Buffer.from(base64, 'base64'));
-			if (bytes.length > MAX_BLOB) throw new OpError(400, 'too_large');
-			const hash = blobHash(bytes);
-			const [known] = await ctx.db.query('SELECT 1 FROM blob WHERE hash = $1', [hash]);
-			if (!known) await ctx.files.put(`blobs/${hash}`, bytes, contentType);
-			await ctx.db.query(
-				`INSERT INTO blob (hash, size, content_type, created_by) VALUES ($1, $2, $3, $4)
-				 ON CONFLICT (hash) DO NOTHING`,
-				[hash, bytes.length, contentType, ctx.user.id]
-			);
-			return { hash, size: bytes.length };
+			return { hash: await storeBlob(ctx, bytes, contentType), size: bytes.length };
 		}
 	}),
 	defineOp({
@@ -606,66 +597,10 @@ export const intentOps = [
 		run: (ctx, { scope }) =>
 			ctx.db.query(
 				`SELECT g.id, 'G-' || g.seq AS name, g.title, g.description, g.runner, g.spec, g.rule,
-				        g.strength, g.scope, g.baseline,
+				        g.strength, g.scope, g.baseline, g.state, g.def_hash,
 				        (SELECT count(*)::int FROM ref r WHERE r.to_id = g.id AND r.rel = 'requires') AS required_by
 				 FROM gate g WHERE $1::text IS NULL OR g.scope = $1 ORDER BY g.scope DESC, g.seq`,
 				[scope ?? null]
-			)
-	}),
-	defineOp({
-		name: 'gate.create',
-		kind: 'mutation',
-		role: 'admin',
-		description:
-			'Define a gate. runner: test, proof, metric, review or manual; strength: proved, tested, measured, reviewed or guideline; scope global (every intent) or referenced (link it with intent.require). rule like ">= 1".',
-		input: z.object(gateFields),
-		run: async (ctx, g) =>
-			one(
-				await ctx.db.query<Write>(
-					`INSERT INTO gate (id, title, description, runner, spec, rule, strength, scope, baseline, owner)
-					 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id, ${TXID}`,
-					[
-						crypto.randomUUID(),
-						g.title,
-						g.description ?? '',
-						g.runner,
-						JSON.stringify(g.spec ?? {}),
-						g.rule ?? '== 1',
-						g.strength,
-						g.scope ?? 'referenced',
-						g.baseline ?? null,
-						ctx.user.name
-					]
-				)
-			)
-	}),
-	defineOp({
-		name: 'gate.update',
-		kind: 'mutation',
-		role: 'admin',
-		description:
-			"Change a gate's text, spec or scope. Rule and baseline changes come with the judge.",
-		input: z.object({
-			id: uuid,
-			title: title(120).optional(),
-			description: z.string().max(4000).optional(),
-			spec: z.record(z.string(), z.unknown()).optional(),
-			scope: z.enum(['global', 'referenced']).optional()
-		}),
-		run: async (ctx, g) =>
-			one(
-				await ctx.db.query<Write>(
-					`UPDATE gate SET title = coalesce($2, title), description = coalesce($3, description),
-					   spec = coalesce($4::jsonb, spec), scope = coalesce($5, scope), updated_at = now()
-					 WHERE id = $1 RETURNING id, ${TXID}`,
-					[
-						g.id,
-						g.title ?? null,
-						g.description ?? null,
-						g.spec ? JSON.stringify(g.spec) : null,
-						g.scope ?? null
-					]
-				)
 			)
 	}),
 	defineOp({

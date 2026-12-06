@@ -1,0 +1,218 @@
+// The gate library (I-6): gates are standalone and versioned. Every version is immutable
+// and named by its def_hash; activating a version may never loosen the gate's rule.
+import * as z from 'zod';
+import { defHash } from '../gates/def-hash';
+import { isLooser, parseRule } from '../gates/rule';
+import { storeBlob, type Write } from './intents';
+import { defineOp, OpError, type OpContext } from './registry';
+
+const TXID = 'pg_current_xact_id()::text AS txid';
+const uuid = z.uuid();
+const hash = z.string().regex(/^[0-9a-f]{64}$/);
+/** A gate by id or by its short name ("G-3", "3"). */
+const gateKey = z.union([uuid, z.string().regex(/^(G-)?\d+$/i)]);
+
+const rule = z
+	.string()
+	.trim()
+	.regex(/^(>=|<=|==|>|<) -?[0-9.]+$/)
+	.refine((r) => {
+		try {
+			parseRule(r);
+			return true;
+		} catch {
+			return false;
+		}
+	}, 'bad rule');
+
+async function gateId(ctx: OpContext, key: string): Promise<string> {
+	if (uuid.safeParse(key).success) return key;
+	const [row] = await ctx.db.query<{ id: string }>('SELECT id FROM gate WHERE seq = $1', [
+		Number(key.replace(/^G-/i, ''))
+	]);
+	if (!row) throw new OpError(404, 'not_found');
+	return row.id;
+}
+
+type Def = {
+	def_hash: string;
+	runner: string;
+	spec: Record<string, unknown>;
+	rule: string;
+	tolerance: number;
+	source_hash: string;
+};
+
+export const gateOps = [
+	defineOp({
+		name: 'gate.define',
+		kind: 'mutation',
+		role: 'admin',
+		description:
+			'Define a gate, or a new version of one (give id). runner: test or metric (v0 runs these); spec: { path, name? } where path is where the source is written in the workspace and name filters a test; rule like "== 1" or "<= 180000"; tolerance is the ratchet slack (0.05 = 5%); source is the test or measure script as base64 (or the hash of a stored blob). The version is a draft until gate.activate. Measures must be deterministic: no network, clock or unseeded randomness.',
+		input: z.object({
+			id: gateKey.optional(),
+			title: z.string().trim().min(1).max(120),
+			description: z.string().max(4000).optional(),
+			runner: z.enum(['test', 'proof', 'metric', 'review', 'manual']),
+			spec: z.object({
+				path: z.string().regex(/^[\w./-]+$/),
+				name: z.string().max(200).optional()
+			}),
+			rule,
+			tolerance: z.number().min(0).lt(1).optional(),
+			strength: z.enum(['proved', 'tested', 'measured', 'reviewed', 'guideline']),
+			scope: z.enum(['global', 'referenced']).optional(),
+			source: z.union([
+				z.object({ base64: z.string().min(1), contentType: z.string().max(100).optional() }),
+				z.object({ hash })
+			])
+		}),
+		run: async (ctx, g) => {
+			let source_hash: string;
+			if ('hash' in g.source) {
+				const [b] = await ctx.db.query('SELECT 1 FROM blob WHERE hash = $1', [g.source.hash]);
+				if (!b) throw new OpError(404, 'not_found');
+				source_hash = g.source.hash;
+			} else {
+				const bytes = new Uint8Array(Buffer.from(g.source.base64, 'base64'));
+				source_hash = await storeBlob(ctx, bytes, g.source.contentType ?? 'text/typescript');
+			}
+			const def = {
+				runner: g.runner,
+				spec: g.spec,
+				rule: g.rule,
+				tolerance: g.tolerance ?? 0,
+				source_hash
+			};
+			const def_hash = defHash(def);
+			let id: string;
+			if (g.id) {
+				id = await gateId(ctx, g.id);
+				await ctx.db.query(
+					`UPDATE gate SET title = $2, description = coalesce($3, description), strength = $4,
+					   scope = coalesce($5, scope), updated_at = now() WHERE id = $1`,
+					[id, g.title, g.description ?? null, g.strength, g.scope ?? null]
+				);
+			} else {
+				id = crypto.randomUUID();
+				await ctx.db.query(
+					`INSERT INTO gate (id, title, description, runner, spec, rule, strength, scope, owner, state)
+					 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'draft')`,
+					[
+						id,
+						g.title,
+						g.description ?? '',
+						g.runner,
+						JSON.stringify(g.spec),
+						g.rule,
+						g.strength,
+						g.scope ?? 'referenced',
+						ctx.user.name
+					]
+				);
+			}
+			const [w] = await ctx.db.query<{ txid: string }>(
+				`INSERT INTO gate_def (def_hash, gate_id, runner, spec, rule, tolerance, source_hash, created_by)
+				 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+				 ON CONFLICT (def_hash) DO UPDATE SET def_hash = excluded.def_hash
+				 RETURNING ${TXID}`,
+				[
+					def_hash,
+					id,
+					def.runner,
+					JSON.stringify(def.spec),
+					def.rule,
+					def.tolerance,
+					source_hash,
+					ctx.user.name
+				]
+			);
+			return { id, def_hash, txid: w.txid };
+		}
+	}),
+	defineOp({
+		name: 'gate.activate',
+		kind: 'mutation',
+		role: 'admin',
+		description:
+			'Make a defined version of a gate the active one. Refused if it would loosen the active rule (a looser rule, a wider tolerance, another runner or another direction). Activation by an admin; a passkey signature comes later (I-11).',
+		input: z.object({ id: gateKey, def_hash: hash }),
+		run: async (ctx, i) => {
+			const id = await gateId(ctx, i.id);
+			const [next] = await ctx.db.query<Def>(
+				'SELECT * FROM gate_def WHERE def_hash = $1 AND gate_id = $2',
+				[i.def_hash, id]
+			);
+			if (!next) throw new OpError(404, 'not_found');
+			const [cur] = await ctx.db.query<Def & { state: string }>(
+				`SELECT d.*, g.state FROM gate g JOIN gate_def d ON d.def_hash = g.def_hash
+				 WHERE g.id = $1 AND g.state = 'active'`,
+				[id]
+			);
+			if (
+				cur &&
+				cur.def_hash !== next.def_hash &&
+				(cur.runner !== next.runner ||
+					isLooser(next.rule, cur.rule) ||
+					Number(next.tolerance) > Number(cur.tolerance))
+			)
+				throw new OpError(400, 'looser_rule');
+			const [w] = await ctx.db.query<Write>(
+				`UPDATE gate SET def_hash = $2, runner = $3, spec = $4, rule = $5, state = 'active',
+				   activated_by = $6, activated_at = now(), updated_at = now()
+				 WHERE id = $1 RETURNING id, ${TXID}`,
+				[id, next.def_hash, next.runner, JSON.stringify(next.spec), next.rule, ctx.user.name]
+			);
+			return w;
+		}
+	}),
+	defineOp({
+		name: 'gate.retire',
+		kind: 'mutation',
+		role: 'admin',
+		description: 'Retire a gate: no longer measured; its history stays.',
+		input: z.object({ id: gateKey }),
+		run: async (ctx, i) => {
+			const id = await gateId(ctx, i.id);
+			const [w] = await ctx.db.query<Write>(
+				`UPDATE gate SET state = 'retired', updated_at = now() WHERE id = $1 RETURNING id, ${TXID}`,
+				[id]
+			);
+			return w;
+		}
+	}),
+	defineOp({
+		name: 'gate.get',
+		kind: 'query',
+		role: 'admin',
+		description:
+			'One gate with every version, the ratchet history, its last 50 verdicts and the intents that require it.',
+		input: z.object({ id: gateKey }),
+		run: async (ctx, i) => {
+			const id = await gateId(ctx, i.id);
+			const [gate] = await ctx.db.query(
+				`SELECT g.*, 'G-' || g.seq AS name FROM gate g WHERE g.id = $1`,
+				[id]
+			);
+			if (!gate) throw new OpError(404, 'not_found');
+			const [defs, baselines, verdicts, intents] = await Promise.all([
+				ctx.db.query('SELECT * FROM gate_def WHERE gate_id = $1 ORDER BY created_at DESC', [id]),
+				ctx.db.query('SELECT value, commit_sha, at FROM baseline WHERE gate_id = $1 ORDER BY at', [
+					id
+				]),
+				ctx.db.query(
+					`SELECT id, def_hash, commit_sha, ref, pr_number, value, limit_value, pass, judge, at
+					 FROM verdict WHERE gate_id = $1 ORDER BY at DESC LIMIT 50`,
+					[id]
+				),
+				ctx.db.query(
+					`SELECT i.id, 'I-' || i.seq AS name, i.title, i.state FROM ref r JOIN intent i ON i.id = r.from_id
+					 WHERE r.to_id = $1 AND r.rel = 'requires' ORDER BY i.seq`,
+					[id]
+				)
+			]);
+			return { ...gate, defs, baselines, verdicts, required_by: intents };
+		}
+	})
+];

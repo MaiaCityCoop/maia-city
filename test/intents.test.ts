@@ -73,18 +73,24 @@ test('an intent gathers todos, resources, trace and gates; moves are traced', as
 			{ kind: 'path', title: 'Migration', locator: 'db/migrations/env/0002_intents.sql' }
 		]
 	});
-	const gate = await run('gate.create', {
+	const gate = await run('gate.define', {
 		title: 'Migrations apply on PGlite',
 		runner: 'test',
 		strength: 'tested',
-		spec: { tool: 'bun', file: 'test/intents.test.ts' }
+		spec: { path: 'gates/migrations.test.ts' },
+		rule: '== 1',
+		source: { base64: Buffer.from('test').toString('base64') }
 	});
-	await run('gate.create', {
+	const guide = await run('gate.define', {
 		title: 'Every query and mutation is an op',
 		runner: 'review',
 		strength: 'guideline',
-		scope: 'global'
+		scope: 'global',
+		spec: { path: 'gates/ops.md' },
+		rule: '== 1',
+		source: { base64: Buffer.from('Every query is an op').toString('base64') }
 	});
+	await run('gate.activate', { id: guide.id, def_hash: guide.def_hash });
 	await run('intent.require', { intent: id, gate: gate.id });
 	await run('intent.move', { intent: id, state: 'defined', why: 'Gates written' });
 
