@@ -1,90 +1,42 @@
 name: Deploy
 
-# next → Neon branch "next"       + GitHub Pages /<repo>/next/
-# prod → Neon branch "production" + GitHub Pages /<repo>/
+# main → Neon "main" + Pages /maia-city/main/   (integration, seed data)
+# next → Neon "next" + Pages /maia-city/next/   (staging, seed data)
+# live → Neon "live" + Pages /maia-city/        (production, owns all accounts)
 on:
   push:
-    branches: [next, prod]
+    branches: [main, next, live]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 env:
   NEON_PROJECT_ID: summer-wind-84184820
   NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+  BETTER_AUTH_SECRET: ${{ github.ref_name == 'live' && secrets.BETTER_AUTH_SECRET || '' }}
+  LIVE_API_URL: https://br-silent-hall-bh3dqkli-api.compute.c-10.eu-central-1.aws.neon.tech
+
+concurrency: deploy-${{ github.ref_name }}
 
 jobs:
-  api:
-    name: API → Neon (${{ github.ref_name }})
+  deploy:
+    name: ${{ github.ref_name }}
     runs-on: ubuntu-latest
-    concurrency: neon-${{ github.ref_name }}
-    environment: ${{ github.ref_name == 'prod' && 'production' || 'next' }}
-    env:
-      NEON_BRANCH_NAME: ${{ github.ref_name == 'prod' && 'production' || 'next' }}
-      BETTER_AUTH_SECRET: ${{ github.ref_name == 'prod' && secrets.BETTER_AUTH_SECRET_PROD || secrets.BETTER_AUTH_SECRET_NEXT }}
+    environment:
+      name: ${{ github.ref_name }}
+      url: https://maiacitycoop.github.io/maia-city/${{ github.ref_name != 'live' && format('{0}/', github.ref_name) || '' }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: ./.github/actions/deploy-env
         with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npm i -g neon@latest
-      - name: Pull branch env
-        run: |
-          neon env pull --project-id "$NEON_PROJECT_ID" --branch "$NEON_BRANCH_NAME" \
-            --services postgres,realtime,functions --file .env.deploy
-          echo "NEON_REALTIME_SECRET=$(grep '^NEON_REALTIME_SECRET=' .env.deploy | cut -d= -f2-)" >> "$GITHUB_ENV"
-      - name: Migrate database
-        run: npx tsx --env-file=.env.deploy api/migrate.ts
-      - name: Deploy services (neon.ts)
-        run: neon deploy --project-id "$NEON_PROJECT_ID" --branch "$NEON_BRANCH_NAME" --env .env.deploy --no-env-pull -y
-      - name: Smoke test
-        run: |
-          set -a; . ./.env.deploy; set +a
-          url="https://${NEON_BRANCH_ID}-api${NEON_FUNCTION_HOST_SUFFIX}"
-          for i in $(seq 1 30); do curl -fsS "$url/health" && exit 0; sleep 5; done
-          exit 1
-
-  pages:
-    name: Pages (next + prod)
-    needs: api
-    runs-on: ubuntu-latest
-    concurrency: pages
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
-    steps:
-      - uses: actions/setup-node@v4
+          neon-branch: ${{ github.ref_name }}
+          base-path: /${{ github.event.repository.name }}${{ github.ref_name != 'live' && format('/{0}', github.ref_name) || '' }}
+      # Each environment owns one folder of gh-pages; the others stay untouched.
+      - uses: peaceiris/actions-gh-pages@v4
         with:
-          node-version: 24
-      - run: npm i -g neon@latest
-      - name: Build both environments into one site
-        run: |
-          set -euo pipefail
-          repo="${GITHUB_REPOSITORY#*/}"
-          mkdir -p site
-          build() { # <git ref> <neon branch> <base path> <out dir>
-            git clone --quiet --depth 1 --branch "$1" "https://github.com/${GITHUB_REPOSITORY}.git" "src-$1" || return 0
-            ( cd "src-$1"
-              npm ci --silent
-              neon env pull --project-id "$NEON_PROJECT_ID" --branch "$2" \
-                -e NEON_BRANCH_ID -e NEON_FUNCTION_HOST_SUFFIX -e NEON_REALTIME_URL --file .env.neon
-              set -a; . ./.env.neon; set +a
-              PUBLIC_API_URL="https://${NEON_BRANCH_ID}-api${NEON_FUNCTION_HOST_SUFFIX}" \
-              PUBLIC_REALTIME_URL="$NEON_REALTIME_URL" BASE_PATH="$3" npm run build )
-            mkdir -p "$4" && cp -r "src-$1/build/." "$4/"
-          }
-          build prod production "/$repo" site
-          build next next "/$repo/next" site/next
-          touch site/.nojekyll
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: site
-      - id: deploy
-        uses: actions/deploy-pages@v4
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: build
+          destination_dir: ${{ github.ref_name != 'live' && github.ref_name || '.' }}
+          keep_files: ${{ github.ref_name == 'live' }}
+          commit_message: 'deploy ${{ github.ref_name }}: ${{ github.sha }}'

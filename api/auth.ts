@@ -1,7 +1,10 @@
+// The account system. Only instantiated where config.isAccountSystem (Neon branch "live").
 import { betterAuth } from 'better-auth';
+import { jwt } from 'better-auth/plugins';
 import { passkey } from '@better-auth/passkey';
-import { config } from './config';
+import { config, JWT_AUDIENCE, PAGES_ORIGIN } from './config';
 import { pool } from './db';
+import { handoff } from './handoff';
 
 export type Role = 'admin' | 'traveler';
 
@@ -13,50 +16,61 @@ function displayName(raw: string | null | undefined): string {
 	return name || 'Traveler';
 }
 
+/** A live account's global role: the default in every environment. */
+export async function accountRole(userId: string): Promise<Role> {
+	const { rows } = await pool.query<{ role: Role }>(
+		'SELECT role FROM account_role WHERE user_id = $1',
+		[userId]
+	);
+	return rows[0]?.role ?? 'traveler';
+}
+
+const secret = process.env.BETTER_AUTH_SECRET;
+if (!secret) throw new Error('Missing required env var BETTER_AUTH_SECRET');
+
 export const auth = betterAuth({
 	appName: 'Maia City',
 	baseURL: config.apiUrl,
 	basePath: '/api/auth',
-	secret: config.authSecret,
+	secret,
 	database: pool,
-	trustedOrigins: [config.appOrigin],
-	// Passkeys only: no passwords, no email flows.
-	emailAndPassword: { enabled: false },
-	user: {
-		additionalFields: {
-			// Set by the DB trigger (first user → admin). Never writable from the client.
-			role: { type: 'string', required: false, input: false, defaultValue: 'traveler' }
-		}
+	trustedOrigins: (request) => {
+		const origin = request?.headers.get('origin');
+		return [
+			PAGES_ORIGIN,
+			config.passkeyOrigin,
+			...(origin && config.isAllowedOrigin(origin) ? [origin] : [])
+		];
 	},
+	emailAndPassword: { enabled: false },
 	rateLimit: { enabled: true, storage: 'database', window: 60, max: 60 },
 	plugins: [
 		passkey({
 			rpID: config.rpID,
 			rpName: 'Maia City',
-			origin: config.appOrigin,
+			origin: config.passkeyOrigin,
 			registration: {
-				// Passkey-first sign-up: no account exists before the first passkey.
 				requireSession: false,
-				resolveUser: ({ context }) => ({
-					id: crypto.randomUUID(),
-					name: displayName(context)
-				}),
+				resolveUser: ({ context }) => ({ id: crypto.randomUUID(), name: displayName(context) }),
 				afterVerification: async ({ ctx, user }) => {
 					const existing = await ctx.context.internalAdapter.findUserById(user.id);
 					if (existing) return { userId: existing.id };
 					const created = await ctx.context.internalAdapter.createUser(
-						{
-							name: user.name,
-							email: `${user.id}@passkey.invalid`,
-							emailVerified: false
-						},
+						{ name: user.name, email: `${user.id}@passkey.invalid`, emailVerified: false },
 						{ method: 'passkey' }
 					);
 					return { userId: created.id };
 				}
 			}
-		})
+		}),
+		jwt({
+			jwt: {
+				issuer: config.apiUrl,
+				audience: JWT_AUDIENCE,
+				expirationTime: '15m',
+				definePayload: async ({ user }) => ({ name: user.name, role: await accountRole(user.id) })
+			}
+		}),
+		handoff()
 	]
 });
-
-export type Session = typeof auth.$Infer.Session;

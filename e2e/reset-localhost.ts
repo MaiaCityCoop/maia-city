@@ -1,5 +1,6 @@
-// Wipes users and cards on the *localhost* Neon branch so e2e starts from "first user = admin".
-// Refuses to run against any other branch.
+// Resets the *localhost* Neon branch for e2e: a fresh local account system
+// ("first account = admin") and a freshly seeded board. Refuses any other branch.
+import { readFile } from 'node:fs/promises';
 import pg from 'pg';
 
 if (process.env.NEON_BRANCH !== 'localhost') {
@@ -8,7 +9,8 @@ if (process.env.NEON_BRANCH !== 'localhost') {
 }
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 await pool.query(
-	'TRUNCATE todo, "user", session, account, verification, passkey, "rateLimit" CASCADE'
+	'TRUNCATE todo, member, account_role, "user", session, account, verification, passkey, jwks, "rateLimit" CASCADE'
 );
-console.log('localhost branch reset');
+await pool.query(await readFile(new URL('../db/seed.sql', import.meta.url), 'utf8'));
+console.log('localhost branch reset and seeded');
 await pool.end();
