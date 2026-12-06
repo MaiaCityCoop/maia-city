@@ -93,18 +93,17 @@ test('execute runs a plan in order and returns txids', async () => {
 	expect(moved.isError).toBe(false);
 });
 
-test('roles hold for agents: a traveler can read but not write', async () => {
-	expect((await call(traveler, 'execute', { calls: [{ op: 'intent.list' }] })).isError).toBe(false);
+test('roles hold for agents: a traveler can neither read nor write', async () => {
 	const denied = await call(traveler, 'execute', {
-		calls: [
-			{ op: 'intent.list' },
-			{ op: 'intent.create', input: { title: 'nope' } },
-			{ op: 'intent.list' }
-		]
+		calls: [{ op: 'intent.list' }, { op: 'intent.create', input: { title: 'nope' } }]
 	});
 	expect(denied.isError).toBe(true);
-	expect(denied.data.stoppedAt).toBe(1);
-	expect(denied.data.results[1].error).toBe('forbidden');
+	expect(denied.data.stoppedAt).toBe(0);
+	expect(denied.data.results[0].error).toBe('forbidden');
+	const plan = await call(admin, 'execute', {
+		calls: [{ op: 'intent.list' }, { op: 'resource.library' }]
+	});
+	expect(plan.isError).toBe(false);
 });
 
 test('bad input and unknown ops are reported, not run', async () => {

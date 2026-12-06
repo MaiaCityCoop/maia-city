@@ -17,6 +17,7 @@
 	import Members from '#lib/Members.svelte';
 	import ResourceLibrary from '#lib/ResourceLibrary.svelte';
 	import ResourceView from '#lib/ResourceView.svelte';
+	import Waitlist from '#lib/Waitlist.svelte';
 
 	let me = $state<Me | null>(null);
 	let loading = $state(true);
@@ -49,12 +50,7 @@
 		scrollTo(0, 0);
 	}
 	const isAdmin = $derived(me?.role === 'admin');
-	/** Travelers have no dashboard or library: they land on the intents. */
-	const view = $derived<View>(
-		!isAdmin && (route.v === 'home' || route.v === 'resources' || route.v === 'members')
-			? 'intents'
-			: route.v
-	);
+	const view = $derived<View>(route.v);
 	let error = $state<string | null>(null);
 	/** Set on the live site when localhost asked to borrow a session. */
 	const handoffTo = new URLSearchParams(location.search).get('handoff');
@@ -97,20 +93,20 @@
 			Maia City <span class="env eyebrow" data-env={ENV_NAME}>{ENV_NAME}</span>
 		</h1>
 		{#if me}
-			<nav aria-label="Main">
-				{#if isAdmin}
+			{#if isAdmin}
+				<nav aria-label="Main">
 					<button class:on={view === 'home'} onclick={() => go({ v: 'home' })}>Dashboard</button>
-				{/if}
-				<button class:on={view === 'intents'} onclick={() => go({ v: 'intents' })}>Intents</button>
-				{#if isAdmin}
+					<button class:on={view === 'intents'} onclick={() => go({ v: 'intents' })}>
+						Intents
+					</button>
 					<button class:on={view === 'resources'} onclick={() => go({ v: 'resources' })}>
 						Resources
 					</button>
 					<button class:on={view === 'members'} onclick={() => go({ v: 'members' })}>
 						Members
 					</button>
-				{/if}
-			</nav>
+				</nav>
+			{/if}
 			<span class="who">{me.name} · <strong class={me.role}>{me.role}</strong></span>
 			<button onclick={signOut}>Sign out</button>
 		{/if}
@@ -125,6 +121,8 @@
 			<p>Sign <strong>{handoffTo}</strong> in as <strong>{me.name}</strong>?</p>
 			<button onclick={continueHandoff}>Continue to {handoffTo}</button>
 		</section>
+	{:else if me && !isAdmin}
+		<Waitlist {me} />
 	{:else if me}
 		{#if view === 'members'}
 			<Members {me} />

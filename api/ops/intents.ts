@@ -220,7 +220,7 @@ export const intentOps = [
 	defineOp({
 		name: 'intent.list',
 		kind: 'query',
-		role: 'traveler',
+		role: 'admin',
 		description:
 			'All intents that are not archived, ordered by position, with how many gates each references. Pass archived: true for the archived ones instead.',
 		input: z.object({ archived: z.boolean().optional() }),
@@ -236,7 +236,7 @@ export const intentOps = [
 	defineOp({
 		name: 'intent.live',
 		kind: 'query',
-		role: 'traveler',
+		role: 'admin',
 		mcp: false,
 		description: 'A live subscription to the intent board for the browser.',
 		input: z.object({}),
@@ -245,7 +245,7 @@ export const intentOps = [
 	defineOp({
 		name: 'intent.live_gates',
 		kind: 'query',
-		role: 'traveler',
+		role: 'admin',
 		mcp: false,
 		description: 'A live subscription to which gates each intent requires, for the board.',
 		input: z.object({}),
@@ -254,7 +254,7 @@ export const intentOps = [
 	defineOp({
 		name: 'intent.get',
 		kind: 'query',
-		role: 'traveler',
+		role: 'admin',
 		description:
 			'One intent with everything it references: todos, resources, trace (newest first), its own gates and the global gates. Read this before working on an intent.',
 		input: z.object({ intent: intentKey }),
@@ -496,7 +496,7 @@ export const intentOps = [
 	defineOp({
 		name: 'blob.url',
 		kind: 'query',
-		role: 'traveler',
+		role: 'admin',
 		description: 'A 60-second download link for a blob, by its BLAKE3 hash.',
 		input: z.object({ hash: z.string().regex(/^[0-9a-f]{64}$/) }),
 		run: async (ctx, { hash }) => {
@@ -522,7 +522,7 @@ export const intentOps = [
 	defineOp({
 		name: 'resource.list',
 		kind: 'query',
-		role: 'traveler',
+		role: 'admin',
 		description: 'All resources, newest first. q finds words in the title, note, URL or locator.',
 		input: z.object({ q: z.string().max(200).optional() }),
 		run: (ctx, { q }) =>
@@ -599,7 +599,7 @@ export const intentOps = [
 	defineOp({
 		name: 'gate.list',
 		kind: 'query',
-		role: 'traveler',
+		role: 'admin',
 		description:
 			'All gates: global ones apply to every intent; referenced ones only to the intents that require them. Read the global gates as working instructions.',
 		input: z.object({ scope: z.enum(['global', 'referenced']).optional() }),
