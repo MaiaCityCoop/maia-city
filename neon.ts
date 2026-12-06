@@ -25,7 +25,7 @@ export default defineConfig({
 		}
 	},
 	buckets: {
-		uploads: { access: 'private' }
+		data: { access: 'private' }
 	},
 	branch: (branch) => {
 		if (branch.isDefault) return {};

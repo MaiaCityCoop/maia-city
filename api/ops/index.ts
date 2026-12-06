@@ -4,10 +4,11 @@ import { getAdapters } from '../adapters';
 import type { User } from '../identity';
 import { memberOps } from './members';
 import { OpError, type Op, type OpContext } from './registry';
+import { storageOps } from './storage';
 import { todoOps } from './todos';
 
 /** Every query and mutation the app and agents can run. */
-export const ops: Op[] = [...todoOps, ...memberOps] as Op[];
+export const ops: Op[] = [...todoOps, ...memberOps, ...storageOps] as Op[];
 const byName = new Map(ops.map((op) => [op.name, op]));
 
 export { OpError };

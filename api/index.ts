@@ -5,9 +5,9 @@ import { getAdapters } from './adapters';
 import { config } from './config';
 import { relayRequest, relayResponse } from './cookie-relay';
 import { requireUser, resolveUser, type AppEnv } from './identity';
-import { handleMcp } from './mcp';
 import { OpError } from './ops';
 import { members } from './routes/members';
+import { storage } from './routes/storage';
 import { todos } from './routes/todos';
 
 const app = new Hono<AppEnv>();
@@ -80,6 +80,9 @@ app.all('/mcp', async (c) => {
 	// Agents act with the caller's role here, and only admins get MCP at all.
 	if (user.role !== 'admin')
 		return c.json({ error: 'forbidden', reason: 'MCP is for admins only' }, 403);
+	// Loaded on first use: the MCP SDK evaluates zod schemas at import time, which breaks
+	// when bundled ahead of zod itself (function_load_failed on Neon).
+	const { handleMcp } = await import('./mcp');
 	return handleMcp(c.req.raw, user);
 });
 
@@ -95,6 +98,7 @@ app.use('/api/*', requireUser);
 app.get('/api/me', (c) => c.json({ ...c.get('user'), env: config.env }));
 app.route('/api/members', members);
 app.route('/api/todos', todos);
+app.route('/api/storage', storage);
 
 app.notFound((c) => c.json({ error: 'not_found' }, 404));
 app.onError((err, c) => {
