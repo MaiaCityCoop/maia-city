@@ -1,0 +1,29 @@
+name: Reset next
+
+# Staging keeps its data between deploys. Run this to start it over from seed data
+# (cards and role overrides; accounts live on live and are untouched).
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type "next" to reset the staging database
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  reset:
+    if: inputs.confirm == 'next'
+    runs-on: ubuntu-latest
+    env:
+      NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --no-audit --no-fund && npm i -g neon@latest --no-audit --no-fund
+      - run: |
+          neon env pull --project-id summer-wind-84184820 --branch next \
+            --services postgres,realtime,functions --file .env.deploy
+          npx tsx --env-file=.env.deploy api/reset-env.ts

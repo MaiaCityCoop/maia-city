@@ -9,7 +9,7 @@
 
 ## Branching and shipping
 
-- Each feature on its own branch from `main` (`feat/<name>`, `fix/<name>`), merged into `main` by PR. Each PR gets a Neon branch `preview/pr-N` and a preview at `/maia-city/pr-N/`.
+- Each feature on its own branch from `main` (`feat/<name>`, `fix/<name>`), merged into `main` by PR. Each PR gets a Neon branch `preview/pr-N` and a preview at `https://next.maia.city/pr-N/`.
 - Use `/ship` to commit, push, open the PR into `main`, review and follow it. Never merge yourself.
 - Promotion is by PR only: `main` → `next` → `live`.
 - Before pushing: `npm run lint && npm run typecheck && npm run build`. For behaviour changes also `npm run test:e2e` (localhost Neon branch only).
