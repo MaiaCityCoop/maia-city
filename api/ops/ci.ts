@@ -14,7 +14,7 @@ export const ciOps = [
 		role: 'ci',
 		mcp: false,
 		description:
-			"The gates to run for the token's run: on a PR, its intent's required gates plus the active global ones; on main, every active gate.",
+			"The gates to run for the token's run: on a PR, its intent's required gates plus the active global ones; on main, the global gates plus the gates of delivered intents (merged, testing, proposal, live). Gates of intents still being built are written first and fail until they ship, so main does not run them.",
 		input: z.object({}),
 		run: async (ctx) => {
 			const ci = ctx.ci!;
@@ -29,8 +29,11 @@ export const ciOps = [
 				`SELECT g.id AS gate_id, 'G-' || g.seq AS name, g.title, g.def_hash, d.runner, d.spec, d.rule, d.source_hash
 				 FROM gate g JOIN gate_def d ON d.def_hash = g.def_hash
 				 WHERE g.state = 'active' AND d.runner = ANY($3::text[])
-				   AND ($1 OR g.scope = 'global'
-				        OR g.id IN (SELECT to_id FROM ref WHERE from_id = $2 AND rel = 'requires'))
+				   AND (g.scope = 'global'
+				        OR g.id IN (SELECT to_id FROM ref WHERE from_id = $2 AND rel = 'requires')
+				        OR ($1 AND g.id IN (
+				              SELECT r.to_id FROM ref r JOIN intent i ON i.id = r.from_id
+				              WHERE r.rel = 'requires' AND i.state IN ('merged', 'testing', 'proposal', 'live'))))
 				 ORDER BY g.seq`,
 				[ci.event === 'push', intent?.id ?? null, RUNNABLE]
 			);
