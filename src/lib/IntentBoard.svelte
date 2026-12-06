@@ -57,32 +57,28 @@
 <div class="board">
 	{#each STATES as s (s)}
 		<section class="column" data-state={s} aria-label={STATE_LABEL[s]}>
-			<header>
+			<header title={STATE_HINT[s]}>
 				<span class="icon"><Icon name={s} size={15} /></span>
 				<h3 class="eyebrow">{STATE_LABEL[s]}</h3>
 				<span class="n">{inState(s).length}</span>
 			</header>
-			<p class="hint">{STATE_HINT[s]}</p>
 			{#each inState(s) as i (i.id)}
-				<article>
-					<p class="eyebrow">I-{i.seq} · {since(i.state_since, now)}</p>
-					<h4>{i.title}</h4>
-					{#if i.description}<p class="desc">{i.description}</p>{/if}
-					<footer>
+				<button
+					class="card"
+					aria-label={`Open I-${i.seq} ${i.title}`}
+					onclick={() => onOpen(`I-${i.seq}`)}
+				>
+					<span class="eyebrow">I-{i.seq} · {since(i.state_since, now)}</span>
+					<span class="title">{i.title}</span>
+					{#if i.description}<span class="desc">{i.description}</span>{/if}
+					<span class="foot">
 						<span class="meta">
 							{board.gatesOf(i.id)}
 							{board.gatesOf(i.id) === 1 ? 'gate' : 'gates'}{#if i.pr_number}
 								· PR #{i.pr_number}{/if}
 						</span>
-						<button
-							class="round"
-							aria-label={`Open I-${i.seq} ${i.title}`}
-							onclick={() => onOpen(`I-${i.seq}`)}
-						>
-							<Icon name="arrow" size={15} />
-						</button>
-					</footer>
-				</article>
+					</span>
+				</button>
 			{/each}
 		</section>
 	{/each}
@@ -95,14 +91,14 @@
 		align-items: flex-end;
 		justify-content: space-between;
 		gap: 1rem 2rem;
-		margin: 0.4rem 0 1rem;
+		margin: 0.2rem 0 0.7rem;
 	}
 	.hero .eyebrow {
 		margin: 0;
 	}
 	h2 {
 		margin: 0.1rem 0 0.3rem;
-		font-size: clamp(2.2rem, 4vw, 3.2rem);
+		font-size: clamp(1.8rem, 3vw, 2.4rem);
 		line-height: 1;
 	}
 	.sub {
@@ -124,7 +120,7 @@
 	}
 	.num {
 		font-family: var(--serif);
-		font-size: 2.2rem;
+		font-size: 1.7rem;
 		line-height: 1;
 		color: var(--ink);
 	}
@@ -161,8 +157,8 @@
 	/* The seven stages as one slim line of stations. */
 	.pipeline {
 		list-style: none;
-		margin: 0 0 0.8rem;
-		padding: 0.6rem 0.9rem;
+		margin: 0 0 0.6rem;
+		padding: 0.4rem 0.7rem;
 		display: grid;
 		grid-template-columns: repeat(7, 1fr);
 		background: var(--card);
@@ -184,8 +180,8 @@
 		border-top: 1.5px dashed var(--line);
 	}
 	.stage {
-		width: 1.9rem;
-		height: 1.9rem;
+		width: 1.6rem;
+		height: 1.6rem;
 		border-radius: 50%;
 		display: grid;
 		place-items: center;
@@ -193,11 +189,6 @@
 		border: 1px solid var(--line);
 		color: var(--ink);
 		flex: none;
-	}
-	.pipeline li[data-state='live'] .stage {
-		background: var(--navy);
-		border-color: var(--navy);
-		color: var(--amber);
 	}
 	.count {
 		font-family: var(--serif);
@@ -219,7 +210,7 @@
 	.board {
 		display: grid;
 		grid-template-columns: repeat(7, minmax(150px, 1fr));
-		gap: 0.55rem;
+		gap: 0.45rem;
 		align-items: start;
 		overflow-x: auto;
 		padding-bottom: 0.4rem;
@@ -228,14 +219,14 @@
 		background: var(--card);
 		border-radius: var(--radius);
 		box-shadow: var(--shadow);
-		padding: 0.65rem 0.5rem 0.5rem;
-		min-height: 9rem;
+		padding: 0.5rem 0.4rem 0.4rem;
+		min-height: 6rem;
 	}
 	.column header {
 		display: flex;
 		align-items: center;
 		gap: 0.35rem;
-		margin: 0 0.25rem;
+		margin: 0 0.25rem 0.45rem;
 		color: var(--ink);
 	}
 	.column h3 {
@@ -248,49 +239,39 @@
 		font-size: 1.05rem;
 		color: var(--ink);
 	}
-	.hint {
-		margin: 0.15rem 0.25rem 0.55rem;
-		font-size: 0.68rem;
-		line-height: 1.3;
-		color: var(--muted);
-	}
-	.column[data-state='live'] {
-		background: var(--navy);
-	}
-	.column[data-state='live'] header,
-	.column[data-state='live'] .n,
-	.column[data-state='live'] h3 {
-		color: var(--navy-ink);
-	}
-	.column[data-state='live'] .icon {
-		color: var(--amber);
-	}
-	.column[data-state='live'] .hint {
-		color: rgb(244 238 226 / 65%);
-	}
-	article {
+	.card {
+		all: unset;
+		box-sizing: border-box;
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		cursor: pointer;
 		background: var(--card-2);
 		border-radius: var(--radius-sm);
-		padding: 0.55rem 0.6rem 0.5rem;
-		margin-bottom: 0.4rem;
+		padding: 0.45rem 0.55rem;
+		margin-bottom: 0.35rem;
 		box-shadow: 0 1px 2px rgb(22 41 74 / 5%);
 		transition:
 			transform 0.15s ease,
 			box-shadow 0.15s ease;
 	}
-	article:hover {
+	.card:hover {
 		transform: translateY(-1px);
 		box-shadow: var(--shadow);
 	}
-	article .eyebrow {
+	.card:focus-visible {
+		outline: 2px solid var(--amber);
+		outline-offset: 2px;
+	}
+	.card .eyebrow {
 		margin: 0 0 0.2rem;
 		font-size: 0.6rem;
 	}
-	h4 {
+	.title {
 		margin: 0;
 		font-family: var(--serif);
 		font-weight: 400;
-		font-size: 1rem;
+		font-size: 0.95rem;
 		line-height: 1.2;
 		color: var(--ink);
 	}
@@ -305,19 +286,15 @@
 		-webkit-box-orient: vertical;
 		overflow: hidden;
 	}
-	article footer {
+	.foot {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		margin-top: 0.4rem;
+		margin-top: 0.3rem;
 	}
 	.meta {
 		font-size: 0.66rem;
 		color: var(--muted);
-	}
-	article .round {
-		width: 1.6rem;
-		height: 1.6rem;
 	}
 	@media (max-width: 1100px) {
 		.label {
