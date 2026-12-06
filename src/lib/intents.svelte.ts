@@ -23,6 +23,18 @@ export const STATE_LABEL: Record<State, string> = {
 	archived: 'Archived'
 };
 
+/** What each stage means, in a line. */
+export const STATE_HINT: Record<State, string> = {
+	idea: 'Captured, not yet defined.',
+	defined: 'Goal and gates written and signed.',
+	working: 'Claimed by an agent, on its own branch.',
+	merged: 'Integrated into main.',
+	testing: 'On next, tested with real data.',
+	proposal: 'Tested, waiting for a passkey signature.',
+	live: 'Released to everyone.',
+	archived: 'Dropped, kept for the record.'
+};
+
 export type IntentCard = {
 	id: string;
 	seq: number;
@@ -53,6 +65,7 @@ export type Trace = {
 	kind: string;
 	what: string;
 	why: string;
+	detail: string;
 	outcome: 'ok' | 'fail' | 'open';
 	evidence: string[];
 	session: string | null;
@@ -118,13 +131,6 @@ export class Board {
 
 	gatesOf(id: string) {
 		return this.requires.filter((r) => r.from_id === id).length;
-	}
-
-	/** Runs a write, then waits until it is visible on the board. */
-	async write(name: string, input: object) {
-		const w = await op<Write>(name, input);
-		await this.#main?.awaitTxId(w.txid, 10_000).catch(() => {});
-		return w;
 	}
 }
 

@@ -37,6 +37,29 @@ async function handoff(page: Page) {
 	await expect(page).toHaveURL(new RegExp(`^${LOCAL}/?$`));
 }
 
+/** Calls an op on live's API as the signed-in user, the way an agent writes. */
+async function liveOp(page: Page, name: string, input: object) {
+	return page.evaluate(
+		async ([name, input]) => {
+			const AUTH = 'http://localhost:8788';
+			const jar = JSON.parse(localStorage.getItem(`maia-auth:${AUTH}`) ?? '{}');
+			const cookies = Object.entries(jar)
+				.map(([k, v]) => `${k}=${v}`)
+				.join('; ');
+			const { token } = await (
+				await fetch(`${AUTH}/api/auth/token`, { headers: { 'x-auth-cookies': cookies } })
+			).json();
+			const res = await fetch(`${AUTH}/api/op/${name}`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+				body: JSON.stringify(input)
+			});
+			return { status: res.status, body: await res.json() };
+		},
+		[name, input] as const
+	);
+}
+
 const run = Date.now().toString(36);
 
 const mcpInit = (token: string, body: object): RequestInit => ({
@@ -134,51 +157,50 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	const bob = await newUser(await browser.newContext());
 	await signUp(bob, `Bob-${run}`);
 	await expect(bob.locator('strong.traveler')).toBeVisible();
-	await expect(bob.getByText('read only')).toBeVisible();
-	await expect(bob.getByPlaceholder('New idea')).toHaveCount(0);
+	// The UI is read-only: agents (and here the test) write through the ops.
+	await expect(alice.locator('input')).toHaveCount(0);
 
-	// --- Intents by the admin, seen live by the traveler
+	// --- Intents written through the ops, seen live by both
 	const card = `Build the city ${run}`;
-	await alice.getByPlaceholder('New idea').fill(card);
-	await alice.getByRole('button', { name: 'Add' }).click();
-	const aliceCard = alice.locator('article', { hasText: card });
-	await expect(aliceCard).toBeVisible();
+	const created = await liveOp(alice, 'intent.create', {
+		title: card,
+		description: 'A first piece of work',
+		goal: '## Goal\n\nShip **it**.'
+	});
+	expect(created.status).toBe(200);
+	const id = created.body.id;
 	await expect(bob.locator('article', { hasText: card })).toBeVisible();
-	await expect(
-		bob.locator('article', { hasText: card }).getByRole('button', { name: 'Move right' })
-	).toHaveCount(0);
-
-	await aliceCard.getByRole('button', { name: 'Move right' }).click();
+	await liveOp(alice, 'intent.move', { intent: id, state: 'defined' });
 	await expect(bob.locator('section[data-state=defined]').getByText(card)).toBeVisible();
 
-	// The detail view: title, todos, trace and a file stored by its BLAKE3 hash
-	await aliceCard.getByRole('button', { name: new RegExp(card) }).click();
-	await expect(alice.getByRole('heading', { name: card })).toBeVisible();
-	await expect(alice.getByText('idea -> defined')).toBeVisible();
-	await alice.getByRole('button', { name: 'Edit title' }).click();
-	await alice.getByLabel('Title', { exact: true }).fill(`${card} v2`);
-	await alice.getByRole('button', { name: 'Save' }).click();
-	await expect(alice.getByRole('heading', { name: `${card} v2` })).toBeVisible();
-	await alice.getByPlaceholder('New todo').fill('Write the migration');
-	await alice.getByRole('button', { name: 'Add', exact: true }).click();
-	await expect(alice.getByText('Write the migration')).toBeVisible();
-	await alice.getByLabel('Trace kind').selectOption('decided');
-	await alice.getByPlaceholder('What (one line)').fill('Gates stand alone');
-	await alice.getByRole('button', { name: 'Record' }).click();
-	await expect(alice.locator('.pinned', { hasText: 'Gates stand alone' })).toBeVisible();
-	await alice.locator('label.file input[type=file]').setInputFiles({
-		name: 'plan.txt',
-		mimeType: 'text/plain',
-		buffer: Buffer.from(`hello from ${run}`)
+	await liveOp(alice, 'todo.add', { intent: id, title: 'Write the migration' });
+	await liveOp(alice, 'trace.append', {
+		intent: id,
+		kind: 'decided',
+		what: 'Gates stand alone',
+		why: 'Many intents share them'
 	});
-	await expect(alice.getByRole('button', { name: 'plan.txt' })).toBeVisible();
+	const { body: blob } = await liveOp(alice, 'blob.put', {
+		base64: Buffer.from(`hello from ${run}`).toString('base64'),
+		contentType: 'text/plain'
+	});
+	await liveOp(alice, 'resource.add', {
+		intent: id,
+		kind: 'file',
+		title: 'plan.txt',
+		blob_hash: blob.hash
+	});
 
-	await expect(bob.getByText(`${card} v2`)).toBeVisible();
-	await bob.getByRole('button', { name: new RegExp(`${card} v2`) }).click();
+	// The detail view shows it all, rendered, with nothing to type into
+	await bob.getByRole('button', { name: new RegExp(`Open .*${card}`) }).click();
+	await expect(bob.getByRole('heading', { name: card })).toBeVisible();
+	await expect(bob.locator('strong', { hasText: 'it' })).toBeVisible(); // Markdown
 	await expect(bob.getByText('Write the migration')).toBeVisible();
-	await expect(bob.getByPlaceholder('New todo')).toHaveCount(0);
+	await expect(bob.locator('.decisions', { hasText: 'Gates stand alone' })).toBeVisible();
+	await expect(bob.getByText('idea -> defined')).toBeVisible();
+	await expect(bob.locator('input, textarea, select')).toHaveCount(0);
 	const popup = bob.waitForEvent('popup');
-	await bob.getByRole('button', { name: 'plan.txt' }).click();
+	await bob.getByRole('button', { name: 'Open plan.txt' }).click();
 	const file = await popup;
 	await file.waitForLoadState();
 	expect(await file.content()).toContain(`hello from ${run}`);
@@ -265,12 +287,10 @@ test('one account system, roles per environment, live board, storage', async ({ 
 
 	// --- Archive, sign out, sign back in with the stored passkey (live)
 	await alice.goto(LIVE);
-	await alice.getByRole('button', { name: new RegExp(`${card} v2`) }).click();
-	await alice.getByLabel('State').selectOption('archived');
+	await liveOp(alice, 'intent.move', { intent: id, state: 'archived' });
 	await bob.goto(LIVE);
 	await expect(bob.locator('strong.traveler')).toBeVisible();
-	await expect(bob.getByText(`${card} v2`)).toHaveCount(0);
-	await alice.getByRole('button', { name: 'Intents', exact: true }).click();
+	await expect(bob.getByText(card)).toHaveCount(0);
 	await alice.getByRole('button', { name: 'Sign out' }).click();
 	await alice.getByRole('button', { name: 'Sign in with passkey' }).click();
 	await expect(alice.locator('strong.admin')).toBeVisible();

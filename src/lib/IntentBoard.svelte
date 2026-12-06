@@ -1,110 +1,87 @@
 <script lang="ts">
+	// Read-only: agents write through the MCP, people read and decide here.
 	import { onDestroy, onMount } from 'svelte';
-	import type { Me } from './api';
-	import { Board, since, STATE_LABEL, STATES, type IntentCard, type State } from './intents.svelte';
+	import Icon from './Icon.svelte';
+	import { Board, since, STATE_HINT, STATE_LABEL, STATES, type State } from './intents.svelte';
 
-	let { me, onOpen }: { me: Me; onOpen: (name: string) => void } = $props();
-	const isAdmin = $derived(me.role === 'admin');
+	let { onOpen }: { onOpen: (name: string) => void } = $props();
 
 	const board = new Board();
-	let newTitle = $state('');
-	let query = $state('');
 	let error = $state<string | null>(null);
 	let now = $state(Date.now());
 	const tick = setInterval(() => (now = Date.now()), 30_000);
 
-	const visible = $derived(
-		board.intents.filter((i) => {
-			const q = query.trim().toLowerCase();
-			return !q || `i-${i.seq} ${i.title} ${i.description}`.toLowerCase().includes(q);
-		})
-	);
-	const inState = (s: State) => visible.filter((i) => i.state === s);
+	const inState = (s: State) => board.intents.filter((i) => i.state === s);
+	const inFlight = $derived(board.intents.filter((i) => i.state !== 'live').length);
+	const live = $derived(inState('live').length);
 
-	async function act(fn: () => Promise<unknown>) {
-		error = null;
+	onMount(async () => {
 		try {
-			await fn();
+			await board.start();
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		}
-	}
-
-	function move(i: IntentCard, dir: -1 | 1) {
-		const next = STATES[STATES.indexOf(i.state as (typeof STATES)[number]) + dir];
-		if (next) act(() => board.write('intent.move', { intent: i.id, state: next }));
-	}
-
-	onMount(() => act(() => board.start()));
+	});
 	onDestroy(() => {
 		board.stop();
 		clearInterval(tick);
 	});
 </script>
 
-<div class="bar">
-	<h2>Intents</h2>
-	<input class="search" bind:value={query} placeholder="Search" aria-label="Search intents" />
-	<span class="status" data-status={board.status}>
-		{board.status}{#if !isAdmin}
-			· read only{/if}
-	</span>
-</div>
+<section class="hero">
+	<div class="lead">
+		<p class="eyebrow">Maia City · Intent board</p>
+		<h2>Intents</h2>
+		<p class="sub">
+			Every piece of work, from the first idea to live. Agents write it, people decide.
+		</p>
+	</div>
+	<div class="stats">
+		<div class="stat"><span class="num">{inFlight}</span><span>in flight</span></div>
+		<div class="stat"><span class="num live">{live}</span><span>live</span></div>
+		<p class="status" data-status={board.status}><span class="pulse"></span>{board.status}</p>
+	</div>
+</section>
 {#if board.error || error}<p class="error" role="alert">{board.error ?? error}</p>{/if}
 
-{#if isAdmin}
-	<form
-		class="add"
-		onsubmit={(e) => {
-			e.preventDefault();
-			const title = newTitle.trim();
-			newTitle = '';
-			if (title) act(() => board.write('intent.create', { id: crypto.randomUUID(), title }));
-		}}
-	>
-		<input bind:value={newTitle} placeholder="New idea" maxlength="120" />
-		<button type="submit">Add</button>
-	</form>
-{/if}
+<ol class="pipeline" aria-label="Stages">
+	{#each STATES as s, n (s)}
+		<li data-state={s}>
+			<span class="stage"><Icon name={s} size={22} /></span>
+			<span class="count">{inState(s).length}</span>
+			<span class="label"><span class="step">0{n + 1}</span> {STATE_LABEL[s]}</span>
+		</li>
+	{/each}
+</ol>
 
 <div class="board">
 	{#each STATES as s (s)}
-		<section data-state={s}>
-			<h3 class="eyebrow">{STATE_LABEL[s]} <span>{inState(s).length}</span></h3>
+		<section class="column" data-state={s} aria-label={STATE_LABEL[s]}>
+			<header>
+				<span class="icon"><Icon name={s} size={18} /></span>
+				<h3 class="eyebrow">{STATE_LABEL[s]}</h3>
+				<span class="n">{inState(s).length}</span>
+			</header>
+			<p class="hint">{STATE_HINT[s]}</p>
 			{#each inState(s) as i (i.id)}
 				<article>
-					<button class="open" onclick={() => onOpen(`I-${i.seq}`)}>
-						<span class="name">I-{i.seq}</span>
-						<span class="title">{i.title}</span>
-						{#if i.description}<span class="desc">{i.description}</span>{/if}
-					</button>
-					<div class="meta">
-						<span class="gates" title="gates referenced">
-							{board.gatesOf(i.id)} gates
+					<p class="eyebrow">I-{i.seq} · {since(i.state_since, now)}</p>
+					<h4>{i.title}</h4>
+					{#if i.description}<p class="desc">{i.description}</p>{/if}
+					<footer>
+						<span class="meta">
+							{board.gatesOf(i.id)}
+							{board.gatesOf(i.id) === 1 ? 'gate' : 'gates'}{#if i.pr_number}
+								· PR #{i.pr_number}{/if}
 						</span>
-						{#if i.pr_number}<span>PR #{i.pr_number}</span>{/if}
-						<span title="in this state for">{since(i.state_since, now)}</span>
-					</div>
-					{#if isAdmin}
-						<div class="actions">
-							<button
-								class="round"
-								onclick={() => move(i, -1)}
-								disabled={i.state === 'idea'}
-								aria-label="Move left"
-							>
-								&larr;
-							</button>
-							<button
-								class="round"
-								onclick={() => move(i, 1)}
-								disabled={i.state === 'live'}
-								aria-label="Move right"
-							>
-								&rarr;
-							</button>
-						</div>
-					{/if}
+						<button
+							class="round"
+							aria-label={`Open I-${i.seq} ${i.title}`}
+							onclick={() => onOpen(`I-${i.seq}`)}
+						>
+							<Icon name="arrow" size={18} />
+						</button>
+					</footer>
 				</article>
 			{/each}
 		</section>
@@ -112,129 +89,230 @@
 </div>
 
 <style>
-	.bar {
+	.hero {
 		display: flex;
 		flex-wrap: wrap;
-		align-items: center;
-		gap: 1rem;
-		margin-bottom: 1rem;
+		align-items: flex-end;
+		justify-content: space-between;
+		gap: 2rem;
+		margin: 1rem 0 2rem;
 	}
 	h2 {
-		margin: 0;
-		font-size: 2.6rem;
-		line-height: 1;
+		margin: 0.2rem 0 0.6rem;
+		font-size: clamp(3.5rem, 8vw, 6.5rem);
+		line-height: 0.9;
 	}
-	.search {
-		flex: 1;
-		max-width: 360px;
+	.sub {
+		margin: 0;
+		font-size: 1.15rem;
+		max-width: 34rem;
+		color: var(--text);
+	}
+	.stats {
+		display: flex;
+		align-items: flex-end;
+		gap: 2.2rem;
+	}
+	.stat {
+		display: flex;
+		align-items: baseline;
+		gap: 0.5rem;
+		color: var(--text);
+	}
+	.num {
+		font-family: var(--serif);
+		font-size: 3.6rem;
+		line-height: 1;
+		color: var(--ink);
+	}
+	.num.live {
+		color: var(--green);
 	}
 	.status {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		margin: 0 0 0.5rem;
+		font-size: 0.8rem;
+		letter-spacing: 0.14em;
+		text-transform: uppercase;
 		color: var(--muted);
-		font-size: 0.85rem;
+	}
+	.pulse {
+		width: 0.5rem;
+		height: 0.5rem;
+		border-radius: 50%;
+		background: var(--muted);
 	}
 	.status[data-status='live'] {
 		color: var(--green);
 	}
+	.status[data-status='live'] .pulse {
+		background: var(--green);
+		box-shadow: 0 0 0 4px rgb(62 138 58 / 18%);
+	}
 	.error {
 		color: var(--red);
 	}
-	.add {
-		display: flex;
-		gap: 0.5rem;
-		margin-bottom: 1.2rem;
-	}
-	.add input {
-		flex: 1;
-		padding: 0.7rem 1rem;
-	}
-	.board {
+
+	/* The seven stages as one line of stations. */
+	.pipeline {
+		list-style: none;
+		margin: 0 0 1.6rem;
+		padding: 1.4rem 1.6rem;
 		display: grid;
-		grid-template-columns: repeat(7, minmax(150px, 1fr));
-		gap: 0.9rem;
-		overflow-x: auto;
-		padding-bottom: 0.5rem;
-	}
-	section {
+		grid-template-columns: repeat(7, 1fr);
 		background: var(--card);
 		border-radius: var(--radius);
 		box-shadow: var(--shadow);
-		padding: 1.1rem 0.8rem 0.8rem;
-		min-height: 260px;
 	}
-	section[data-state='live'] {
+	.pipeline li {
+		display: grid;
+		justify-items: center;
+		gap: 0.35rem;
+		position: relative;
+	}
+	.pipeline li + li::before {
+		content: '';
+		position: absolute;
+		top: 1.5rem;
+		right: calc(50% + 1.9rem);
+		width: calc(100% - 3.8rem);
+		border-top: 2px dashed var(--line);
+	}
+	.stage {
+		width: 3rem;
+		height: 3rem;
+		border-radius: 50%;
+		display: grid;
+		place-items: center;
+		background: var(--card-2);
+		border: 1px solid var(--line);
+		color: var(--ink);
+	}
+	.pipeline li[data-state='live'] .stage {
+		background: var(--navy);
+		border-color: var(--navy);
+		color: var(--amber);
+	}
+	.count {
+		font-family: var(--serif);
+		font-size: 1.8rem;
+		line-height: 1;
+		color: var(--ink);
+	}
+	.label {
+		font-size: 0.7rem;
+		letter-spacing: 0.14em;
+		text-transform: uppercase;
+		color: var(--muted);
+	}
+	.step {
+		color: var(--amber-dark);
+	}
+
+	.board {
+		display: grid;
+		grid-template-columns: repeat(7, minmax(170px, 1fr));
+		gap: 0.9rem;
+		overflow-x: auto;
+		padding-bottom: 0.6rem;
+	}
+	.column {
+		background: var(--card);
+		border-radius: var(--radius);
+		box-shadow: var(--shadow);
+		padding: 1.1rem 0.75rem 0.75rem;
+		min-height: 320px;
+	}
+	.column header {
+		display: flex;
+		align-items: center;
+		gap: 0.45rem;
+		margin: 0 0.35rem;
+		color: var(--ink);
+	}
+	.column h3 {
+		margin: 0;
+		flex: 1;
+	}
+	.n {
+		font-family: var(--serif);
+		font-size: 1.3rem;
+		color: var(--ink);
+	}
+	.hint {
+		margin: 0.3rem 0.35rem 0.9rem;
+		font-size: 0.76rem;
+		line-height: 1.35;
+		color: var(--muted);
+	}
+	.column[data-state='live'] {
 		background: var(--navy);
 	}
-	section[data-state='live'] h3 {
+	.column[data-state='live'] header,
+	.column[data-state='live'] .n,
+	.column[data-state='live'] h3 {
 		color: var(--navy-ink);
-		opacity: 0.8;
 	}
-	h3 {
-		margin: 0 0.3rem 0.8rem;
+	.column[data-state='live'] .icon {
+		color: var(--amber);
 	}
-	h3 span {
-		margin-left: 0.3rem;
-		opacity: 0.6;
+	.column[data-state='live'] .hint {
+		color: rgb(244 238 226 / 65%);
 	}
 	article {
 		background: var(--card-2);
-		border: 1px solid var(--line);
-		border-radius: var(--radius-sm);
-		padding: 0.8rem;
-		margin-bottom: 0.6rem;
+		border-radius: 20px;
+		padding: 0.9rem 0.9rem 0.7rem;
+		margin-bottom: 0.65rem;
+		box-shadow: 0 1px 2px rgb(22 41 74 / 5%);
+		transition:
+			transform 0.15s ease,
+			box-shadow 0.15s ease;
 	}
-	.open {
-		all: unset;
-		display: flex;
-		flex-direction: column;
-		gap: 0.25rem;
-		cursor: pointer;
-		width: 100%;
+	article:hover {
+		transform: translateY(-2px);
+		box-shadow: var(--shadow);
 	}
-	.open:focus-visible {
-		outline: 2px solid var(--amber);
-		border-radius: 6px;
+	article .eyebrow {
+		margin: 0 0 0.35rem;
+		font-size: 0.66rem;
 	}
-	.name {
-		font-size: 0.7rem;
-		letter-spacing: 0.14em;
-		color: var(--muted);
-	}
-	.title {
+	h4 {
+		margin: 0;
 		font-family: var(--serif);
-		font-size: 1.15rem;
-		line-height: 1.2;
+		font-weight: 400;
+		font-size: 1.3rem;
+		line-height: 1.15;
 		color: var(--ink);
 	}
 	.desc {
+		margin: 0.4rem 0 0;
 		font-size: 0.82rem;
+		line-height: 1.45;
 		color: var(--muted);
-		line-height: 1.4;
+	}
+	article footer {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		margin-top: 0.7rem;
 	}
 	.meta {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.6rem;
-		font-size: 0.74rem;
+		font-size: 0.72rem;
 		color: var(--muted);
-		margin-top: 0.5rem;
 	}
-	.actions {
-		display: flex;
-		justify-content: flex-end;
-		gap: 0.4rem;
-		margin-top: 0.5rem;
-	}
-	.actions .round {
-		width: 2rem;
-		height: 2rem;
-		font-size: 0.9rem;
-	}
-	@media (max-width: 700px) {
+	@media (max-width: 900px) {
+		.pipeline {
+			grid-template-columns: repeat(4, 1fr);
+			row-gap: 1.2rem;
+		}
+		.pipeline li::before {
+			display: none;
+		}
 		.board {
 			grid-template-columns: 1fr;
-		}
-		h2 {
-			font-size: 2rem;
 		}
 	}
 </style>

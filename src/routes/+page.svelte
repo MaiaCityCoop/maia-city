@@ -10,6 +10,7 @@
 		type Me
 	} from '#lib/api.ts';
 	import Auth from '#lib/Auth.svelte';
+	import Icon from '#lib/Icon.svelte';
 	import IntentBoard from '#lib/IntentBoard.svelte';
 	import IntentDetail from '#lib/IntentDetail.svelte';
 	import Members from '#lib/Members.svelte';
@@ -67,7 +68,10 @@
 
 <main>
 	<header>
-		<h1>Maia City <span class="env eyebrow" data-env={ENV_NAME}>{ENV_NAME}</span></h1>
+		<h1>
+			<span class="mark"><Icon name="live" size={22} /></span>
+			Maia City <span class="env eyebrow" data-env={ENV_NAME}>{ENV_NAME}</span>
+		</h1>
 		{#if me}
 			<span class="who">{me.name} · <strong class={me.role}>{me.role}</strong></span>
 			{#if view !== 'board' || openIntent}<button onclick={() => showIntent(null)}>
@@ -94,10 +98,10 @@
 			<Members {me} />
 		{:else if openIntent}
 			{#key openIntent}
-				<IntentDetail {me} name={openIntent} onClose={() => showIntent(null)} />
+				<IntentDetail name={openIntent} onClose={() => showIntent(null)} />
 			{/key}
 		{:else}
-			<IntentBoard {me} onOpen={showIntent} />
+			<IntentBoard onOpen={showIntent} />
 		{/if}
 	{:else}
 		<Auth onSignedIn={loadMe} />
@@ -128,6 +132,16 @@
 		display: flex;
 		align-items: center;
 		gap: 0.8rem;
+	}
+	.mark {
+		width: 2.6rem;
+		height: 2.6rem;
+		border-radius: 50%;
+		display: grid;
+		place-items: center;
+		background: var(--navy);
+		color: var(--amber);
+		box-shadow: 0 0 0 4px var(--amber);
 	}
 	.env {
 		font-family: var(--sans);
