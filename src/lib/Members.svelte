@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { apiJson, type Me, type Role } from './api';
+	import TestUpload from './TestUpload.svelte';
 
 	let { me }: { me: Me } = $props();
 
@@ -38,6 +39,8 @@
 
 	onMount(load);
 </script>
+
+<TestUpload />
 
 {#if data}
 	<p class="hint">
