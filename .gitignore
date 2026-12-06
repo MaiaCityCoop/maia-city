@@ -28,3 +28,6 @@ vite.config.ts.timestamp-*
 /dist-api
 /test-results
 /playwright-report
+!.env.e2e-live
+!.env.e2e-local
+/.e2e

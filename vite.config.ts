@@ -17,5 +17,5 @@ export default defineConfig({
 			paths: { base }
 		})
 	],
-	server: { port: 5173, strictPort: true }
+	server: { port: Number(process.env.PORT ?? 5173), strictPort: true }
 });

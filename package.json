@@ -20,7 +20,8 @@
 		"db:migrate": "tsx --env-file=.env.local api/migrate.ts",
 		"build:api": "esbuild api/index.ts --bundle --platform=node --format=esm --target=node24 --outfile=dist-api/index.mjs --banner:js=\"import{createRequire}from\\\"module\\\";const require=createRequire(import.meta.url);\"",
 		"typecheck": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json && tsc -p api/tsconfig.json",
-		"test:e2e": "tsx --env-file=.env.local e2e/reset-localhost.ts && playwright test"
+		"test:e2e": "npm run build:e2e && tsx --env-file=.env.local e2e/reset-localhost.ts && playwright test",
+		"build:e2e": "rm -rf .e2e && vite build --mode e2e-live && mv build .e2e-live-tmp && vite build --mode e2e-local && mkdir -p .e2e && mv .e2e-live-tmp .e2e/live && mv build .e2e/local"
 	},
 	"devDependencies": {
 		"@neon/config": "^1.14.17",
@@ -32,6 +33,7 @@
 		"@sveltejs/vite-plugin-svelte": "^7.3.1",
 		"@types/node": "^26.6.11",
 		"@types/pg": "^8.23.1",
+		"dotenv-cli": "^11.1.0",
 		"esbuild": "^0.28.2",
 		"prettier": "^3.10.1",
 		"prettier-plugin-svelte": "^4.1.1",
@@ -49,7 +51,9 @@
 		"@neon/realtime": "^0.2.2",
 		"better-auth": "^1.7.29",
 		"hono": "^4.13.23",
+		"jose": "^6.3.0",
 		"kysely": "^0.29.9",
-		"pg": "^8.23.1"
+		"pg": "^8.23.1",
+		"zod": "^4.6.7"
 	}
 }
