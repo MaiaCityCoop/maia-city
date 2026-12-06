@@ -159,3 +159,40 @@ export function since(iso: string, now = Date.now()) {
 	if (s < 86400) return `${Math.floor(s / 3600)}h`;
 	return `${Math.floor(s / 86400)}d`;
 }
+
+/** A resource as the library lists it. */
+export type LibraryResource = Resource & { created_at: string; refs: number };
+
+/** Where a resource's content lives, as one of four groups. */
+export type ResourceGroup = 'file' | 'link' | 'git' | 'intent';
+export function resourceGroup(r: Resource): ResourceGroup {
+	if (r.blob_hash) return 'file';
+	if (r.url) return 'link';
+	if (r.target_id) return 'intent';
+	return 'git';
+}
+
+export function formatBytes(n: number | null | undefined) {
+	if (n == null) return '';
+	if (n < 1024) return `${n} B`;
+	if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`;
+	return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** One line saying where a resource comes from: its site, its hash and size, or its locator. */
+export function resourceSource(r: Resource): string {
+	if (r.blob_hash)
+		return [`b3:${r.blob_hash.slice(0, 10)}`, formatBytes(r.blob_size), r.blob_type]
+			.filter(Boolean)
+			.join(' · ');
+	if (r.url) {
+		try {
+			const u = new URL(r.url);
+			return `${u.hostname.replace(/^www\./, '')}${u.pathname === '/' ? '' : u.pathname}`;
+		} catch {
+			return r.url;
+		}
+	}
+	if (r.locator) return r.locator;
+	return 'intent';
+}

@@ -11,24 +11,50 @@
 	} from '#lib/api.ts';
 	import Auth from '#lib/Auth.svelte';
 	import Icon from '#lib/Icon.svelte';
+	import Dashboard from '#lib/Dashboard.svelte';
 	import IntentBoard from '#lib/IntentBoard.svelte';
 	import IntentDetail from '#lib/IntentDetail.svelte';
 	import Members from '#lib/Members.svelte';
+	import ResourceLibrary from '#lib/ResourceLibrary.svelte';
+	import ResourceView from '#lib/ResourceView.svelte';
 
 	let me = $state<Me | null>(null);
 	let loading = $state(true);
-	let view = $state<'board' | 'members'>('board');
-	/** The open intent ("I-12"), kept in the URL (?i=I-12) so it can be linked and reloaded. */
-	let openIntent = $state<string | null>(new URLSearchParams(location.search).get('i'));
-
-	function showIntent(name: string | null) {
-		openIntent = name;
-		view = 'board';
-		const url = new URL(location.href);
-		if (name) url.searchParams.set('i', name);
-		else url.searchParams.delete('i');
-		history.pushState(null, '', url);
+	/** Where we are, kept in the URL so every view can be linked and reloaded:
+	 *  ?v=home|intents|resources|members, ?i=I-12 (an intent), ?r=<uuid> (a resource). */
+	type View = 'home' | 'intents' | 'resources' | 'members';
+	type Route = { v: View; i: string | null; r: string | null };
+	const VIEWS: View[] = ['home', 'intents', 'resources', 'members'];
+	function readRoute(): Route {
+		const p = new URLSearchParams(location.search);
+		const i = p.get('i');
+		const r = p.get('r');
+		const v = p.get('v') as View | null;
+		return {
+			v: v && VIEWS.includes(v) ? v : i ? 'intents' : r ? 'resources' : 'home',
+			i,
+			r
+		};
 	}
+	let route = $state<Route>(readRoute());
+
+	function go(next: Partial<Route>) {
+		route = { v: 'home', i: null, r: null, ...next };
+		const url = new URL(location.href);
+		for (const k of ['v', 'i', 'r']) url.searchParams.delete(k);
+		if (route.v !== 'home') url.searchParams.set('v', route.v);
+		if (route.i) url.searchParams.set('i', route.i);
+		if (route.r) url.searchParams.set('r', route.r);
+		history.pushState(null, '', url);
+		scrollTo(0, 0);
+	}
+	const isAdmin = $derived(me?.role === 'admin');
+	/** Travelers have no dashboard or library: they land on the intents. */
+	const view = $derived<View>(
+		!isAdmin && (route.v === 'home' || route.v === 'resources' || route.v === 'members')
+			? 'intents'
+			: route.v
+	);
 	let error = $state<string | null>(null);
 	/** Set on the live site when localhost asked to borrow a session. */
 	const handoffTo = new URLSearchParams(location.search).get('handoff');
@@ -58,9 +84,7 @@
 	}
 
 	onMount(async () => {
-		addEventListener('popstate', () => {
-			openIntent = new URLSearchParams(location.search).get('i');
-		});
+		addEventListener('popstate', () => (route = readRoute()));
 		await redeemHandoff();
 		await loadMe();
 	});
@@ -73,13 +97,21 @@
 			Maia City <span class="env eyebrow" data-env={ENV_NAME}>{ENV_NAME}</span>
 		</h1>
 		{#if me}
+			<nav aria-label="Main">
+				{#if isAdmin}
+					<button class:on={view === 'home'} onclick={() => go({ v: 'home' })}>Dashboard</button>
+				{/if}
+				<button class:on={view === 'intents'} onclick={() => go({ v: 'intents' })}>Intents</button>
+				{#if isAdmin}
+					<button class:on={view === 'resources'} onclick={() => go({ v: 'resources' })}>
+						Resources
+					</button>
+					<button class:on={view === 'members'} onclick={() => go({ v: 'members' })}>
+						Members
+					</button>
+				{/if}
+			</nav>
 			<span class="who">{me.name} · <strong class={me.role}>{me.role}</strong></span>
-			{#if view !== 'board' || openIntent}<button onclick={() => showIntent(null)}>
-					Intents
-				</button>{/if}
-			{#if me.role === 'admin' && view !== 'members'}
-				<button onclick={() => (view = 'members')}>Members</button>
-			{/if}
 			<button onclick={signOut}>Sign out</button>
 		{/if}
 	</header>
@@ -96,12 +128,24 @@
 	{:else if me}
 		{#if view === 'members'}
 			<Members {me} />
-		{:else if openIntent}
-			{#key openIntent}
-				<IntentDetail name={openIntent} onClose={() => showIntent(null)} />
+		{:else if view === 'home'}
+			<Dashboard onGo={(v) => go({ v })} />
+		{:else if view === 'resources' && route.r}
+			{#key route.r}
+				<ResourceView
+					id={route.r}
+					onClose={() => go({ v: 'resources' })}
+					onIntent={(i) => go({ v: 'intents', i })}
+				/>
+			{/key}
+		{:else if view === 'resources'}
+			<ResourceLibrary onOpen={(r) => go({ v: 'resources', r })} />
+		{:else if route.i}
+			{#key route.i}
+				<IntentDetail name={route.i} onClose={() => go({ v: 'intents' })} />
 			{/key}
 		{:else}
-			<IntentBoard onOpen={showIntent} />
+			<IntentBoard onOpen={(i) => go({ v: 'intents', i })} />
 		{/if}
 	{:else}
 		<Auth onSignedIn={loadMe} />
@@ -152,6 +196,22 @@
 	.env[data-env='live'] {
 		background: #e2eedb;
 		color: var(--green);
+	}
+	nav {
+		display: flex;
+		gap: 0.3rem;
+		padding: 0.2rem;
+		border-radius: 999px;
+		background: var(--bg);
+	}
+	nav button {
+		border-color: transparent;
+		background: transparent;
+	}
+	nav button.on {
+		background: var(--card-2);
+		border-color: var(--line);
+		box-shadow: 0 1px 2px rgb(22 41 74 / 8%);
 	}
 	.who {
 		color: var(--muted);
