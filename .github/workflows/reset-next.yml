@@ -20,9 +20,10 @@ jobs:
       NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
     steps:
       - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
-      - run: bun install --frozen-lockfile
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --no-audit --no-fund && npm i -g neon@latest --no-audit --no-fund
       - run: |
-          bunx neon@latest env pull --project-id summer-wind-84184820 --branch next \
+          neon env pull --project-id summer-wind-84184820 --branch next \
             --services postgres,realtime,functions --file .env.deploy
-          bun --env-file=.env.deploy api/reset-env.ts
+          npx tsx --env-file=.env.deploy api/reset-env.ts

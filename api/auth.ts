@@ -3,12 +3,10 @@ import { betterAuth } from 'better-auth';
 import { jwt } from 'better-auth/plugins';
 import { passkey } from '@better-auth/passkey';
 import { config, JWT_AUDIENCE } from './config';
-import { apiKey } from '@better-auth/api-key';
-import { getAdapters } from './adapters';
+import { pool } from './db';
 import { handoff } from './handoff';
 
 export type Role = 'admin' | 'traveler';
-export const AGENT_KEY_PREFIX = 'mc_';
 
 function displayName(raw: string | null | undefined): string {
 	const name = (raw ?? '')
@@ -20,7 +18,7 @@ function displayName(raw: string | null | undefined): string {
 
 /** A live account's global role: the default in every environment. */
 export async function accountRole(userId: string): Promise<Role> {
-	const { rows } = await getAdapters().db.pool.query<{ role: Role }>(
+	const { rows } = await pool.query<{ role: Role }>(
 		'SELECT role FROM account_role WHERE user_id = $1',
 		[userId]
 	);
@@ -35,7 +33,7 @@ export const auth = betterAuth({
 	baseURL: config.apiUrl,
 	basePath: '/api/auth',
 	secret,
-	database: getAdapters().db.pool,
+	database: pool,
 	trustedOrigins: (request) => {
 		const origin = request?.headers.get('origin');
 		return [
@@ -72,9 +70,6 @@ export const auth = betterAuth({
 				definePayload: async ({ user }) => ({ name: user.name, role: await accountRole(user.id) })
 			}
 		}),
-		handoff(),
-		// Agent keys: an agent (e.g. a Claude session's MCP client) acts as the account
-		// that created the key, with that account's role in each environment.
-		apiKey({ defaultPrefix: AGENT_KEY_PREFIX, rateLimit: { enabled: false } })
+		handoff()
 	]
 });

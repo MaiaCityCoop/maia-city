@@ -118,51 +118,6 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await bob.goto(LIVE);
 	await expect(bob.locator('strong.traveler')).toBeVisible(); // still traveler on live
 
-	// --- An agent: Alice creates an agent key, an MCP client adds a card in the
-	// localhost environment, and it shows up live on her localhost board.
-	await alice.goto(LOCAL);
-	await alice.getByRole('button', { name: 'Agent keys' }).click();
-	await alice.getByRole('button', { name: 'Create agent key' }).click();
-	const command = (await alice.locator('pre').textContent()) ?? '';
-	const key = command.match(/Bearer (mc_[^"]+)/)?.[1];
-	expect(key).toBeTruthy();
-	await alice.getByRole('button', { name: 'Board' }).click();
-	const mcp = async (body: object) =>
-		(
-			await fetch('http://localhost:8787/mcp', {
-				method: 'POST',
-				headers: {
-					authorization: `Bearer ${key}`,
-					'content-type': 'application/json',
-					accept: 'application/json, text/event-stream'
-				},
-				body: JSON.stringify({ jsonrpc: '2.0', id: 1, ...body })
-			})
-		).json();
-	const agentCard = `Planted by an agent ${run}`;
-	const result = await mcp({
-		method: 'tools/call',
-		params: {
-			name: 'execute',
-			arguments: { calls: [{ op: 'card.create', input: { title: agentCard } }] }
-		}
-	});
-	expect(result.result.isError).toBeFalsy();
-	await expect(alice.getByText(agentCard)).toBeVisible();
-	const unauth = await fetch('http://localhost:8787/mcp', { method: 'POST' });
-	expect(unauth.status).toBe(401);
-	// Bob is a traveler on live; his own agent key is refused (MCP is admins only).
-	await bob.goto(LIVE);
-	await bob.getByRole('button', { name: 'Agent keys' }).click();
-	await bob.getByRole('button', { name: 'Create agent key' }).click();
-	const bobKey = ((await bob.locator('pre').textContent()) ?? '').match(/Bearer (mc_[^"]+)/)?.[1];
-	const bobMcp = await fetch('http://localhost:8788/mcp', {
-		method: 'POST',
-		headers: { authorization: `Bearer ${bobKey}`, 'content-type': 'application/json' },
-		body: '{}'
-	});
-	expect(bobMcp.status).toBe(403);
-
 	// --- Delete, sign out, sign back in with the stored passkey (live)
 	await alice.goto(LIVE);
 	await alice

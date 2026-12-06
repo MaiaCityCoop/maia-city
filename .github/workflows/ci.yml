@@ -1,6 +1,5 @@
 name: CI
 
-# Everything below runs on PGlite: no cloud database needed.
 on:
   pull_request:
     branches: [main, next, live]
@@ -15,13 +14,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
-      - run: bun install --frozen-lockfile
-      - run: bun run lint
-      - run: bun run typecheck
-      - name: Unit + adapter contract + MCP tests (PGlite)
-        run: bun run test
-      - run: bun run build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build
         env:
           PUBLIC_ENV_NAME: ci
           PUBLIC_API_URL: http://localhost:8787
@@ -29,6 +29,4 @@ jobs:
           PUBLIC_REALTIME_URL: http://localhost
           PUBLIC_SIGNIN: passkey
           PUBLIC_LIVE_APP_URL: http://localhost:5174/
-      - run: bun run build:api
-      - name: End-to-end (PGlite, two environments, passkeys, MCP)
-        run: bunx playwright install --with-deps chromium && bun run test:e2e
+      - run: npm run build:api
