@@ -1,11 +1,9 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { secureHeaders } from 'hono/secure-headers';
-import { getAdapters } from './adapters';
 import { config } from './config';
 import { relayRequest, relayResponse } from './cookie-relay';
-import { requireUser, resolveUser, type AppEnv } from './identity';
-import { OpError } from './ops';
+import { requireUser, type AppEnv } from './identity';
 import { members } from './routes/members';
 import { todos } from './routes/todos';
 
@@ -38,52 +36,7 @@ if (config.isAccountSystem) {
 	app.on(['GET', 'POST'], '/api/auth/*', async (c) =>
 		relayResponse(await auth.handler(relayRequest(c.req.raw)))
 	);
-	// Server to server: an environment exchanges an agent key for a short-lived JWT.
-	app.post('/agent/token', async (c) => {
-		const key = c.req.header('x-api-key') ?? '';
-		const verified = await auth.api.verifyApiKey({ body: { key } }).catch(() => null);
-		const userId = verified?.valid ? verified.key?.referenceId : null;
-		if (!userId) return c.json({ error: 'unauthorized' }, 401);
-		const { accountRole } = await import('./auth');
-		const [user] = await getAdapters().db.query<{ name: string }>(
-			'SELECT name FROM "user" WHERE id = $1',
-			[userId]
-		);
-		if (!user) return c.json({ error: 'unauthorized' }, 401);
-		const { token } = await auth.api.signJWT({
-			body: {
-				payload: { sub: userId, name: user.name, role: await accountRole(userId), agent: true }
-			}
-		});
-		return c.json({ token });
-	});
 }
-
-// PGlite only: live-query streams and signed file downloads (capability URLs, no JWT).
-app.get('/live/:id', (c) => {
-	const live = getAdapters().live as { stream?: (id: string) => Response | null };
-	return live.stream?.(c.req.param('id')) ?? c.json({ error: 'not_found' }, 404);
-});
-app.get('/files/*', async (c) => {
-	const files = getAdapters().files as { serve?: (req: Request) => Promise<Response | null> };
-	return (await files.serve?.(c.req.raw)) ?? c.json({ error: 'not_found' }, 404);
-});
-
-// MCP for agents: same accounts (JWT or agent key), same ops; admins only.
-app.all('/mcp', async (c) => {
-	const user = await resolveUser(c.req.header('authorization'));
-	if (!user)
-		return c.json({ error: 'unauthorized' }, 401, {
-			'www-authenticate': 'Bearer realm="maia-city", error="invalid_token"'
-		});
-	// Agents act with the caller's role here, and only admins get MCP at all.
-	if (user.role !== 'admin')
-		return c.json({ error: 'forbidden', reason: 'MCP is for admins only' }, 403);
-	// Loaded on first use: the MCP SDK evaluates zod schemas at import time, which breaks
-	// when bundled ahead of zod itself (function_load_failed on Neon).
-	const { handleMcp } = await import('./mcp');
-	return handleMcp(c.req.raw, user);
-});
 
 // Everything else is locked: a valid live-account JWT is required, and a browser
 // request must come from an origin allowed for this path (CORS only covers reads).
@@ -100,7 +53,6 @@ app.route('/api/todos', todos);
 
 app.notFound((c) => c.json({ error: 'not_found' }, 404));
 app.onError((err, c) => {
-	if (err instanceof OpError) return c.json({ error: err.code }, err.status);
 	console.error(err);
 	return c.json({ error: 'internal' }, 500);
 });

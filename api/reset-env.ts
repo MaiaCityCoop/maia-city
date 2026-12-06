@@ -1,14 +1,13 @@
 // Resets an environment's data to the seed (board + role overrides). Never live.
 import { readFile } from 'node:fs/promises';
 import { config } from './config';
-import { getAdapters } from './adapters';
+import { pool } from './db';
 
 if (config.isAccountSystem || config.env === 'live') {
 	console.error('Refusing to reset live.');
 	process.exit(1);
 }
-const { db } = getAdapters();
-await db.query('TRUNCATE todo, member');
-await db.query(await readFile(new URL('../db/seed.sql', import.meta.url), 'utf8'));
+await pool.query('TRUNCATE todo, member');
+await pool.query(await readFile(new URL('../db/seed.sql', import.meta.url), 'utf8'));
 console.log(`${config.env}: data reset to seed`);
-await db.pool.end();
+await pool.end();

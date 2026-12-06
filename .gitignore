@@ -31,7 +31,3 @@ vite.config.ts.timestamp-*
 !.env.e2e-live
 !.env.e2e-local
 /.e2e
-
-# Local PGlite data and files
-/.pglite
-/.local-files
