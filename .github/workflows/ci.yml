@@ -33,7 +33,7 @@ jobs:
       # Neon Functions run Node 24: bundle the API like Neon does and load it there.
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
-      - name: API bundle loads on Node (live + next)
+      - name: Deployed bundle loads on Node 24 (live + next)
         run: bun run test:bundle
       - name: End-to-end (PGlite, two environments, passkeys, MCP)
         run: bunx playwright install --with-deps chromium && bun run test:e2e

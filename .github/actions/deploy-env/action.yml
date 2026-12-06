@@ -24,6 +24,9 @@ runs:
     - name: Migrate (numbered migrations; seed fills an empty board outside live)
       shell: bash
       run: bun --env-file=.env.deploy api/migrate.ts
+    - name: Build function bundles
+      shell: bash
+      run: bun run build:fn
     - name: Deploy services (neon.ts)
       shell: bash
       run: bunx neon@latest deploy --project-id "$NEON_PROJECT_ID" --branch "${{ inputs.neon-branch }}" --env .env.deploy --no-env-pull -y
