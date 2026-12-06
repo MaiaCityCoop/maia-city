@@ -3,12 +3,13 @@ import { config } from '../config';
 import { getAdapters } from '../adapters';
 import type { User } from '../identity';
 import { intentOps } from './intents';
+import { libraryOps } from './library';
 import { memberOps } from './members';
 import { OpError, type Op, type OpContext } from './registry';
 import { storageOps } from './storage';
 
 /** Every query and mutation the app and agents can run. */
-export const ops: Op[] = [...intentOps, ...memberOps, ...storageOps] as Op[];
+export const ops: Op[] = [...intentOps, ...libraryOps, ...memberOps, ...storageOps] as Op[];
 const byName = new Map(ops.map((op) => [op.name, op]));
 
 export { OpError };

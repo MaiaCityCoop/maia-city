@@ -101,10 +101,12 @@ test('live: initial rows, then each committed write; txid becomes visible', asyn
 }, 30_000);
 
 test.skipIf(target === 'neon' && !process.env.AWS_ACCESS_KEY_ID)(
-	'files: put, then download via expiring URL',
+	'files: put, get back, then download via expiring URL',
 	async () => {
 		const key = `contract/${crypto.randomUUID()}.txt`;
 		await adapters.files.put(key, new TextEncoder().encode('hello contract'), 'text/plain');
+		expect(new TextDecoder().decode((await adapters.files.get(key))!)).toBe('hello contract');
+		expect(await adapters.files.get(`contract/${crypto.randomUUID()}-missing.txt`)).toBeNull();
 		const url = await adapters.files.downloadUrl(key, 60);
 		const serve = (
 			adapters.files as unknown as { serve?: (r: Request) => Promise<Response | null> }
