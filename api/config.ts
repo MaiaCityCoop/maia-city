@@ -15,6 +15,11 @@ export const RP_ID = 'maia.city';
 export const LIVE_API_URL =
 	'https://br-silent-hall-bh3dqkli-api.compute.c-10.eu-central-1.aws.neon.tech';
 export const JWT_AUDIENCE = 'maia-city';
+/** The next API; its MCP is one of the resources live issues agent tokens for. */
+export const NEXT_API_URL =
+	'https://br-wild-fog-bhxug8xx-api.compute.c-10.eu-central-1.aws.neon.tech';
+/** Local environment API (bun run dev:api) and its MCP. */
+export const LOCAL_API_URL = 'http://localhost:8787';
 
 const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1):\d{2,5}$/;
 
@@ -58,6 +63,10 @@ export const config = {
 	/** Pages where passkey ceremonies run (localhost only in local tests). */
 	passkeyOrigins: process.env.APP_ORIGIN ? [process.env.APP_ORIGIN] : [LIVE_ORIGIN, STAGING_ORIGIN],
 	rpID: process.env.RP_ID ?? RP_ID,
+	/** The live app, where agents sign in (/login/) and approve access (/consent/). */
+	appOrigin: process.env.APP_ORIGIN ?? LIVE_ORIGIN,
+	/** This environment's MCP URL: the audience its agent tokens must carry. */
+	mcpUrl: `${self}/mcp`,
 	databaseUrl: required('DATABASE_URL'),
 	bucket: 'data'
 };
