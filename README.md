@@ -27,10 +27,10 @@ The app and the API are on different sites, so Better Auth's cookies are relayed
 
 ## Environments
 
-| Git branch               | Neon branch  | URL                                                     |
-| ------------------------ | ------------ | ------------------------------------------------------- |
-| feature branches / local | `localhost`  | http://localhost:5173 (API on :8787)                    |
-| `main` (integration)     | — (CI only)  | —                                                       |
+| Git branch               | Neon branch  | URL                                            |
+| ------------------------ | ------------ | ---------------------------------------------- |
+| feature branches / local | `localhost`  | http://localhost:5173 (API on :8787)           |
+| `main` (integration)     | — (CI only)  | —                                              |
 | `next`                   | `next`       | https://maiacitycoop.github.io/maia-city/next/ |
 | `prod`                   | `production` | https://maiacitycoop.github.io/maia-city/      |
 
