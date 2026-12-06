@@ -1,19 +1,17 @@
 /**
- * Per-environment settings. A Neon branch maps 1:1 to a deploy target:
- *   localhost  → vite dev on http://localhost:5173
- *   next       → GitHub Pages /next/
- *   production → GitHub Pages root
- * Every value can be overridden by an env var of the same meaning.
+ * One codebase, two modes:
+ *  - account system (Neon branch "live", or AUTH_MODE=provider for local tests):
+ *    owns accounts + passkeys (Better Auth) and issues short-lived JWTs.
+ *  - environment (next, main, preview/*, localhost): no accounts of its own;
+ *    trusts JWTs from the account system and keeps only its own roles + data.
  */
 export const PAGES_ORIGIN = 'https://maiacitycoop.github.io';
+/** The live API: https://<live branch id>-api<function host suffix>. */
+export const LIVE_API_URL =
+	'https://br-silent-hall-bh3dqkli-api.compute.c-10.eu-central-1.aws.neon.tech';
+export const JWT_AUDIENCE = 'maia-city';
 
-type Target = { appOrigin: string; rpID: string };
-
-const TARGETS: Record<string, Target> = {
-	localhost: { appOrigin: 'http://localhost:5173', rpID: 'localhost' },
-	next: { appOrigin: PAGES_ORIGIN, rpID: new URL(PAGES_ORIGIN).hostname },
-	production: { appOrigin: PAGES_ORIGIN, rpID: new URL(PAGES_ORIGIN).hostname }
-};
+const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1):\d{2,5}$/;
 
 function required(name: string): string {
 	const value = process.env[name];
@@ -23,20 +21,32 @@ function required(name: string): string {
 
 function apiUrl(): string {
 	if (process.env.API_URL) return process.env.API_URL;
-	// Deployed Neon Function: https://<branch id>-api<host suffix>
 	return `https://${required('NEON_BRANCH_ID')}-api${required('NEON_FUNCTION_HOST_SUFFIX')}`;
 }
 
-const branch = process.env.NEON_BRANCH ?? 'localhost';
-const target = TARGETS[branch] ?? TARGETS.localhost;
+const env = process.env.NEON_BRANCH ?? 'localhost';
+const self = apiUrl();
+const isAccountSystem = process.env.AUTH_MODE === 'provider' || env === 'live';
+const isLocal = env === 'localhost';
 
 export const config = {
-	branch,
-	apiUrl: apiUrl(),
-	appOrigin: process.env.APP_ORIGIN ?? target.appOrigin,
-	rpID: process.env.RP_ID ?? target.rpID,
+	/** Environment name = Neon branch name (live, next, main, preview/…, localhost). */
+	env,
+	apiUrl: self,
+	isAccountSystem,
+	/** Where accounts live. Everyone verifies JWTs against its JWKS. */
+	authUrl: isAccountSystem ? self : (process.env.AUTH_URL ?? LIVE_API_URL),
+	/** Browser origins allowed to call this API. Live also accepts localhost, for the dev hand-off. */
+	isAllowedOrigin: (origin: string) =>
+		origin === (process.env.APP_ORIGIN ?? PAGES_ORIGIN) ||
+		origin === PAGES_ORIGIN ||
+		((isLocal || isAccountSystem) && LOCAL_ORIGIN.test(origin)),
+	/** Passkeys are bound to the page's site: GitHub Pages, or localhost in local tests. */
+	passkeyOrigin: process.env.APP_ORIGIN ?? PAGES_ORIGIN,
+	rpID: process.env.RP_ID ?? new URL(process.env.APP_ORIGIN ?? PAGES_ORIGIN).hostname,
 	databaseUrl: required('DATABASE_URL'),
-	authSecret: required('BETTER_AUTH_SECRET'),
 	realtimeSecret: required('NEON_REALTIME_SECRET'),
 	bucket: 'uploads'
 };
+
+export const isLocalOrigin = (origin: string) => LOCAL_ORIGIN.test(origin);

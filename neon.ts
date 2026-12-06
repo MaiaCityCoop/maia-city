@@ -1,13 +1,15 @@
 import { defineConfig } from '@neon/config/v1';
 
 /**
- * Neon services for Maia City. One Neon branch per environment:
- *   localhost  → local dev        (git: any feature branch)
- *   next       → GitHub Pages /next (git: next)
- *   production → GitHub Pages root  (git: prod)
+ * Neon services for Maia City. One Neon branch per environment, named like the git branch:
+ *   live       → the account system + production data   (git: live, Pages /maia-city/)
+ *   next       → staging, seed data                      (git: next, Pages /maia-city/next/)
+ *   main       → integration, seed data                  (git: main, Pages /maia-city/main/)
+ *   preview/pr-N → one per pull request, from main       (Pages /maia-city/pr-N/)
+ *   localhost  → local dev
  *
- * Auth is self-managed Better Auth (passkeys) inside the `api` function,
- * because Managed Neon Auth does not expose the passkey plugin.
+ * Accounts (Better Auth + passkeys) exist only on live; every other environment
+ * trusts live's JWTs and keeps only its own roles and data.
  */
 export default defineConfig({
 	preview: {
@@ -18,7 +20,8 @@ export default defineConfig({
 			name: 'Maia City API',
 			source: './api/index.ts',
 			env: {
-				BETTER_AUTH_SECRET: { value: process.env.BETTER_AUTH_SECRET, required: true },
+				// Only the account system (live, the default branch) needs it.
+				BETTER_AUTH_SECRET: { value: process.env.BETTER_AUTH_SECRET, required: 'default-branch' },
 				NEON_REALTIME_SECRET: { value: process.env.NEON_REALTIME_SECRET, required: true }
 			}
 		}

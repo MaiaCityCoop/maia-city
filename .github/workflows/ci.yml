@@ -2,7 +2,7 @@ name: CI
 
 on:
   pull_request:
-    branches: [main, next, prod]
+    branches: [main, next, live]
   push:
     branches: [main]
 
@@ -18,11 +18,15 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --no-audit --no-fund
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run build
         env:
+          PUBLIC_ENV_NAME: ci
           PUBLIC_API_URL: http://localhost:8787
+          PUBLIC_AUTH_URL: http://localhost:8788
           PUBLIC_REALTIME_URL: http://localhost
+          PUBLIC_SIGNIN: passkey
+          PUBLIC_LIVE_APP_URL: http://localhost:5174/
       - run: npm run build:api

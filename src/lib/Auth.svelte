@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { authClient } from './api';
+	import { authClient, SIGNIN, startHandoff } from './api';
 
 	let { onSignedIn }: { onSignedIn: () => void } = $props();
 
@@ -28,28 +28,41 @@
 	const signIn = () => run(() => authClient.signIn.passkey());
 </script>
 
-<section>
-	<div class="card">
-		<h2>Sign in</h2>
-		<p>Use the passkey saved on this device.</p>
-		<button onclick={signIn} disabled={busy}>Sign in with passkey</button>
-	</div>
+{#if SIGNIN === 'handoff'}
+	<section>
+		<div class="card">
+			<h2>Sign in</h2>
+			<p>
+				Accounts live on Maia City (live). Sign in there with your passkey and you come straight
+				back here.
+			</p>
+			<button onclick={startHandoff}>Sign in with your Maia City account</button>
+		</div>
+	</section>
+{:else}
+	<section>
+		<div class="card">
+			<h2>Sign in</h2>
+			<p>One Maia City account for every environment.</p>
+			<button onclick={signIn} disabled={busy}>Sign in with passkey</button>
+		</div>
 
-	<form
-		class="card"
-		onsubmit={(e) => {
-			e.preventDefault();
-			signUp();
-		}}
-	>
-		<h2>Create account</h2>
-		<p>No password. Your device creates a passkey.</p>
-		<input bind:value={name} placeholder="Your name" required maxlength="40" />
-		<button type="submit" disabled={busy || !name.trim()}>Sign up with passkey</button>
-	</form>
+		<form
+			class="card"
+			onsubmit={(e) => {
+				e.preventDefault();
+				signUp();
+			}}
+		>
+			<h2>Create account</h2>
+			<p>No password. Your device creates a passkey.</p>
+			<input bind:value={name} placeholder="Your name" required maxlength="40" />
+			<button type="submit" disabled={busy || !name.trim()}>Sign up with passkey</button>
+		</form>
 
-	{#if error}<p class="error" role="alert">{error}</p>{/if}
-</section>
+		{#if error}<p class="error" role="alert">{error}</p>{/if}
+	</section>
+{/if}
 
 <style>
 	section {

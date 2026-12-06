@@ -4,7 +4,7 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { pool } from '../db';
 import { config } from '../config';
 import { realtime, boardQuery } from '../realtime';
-import type { AppEnv } from '../index';
+import type { AppEnv } from '../identity';
 
 const STATUSES = new Set(['todo', 'doing', 'done']);
 const MAX_UPLOAD = 5 * 1024 * 1024;

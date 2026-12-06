@@ -1,0 +1,45 @@
+name: Deploy environment
+description: Migrate + deploy the API to a Neon branch, then build the app for it.
+inputs:
+  neon-branch: { required: true, description: 'Neon branch name (live, next, main, preview/pr-N)' }
+  base-path: { required: true, description: 'Pages base path, e.g. /maia-city/next' }
+outputs:
+  api-url: { description: 'Deployed API URL', value: '${{ steps.env.outputs.api }}' }
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with: { node-version: 24, cache: npm }
+    - shell: bash
+      run: npm ci --no-audit --no-fund && npm i -g neon@latest --no-audit --no-fund
+    - id: env
+      name: Pull branch env
+      shell: bash
+      run: |
+        neon env pull --project-id "$NEON_PROJECT_ID" --branch "${{ inputs.neon-branch }}" \
+          --services postgres,realtime,functions --file .env.deploy
+        set -a; . ./.env.deploy; set +a
+        echo "NEON_REALTIME_SECRET=$NEON_REALTIME_SECRET" >> "$GITHUB_ENV"
+        echo "::add-mask::$NEON_REALTIME_SECRET"
+        echo "api=https://${NEON_BRANCH_ID}-api${NEON_FUNCTION_HOST_SUFFIX}" >> "$GITHUB_OUTPUT"
+        echo "realtime=$NEON_REALTIME_URL" >> "$GITHUB_OUTPUT"
+    - name: Migrate (+ seed outside live)
+      shell: bash
+      run: npx tsx --env-file=.env.deploy api/migrate.ts
+    - name: Deploy services (neon.ts)
+      shell: bash
+      run: neon deploy --project-id "$NEON_PROJECT_ID" --branch "${{ inputs.neon-branch }}" --env .env.deploy --no-env-pull -y
+    - name: Health check
+      shell: bash
+      run: for i in $(seq 1 30); do curl -fsS "${{ steps.env.outputs.api }}/health" && exit 0; sleep 4; done; exit 1
+    - name: Build app
+      shell: bash
+      env:
+        BASE_PATH: ${{ inputs.base-path }}
+        PUBLIC_ENV_NAME: ${{ inputs.neon-branch }}
+        PUBLIC_API_URL: ${{ steps.env.outputs.api }}
+        PUBLIC_AUTH_URL: ${{ env.LIVE_API_URL }}
+        PUBLIC_REALTIME_URL: ${{ steps.env.outputs.realtime }}
+        PUBLIC_SIGNIN: passkey
+        PUBLIC_LIVE_APP_URL: https://maiacitycoop.github.io/maia-city/
+      run: npm run build && touch build/.nojekyll
