@@ -64,10 +64,14 @@ test('an intent gathers todos, resources, trace and gates; moves are traced', as
 	await run('trace.append', {
 		intent: id,
 		kind: 'decided',
-		what: 'Gates stand alone',
-		why: 'Many intents share them',
-		detail: 'Tried owning gates per intent first; most rules are global.',
-		evidence: ['https://example.com/notes']
+		title: 'Gates stand alone',
+		description: 'Many intents share them',
+		summary: 'Tried owning gates per intent first; most rules are global.',
+		resources: [
+			{ kind: 'article', title: 'Notes', url: 'https://example.com/notes' },
+			{ kind: 'commit', title: 'Add ref table', locator: '2b13989' },
+			{ kind: 'path', title: 'Migration', locator: 'db/migrations/env/0002_intents.sql' }
+		]
 	});
 	const gate = await run('gate.create', {
 		title: 'Migrations apply on PGlite',
@@ -90,9 +94,15 @@ test('an intent gathers todos, resources, trace and gates; moves are traced', as
 	expect(full.resources).toHaveLength(2);
 	expect(full.resources[1].blob_size).toBe(13);
 	expect(full.trace.map((t: { kind: string }) => t.kind)).toEqual(['state', 'decided']);
-	expect(full.trace[0].what).toBe('idea -> defined');
-	expect(full.trace[1].detail).toContain('most rules are global');
-	expect(full.trace[1].evidence).toEqual(['https://example.com/notes']);
+	expect(full.trace[0].title).toBe('idea -> defined');
+	expect(full.trace[0].description).toBe('Gates written');
+	expect(full.trace[1].summary).toContain('most rules are global');
+	expect(full.trace[1].resources.map((r: { kind: string }) => r.kind)).toEqual([
+		'article',
+		'commit',
+		'path'
+	]);
+	expect(full.trace[1].resources[1].locator).toBe('2b13989');
 	expect(
 		full.gates.map((g: { title: string; required: boolean }) => [g.title, g.required])
 	).toEqual(
@@ -121,9 +131,9 @@ test('resources need exactly one target; travelers only read', async () => {
 	).rejects.toThrow(/exactly one/);
 	await expect(run('intent.get', { intent: id }, traveler)).resolves.toBeTruthy();
 	await expect(
-		run('trace.append', { intent: id, kind: 'note', what: 'x' }, traveler)
+		run('trace.append', { intent: id, kind: 'note', title: 'x' }, traveler)
 	).rejects.toThrow('forbidden');
-	await expect(run('trace.append', { intent: id, kind: 'state', what: 'x' })).rejects.toThrow(
+	await expect(run('trace.append', { intent: id, kind: 'state', title: 'x' })).rejects.toThrow(
 		/bad_input/
 	);
 });
