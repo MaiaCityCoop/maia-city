@@ -112,36 +112,36 @@
 	main {
 		max-width: 1400px;
 		margin: 0 auto;
-		padding: 1.5rem;
+		padding: 1rem 1.25rem;
 	}
 	header {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.8rem;
-		margin-bottom: 1.5rem;
-		padding: 1rem 1.4rem;
+		margin-bottom: 1rem;
+		padding: 0.55rem 0.9rem;
 		background: var(--card);
 		border-radius: var(--radius);
 		box-shadow: var(--shadow);
 	}
 	h1 {
 		margin: 0;
-		font-size: 2rem;
+		font-size: 1.45rem;
 		flex: 1;
 		display: flex;
 		align-items: center;
 		gap: 0.8rem;
 	}
 	.mark {
-		width: 2.6rem;
-		height: 2.6rem;
+		width: 2rem;
+		height: 2rem;
 		border-radius: 50%;
 		display: grid;
 		place-items: center;
 		background: var(--navy);
 		color: var(--amber);
-		box-shadow: 0 0 0 4px var(--amber);
+		box-shadow: 0 0 0 3px var(--amber);
 	}
 	.env {
 		font-family: var(--sans);
