@@ -71,14 +71,14 @@
 			<ol class="stepper" aria-label="Stage">
 				{#each STATES as s, n (s)}
 					<li class:done={n < stage} class:now={n === stage} title={STATE_HINT[s]}>
-						<span class="dot"><Icon name={s} size={14} /></span>
+						<span class="dot"><Icon name={s} size={12} /></span>
 						<span class="lbl">{STATE_LABEL[s]}</span>
 					</li>
 				{/each}
 			</ol>
 		</div>
 		<figure class="ring" aria-label={`${passed} of ${required.length} gates reached`}>
-			<svg viewBox="0 0 100 100" width="150" height="150">
+			<svg viewBox="0 0 100 100" width="96" height="96">
 				<circle cx="50" cy="50" r="42" class="track" />
 				<circle
 					cx="50"
@@ -286,8 +286,8 @@
 		background: var(--navy);
 		color: var(--navy-ink);
 		border-radius: var(--radius);
-		padding: 2.4rem 2.6rem;
-		margin-bottom: 1.2rem;
+		padding: 1.3rem 1.6rem;
+		margin-bottom: 0.8rem;
 		box-shadow: var(--shadow);
 	}
 	.hero .eyebrow {
@@ -295,14 +295,14 @@
 		margin: 0;
 	}
 	h2 {
-		margin: 0.6rem 0;
-		font-size: clamp(2.6rem, 5vw, 4.4rem);
+		margin: 0.3rem 0;
+		font-size: clamp(1.8rem, 3.2vw, 2.6rem);
 		line-height: 1;
 		color: var(--navy-ink);
 	}
 	.desc {
 		margin: 0;
-		font-size: 1.2rem;
+		font-size: 0.98rem;
 		max-width: 46rem;
 		color: rgb(244 238 226 / 88%);
 	}
@@ -311,22 +311,22 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: 0.4rem;
-		margin: 1.6rem 0 0;
+		margin: 0.9rem 0 0;
 		padding: 0;
 	}
 	.stepper li {
 		display: flex;
 		align-items: center;
 		gap: 0.4rem;
-		padding: 0.3rem 0.7rem 0.3rem 0.3rem;
+		padding: 0.15rem 0.55rem 0.15rem 0.15rem;
 		border-radius: 999px;
 		border: 1px solid rgb(244 238 226 / 18%);
 		color: rgb(244 238 226 / 55%);
-		font-size: 0.78rem;
+		font-size: 0.7rem;
 	}
 	.stepper .dot {
-		width: 1.5rem;
-		height: 1.5rem;
+		width: 1.25rem;
+		height: 1.25rem;
 		border-radius: 50%;
 		display: grid;
 		place-items: center;
@@ -370,14 +370,14 @@
 		display: grid;
 		place-content: center;
 		text-align: center;
-		font-size: 0.72rem;
+		font-size: 0.6rem;
 		letter-spacing: 0.14em;
 		text-transform: uppercase;
 		color: rgb(244 238 226 / 70%);
 	}
 	.big {
 		font-family: var(--serif);
-		font-size: 2.2rem;
+		font-size: 1.5rem;
 		letter-spacing: 0;
 		text-transform: none;
 		color: var(--navy-ink);
@@ -386,25 +386,25 @@
 	.grid {
 		display: grid;
 		grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-		gap: 1.2rem;
+		gap: 0.8rem;
 	}
 	.card {
 		background: var(--card);
 		border-radius: var(--radius);
 		box-shadow: var(--shadow);
-		padding: 1.6rem 1.8rem;
-		margin-bottom: 1.2rem;
+		padding: 1rem 1.2rem;
+		margin-bottom: 0.8rem;
 	}
 	.head {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
 		gap: 1rem;
-		margin-bottom: 0.9rem;
+		margin-bottom: 0.6rem;
 	}
 	.card h3,
 	.card h4 {
-		margin: 0 0 0.9rem;
+		margin: 0 0 0.6rem;
 	}
 	.head h3 {
 		margin: 0;
@@ -418,12 +418,12 @@
 	}
 	.numeral {
 		font-family: var(--serif);
-		font-size: 2.4rem;
+		font-size: 1.6rem;
 		line-height: 1;
 		color: var(--green);
 	}
 	.numeral small {
-		font-size: 1.2rem;
+		font-size: 0.9rem;
 		color: var(--muted);
 	}
 	.chip {
@@ -436,7 +436,7 @@
 		color: var(--navy-ink);
 	}
 	.clamp {
-		max-height: 12rem;
+		max-height: 9rem;
 		overflow: hidden;
 		mask-image: linear-gradient(to bottom, #000 60%, transparent);
 	}
@@ -450,8 +450,9 @@
 	.decisions li {
 		display: grid;
 		gap: 0.2rem;
-		padding: 0.8rem 1rem;
-		margin-bottom: 0.5rem;
+		padding: 0.5rem 0.75rem;
+		margin-bottom: 0.4rem;
+		font-size: 0.9rem;
 		background: var(--card-2);
 		border-left: 4px solid var(--amber);
 		border-radius: 0 14px 14px 0;
@@ -476,8 +477,9 @@
 	.trace li {
 		display: grid;
 		grid-template-columns: 1.2rem 1fr;
-		gap: 0.6rem;
-		padding: 0.7rem 0;
+		gap: 0.5rem;
+		padding: 0.45rem 0;
+		font-size: 0.9rem;
 		border-bottom: 1px solid var(--line);
 	}
 	.trace li:last-child {
@@ -550,7 +552,8 @@
 		display: flex;
 		gap: 0.6rem;
 		align-items: flex-start;
-		padding: 0.45rem 0;
+		padding: 0.25rem 0;
+		font-size: 0.88rem;
 		color: var(--ink);
 	}
 	.box {
@@ -574,8 +577,9 @@
 	}
 	.gates li {
 		display: flex;
-		gap: 0.7rem;
-		padding: 0.5rem 0;
+		gap: 0.6rem;
+		padding: 0.3rem 0;
+		font-size: 0.88rem;
 	}
 	.gates p,
 	.resources p {
@@ -610,8 +614,9 @@
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		gap: 0.8rem;
-		padding: 0.7rem 0;
+		gap: 0.6rem;
+		padding: 0.45rem 0;
+		font-size: 0.88rem;
 		border-bottom: 1px solid var(--line);
 	}
 	.resources li:last-child {
@@ -628,8 +633,8 @@
 	}
 	a.round {
 		flex: none;
-		width: 2.4rem;
-		height: 2.4rem;
+		width: 1.8rem;
+		height: 1.8rem;
 		border-radius: 50%;
 		display: grid;
 		place-items: center;
