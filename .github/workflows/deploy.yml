@@ -1,8 +1,8 @@
 name: Deploy
 
-# main → Neon "main" + Pages /maia-city/main/   (integration, seed data)
-# next → Neon "next" + Pages /maia-city/next/   (staging, seed data)
-# live → Neon "live" + Pages /maia-city/        (production, owns all accounts)
+# live → Neon "live" → https://maia.city/            (production, owns all accounts)
+# next → Neon "next" → https://next.maia.city/       (staging, stable data; "Reset next" to start over)
+# main → Neon "main" → https://next.maia.city/main/  (integration, seed data)
 on:
   push:
     branches: [main, next, live]
@@ -25,18 +25,31 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: ${{ github.ref_name }}
-      url: https://maiacitycoop.github.io/maia-city/${{ github.ref_name != 'live' && format('{0}/', github.ref_name) || '' }}
+      url: ${{ github.ref_name == 'live' && 'https://maia.city/' || github.ref_name == 'next' && 'https://next.maia.city/' || 'https://next.maia.city/main/' }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/deploy-env
         with:
           neon-branch: ${{ github.ref_name }}
-          base-path: /${{ github.event.repository.name }}${{ github.ref_name != 'live' && format('/{0}', github.ref_name) || '' }}
-      # Each environment owns one folder of gh-pages; the others stay untouched.
-      - uses: peaceiris/actions-gh-pages@v4
+          base-path: ${{ github.ref_name == 'main' && '/main' || '' }}
+
+      # maia.city: this repo's gh-pages, live only.
+      - if: github.ref_name == 'live'
+        uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: build
-          destination_dir: ${{ github.ref_name != 'live' && github.ref_name || '.' }}
-          keep_files: ${{ github.ref_name == 'live' }}
+          cname: maia.city
+          commit_message: 'deploy live: ${{ github.sha }}'
+
+      # next.maia.city: MaiaCityCoop/next.maia.city; next at the root, main in /main.
+      - if: github.ref_name != 'live'
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          deploy_key: ${{ secrets.NEXT_PAGES_DEPLOY_KEY }}
+          external_repository: MaiaCityCoop/next.maia.city
+          publish_dir: build
+          destination_dir: ${{ github.ref_name == 'main' && 'main' || '.' }}
+          keep_files: ${{ github.ref_name == 'next' }}
+          cname: ${{ github.ref_name == 'next' && 'next.maia.city' || '' }}
           commit_message: 'deploy ${{ github.ref_name }}: ${{ github.sha }}'

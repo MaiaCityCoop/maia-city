@@ -5,7 +5,12 @@
  *  - environment (next, main, preview/*, localhost): no accounts of its own;
  *    trusts JWTs from the account system and keeps only its own roles + data.
  */
-export const PAGES_ORIGIN = 'https://maiacitycoop.github.io';
+/** live only. */
+export const LIVE_ORIGIN = 'https://maia.city';
+/** next at /, main at /main/, PR previews at /pr-N/. */
+export const STAGING_ORIGIN = 'https://next.maia.city';
+/** Passkeys are bound to maia.city, so they work on maia.city and next.maia.city. */
+export const RP_ID = 'maia.city';
 /** The live API: https://<live branch id>-api<function host suffix>. */
 export const LIVE_API_URL =
 	'https://br-silent-hall-bh3dqkli-api.compute.c-10.eu-central-1.aws.neon.tech';
@@ -36,14 +41,21 @@ export const config = {
 	isAccountSystem,
 	/** Where accounts live. Everyone verifies JWTs against its JWKS. */
 	authUrl: isAccountSystem ? self : (process.env.AUTH_URL ?? LIVE_API_URL),
-	/** Browser origins allowed to call this API. Live also accepts localhost, for the dev hand-off. */
-	isAllowedOrigin: (origin: string) =>
-		origin === (process.env.APP_ORIGIN ?? PAGES_ORIGIN) ||
-		origin === PAGES_ORIGIN ||
-		((isLocal || isAccountSystem) && LOCAL_ORIGIN.test(origin)),
-	/** Passkeys are bound to the page's site: GitHub Pages, or localhost in local tests. */
-	passkeyOrigin: process.env.APP_ORIGIN ?? PAGES_ORIGIN,
-	rpID: process.env.RP_ID ?? new URL(process.env.APP_ORIGIN ?? PAGES_ORIGIN).hostname,
+	/**
+	 * Browser origins allowed to call this API.
+	 *  - live, sign-in endpoints (/api/auth/*): maia.city, next.maia.city, localhost (hand-off)
+	 *  - live, data endpoints: maia.city only, so staging and preview code never touch live data
+	 *  - every other environment: next.maia.city (+ localhost for the localhost branch)
+	 */
+	isAllowedOrigin: (origin: string, path = '/api/auth/') =>
+		origin === process.env.APP_ORIGIN ||
+		(isAccountSystem
+			? origin === LIVE_ORIGIN ||
+				(path.startsWith('/api/auth/') && (origin === STAGING_ORIGIN || LOCAL_ORIGIN.test(origin)))
+			: origin === STAGING_ORIGIN || (isLocal && LOCAL_ORIGIN.test(origin))),
+	/** Pages where passkey ceremonies run (localhost only in local tests). */
+	passkeyOrigins: process.env.APP_ORIGIN ? [process.env.APP_ORIGIN] : [LIVE_ORIGIN, STAGING_ORIGIN],
+	rpID: process.env.RP_ID ?? RP_ID,
 	databaseUrl: required('DATABASE_URL'),
 	realtimeSecret: required('NEON_REALTIME_SECRET'),
 	bucket: 'uploads'
