@@ -59,7 +59,7 @@ export const config = {
 	passkeyOrigins: process.env.APP_ORIGIN ? [process.env.APP_ORIGIN] : [LIVE_ORIGIN, STAGING_ORIGIN],
 	rpID: process.env.RP_ID ?? RP_ID,
 	databaseUrl: required('DATABASE_URL'),
-	bucket: 'uploads'
+	bucket: 'data'
 };
 
 export const isLocalOrigin = (origin: string) => LOCAL_ORIGIN.test(origin);

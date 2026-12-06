@@ -83,6 +83,18 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	expect(await file.content()).toContain(`hello from ${run}`);
 	await file.close();
 
+	// --- Storage test upload: admins only
+	await expect(bob.getByText('Test upload')).toHaveCount(0);
+	await alice.locator('.test-upload input[type=file]').setInputFiles({
+		name: 'probe.txt',
+		mimeType: 'text/plain',
+		buffer: Buffer.from(`storage works ${run}`)
+	});
+	const link = alice.getByRole('link', { name: 'download (60 s)' });
+	await expect(link).toBeVisible();
+	const stored = await fetch((await link.getAttribute('href'))!);
+	expect(await stored.text()).toBe(`storage works ${run}`);
+
 	// --- Traveler can't write, even calling the API directly
 	const status = await bob.evaluate(async () => {
 		const AUTH = 'http://localhost:8788';
