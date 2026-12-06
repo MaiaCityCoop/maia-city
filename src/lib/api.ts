@@ -7,7 +7,7 @@ import {
 } from '$app/env/public';
 import { createAuthClient } from 'better-auth/client';
 import { passkeyClient } from '@better-auth/passkey/client';
-import { apiKeyClient } from '@better-auth/api-key/client';
+import { oauthProviderClient } from '@better-auth/oauth-provider/client';
 
 const trim = (u: string) => u.replace(/\/$/, '');
 export const API_URL = trim(PUBLIC_API_URL);
@@ -57,7 +57,8 @@ async function authFetch(path: string, init: RequestInit = {}): Promise<Response
 
 export const authClient = createAuthClient({
 	baseURL: `${AUTH_URL}/api/auth`,
-	plugins: [passkeyClient(), apiKeyClient()],
+	// oauthProviderClient: on /login/ and /consent/ it attaches the signed OAuth request to calls.
+	plugins: [passkeyClient(), oauthProviderClient()],
 	fetchOptions: {
 		credentials: 'omit',
 		customFetchImpl: (input, init) => {

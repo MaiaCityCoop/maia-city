@@ -2,13 +2,12 @@
 import { betterAuth } from 'better-auth';
 import { jwt } from 'better-auth/plugins';
 import { passkey } from '@better-auth/passkey';
-import { config, JWT_AUDIENCE } from './config';
-import { apiKey } from '@better-auth/api-key';
+import { mcp } from '@better-auth/mcp';
+import { config, JWT_AUDIENCE, LOCAL_API_URL, NEXT_API_URL } from './config';
 import { getAdapters } from './adapters';
 import { handoff } from './handoff';
 
 export type Role = 'admin' | 'traveler';
-export const AGENT_KEY_PREFIX = 'mc_';
 
 function displayName(raw: string | null | undefined): string {
 	const name = (raw ?? '')
@@ -26,6 +25,9 @@ export async function accountRole(userId: string): Promise<Role> {
 	);
 	return rows[0]?.role ?? 'traveler';
 }
+
+/** Every environment's MCP that live issues agent tokens for (the token audience). */
+const MCP_RESOURCES = [...new Set([config.mcpUrl, `${NEXT_API_URL}/mcp`, `${LOCAL_API_URL}/mcp`])];
 
 const secret = process.env.BETTER_AUTH_SECRET;
 if (!secret) throw new Error('Missing required env var BETTER_AUTH_SECRET');
@@ -73,8 +75,24 @@ export const auth = betterAuth({
 			}
 		}),
 		handoff(),
-		// Agent keys: an agent (e.g. a Claude session's MCP client) acts as the account
-		// that created the key, with that account's role in each environment.
-		apiKey({ defaultPrefix: AGENT_KEY_PREFIX, rateLimit: { enabled: false } })
+		// Agents (e.g. Claude) sign in with OAuth: the user approves with their passkey on
+		// maia.city, and the agent gets a short-lived token for one environment's MCP.
+		mcp({
+			resource: config.mcpUrl,
+			resources: MCP_RESOURCES,
+			clientRegistrationDefaultResources: MCP_RESOURCES,
+			clientRegistrationAllowedResources: MCP_RESOURCES,
+			loginPage: `${config.appOrigin}/login/`,
+			consentPage: `${config.appOrigin}/consent/`,
+			// MCP clients register themselves (RFC 7591); they get nothing until a user consents.
+			allowDynamicClientRegistration: true,
+			allowUnauthenticatedClientRegistration: true,
+			// CLI agents (Claude Code, Cursor) register a loopback callback without saying they
+			// are native apps; treat those as native, keep web clients strict.
+			clientRegistrationDefaultApplicationType: 'infer',
+			// Every environment reads name and live role from the token, like a browser JWT.
+			customAccessTokenClaims: async ({ user }) =>
+				user ? { name: user.name, role: await accountRole(user.id), agent: true } : {}
+		})
 	]
 });

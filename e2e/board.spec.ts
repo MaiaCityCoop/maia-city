@@ -1,4 +1,5 @@
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
+import { discoverOAuthServerInfo } from '@modelcontextprotocol/sdk/client/auth.js';
 
 const LIVE = 'http://localhost:5174'; // local stand-in for the live account system
 const LOCAL = 'http://localhost:5173'; // an environment without accounts of its own
@@ -37,6 +38,90 @@ async function handoff(page: Page) {
 }
 
 const run = Date.now().toString(36);
+
+const mcpInit = (token: string, body: object): RequestInit => ({
+	method: 'POST',
+	headers: {
+		authorization: `Bearer ${token}`,
+		'content-type': 'application/json',
+		accept: 'application/json, text/event-stream'
+	},
+	body: JSON.stringify({ jsonrpc: '2.0', id: 1, ...body })
+});
+const mcpCall = async (url: string, token: string, body: object) =>
+	(await fetch(url, mcpInit(token, body))).json();
+
+/**
+ * What an MCP client does: discover live from the MCP's resource metadata, register
+ * itself, send the user through authorize (login + consent on the live app), and
+ * exchange the code for an access token bound to `resource`.
+ */
+async function agentToken(page: Page, resource: string): Promise<string> {
+	const challenge = await fetch(resource, { method: 'POST' });
+	const metadataUrl = challenge.headers
+		.get('www-authenticate')!
+		.match(/resource_metadata="([^"]+)"/)![1];
+	const prm = await (await fetch(metadataUrl)).json();
+	const as = await (
+		await fetch(`${prm.authorization_servers[0]}/.well-known/oauth-authorization-server`)
+	).json();
+
+	const redirectUri = 'http://localhost:9/callback';
+	const client = await (
+		await fetch(as.registration_endpoint, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({
+				client_name: 'E2E Agent',
+				redirect_uris: [redirectUri],
+				token_endpoint_auth_method: 'none',
+				grant_types: ['authorization_code', 'refresh_token'],
+				response_types: ['code']
+			})
+		})
+	).json();
+
+	const verifier = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
+	const challengeHash = Buffer.from(
+		await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
+	).toString('base64url');
+	const authorize = new URL(as.authorization_endpoint);
+	for (const [k, v] of Object.entries({
+		response_type: 'code',
+		client_id: client.client_id,
+		redirect_uri: redirectUri,
+		code_challenge: challengeHash,
+		code_challenge_method: 'S256',
+		state: 'e2e',
+		scope: 'openid profile offline_access',
+		resource
+	}))
+		authorize.searchParams.set(k, v);
+
+	// The browser part: login (already signed in → one click), then consent.
+	const callback = page.waitForRequest((r) => r.url().startsWith(redirectUri), { timeout: 30_000 });
+	await page.goto(authorize.href);
+	await page.getByRole('button', { name: /^Continue as / }).click();
+	await page.getByRole('button', { name: 'Allow' }).click();
+	const code = new URL((await callback).url()).searchParams.get('code')!;
+
+	const tokenRes = await (
+		await fetch(as.token_endpoint, {
+			method: 'POST',
+			headers: { 'content-type': 'application/x-www-form-urlencoded' },
+			body: new URLSearchParams({
+				grant_type: 'authorization_code',
+				code,
+				redirect_uri: redirectUri,
+				client_id: client.client_id,
+				code_verifier: verifier,
+				resource
+			})
+		})
+	).json();
+	if (!tokenRes.access_token) throw new Error(`token exchange failed: ${JSON.stringify(tokenRes)}`);
+	return tokenRes.access_token;
+}
 
 test('one account system, roles per environment, live board, storage', async ({ browser }) => {
 	// --- Accounts (live): first account is admin, the next a traveler
@@ -130,29 +215,11 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await bob.goto(LIVE);
 	await expect(bob.locator('strong.traveler')).toBeVisible(); // still traveler on live
 
-	// --- An agent: Alice creates an agent key, an MCP client adds a card in the
-	// localhost environment, and it shows up live on her localhost board.
-	await alice.goto(LOCAL);
-	await alice.getByRole('button', { name: 'Agent keys' }).click();
-	await alice.getByRole('button', { name: 'Create agent key' }).click();
-	const command = (await alice.locator('pre').textContent()) ?? '';
-	const key = command.match(/Bearer (mc_[^"]+)/)?.[1];
-	expect(key).toBeTruthy();
-	await alice.getByRole('button', { name: 'Board' }).click();
-	const mcp = async (body: object) =>
-		(
-			await fetch('http://localhost:8787/mcp', {
-				method: 'POST',
-				headers: {
-					authorization: `Bearer ${key}`,
-					'content-type': 'application/json',
-					accept: 'application/json, text/event-stream'
-				},
-				body: JSON.stringify({ jsonrpc: '2.0', id: 1, ...body })
-			})
-		).json();
+	// --- An agent signs in the way Claude does (OAuth + PKCE, approved with Alice's passkey
+	// session on the live app), then adds a card through the localhost MCP; it shows up live.
 	const agentCard = `Planted by an agent ${run}`;
-	const result = await mcp({
+	const token = await agentToken(alice, 'http://localhost:8787/mcp');
+	const result = await mcpCall('http://localhost:8787/mcp', token, {
 		method: 'tools/call',
 		params: {
 			name: 'execute',
@@ -160,20 +227,24 @@ test('one account system, roles per environment, live board, storage', async ({ 
 		}
 	});
 	expect(result.result.isError).toBeFalsy();
+	await alice.goto(LOCAL);
 	await expect(alice.getByText(agentCard)).toBeVisible();
+
+	// The official MCP client library (what Claude Code builds on) discovers live too.
+	const info = await discoverOAuthServerInfo('http://localhost:8787/mcp');
+	expect(info.authorizationServerUrl).toBe('http://localhost:8788');
+	expect(info.authorizationServerMetadata?.registration_endpoint).toContain('/oauth2/register');
+
+	// Without a token the MCP points the client at live's sign-in (RFC 9728).
 	const unauth = await fetch('http://localhost:8787/mcp', { method: 'POST' });
 	expect(unauth.status).toBe(401);
-	// Bob is a traveler on live; his own agent key is refused (MCP is admins only).
-	await bob.goto(LIVE);
-	await bob.getByRole('button', { name: 'Agent keys' }).click();
-	await bob.getByRole('button', { name: 'Create agent key' }).click();
-	const bobKey = ((await bob.locator('pre').textContent()) ?? '').match(/Bearer (mc_[^"]+)/)?.[1];
-	const bobMcp = await fetch('http://localhost:8788/mcp', {
-		method: 'POST',
-		headers: { authorization: `Bearer ${bobKey}`, 'content-type': 'application/json' },
-		body: '{}'
-	});
-	expect(bobMcp.status).toBe(403);
+	expect(unauth.headers.get('www-authenticate')).toContain('oauth-protected-resource');
+	// A token for one environment's MCP is refused by another.
+	expect((await fetch('http://localhost:8788/mcp', mcpInit(token, {}))).status).toBe(401);
+
+	// Bob is a traveler on live: his agent gets a token, but the MCP refuses him (admins only).
+	const bobToken = await agentToken(bob, 'http://localhost:8788/mcp');
+	expect((await fetch('http://localhost:8788/mcp', mcpInit(bobToken, {}))).status).toBe(403);
 
 	// --- Delete, sign out, sign back in with the stored passkey (live)
 	await alice.goto(LIVE);
