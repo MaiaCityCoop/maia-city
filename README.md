@@ -55,6 +55,19 @@ The adapters are the only place where environments differ:
 `test/contract.test.ts` is one contract for both: CI runs it on PGlite, and every `next` deploy
 runs it against Neon.
 
+## Storage
+
+One private bucket, `data`, per Neon branch, declared in `neon.ts`. The API gets its credentials
+from Neon automatically; downloads go through 60-second presigned links. Admins have a
+**Test upload** button on the board to check storage end to end in any environment.
+
+## Deploying the API
+
+`bun run build:fn` bundles `api/fn.ts` into `dist/fn` (unminified, inline source maps), and
+`neon.ts` deploys that prebuilt bundle (`bundler: "none"`). CI's `bun run test:bundle` loads the
+exact same file on Node 24 as `live` and as `next` before anything ships. If the account system
+ever fails to start, the API stays up, logs the stack, `/health` reports it and sign-in answers 503.
+
 ## MCP for agents
 
 Every environment serves `POST /mcp` with two tools: `search` (find operations, their role and

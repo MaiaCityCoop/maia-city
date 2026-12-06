@@ -2,6 +2,7 @@
 	import { onDestroy, onMount } from 'svelte';
 	import type { Me } from './api';
 	import { Board, type Status, type Todo } from './board.svelte';
+	import TestUpload from './TestUpload.svelte';
 
 	let { me }: { me: Me } = $props();
 	const isAdmin = $derived(me.role === 'admin');
@@ -50,6 +51,7 @@
 {#if board.error || error}<p class="error" role="alert">{board.error ?? error}</p>{/if}
 
 {#if isAdmin}
+	<TestUpload />
 	<form
 		class="add"
 		onsubmit={(e) => {
