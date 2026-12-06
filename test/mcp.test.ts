@@ -66,19 +66,19 @@ test('tools/list offers exactly search and execute', async () => {
 test('search lists ops with roles and input schemas, without browser plumbing', async () => {
 	const { data } = await call(admin, 'search', {});
 	const names = data.operations.map((o: { name: string }) => o.name);
-	expect(names).toContain('card.create');
-	expect(names).not.toContain('board.live');
+	expect(names).toContain('intent.create');
+	expect(names).not.toContain('intent.live');
 	expect(
-		data.operations.find((o: { name: string }) => o.name === 'card.create').input.properties.title
+		data.operations.find((o: { name: string }) => o.name === 'intent.create').input.properties.title
 	).toBeTruthy();
-	expect((await call(admin, 'search', { query: 'attach' })).data.operations.length).toBeGreaterThan(
+	expect((await call(admin, 'search', { query: 'trace' })).data.operations.length).toBeGreaterThan(
 		0
 	);
 });
 
 test('execute runs a plan in order and returns txids', async () => {
 	const { isError, data } = await call(admin, 'execute', {
-		calls: [{ op: 'card.create', input: { title: 'From an agent' } }, { op: 'board.list' }]
+		calls: [{ op: 'intent.create', input: { title: 'From an agent' } }, { op: 'intent.list' }]
 	});
 	expect(isError).toBe(false);
 	const created = data.results[0].result;
@@ -88,18 +88,18 @@ test('execute runs a plan in order and returns txids', async () => {
 	);
 
 	const moved = await call(admin, 'execute', {
-		calls: [{ op: 'card.update', input: { id: created.id, status: 'done' } }]
+		calls: [{ op: 'intent.move', input: { intent: created.id, state: 'defined' } }]
 	});
 	expect(moved.isError).toBe(false);
 });
 
 test('roles hold for agents: a traveler can read but not write', async () => {
-	expect((await call(traveler, 'execute', { calls: [{ op: 'board.list' }] })).isError).toBe(false);
+	expect((await call(traveler, 'execute', { calls: [{ op: 'intent.list' }] })).isError).toBe(false);
 	const denied = await call(traveler, 'execute', {
 		calls: [
-			{ op: 'board.list' },
-			{ op: 'card.create', input: { title: 'nope' } },
-			{ op: 'board.list' }
+			{ op: 'intent.list' },
+			{ op: 'intent.create', input: { title: 'nope' } },
+			{ op: 'intent.list' }
 		]
 	});
 	expect(denied.isError).toBe(true);
@@ -109,7 +109,7 @@ test('roles hold for agents: a traveler can read but not write', async () => {
 
 test('bad input and unknown ops are reported, not run', async () => {
 	expect(
-		(await call(admin, 'execute', { calls: [{ op: 'card.create', input: {} }] })).data.results[0]
+		(await call(admin, 'execute', { calls: [{ op: 'intent.create', input: {} }] })).data.results[0]
 			.error
 	).toMatch(/^bad_input/);
 	expect(

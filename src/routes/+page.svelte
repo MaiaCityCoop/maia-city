@@ -10,12 +10,24 @@
 		type Me
 	} from '#lib/api.ts';
 	import Auth from '#lib/Auth.svelte';
-	import KanbanBoard from '#lib/KanbanBoard.svelte';
+	import IntentBoard from '#lib/IntentBoard.svelte';
+	import IntentDetail from '#lib/IntentDetail.svelte';
 	import Members from '#lib/Members.svelte';
 
 	let me = $state<Me | null>(null);
 	let loading = $state(true);
 	let view = $state<'board' | 'members'>('board');
+	/** The open intent ("I-12"), kept in the URL (?i=I-12) so it can be linked and reloaded. */
+	let openIntent = $state<string | null>(new URLSearchParams(location.search).get('i'));
+
+	function showIntent(name: string | null) {
+		openIntent = name;
+		view = 'board';
+		const url = new URL(location.href);
+		if (name) url.searchParams.set('i', name);
+		else url.searchParams.delete('i');
+		history.pushState(null, '', url);
+	}
 	let error = $state<string | null>(null);
 	/** Set on the live site when localhost asked to borrow a session. */
 	const handoffTo = new URLSearchParams(location.search).get('handoff');
@@ -45,6 +57,9 @@
 	}
 
 	onMount(async () => {
+		addEventListener('popstate', () => {
+			openIntent = new URLSearchParams(location.search).get('i');
+		});
 		await redeemHandoff();
 		await loadMe();
 	});
@@ -55,7 +70,9 @@
 		<h1>Maia City <span class="env" data-env={ENV_NAME}>{ENV_NAME}</span></h1>
 		{#if me}
 			<span class="who">{me.name} · <strong class={me.role}>{me.role}</strong></span>
-			{#if view !== 'board'}<button onclick={() => (view = 'board')}>Board</button>{/if}
+			{#if view !== 'board' || openIntent}<button onclick={() => showIntent(null)}>
+					Intents
+				</button>{/if}
 			{#if me.role === 'admin' && view !== 'members'}
 				<button onclick={() => (view = 'members')}>Members</button>
 			{/if}
@@ -75,8 +92,12 @@
 	{:else if me}
 		{#if view === 'members'}
 			<Members {me} />
+		{:else if openIntent}
+			{#key openIntent}
+				<IntentDetail {me} name={openIntent} onClose={() => showIntent(null)} />
+			{/key}
 		{:else}
-			<KanbanBoard {me} />
+			<IntentBoard {me} onOpen={showIntent} />
 		{/if}
 	{:else}
 		<Auth onSignedIn={loadMe} />
@@ -85,7 +106,7 @@
 
 <style>
 	main {
-		max-width: 1100px;
+		max-width: 1400px;
 		margin: 0 auto;
 		padding: 1.5rem;
 	}
