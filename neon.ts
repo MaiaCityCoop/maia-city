@@ -16,13 +16,18 @@ export default defineConfig({
 	functions: {
 		api: {
 			name: 'Maia City API',
-			source: './api/index.ts',
+			// Our own bundle (bun run build:fn): unminified with source maps, and the exact
+			// file CI's smoke test loads. Run build:fn before neon deploy.
+			source: './dist/fn',
+			bundler: 'none',
 			env: {
 				// Only the account system (live, the default branch) needs it.
 				BETTER_AUTH_SECRET: { value: process.env.BETTER_AUTH_SECRET, required: 'default-branch' },
 				NEON_REALTIME_SECRET: { value: process.env.NEON_REALTIME_SECRET, required: true }
 			}
-		}
+		},
+		// Temporary: starts the account system in Neon's runtime off live and reports the result.
+		probe: { name: 'Account system probe (temporary)', source: './dist/probe', bundler: 'none' }
 	},
 	buckets: {
 		data: { access: 'private' }

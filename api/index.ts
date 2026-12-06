@@ -24,18 +24,40 @@ app.use(
 	})
 );
 
+/** Set when the account system fails to start: the API stays up, sign-in answers 503. */
+let accountSystemError: string | undefined;
+
 app.get('/health', (c) =>
-	c.json({
-		ok: true,
-		env: config.env,
-		accountSystem: config.isAccountSystem,
-		authUrl: config.authUrl
-	})
+	c.json(
+		{
+			ok: !accountSystemError,
+			env: config.env,
+			accountSystem: config.isAccountSystem,
+			authUrl: config.authUrl,
+			...(accountSystemError ? { accountSystemError } : {})
+		},
+		accountSystemError ? 503 : 200
+	)
 );
 
+/** Starts Better Auth; any failure is logged with its full stack instead of killing the function. */
+export async function startAccountSystem(): Promise<typeof import('./auth') | null> {
+	try {
+		return await import('./auth');
+	} catch (e) {
+		accountSystemError = e instanceof Error ? e.message : String(e);
+		console.error('[account system] failed to start:', e instanceof Error ? e.stack : e);
+		return null;
+	}
+}
+
 // Accounts and passkeys exist only in the account system (live).
-if (config.isAccountSystem) {
-	const { auth } = await import('./auth');
+const accounts = config.isAccountSystem ? await startAccountSystem() : null;
+if (config.isAccountSystem && !accounts) {
+	app.all('/api/auth/*', (c) => c.json({ error: 'account_system_unavailable' }, 503));
+}
+if (accounts) {
+	const { auth } = accounts;
 	app.on(['GET', 'POST'], '/api/auth/*', async (c) =>
 		relayResponse(await auth.handler(relayRequest(c.req.raw)))
 	);
@@ -45,7 +67,7 @@ if (config.isAccountSystem) {
 		const verified = await auth.api.verifyApiKey({ body: { key } }).catch(() => null);
 		const userId = verified?.valid ? verified.key?.referenceId : null;
 		if (!userId) return c.json({ error: 'unauthorized' }, 401);
-		const { accountRole } = await import('./auth');
+		const { accountRole } = accounts;
 		const [user] = await getAdapters().db.query<{ name: string }>(
 			'SELECT name FROM "user" WHERE id = $1',
 			[userId]
