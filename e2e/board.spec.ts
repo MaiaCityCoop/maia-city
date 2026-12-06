@@ -26,7 +26,7 @@ async function signUp(page: Page, name: string) {
 	await page.goto(LIVE);
 	await page.getByPlaceholder('Your name').fill(name);
 	await page.getByRole('button', { name: 'Sign up with passkey' }).click();
-	await expect(page.getByText(name)).toBeVisible();
+	await expect(page.locator('.who', { hasText: name })).toBeVisible();
 }
 
 /** Localhost has no passkeys: it borrows the live session through the hand-off. */
@@ -160,6 +160,10 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	const bob = await newUser(await browser.newContext());
 	await signUp(bob, `Bob-${run}`);
 	await expect(bob.locator('strong.traveler')).toBeVisible();
+	// Travelers have no access yet: they see the wait list and nothing else
+	await expect(bob.getByRole('heading', { name: "You're on the wait list" })).toBeVisible();
+	await expect(bob.getByRole('navigation')).toHaveCount(0);
+	await expect(bob.getByText('Found Maia City')).toHaveCount(0);
 	// The UI is read-only: agents (and here the test) write through the ops.
 	await expect(alice.locator('input')).toHaveCount(0);
 
@@ -172,9 +176,9 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	});
 	expect(created.status).toBe(200);
 	const id = created.body.id;
-	await expect(bob.locator('.card', { hasText: card })).toBeVisible();
+	await expect(alice.locator('.card', { hasText: card })).toBeVisible();
 	await liveOp(alice, 'intent.move', { intent: id, state: 'defined' });
-	await expect(bob.locator('section[data-state=defined]').getByText(card)).toBeVisible();
+	await expect(alice.locator('section[data-state=defined]').getByText(card)).toBeVisible();
 
 	await liveOp(alice, 'todo.add', { intent: id, title: 'Write the migration' });
 	await liveOp(alice, 'trace.append', {
@@ -197,29 +201,27 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	});
 
 	// The detail view shows it all, rendered, with nothing to type into
-	await bob.getByRole('button', { name: new RegExp(`Open .*${card}`) }).click();
-	await expect(bob.getByRole('heading', { name: card })).toBeVisible();
-	await expect(bob.locator('strong', { hasText: 'it' })).toBeVisible(); // Markdown
-	await expect(bob.getByText('Write the migration')).toBeVisible();
-	const record = bob.locator('.trace .item', { hasText: 'Gates stand alone' });
+	await alice.getByRole('button', { name: new RegExp(`Open .*${card}`) }).click();
+	await expect(alice.getByRole('heading', { name: card })).toBeVisible();
+	await expect(alice.locator('strong', { hasText: 'it' })).toBeVisible(); // Markdown
+	await expect(alice.getByText('Write the migration')).toBeVisible();
+	const record = alice.locator('.trace .item', { hasText: 'Gates stand alone' });
 	await record.getByRole('button').click();
 	await expect(record.locator('strong', { hasText: 'global' })).toBeVisible(); // summary
 	await expect(record.getByRole('link', { name: /Add ref table/ })).toHaveAttribute(
 		'href',
 		'https://github.com/MaiaCityCoop/maia.city/commit/2b13989'
 	);
-	await expect(bob.getByText('idea -> defined')).toBeVisible();
-	await expect(bob.locator('input, textarea, select')).toHaveCount(0);
-	const popup = bob.waitForEvent('popup');
-	await bob.getByRole('button', { name: 'Open plan.txt' }).click();
+	await expect(alice.getByText('idea -> defined')).toBeVisible();
+	await expect(alice.locator('input, textarea, select')).toHaveCount(0);
+	const popup = alice.waitForEvent('popup');
+	await alice.getByRole('button', { name: 'Open plan.txt' }).click();
 	const file = await popup;
 	await file.waitForLoadState();
 	expect(await file.content()).toContain(`hello from ${run}`);
 	await file.close();
 
 	// --- Resource library: blobs and links alike, admins only
-	await expect(bob.getByRole('button', { name: 'Resources' })).toHaveCount(0);
-	await expect(bob.getByRole('button', { name: 'Dashboard' })).toHaveCount(0);
 	await alice.getByRole('button', { name: 'Dashboard' }).click();
 	await alice.getByRole('button', { name: 'Open resources' }).click();
 	await alice.getByRole('button', { name: /^Files/ }).click();
@@ -230,7 +232,6 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await expect(alice.getByRole('heading', { name: card })).toBeVisible();
 
 	// --- Storage test upload: admins only, on the Members page
-	await expect(bob.getByRole('button', { name: 'Members' })).toHaveCount(0);
 	await alice.getByRole('button', { name: 'Members' }).click();
 	await alice.locator('.test-upload input[type=file]').setInputFiles({
 		name: 'probe.txt',
@@ -242,8 +243,8 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	const stored = await fetch((await link.getAttribute('href'))!);
 	expect(await stored.text()).toBe(`storage works ${run}`);
 
-	// --- Traveler can't write, even calling the API directly
-	const status = await bob.evaluate(async () => {
+	// --- Traveler can neither read nor write intents and resources, even calling the API directly
+	const statuses = await bob.evaluate(async () => {
 		const AUTH = 'http://localhost:8788';
 		const jar = JSON.parse(localStorage.getItem(`maia-auth:${AUTH}`) ?? '{}');
 		const cookies = Object.entries(jar)
@@ -252,14 +253,22 @@ test('one account system, roles per environment, live board, storage', async ({ 
 		const { token } = await (
 			await fetch(`${AUTH}/api/auth/token`, { headers: { 'x-auth-cookies': cookies } })
 		).json();
-		const res = await fetch(`${AUTH}/api/op/intent.create`, {
-			method: 'POST',
-			headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-			body: JSON.stringify({ title: 'sneaky' })
-		});
-		return res.status;
+		const call = async (op: string, input: object) =>
+			(
+				await fetch(`${AUTH}/api/op/${op}`, {
+					method: 'POST',
+					headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+					body: JSON.stringify(input)
+				})
+			).status;
+		return [
+			await call('intent.create', { title: 'sneaky' }),
+			await call('intent.list', {}),
+			await call('intent.live', {}),
+			await call('resource.library', {})
+		];
 	});
-	expect(status).toBe(403);
+	expect(statuses).toEqual([403, 403, 403, 403]);
 
 	// --- Localhost environment: same accounts via hand-off, roles mirror live
 	await handoff(alice);
@@ -309,11 +318,10 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	expect((await fetch('http://localhost:8788/mcp', mcpInit(bobToken, {}))).status).toBe(403);
 
 	// --- Archive, sign out, sign back in with the stored passkey (live)
-	await alice.goto(LIVE);
+	await alice.goto(`${LIVE}/?v=intents`);
+	await expect(alice.locator('.card', { hasText: card })).toBeVisible();
 	await liveOp(alice, 'intent.move', { intent: id, state: 'archived' });
-	await bob.goto(LIVE);
-	await expect(bob.locator('strong.traveler')).toBeVisible();
-	await expect(bob.getByText(card)).toHaveCount(0);
+	await expect(alice.locator('.card', { hasText: card })).toHaveCount(0);
 	await alice.getByRole('button', { name: 'Sign out' }).click();
 	await alice.getByRole('button', { name: 'Sign in with passkey' }).click();
 	await expect(alice.locator('strong.admin')).toBeVisible();

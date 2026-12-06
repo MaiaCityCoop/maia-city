@@ -118,7 +118,7 @@ test('an intent gathers todos, resources, trace and gates; moves are traced', as
 	expect(url).toContain('blobs');
 });
 
-test('resources need exactly one target; travelers only read', async () => {
+test('resources need exactly one target; travelers have no access', async () => {
 	const { id } = await run('intent.create', { title: 'Guarded' });
 	await expect(
 		run('resource.add', {
@@ -129,7 +129,8 @@ test('resources need exactly one target; travelers only read', async () => {
 			target_id: id
 		})
 	).rejects.toThrow(/exactly one/);
-	await expect(run('intent.get', { intent: id }, traveler)).resolves.toBeTruthy();
+	await expect(run('intent.get', { intent: id }, traveler)).rejects.toThrow('forbidden');
+	await expect(run('intent.list', {}, traveler)).rejects.toThrow('forbidden');
 	await expect(
 		run('trace.append', { intent: id, kind: 'note', title: 'x' }, traveler)
 	).rejects.toThrow('forbidden');
