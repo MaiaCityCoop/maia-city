@@ -4,7 +4,7 @@ import { secureHeaders } from 'hono/secure-headers';
 import { getAdapters } from './adapters';
 import { config } from './config';
 import { relayRequest, relayResponse } from './cookie-relay';
-import { requireUser, resolveUser, type AppEnv } from './identity';
+import { requireUser, resolveAgent, type AppEnv } from './identity';
 import { OpError } from './ops';
 import { members } from './routes/members';
 import { storage } from './routes/storage';
@@ -58,28 +58,18 @@ if (config.isAccountSystem && !accounts) {
 }
 if (accounts) {
 	const { auth } = accounts;
+	// OAuth discovery for MCP clients (RFC 8414): live is the authorization server.
+	const { oauthProviderAuthServerMetadata, oauthProviderOpenIdConfigMetadata } =
+		await import('@better-auth/oauth-provider');
+	app.get('/.well-known/oauth-authorization-server', (c) =>
+		oauthProviderAuthServerMetadata(auth)(c.req.raw)
+	);
+	app.get('/.well-known/openid-configuration', (c) =>
+		oauthProviderOpenIdConfigMetadata(auth)(c.req.raw)
+	);
 	app.on(['GET', 'POST'], '/api/auth/*', async (c) =>
 		relayResponse(await auth.handler(relayRequest(c.req.raw)))
 	);
-	// Server to server: an environment exchanges an agent key for a short-lived JWT.
-	app.post('/agent/token', async (c) => {
-		const key = c.req.header('x-api-key') ?? '';
-		const verified = await auth.api.verifyApiKey({ body: { key } }).catch(() => null);
-		const userId = verified?.valid ? verified.key?.referenceId : null;
-		if (!userId) return c.json({ error: 'unauthorized' }, 401);
-		const { accountRole } = accounts;
-		const [user] = await getAdapters().db.query<{ name: string }>(
-			'SELECT name FROM "user" WHERE id = $1',
-			[userId]
-		);
-		if (!user) return c.json({ error: 'unauthorized' }, 401);
-		const { token } = await auth.api.signJWT({
-			body: {
-				payload: { sub: userId, name: user.name, role: await accountRole(userId), agent: true }
-			}
-		});
-		return c.json({ token });
-	});
 }
 
 // PGlite only: live-query streams and signed file downloads (capability URLs, no JWT).
@@ -92,18 +82,27 @@ app.get('/files/*', async (c) => {
 	return (await files.serve?.(c.req.raw)) ?? c.json({ error: 'not_found' }, 404);
 });
 
-// MCP for agents: same accounts (JWT or agent key), same ops; admins only.
+// Every environment is an OAuth-protected MCP resource (RFC 9728) whose tokens come from live.
+const resourceMetadata = () => ({
+	resource: config.mcpUrl,
+	authorization_servers: [config.authUrl],
+	bearer_methods_supported: ['header'],
+	resource_name: `Maia City (${config.env})`
+});
+app.get('/.well-known/oauth-protected-resource', (c) => c.json(resourceMetadata()));
+app.get('/.well-known/oauth-protected-resource/mcp', (c) => c.json(resourceMetadata()));
+
+// MCP for agents: OAuth tokens from live (passkey + consent), same ops, admins only.
 app.all('/mcp', async (c) => {
-	const user = await resolveUser(c.req.header('authorization'));
+	const user = await resolveAgent(c.req.header('authorization'));
 	if (!user)
 		return c.json({ error: 'unauthorized' }, 401, {
-			'www-authenticate': 'Bearer realm="maia-city", error="invalid_token"'
+			'www-authenticate': `Bearer resource_metadata="${config.apiUrl}/.well-known/oauth-protected-resource/mcp"`
 		});
 	// Agents act with the caller's role here, and only admins get MCP at all.
 	if (user.role !== 'admin')
 		return c.json({ error: 'forbidden', reason: 'MCP is for admins only' }, 403);
-	// Loaded on first use: the MCP SDK evaluates zod schemas at import time, which breaks
-	// when bundled ahead of zod itself (function_load_failed on Neon).
+	// Loaded on first use: the MCP SDK evaluates zod schemas at import time.
 	const { handleMcp } = await import('./mcp');
 	return handleMcp(c.req.raw, user);
 });
