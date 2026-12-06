@@ -78,6 +78,32 @@
 				https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement
 			</a>.
 		</p>
+		<h3>Hetzner</h3>
+		<p>
+			The domain name system (DNS) of this website is operated by Hetzner. The provider is the
+			Hetzner Online GmbH, Industriestr. 25, 91710 Gunzenhausen, Germany (hereinafter referred to as
+			Hetzner).
+		</p>
+		<p>
+			For details, please view the data privacy policy of Hetzner:
+			<a href="https://www.hetzner.com/de/legal/privacy-policy/">
+				https://www.hetzner.com/de/legal/privacy-policy/
+			</a>.
+		</p>
+		<p>
+			We use Hetzner on the basis of Art. 6(1)(f) GDPR. We have a legitimate interest in the most
+			reliable depiction of our website possible. If appropriate consent has been obtained, the
+			processing is carried out exclusively on the basis of Art. 6(1)(a) GDPR and § 25 (1) TDDDG,
+			insofar the consent includes the storage of cookies or the access to information in the user’s
+			end device (e.g., device fingerprinting) within the meaning of the TDDDG. This consent can be
+			revoked at any time.
+		</p>
+		<p>
+			<strong>Data processing</strong><br />
+			We have concluded a data processing agreement (DPA) for the use of the above-mentioned service.
+			This is a contract mandated by data privacy laws that guarantees that they process personal data
+			of our website visitors only based on our instructions and in compliance with the GDPR.
+		</p>
 		<h3>Neon</h3>
 		<p>
 			Accounts, game data and uploaded files are stored and processed with Neon (database, server
