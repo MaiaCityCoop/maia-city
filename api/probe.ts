@@ -7,6 +7,8 @@ export default {
 		process.setSourceMapsEnabled?.(true);
 		process.env.AUTH_MODE = 'provider';
 		process.env.BETTER_AUTH_SECRET ??= 'probe-only-secret-0123456789abcdef0123456789';
+		// Placeholder in Neon's format: the probe never talks to Realtime.
+		process.env.NEON_REALTIME_SECRET ??= 'nrt_live_1' + 'A'.repeat(43);
 		try {
 			await import('./auth');
 			return Response.json({ accountSystem: 'loaded' });
