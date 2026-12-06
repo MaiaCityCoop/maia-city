@@ -2,10 +2,11 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { secureHeaders } from 'hono/secure-headers';
 import { getAdapters } from './adapters';
+import { verifyCiToken } from './ci';
 import { config } from './config';
 import { relayRequest, relayResponse } from './cookie-relay';
 import { requireUser, resolveAgent, type AppEnv } from './identity';
-import { OpError } from './ops';
+import { OpError, runCiOp } from './ops';
 import { members } from './routes/members';
 import { storage } from './routes/storage';
 import { opRoutes } from './routes/ops';
@@ -105,6 +106,12 @@ app.all('/mcp', async (c) => {
 	// Loaded on first use: the MCP SDK evaluates zod schemas at import time.
 	const { handleMcp } = await import('./mcp');
 	return handleMcp(c.req.raw, user);
+});
+
+// The gate runner: GitHub Actions OIDC tokens only (see api/ci.ts), never a browser or an agent.
+app.post('/ci/:name', async (c) => {
+	const ci = await verifyCiToken(c.req.header('authorization'));
+	return c.json(await runCiOp(c.req.param('name'), await c.req.json().catch(() => ({})), ci));
 });
 
 // Everything else is locked: a valid live-account JWT is required, and a browser
