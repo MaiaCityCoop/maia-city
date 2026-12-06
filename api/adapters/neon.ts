@@ -29,6 +29,15 @@ export function neonAdapters(databaseUrl: string, bucket: string): Adapters {
 					new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: contentType })
 				);
 			},
+			get: async (key) => {
+				try {
+					const res = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+					return res.Body ? await res.Body.transformToByteArray() : null;
+				} catch (e) {
+					if ((e as { name?: string }).name === 'NoSuchKey') return null;
+					throw e;
+				}
+			},
 			downloadUrl: (key, expiresIn) =>
 				getSignedUrl(s3, new GetObjectCommand({ Bucket: bucket, Key: key }), { expiresIn })
 		}
