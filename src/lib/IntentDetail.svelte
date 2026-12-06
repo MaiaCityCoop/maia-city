@@ -3,6 +3,8 @@
 	import { onMount } from 'svelte';
 	import Icon from './Icon.svelte';
 	import Markdown from './Markdown.svelte';
+	import ResourceChip from './ResourceChip.svelte';
+	import TraceItem from './TraceItem.svelte';
 	import { op, since, STATE_HINT, STATE_LABEL, STATES, type IntentDetail } from './intents.svelte';
 
 	let { name, onClose }: { name: string; onClose: () => void } = $props();
@@ -23,7 +25,6 @@
 		'state',
 		'note'
 	];
-	const decided = $derived(intent?.trace.filter((t) => t.kind === 'decided') ?? []);
 	const kindsPresent = $derived(KINDS.filter((k) => intent?.trace.some((t) => t.kind === k)));
 	const trace = $derived(
 		intent?.trace.filter((t) => traceFilter === 'all' || t.kind === traceFilter) ?? []
@@ -36,14 +37,6 @@
 	/** Gate progress as a ring: circumference of r=42. */
 	const C = 2 * Math.PI * 42;
 	const ratio = $derived(required.length ? passed / required.length : 0);
-
-	async function openBlob(hash: string) {
-		const { url } = await op<{ url: string }>('blob.url', { hash });
-		window.open(url, '_blank', 'noopener');
-	}
-
-	const time = (iso: string) =>
-		new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 	onMount(async () => {
 		try {
@@ -121,18 +114,6 @@
 					<h3 class="eyebrow">Trace</h3>
 					<span class="count">{intent.trace.length} records</span>
 				</div>
-				{#if decided.length}
-					<ul class="decisions">
-						{#each decided as t (t.id)}
-							<li>
-								<span class="tag">Decided</span>
-								<strong>{t.what}</strong>
-								{#if t.why}<span class="why">{t.why}</span>{/if}
-								{#if t.detail}<div class="detail"><Markdown text={t.detail} /></div>{/if}
-							</li>
-						{/each}
-					</ul>
-				{/if}
 				{#if kindsPresent.length > 1}
 					<div class="filters" role="group" aria-label="Trace filter">
 						{#each ['all', ...kindsPresent] as k (k)}
@@ -144,23 +125,7 @@
 				{/if}
 				<ol class="trace">
 					{#each trace as t (t.id)}
-						<li data-kind={t.kind}>
-							<span class="mark"></span>
-							<div>
-								<p class="what"><span class="kind">{t.kind}</span>{t.what}</p>
-								{#if t.why}<p class="why">{t.why}</p>{/if}
-								{#if t.detail}<div class="detail"><Markdown text={t.detail} /></div>{/if}
-								{#if t.evidence.length}
-									<p class="evidence">
-										{#each t.evidence as e (e)}<span>{e}</span>{/each}
-									</p>
-								{/if}
-								<p class="when">
-									{time(t.at)} · {t.actor}{#if t.outcome !== 'ok'}
-										· {t.outcome}{/if}
-								</p>
-							</div>
-						</li>
+						<TraceItem item={t} />
 					{:else}
 						<li class="empty">Nothing recorded yet.</li>
 					{/each}
@@ -224,33 +189,8 @@
 				<ul class="resources">
 					{#each intent.resources as r (r.id)}
 						<li>
-							<div>
-								<p class="sub">
-									{r.kind}{#if r.blob_hash}
-										· b3:{r.blob_hash.slice(0, 8)}{/if}
-								</p>
-								<p class="title">{r.title}</p>
-								{#if r.note}<p class="note">{r.note}</p>{/if}
-							</div>
-							{#if r.url}
-								<a
-									class="round"
-									href={r.url}
-									target="_blank"
-									rel="noopener noreferrer"
-									aria-label={`Open ${r.title}`}
-								>
-									<Icon name="arrow" size={16} />
-								</a>
-							{:else if r.blob_hash}
-								<button
-									class="round"
-									aria-label={`Open ${r.title}`}
-									onclick={() => openBlob(r.blob_hash!)}
-								>
-									<Icon name="file" size={16} />
-								</button>
-							{/if}
+							<ResourceChip resource={r} />
+							{#if r.note}<p class="note">{r.note}</p>{/if}
 						</li>
 					{:else}
 						<li class="empty">No resources yet.</li>
@@ -447,27 +387,6 @@
 		margin: 0;
 		padding: 0;
 	}
-	.decisions li {
-		display: grid;
-		gap: 0.2rem;
-		padding: 0.5rem 0.75rem;
-		margin-bottom: 0.4rem;
-		font-size: 0.9rem;
-		background: var(--card-2);
-		border-left: 4px solid var(--amber);
-		border-radius: 0 14px 14px 0;
-	}
-	.tag {
-		font-size: 0.66rem;
-		letter-spacing: 0.16em;
-		text-transform: uppercase;
-		color: var(--amber-dark);
-	}
-	.why {
-		color: var(--muted);
-		font-size: 0.88rem;
-		margin: 0.1rem 0 0;
-	}
 	.filters {
 		display: flex;
 		flex-wrap: wrap;
@@ -484,68 +403,6 @@
 	}
 	.trace li:last-child {
 		border-bottom: none;
-	}
-	.mark {
-		width: 0.7rem;
-		height: 0.7rem;
-		margin-top: 0.35rem;
-		border-radius: 50%;
-		background: var(--navy);
-	}
-	.trace li[data-kind='decided'] .mark {
-		background: var(--amber);
-	}
-	.trace li[data-kind='rejected'] .mark,
-	.trace li[data-kind='blocked'] .mark {
-		background: var(--red);
-	}
-	.trace li[data-kind='tested'] .mark,
-	.trace li[data-kind='learned'] .mark {
-		background: var(--green);
-	}
-	.trace li[data-kind='state'] .mark {
-		background: var(--line);
-		border: 2px solid var(--muted);
-		box-sizing: border-box;
-	}
-	.trace p {
-		margin: 0;
-	}
-	.what {
-		color: var(--ink);
-	}
-	.kind {
-		font-size: 0.66rem;
-		letter-spacing: 0.14em;
-		text-transform: uppercase;
-		color: var(--muted);
-		margin-right: 0.5rem;
-	}
-	.detail {
-		margin-top: 0.5rem;
-		padding: 0.7rem 0.9rem;
-		background: var(--card-2);
-		border-radius: 12px;
-		font-size: 0.9rem;
-	}
-	.evidence {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.3rem;
-		margin-top: 0.4rem !important;
-	}
-	.evidence span {
-		font-size: 0.72rem;
-		padding: 0.1rem 0.5rem;
-		border-radius: 999px;
-		border: 1px solid var(--line);
-		color: var(--muted);
-		overflow-wrap: anywhere;
-	}
-	.trace .when {
-		font-size: 0.75rem;
-		color: var(--muted);
-		margin-top: 0.2rem;
 	}
 
 	.todos li {
@@ -611,35 +468,17 @@
 		color: var(--muted);
 	}
 	.resources li {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 0.6rem;
-		padding: 0.45rem 0;
-		font-size: 0.88rem;
-		border-bottom: 1px solid var(--line);
+		display: grid;
+		gap: 0.2rem;
+		padding: 0.3rem 0;
 	}
 	.resources li:last-child {
 		border-bottom: none;
-	}
-	.resources .title {
-		color: var(--ink);
-		font-weight: 500;
 	}
 	.resources .note {
 		font-size: 0.82rem;
 		color: var(--muted);
 		margin-top: 0.2rem;
-	}
-	a.round {
-		flex: none;
-		width: 1.8rem;
-		height: 1.8rem;
-		border-radius: 50%;
-		display: grid;
-		place-items: center;
-		background: var(--amber);
-		color: var(--amber-ink);
 	}
 
 	@media (max-width: 900px) {
