@@ -86,6 +86,7 @@ async function appendTrace(
 		kind: string;
 		what: string;
 		why?: string;
+		detail?: string;
 		outcome?: string;
 		evidence?: string[];
 		session?: string;
@@ -94,8 +95,8 @@ async function appendTrace(
 	const id = crypto.randomUUID();
 	const [row] = await ctx.db.query<Write>(
 		`WITH t AS (
-		   INSERT INTO trace (id, kind, what, why, outcome, evidence, session, actor)
-		   VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id
+		   INSERT INTO trace (id, kind, what, why, outcome, evidence, session, actor, detail)
+		   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10) RETURNING id
 		 ), r AS (
 		   INSERT INTO ref (from_id, rel, to_id) SELECT $1, 'about', unnest($9::uuid[]) RETURNING 1
 		 ) SELECT (SELECT id FROM t) AS id, ${TXID}`,
@@ -108,7 +109,8 @@ async function appendTrace(
 			t.evidence ?? [],
 			t.session ?? null,
 			ctx.user.name,
-			t.about
+			t.about,
+			t.detail ?? ''
 		]
 	);
 	return row;
@@ -217,7 +219,7 @@ export const intentOps = [
 					[id]
 				),
 				ctx.db.query(
-					`SELECT t.id, t.kind, t.what, t.why, t.outcome, t.evidence, t.session, t.actor, t.at
+					`SELECT t.id, t.kind, t.what, t.why, t.detail, t.outcome, t.evidence, t.session, t.actor, t.at
 					 FROM ref r JOIN trace t ON t.id = r.from_id
 					 WHERE r.to_id = $1 AND r.rel = 'about' ORDER BY t.at DESC LIMIT 500`,
 					[id]
@@ -541,13 +543,14 @@ export const intentOps = [
 		kind: 'mutation',
 		role: 'admin',
 		description:
-			'Write one structured memory record while working: kind (note, tried, rejected, tested, decided, learned, blocked, measured), what and why in one line each (max 200 chars), outcome (ok, fail, open), evidence (commits, blob hashes, URLs), about (the intent, plus any other entity ids). Records are never edited.',
+			'Write one structured memory record while working, at every checkpoint: kind (note, tried, rejected, tested, decided, learned, blocked, measured), what and why in one line each (max 200 chars), detail (Markdown, max 4000 chars: the context, what exactly happened or was measured, what it means for the next step), outcome (ok, fail, open), evidence (commits, blob hashes, URLs), about (the intent, plus any other entity ids). Records are never edited.',
 		input: z.object({
 			intent: intentKey.optional(),
 			about: z.array(uuid).max(20).optional(),
 			kind: traceKind.exclude(['state']),
 			what: title(200),
 			why: z.string().trim().max(200).optional(),
+			detail: z.string().max(4000).optional(),
 			outcome: z.enum(['ok', 'fail', 'open']).optional(),
 			evidence: z.array(z.string().max(500)).max(20).optional(),
 			session: z.string().max(200).optional()
