@@ -2,10 +2,10 @@ import { defineConfig } from '@neon/config/v1';
 
 /**
  * Neon services for Maia City. One Neon branch per environment, named like the git branch:
- *   live       → the account system + production data   (git: live, Pages /maia-city/)
- *   next       → staging, seed data                      (git: next, Pages /maia-city/next/)
- *   main       → integration, seed data                  (git: main, Pages /maia-city/main/)
- *   preview/pr-N → one per pull request, from main       (Pages /maia-city/pr-N/)
+ *   live       → the account system + production data   (git: live, https://maia.city)
+ *   next       → staging, stable seed data               (git: next, https://next.maia.city)
+ *   main       → integration, seed data                  (git: main, https://next.maia.city/main/)
+ *   preview/pr-N → one per pull request, from main       (https://next.maia.city/pr-N/)
  *   localhost  → local dev
  *
  * Accounts (Better Auth + passkeys) exist only on live; every other environment
