@@ -61,7 +61,7 @@
 		margin: 0;
 	}
 	p {
-		color: #a0a4ae;
+		color: var(--muted);
 		margin: 0;
 	}
 	.actions {
@@ -69,6 +69,6 @@
 		gap: 0.6rem;
 	}
 	.error {
-		color: #ff7a7a;
+		color: var(--red);
 	}
 </style>

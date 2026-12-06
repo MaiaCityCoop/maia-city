@@ -55,8 +55,8 @@
 		font-size: 0.85rem;
 	}
 	.button {
-		border: 1px solid #3a3f4b;
-		background: #1b1e25;
+		border: 1px solid var(--line);
+		background: var(--card-2);
 		border-radius: 6px;
 		padding: 0.3rem 0.7rem;
 		cursor: pointer;
@@ -68,12 +68,12 @@
 		display: none;
 	}
 	.ok {
-		color: #5fd38d;
+		color: var(--green);
 	}
 	.ok a {
-		color: #6cc4ff;
+		color: var(--navy);
 	}
 	.error {
-		color: #ff7a7a;
+		color: var(--red);
 	}
 </style>
