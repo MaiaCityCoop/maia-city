@@ -14,7 +14,7 @@ import { availableParallelism } from 'node:os';
 import { dirname, join, normalize } from 'node:path';
 import { judgeValue } from '../api/gates/rule';
 import { findGuilty, type Guilty } from './bisect';
-import { acceptResults, type Result } from './gate-results';
+import { acceptResults, GATE_TIMEOUT_MS, testCommand, type Result } from './gate-results';
 import { call, LIVE, oidcToken } from './live-call';
 import { inParallel } from './pool';
 import { retry } from './retry';
@@ -25,7 +25,7 @@ import { OpCallError, tolerant } from './state-sync';
 const MODE = /^--(plan|measure|report)$/.exec(process.argv[2] ?? '')?.[1] ?? null;
 const ARGS = MODE ? process.argv.slice(3) : process.argv.slice(2);
 const WS = MODE === 'measure' ? ARGS[0] : MODE ? '.' : (ARGS[0] ?? '.');
-const TIMEOUT_MS = 60_000;
+const TIMEOUT_MS = GATE_TIMEOUT_MS;
 /** I-66: gates run side by side, one per core; each still has its own 60 s limit. */
 const PARALLEL = Math.max(2, availableParallelism());
 const MAX_LOG = 1024 * 1024;
@@ -74,7 +74,7 @@ async function run(cmd: string[]) {
 
 async function measure(g: Gate) {
 	if (g.runner === 'test') {
-		const r = await run(['bun', 'test', g.spec.path, ...(g.spec.name ? ['-t', g.spec.name] : [])]);
+		const r = await run(testCommand(g.spec));
 		return { value: r.code === 0 ? 1 : 0, ms: r.ms, log: r.log };
 	}
 	const r = await run(['bun', g.spec.path]);
