@@ -24,15 +24,19 @@ async function newUser(context: BrowserContext): Promise<Page> {
 
 async function signUp(page: Page, name: string) {
 	await page.goto(LIVE);
+	// Visitors land on the waitlist page; joining opens the sign-up.
+	await expect(page.getByRole('heading', { name: /We build the world/ })).toBeVisible();
+	await page.getByRole('button', { name: 'Join the waitlist' }).click();
 	await page.getByPlaceholder('Your name').fill(name);
-	await page.getByRole('button', { name: 'Sign up with passkey' }).click();
+	await page.getByRole('button', { name: 'Claim my place' }).click();
 	await expect(page.getByText(name)).toBeVisible();
 }
 
 /** Localhost has no passkeys: it borrows the live session through the hand-off. */
 async function handoff(page: Page) {
 	await page.goto(LOCAL);
-	await page.getByRole('button', { name: 'Sign in with your Maia City account' }).click();
+	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+	await page.getByRole('button', { name: 'Sign in on Maia City' }).click();
 	await page.getByRole('button', { name: /Continue to http:\/\/localhost:5173/ }).click();
 	await expect(page).toHaveURL(new RegExp(`^${LOCAL}/?$`));
 }
@@ -99,6 +103,9 @@ async function agentToken(page: Page, resource: string): Promise<string> {
 		authorize.searchParams.set(k, v);
 
 	// The browser part: login (already signed in → one click), then consent.
+	// Answer the callback ourselves: an unreachable redirect would leave an error page that
+	// races the test's next navigation.
+	await page.route(`${redirectUri}**`, (route) => route.fulfill({ body: 'ok' }));
 	const callback = page.waitForRequest((r) => r.url().startsWith(redirectUri), { timeout: 30_000 });
 	await page.goto(authorize.href);
 	await page.getByRole('button', { name: /^Continue as / }).click();
@@ -254,6 +261,7 @@ test('one account system, roles per environment, live board, storage', async ({ 
 		.click();
 	await expect(bob.getByText(`${card} v2`)).toHaveCount(0);
 	await alice.getByRole('button', { name: 'Sign out' }).click();
-	await alice.getByRole('button', { name: 'Sign in with passkey' }).click();
+	await alice.getByRole('button', { name: 'Sign in', exact: true }).click();
+	await alice.getByRole('button', { name: 'Sign in with this device' }).click();
 	await expect(alice.locator('strong.admin')).toBeVisible();
 });
