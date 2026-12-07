@@ -1,6 +1,7 @@
 // The admin dashboard and the resource library: every resource, whether a blob we
 // store or a link elsewhere, read the same way.
 import * as z from 'zod';
+import { resourceGroup, type ResourceGroup } from '../../src/lib/resource-group';
 import { newResourceKind, resourceKind, type Write } from './intents';
 import { defineOp, OpError } from './registry';
 
@@ -23,24 +24,35 @@ export const libraryOps = [
 		kind: 'query',
 		role: 'admin',
 		description:
-			'Counts for the admin dashboard: intents per state, resources per kind, trace records and gates.',
+			'Counts for the admin dashboard: intents per state, resources by what they point at (file, link, intent: the groups of the Resources page), trace records and gates.',
 		input: z.object({}),
 		run: async (ctx) => {
 			const [intents, resources, [totals]] = await Promise.all([
 				ctx.db.query<{ state: string; n: number }>(
 					'SELECT state, count(*)::int AS n FROM intent GROUP BY state'
 				),
-				ctx.db.query<{ kind: string; n: number }>(
-					'SELECT kind, count(*)::int AS n FROM resource GROUP BY kind'
+				// I-75: grouped by the Resources page's own rule; stored blobs that are no resource
+				// (gate sources, run logs) are not counted.
+				ctx.db.query<{
+					blob_hash: string | null;
+					url: string | null;
+					target_id: string | null;
+					n: number;
+				}>(
+					`SELECT CASE WHEN blob_hash IS NULL THEN NULL ELSE 'x' END AS blob_hash,
+					        CASE WHEN url IS NULL THEN NULL ELSE 'x' END AS url,
+					        CASE WHEN target_id IS NULL THEN NULL ELSE 'x' END AS target_id, count(*)::int AS n
+					 FROM resource GROUP BY 1, 2, 3`
 				),
-				ctx.db.query<{ trace: number; gates: number; blobs: number }>(
-					`SELECT (SELECT count(*)::int FROM trace) AS trace, (SELECT count(*)::int FROM gate) AS gates,
-					        (SELECT count(*)::int FROM blob) AS blobs`
+				ctx.db.query<{ trace: number; gates: number }>(
+					`SELECT (SELECT count(*)::int FROM trace) AS trace, (SELECT count(*)::int FROM gate) AS gates`
 				)
 			]);
+			const byGroup: Record<ResourceGroup, number> = { file: 0, link: 0, intent: 0 };
+			for (const r of resources) byGroup[resourceGroup(r)] += r.n;
 			return {
 				intents: Object.fromEntries(intents.map((r) => [r.state, r.n])),
-				resources: Object.fromEntries(resources.map((r) => [r.kind, r.n])),
+				resources: byGroup,
 				...totals
 			};
 		}

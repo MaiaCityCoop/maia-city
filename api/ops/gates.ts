@@ -329,7 +329,7 @@ export const gateOps = [
 		kind: 'query',
 		role: 'admin',
 		description:
-			'One gate with every version, the ratchet history, its last 50 verdicts and the intents that require it.',
+			'One gate with every version, the ratchet history, its last 50 verdicts (a failing one with its run log_hash, for blob.text) and the intents that require it.',
 		input: z.object({ id: gateKey }),
 		run: async (ctx, i) => {
 			const id = await gateId(ctx, i.id);
@@ -344,8 +344,10 @@ export const gateOps = [
 					id
 				]),
 				ctx.db.query(
-					`SELECT id, def_hash, commit_sha, ref, pr_number, value, limit_value, pass, judge, at
-					 FROM verdict WHERE gate_id = $1 ORDER BY at DESC LIMIT 50`,
+					`SELECT v.id, v.def_hash, v.commit_sha, v.ref, v.pr_number, v.value, v.limit_value, v.pass,
+					        v.judge, v.at, CASE WHEN v.pass THEN NULL ELSE m.log_hash END AS log_hash
+					 FROM verdict v LEFT JOIN measurement m ON m.id = v.measurement_id
+					 WHERE v.gate_id = $1 ORDER BY v.at DESC LIMIT 50`,
 					[id]
 				),
 				ctx.db.query(
