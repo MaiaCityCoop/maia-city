@@ -388,29 +388,40 @@ export const intentOps = [
 		}),
 		run: async (ctx, i) => {
 			const id = await intentId(ctx, i.intent);
-			return one(
-				await ctx.db.query<Write>(
-					`UPDATE intent SET title = coalesce($2, title), description = coalesce($3, description),
-					   goal = coalesce($4, goal), research = coalesce($5, research),
-					   position = coalesce($6, position),
-					   branch = CASE WHEN $7::boolean THEN $8::text ELSE branch END,
-					   pr_number = CASE WHEN $9::boolean THEN $10::int ELSE pr_number END,
-					   updated_at = now()
-					 WHERE id = $1 RETURNING id, ${TXID}`,
-					[
-						id,
-						i.title ?? null,
-						i.description ?? null,
-						i.goal ?? null,
-						i.research ?? null,
-						i.position ?? null,
-						i.branch !== undefined,
-						i.branch ?? null,
-						i.pr_number !== undefined,
-						i.pr_number ?? null
-					]
-				)
+			// I-43: an open PR ends the delegation; the agent's work now lives on the PR.
+			const [w] = await ctx.db.query<Write & { was_delegated: string | null }>(
+				`WITH before AS (SELECT delegate_to FROM intent WHERE id = $1)
+				 UPDATE intent SET title = coalesce($2, title), description = coalesce($3, description),
+				   goal = coalesce($4, goal), research = coalesce($5, research),
+				   position = coalesce($6, position),
+				   branch = CASE WHEN $7::boolean THEN $8::text ELSE branch END,
+				   pr_number = CASE WHEN $9::boolean THEN $10::int ELSE pr_number END,
+				   delegate_to = CASE WHEN $10::int IS NOT NULL THEN NULL ELSE delegate_to END,
+				   delegated_at = CASE WHEN $10::int IS NOT NULL THEN NULL ELSE delegated_at END,
+				   updated_at = now()
+				 WHERE id = $1 RETURNING id, ${TXID}, (SELECT delegate_to FROM before) AS was_delegated`,
+				[
+					id,
+					i.title ?? null,
+					i.description ?? null,
+					i.goal ?? null,
+					i.research ?? null,
+					i.position ?? null,
+					i.branch !== undefined,
+					i.branch ?? null,
+					i.pr_number !== undefined,
+					i.pr_number ?? null
+				]
 			);
+			if (!w) throw new OpError(404, 'not_found');
+			if (i.pr_number && w.was_delegated)
+				await appendTrace(ctx, {
+					about: [id],
+					kind: 'note',
+					title: `Delegation cleared: PR #${i.pr_number} opened`,
+					description: `Was delegated to ${w.was_delegated}; the work continues on the PR.`
+				});
+			return { id: w.id, txid: w.txid };
 		}
 	}),
 	defineOp({

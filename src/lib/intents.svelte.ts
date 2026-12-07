@@ -3,39 +3,8 @@ import { subscribeLive, type LiveHandle, type LiveStatus, type LiveSubscription 
 import { seedKey, seeded } from './live/seed';
 import { SCHEMA, seedStore, takeHandle, userKey } from './session';
 
-export const STATES = [
-	'idea',
-	'defined',
-	'working',
-	'merged',
-	'testing',
-	'proposal',
-	'live'
-] as const;
-export type State = (typeof STATES)[number] | 'archived';
-
-export const STATE_LABEL: Record<State, string> = {
-	idea: 'Idea',
-	defined: 'Defined',
-	working: 'Working',
-	merged: 'Merged',
-	testing: 'Testing',
-	proposal: 'Proposal',
-	live: 'Live',
-	archived: 'Archived'
-};
-
-/** What each stage means, in a line. */
-export const STATE_HINT: Record<State, string> = {
-	idea: 'Captured, not yet defined.',
-	defined: 'Goal and gates written and signed.',
-	working: 'Claimed by an agent, on its own branch.',
-	merged: 'Integrated into main.',
-	testing: 'On next, tested with real data.',
-	proposal: 'Tested, waiting for a passkey signature.',
-	live: 'Released to everyone.',
-	archived: 'Dropped, kept for the record.'
-};
+export { STATE_HINT, STATE_LABEL, STATES, type State } from './stages';
+import type { State } from './stages';
 
 export type IntentCard = {
 	id: string;
