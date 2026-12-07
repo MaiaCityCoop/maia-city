@@ -44,7 +44,9 @@ async function refresh($: Api) {
 		const [list] = (await execute($, [{ op: 'intent.list' }])) as [
 			Array<ReadyIntent & { claim_agent: string | null; delegate_to?: string | null }>
 		];
-		const free = list.filter((i) => ['defined', 'working'].includes(i.state) && !i.claim_agent);
+		const free = list.filter(
+			(i) => ['idea', 'defined', 'working'].includes(i.state) && !i.claim_agent
+		);
 		const delegated = free.filter((i) => i.delegate_to === 'claude');
 		const ready = free.filter((i) => i.state === 'defined' && i.delegate_to !== 'claude');
 		await update($, board, () => ({
@@ -118,7 +120,7 @@ async function dispatch($: Api, intent: ReadyIntent) {
 	await $.prompt.submit({
 		text: [
 			`Dispatch ${intent.name} (${intent.title}): start a new Claude Code session for it in this project, in its own worktree, with this brief:`,
-			`"Claim ${intent.name} with intent.claim through the maia MCP, read its brief, and build it: one branch, one PR into main, trace records at checkpoints, todos ticked. The maia mod keeps the claim alive and records the PR."`,
+			`"Claim ${intent.name} with intent.claim through the maia MCP and read its brief. If it is still an idea, define it first: write the research and the goal, write its gates as real failing tests or metrics (gate.define, gate.activate, intent.require), add todos, and move it to defined. Then build it: one branch, one PR into main, trace records at checkpoints, todos ticked. The maia mod keeps the claim alive and records the PR."`,
 			`Name the session after ${intent.name}. Tell me when it has started.`
 		].join('\n\n')
 	});
