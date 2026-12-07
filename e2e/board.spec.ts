@@ -168,6 +168,9 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await expect(alice.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
 	await alice.getByRole('button', { name: 'Open intents' }).click();
 	await expect(alice.locator('.pipeline[data-status=live]')).toBeVisible();
+	// I-70: Live starts collapsed to a strip with no cards; a click opens it.
+	await expect(alice.getByText('Found Maia City')).toHaveCount(0);
+	await alice.locator('button.strip').click();
 	await expect(alice.getByText('Found Maia City')).toBeVisible(); // seed data
 
 	const bob = await newUser(await browser.newContext());
