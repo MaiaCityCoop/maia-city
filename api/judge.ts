@@ -125,8 +125,8 @@ export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
 				kind: 'measured',
 				title: `G-${gate.seq} ${gate.title}: ${pass ? 'pass' : 'fail'}`.slice(0, 200),
 				description: `${r.value} against ${gate.rule.split(' ')[0]} ${limit} on ${ci.sha.slice(0, 7)}`,
-				outcome: pass ? 'ok' : 'fail',
-				resources: [{ kind: 'commit', title: `Measured commit`, locator: ci.sha }]
+				summary: `Measured commit ${ci.sha}.`,
+				outcome: pass ? 'ok' : 'fail'
 			});
 	}
 

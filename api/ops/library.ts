@@ -1,7 +1,7 @@
 // The admin dashboard and the resource library: every resource, whether a blob we
 // store or a link elsewhere, read the same way.
 import * as z from 'zod';
-import { resourceKind, type Write } from './intents';
+import { newResourceKind, resourceKind, type Write } from './intents';
 import { defineOp, OpError } from './registry';
 
 const TXID = 'pg_current_xact_id()::text AS txid';
@@ -100,7 +100,7 @@ export const libraryOps = [
 			id: uuid,
 			title: z.string().trim().min(1).max(200).optional(),
 			note: z.string().max(1000).optional(),
-			kind: resourceKind.optional()
+			kind: newResourceKind.optional()
 		}),
 		run: async (ctx, i) => {
 			const [w] = await ctx.db.query<Write>(

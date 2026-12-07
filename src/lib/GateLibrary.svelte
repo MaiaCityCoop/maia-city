@@ -1,6 +1,8 @@
 <script lang="ts">
-	// Every gate, global guidelines first: the law of the system, read-only (I-17).
+	// Every gate, global guidelines first: the law of the system, read-only (I-17). Measured gates
+	// lead with their numbers: the latest value large beside its limit, and its trend on main (I-52).
 	import { onMount } from 'svelte';
+	import { chart, formatValue } from './gate-numbers';
 	import { op, since } from './intents.svelte';
 
 	let { onOpen }: { onOpen: (name: string) => void } = $props();
@@ -25,6 +27,8 @@
 			pr_number: number | null;
 			at: string;
 		} | null;
+		/** Values of the last 20 verdicts on main, oldest first. */
+		trend: number[];
 		required_by: number;
 	};
 
@@ -51,6 +55,10 @@
 					: g.latest.pass
 						? 'pass'
 						: 'fail';
+
+	const SPARK = { w: 96, h: 24 };
+	const spark = (g: LibraryGate) => chart(g.trend.map(Number), SPARK.w, SPARK.h);
+	const measured = (g: LibraryGate) => g.runner === 'test' || g.runner === 'metric';
 
 	onMount(async () => {
 		try {
@@ -89,15 +97,31 @@
 					<span class="desc">{g.description}</span>
 				</span>
 				<span class="side">
+					{#if measured(g) && g.latest}
+						<span class="numbers">
+							{#if spark(g)}
+								<svg
+									class="spark"
+									viewBox={`-2 -2 ${SPARK.w + 4} ${SPARK.h + 4}`}
+									aria-label={`Trend on main: ${g.trend.map(formatValue).join(', ')}`}
+								>
+									<polyline points={spark(g)?.points} />
+								</svg>
+							{/if}
+							<span class="big">{formatValue(g.latest.value)}</span>
+							<span class="limit">limit {formatValue(g.latest.limit)}</span>
+						</span>
+					{/if}
 					<span class="badges">
 						{#if g.scope === 'global'}<span class="badge">global</span>{/if}
 						<span class="badge">{g.runner}</span>
 						<span class="badge status">{status(g)}</span>
 					</span>
 					<span class="meta">
-						{#if g.runner === 'test' || g.runner === 'metric'}
+						{#if measured(g)}
 							{g.rule}{#if g.latest}
-								· {g.latest.value} on {g.latest.commit_sha.slice(0, 7)} · {since(g.latest.at)}{/if}
+								· {g.latest.pr_number ? `PR #${g.latest.pr_number}` : 'main'}
+								{g.latest.commit_sha.slice(0, 7)} · {since(g.latest.at)}{/if}
 						{:else}{g.strength}{/if}
 						{#if g.required_by}
 							· {g.required_by} {g.required_by === 1 ? 'intent' : 'intents'}{/if}
@@ -246,6 +270,36 @@
 	[data-status='fail'] .status {
 		color: var(--red);
 		border-color: currentColor;
+	}
+	.numbers {
+		display: flex;
+		align-items: baseline;
+		gap: 0.5rem;
+	}
+	.big {
+		font-size: 1.7rem;
+		font-weight: 600;
+		line-height: 1;
+		color: var(--ink);
+		font-variant-numeric: tabular-nums;
+	}
+	[data-status='fail'] .big {
+		color: var(--red);
+	}
+	.limit {
+		font-size: 0.72rem;
+		color: var(--muted);
+		white-space: nowrap;
+	}
+	.spark {
+		width: 6rem;
+		height: 1.5rem;
+		align-self: center;
+	}
+	.spark polyline {
+		fill: none;
+		stroke: var(--navy);
+		stroke-width: 1.5;
 	}
 	.meta {
 		font-size: 0.72rem;
