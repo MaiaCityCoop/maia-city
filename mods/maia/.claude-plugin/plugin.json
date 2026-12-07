@@ -1,0 +1,6 @@
+{
+	"name": "maia",
+	"version": "0.1.0",
+	"description": "Maia City board in Claude Code: take an intent, keep its claim alive, report progress and the PR back (I-31).",
+	"types": "./types/index.d.ts"
+}

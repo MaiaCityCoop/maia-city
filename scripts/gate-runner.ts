@@ -8,6 +8,7 @@ import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, normalize } from 'node:path';
 import { judgeValue } from '../api/gates/rule';
 import { findGuilty, type Guilty } from './bisect';
+import { retry } from './retry';
 import { smoke } from './smoke';
 import { trainRange } from './train';
 import { OpCallError, tolerant } from './state-sync';
@@ -102,17 +103,19 @@ const ENV_API: Record<string, string> = {
 
 /** Waits until the environment's /health reports this commit: a finished deploy is not yet serving it. */
 async function waitServed(branch: 'next' | 'live') {
-	const deadline = Date.now() + 15 * 60_000;
-	for (;;) {
-		const served = await fetch(`${ENV_API[branch]}/health`)
-			.then((r) => r.json() as Promise<{ commit?: string }>)
-			.then((h) => h.commit)
-			.catch(() => undefined);
-		if (served === SHA) return;
-		if (Date.now() > deadline)
-			throw new Error(`${branch} never served ${SHA.slice(0, 7)} (serves ${served ?? 'unknown'})`);
-		await Bun.sleep(20_000);
-	}
+	await retry(
+		async () => {
+			const served = await fetch(`${ENV_API[branch]}/health`)
+				.then((r) => r.json() as Promise<{ commit?: string }>)
+				.then((h) => h.commit)
+				.catch(() => undefined);
+			if (served !== SHA)
+				throw new Error(
+					`${branch} never served ${SHA.slice(0, 7)} (serves ${served ?? 'unknown'})`
+				);
+		},
+		{ attempts: Number.POSITIVE_INFINITY, baseMs: 5_000, maxMs: 30_000, deadlineMs: 15 * 60_000 }
+	);
 }
 
 /**
@@ -145,7 +148,7 @@ const pushed = /^refs\/heads\/(next|live)$/.exec(REF)?.[1] as 'next' | 'live' | 
 if (pushed === 'next') {
 	// I-24: next must pass its smoke check before its train moves on.
 	await waitServed('next');
-	const failed = await smoke(ENV_API.next, SHA);
+	const failed = await smoke(ENV_API.next, SHA, { attempts: 4, log: console.log });
 	if (!failed.length) {
 		console.log(`next passes its smoke check at ${SHA.slice(0, 7)}`);
 		await advanceBranch('next');
@@ -267,17 +270,13 @@ async function smokeLocally(sha: string, failed: string[]) {
 	});
 	try {
 		const url = `http://localhost:${port}`;
-		const deadline = Date.now() + 60_000;
-		while (Date.now() < deadline) {
-			if (
-				await fetch(`${url}/health`).then(
-					(r) => r.ok,
-					() => false
-				)
-			)
-				break;
-			await Bun.sleep(500);
-		}
+		await retry(
+			async () => {
+				const r = await fetch(`${url}/health`);
+				if (!r.ok) throw new Error(`health ${r.status}`);
+			},
+			{ attempts: Number.POSITIVE_INFINITY, baseMs: 250, maxMs: 2_000, deadlineMs: 60_000 }
+		).catch(() => {});
 		return (await smoke(url, sha)).filter((f) => failed.includes(f));
 	} finally {
 		p.kill();

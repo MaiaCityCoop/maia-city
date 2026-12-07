@@ -22,6 +22,7 @@
 		"test:e2e": "bun run build:e2e && bunx playwright test",
 		"build:e2e": "rm -rf .e2e && bunx --bun vite build --mode e2e-live && mv build .e2e-live-tmp && bunx --bun vite build --mode e2e-local && mkdir -p .e2e && mv .e2e-live-tmp .e2e/live && mv build .e2e/local",
 		"test": "bun --no-env-file test test/ gates/",
+		"golden": "bun --no-env-file scripts/golden.ts --write && prettier --write test/golden db/migrations/lock.json",
 		"test:bundle": "bun run build:fn && bun scripts/bundle-smoke.mjs",
 		"build:fn": "bun scripts/build-fn.mjs"
 	},
@@ -62,11 +63,13 @@
 		"@modelcontextprotocol/sdk": "^1.32.2",
 		"@neon/realtime": "^0.2.2",
 		"@noble/hashes": "^2.5.0",
+		"@phala/aci-verifier": "^0.11.1",
 		"better-auth": "^1.7.29",
 		"hono": "^4.13.23",
 		"jose": "^6.3.0",
 		"kysely": "^0.29.9",
 		"marked": "^18.4.0",
+		"openai": "^7.71.0",
 		"pg": "^8.23.1",
 		"zod": "^4.6.7"
 	}
