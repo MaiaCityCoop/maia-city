@@ -16,7 +16,8 @@ type Run = {
 export type Facts = {
 	now: number;
 	branches: { name: 'main' | 'next' | 'live'; sha: string; at: number }[];
-	prs: { number: number; sha: string; at: number }[];
+	/** base: the branch a PR goes into; only PRs into main run CI and the gates (I-68). */
+	prs: { number: number; sha: string; at: number; base?: string }[];
 	runs: Run[];
 	served: { env: 'next' | 'live'; commit: string | null }[];
 };
@@ -63,7 +64,8 @@ export function reconcile(f: Facts, opts: { graceMs: number; hungMs: number }): 
 		if (served && served.commit !== b.sha)
 			actions.push({ do: 'dispatch', workflow: 'deploy', ref: b.name });
 	}
-	for (const pr of f.prs.filter((p) => settled(p.at))) {
+	// I-68: promotions into next and live run no workflow; the judge posts their check.
+	for (const pr of f.prs.filter((p) => settled(p.at) && (p.base ?? 'main') === 'main')) {
 		const runs = (['ci', 'gates'] as const).map((w) => latest(f.runs, w, pr.sha));
 		if (runs.every((r) => !r)) {
 			actions.push({ do: 'reopen', pr: pr.number });
@@ -112,7 +114,9 @@ async function facts(): Promise<Facts> {
 		]);
 		return { name, sha: c.sha, at: time(c.commit.committer.date) };
 	});
-	const prs = json<{ number: number; headRefOid: string; updatedAt: string }[]>([
+	const prs = json<
+		{ number: number; headRefOid: string; updatedAt: string; baseRefName: string }[]
+	>([
 		'pr',
 		'list',
 		'--repo',
@@ -120,8 +124,13 @@ async function facts(): Promise<Facts> {
 		'--state',
 		'open',
 		'--json',
-		'number,headRefOid,updatedAt'
-	]).map((p) => ({ number: p.number, sha: p.headRefOid, at: time(p.updatedAt) }));
+		'number,headRefOid,updatedAt,baseRefName'
+	]).map((p) => ({
+		number: p.number,
+		sha: p.headRefOid,
+		at: time(p.updatedAt),
+		base: p.baseRefName
+	}));
 	const runs = json<
 		{
 			databaseId: number;
