@@ -6,13 +6,21 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { CiClaims } from '../api/ci';
+import type { User } from '../api/identity';
+import { activeGate } from '../test/helpers/active-gate';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let run: (name: string, input?: object) => Promise<any>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
 let stop = async () => {};
-const admin = { id: 'u-progress', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const admin: User = {
+	id: 'u-progress',
+	name: 'Ada',
+	role: 'admin',
+	liveRole: 'admin',
+	agent: false
+};
 
 beforeAll(async () => {
 	const { startLocal } = await import('../api/local');
@@ -43,8 +51,9 @@ test('progress counts gates and todos together', async () => {
 
 test('the board and the detail page get the same counts for an intent', async () => {
 	const { id } = await run('intent.create', { title: 'Progress' });
+	// I-73: a gate is active only through its intent's merge; the fixture helper does that.
 	const gate = async (title: string) => {
-		const g = await run('gate.define', {
+		const g = await activeGate(admin, {
 			title,
 			runner: 'test',
 			spec: { path: `gates/${title}.test.ts` },
@@ -52,7 +61,6 @@ test('the board and the detail page get the same counts for an intent', async ()
 			strength: 'tested',
 			source: { base64: Buffer.from(`// ${title}`).toString('base64') }
 		});
-		await run('gate.activate', { id: g.id, def_hash: g.def_hash });
 		await run('intent.require', { intent: id, gate: g.id });
 		return g;
 	};
