@@ -1,7 +1,8 @@
 // G (I-56) next measures the gates, then proposes. On a push to next the runner, once next serves
 // the commit and passes its smoke check, measures every planned gate and reports it. All green:
-// the intents the push carries move to testing and then to proposal, where a person signs the
-// release (I-11). A failing gate holds them in testing. Only main moves a baseline.
+// the intents the push carries move from merged to proposal, where a person signs the release
+// (I-11). Until then they stay merged, marked as being checked on next (I-78); a failing gate holds
+// them there. Only main moves a baseline.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { CiClaims } from '../api/ci';
@@ -68,7 +69,11 @@ test('state.propose moves tested intents on next to proposal; only next may prop
 	const merge = 'c'.repeat(40);
 	await ci('state.merged', { pr: 777 }, push('main', merge));
 	await ci('state.advance', { shas: [merge] }, push('next', 'd'.repeat(40)));
-	expect((await run('intent.get', { intent: i.id })).state).toBe('testing');
+	const onNext = await run('intent.get', { intent: i.id });
+	expect(onNext.state).toBe('merged');
+	expect(
+		(await run('intent.list')).find((x: { id: string }) => x.id === i.id).next_at
+	).toBeTruthy();
 	await expect(
 		ci('state.propose', { shas: [merge] }, push('main', 'e'.repeat(40)))
 	).rejects.toThrow();
