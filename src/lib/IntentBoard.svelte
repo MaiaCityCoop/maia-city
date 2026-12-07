@@ -128,7 +128,6 @@
 						<span class="icon"><Icon name={s} size={15} /></span>
 						<h3 class="eyebrow">{COLUMN_LABEL[s]}</h3>
 						<span class="n">{inColumn(s).length}</span>
-						{#if s === 'proposal'}<SignRelease />{/if}
 						{#if s === 'live'}
 							<button
 								class="fold"
@@ -141,6 +140,8 @@
 							</button>
 						{/if}
 					</header>
+					<!-- I-77: the sign button spans the column, between its title and its cards. -->
+					{#if s === 'proposal'}<div class="sign-row"><SignRelease /></div>{/if}
 					{#each inColumn(s) as i (i.id)}
 						{@const c = board.claimOf(i.id, now)}
 						<button
@@ -305,6 +306,9 @@
 		padding: 0 0.4rem;
 		/* I-57: the column runs to the bottom of the screen; its last card scrolls clear of the nav pill. */
 		padding-bottom: 6rem;
+	}
+	.sign-row {
+		margin: 0 0.25rem 0.6rem;
 	}
 	.column header {
 		position: sticky;

@@ -83,28 +83,46 @@
 
 <style>
 	.gates {
-		flex-basis: 100%;
-		margin: 0;
+		margin: 0.35rem 0 0;
 		padding-left: 1rem;
 		font-size: 0.7rem;
 	}
+	/* I-77: brand yellow, the column's full width, one line. */
 	.sign {
-		margin-left: auto;
+		display: block;
+		width: 100%;
+		box-sizing: border-box;
 		font: inherit;
-		font-size: 0.75rem;
-		padding: 0.2rem 0.6rem;
-		border-radius: 999px;
-		border: 1px solid currentColor;
-		background: transparent;
-		color: var(--accent, inherit);
+		font-size: 0.85rem;
+		font-weight: 700;
+		padding: 0.55rem 0.8rem;
+		border-radius: 10px;
+		border: 0;
+		background: var(--amber);
+		color: var(--amber-ink);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
 		cursor: pointer;
+		box-shadow: var(--shadow);
+	}
+	.sign:hover {
+		filter: brightness(1.05);
 	}
 	.sign:disabled {
 		opacity: 0.6;
 		cursor: wait;
 	}
+	/* I-77: the signed state takes the same full-width slot as the button. */
 	.note {
-		font-size: 0.75rem;
-		margin: 0.25rem 0;
+		display: block;
+		width: 100%;
+		box-sizing: border-box;
+		margin: 0.35rem 0 0;
+		padding: 0.45rem 0.8rem;
+		border-radius: 10px;
+		background: color-mix(in srgb, var(--amber) 22%, var(--card));
+		color: var(--ink);
+		font-size: 0.8rem;
 	}
 </style>
