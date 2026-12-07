@@ -18,7 +18,7 @@ export async function buildInstructions(adapters: Adapters, user: User): Promise
 	// Measured gates are not restated (I-28): CI enforces them and names any that fails.
 	const gates = await adapters.db.query<GlobalGate>(
 		`SELECT g.seq, g.title, g.description, d.source_hash
-		 FROM gate g JOIN gate_def d ON d.def_hash = g.def_hash
+		 FROM gate g JOIN gate_def d ON d.gate_id = g.id AND d.def_hash = g.def_hash
 		 WHERE g.state = 'active' AND g.scope = 'global' AND d.runner IN ('review', 'manual')
 		 ORDER BY g.seq`
 	);
