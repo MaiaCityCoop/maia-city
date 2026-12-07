@@ -44,13 +44,16 @@ export const claimOps = [
 		input: z.object({ intent: intentKey, lease_s: z.number().int().min(60).max(3600).optional() }),
 		run: async (ctx, i) => {
 			const id = await intentId(ctx, i.intent);
-			const [intent] = await ctx.db.query<{ state: string }>(
-				'SELECT state FROM intent WHERE id = $1',
+			const [intent] = await ctx.db.query<{ state: string; delegate_to: string | null }>(
+				'SELECT state, delegate_to FROM intent WHERE id = $1',
 				[id]
 			);
 			if (!intent) throw new OpError(404, 'not_found');
-			if (!['defined', 'working'].includes(intent.state))
-				throw new OpError(400, `not_claimable: ${intent.state}`);
+			// A delegated idea is claimed to be defined; it stays an idea until the session defines it.
+			const claimable =
+				['defined', 'working'].includes(intent.state) ||
+				(intent.state === 'idea' && intent.delegate_to !== null);
+			if (!claimable) throw new OpError(400, `not_claimable: ${intent.state}`);
 			const holder = holderOf(ctx);
 			const [before] = await ctx.db.query<{
 				holder: string | null;
@@ -161,7 +164,7 @@ export const claimOps = [
 		kind: 'mutation',
 		role: 'admin',
 		description:
-			"Delegate a defined or working intent to an agent kind ('claude'), or null to take it back. The master Claude session dispatches delegated intents to their own sessions, which claim them.",
+			"Delegate an intent (usually an idea) to an agent kind ('claude'), or null to take it back. The master Claude session dispatches delegated intents to their own sessions, which claim them and write the definition themselves.",
 		input: z.object({
 			intent: intentKey,
 			to: z.enum(['claude']).nullable(),
@@ -174,7 +177,7 @@ export const claimOps = [
 				[id]
 			);
 			if (!row) throw new OpError(404, 'not_found');
-			if (i.to && !['defined', 'working'].includes(row.state))
+			if (i.to && !['idea', 'defined', 'working'].includes(row.state))
 				throw new OpError(400, `not_delegable: ${row.state}`);
 			await ctx.db.query(
 				`UPDATE intent SET delegate_to = $2, delegated_at = CASE WHEN $2::text IS NULL THEN NULL ELSE now() END,
