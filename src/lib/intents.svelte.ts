@@ -85,6 +85,8 @@ export type Trace = {
 	summary: string;
 	outcome: 'ok' | 'fail' | 'open';
 	resources: Resource[];
+	/** The agent (OAuth client) that wrote it, if not written in the browser. */
+	agent?: string | null;
 	session: string | null;
 	actor: string;
 	at: string;

@@ -72,13 +72,33 @@ function server(user: User) {
 	return mcp;
 }
 
-/** Stateless streamable HTTP: a fresh server and transport per request. */
+/**
+ * Stateless streamable HTTP: a fresh server and transport per request. A session id is
+ * issued at initialize (Mcp-Session-Id) but nothing is stored: clients send it back, and
+ * it only says which conversation a trace record came from.
+ */
 export async function handleMcp(req: Request, user: User): Promise<Response> {
 	if (req.method !== 'POST') return new Response(null, { status: 405, headers: { allow: 'POST' } });
+	const sent = req.headers.get('mcp-session-id');
+	const session = sent && /^[\w.:-]{1,200}$/.test(sent) ? sent : null;
+	const initialize = !session && (await isInitialize(req.clone()));
+	const issued = initialize ? crypto.randomUUID() : null;
 	const transport = new WebStandardStreamableHTTPServerTransport({
 		sessionIdGenerator: undefined,
 		enableJsonResponse: true
 	});
-	await server(user).connect(transport);
-	return transport.handleRequest(req);
+	await server({ ...user, session: session ?? issued }).connect(transport);
+	const res = await transport.handleRequest(req);
+	if (!issued) return res;
+	const headers = new Headers(res.headers);
+	headers.set('mcp-session-id', issued);
+	return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+}
+
+async function isInitialize(req: Request): Promise<boolean> {
+	const body = await req.json().catch(() => null);
+	const msgs = Array.isArray(body) ? body : [body];
+	return msgs.some(
+		(m) => m && typeof m === 'object' && (m as { method?: string }).method === 'initialize'
+	);
 }

@@ -88,7 +88,7 @@ test('execute runs a plan in order and returns txids', async () => {
 	);
 
 	const moved = await call(admin, 'execute', {
-		calls: [{ op: 'intent.move', input: { intent: created.id, state: 'defined' } }]
+		calls: [{ op: 'intent.move', input: { intent: created.id, state: 'archived' } }]
 	});
 	expect(moved.isError).toBe(false);
 });
@@ -104,6 +104,44 @@ test('roles hold for agents: a traveler can neither read nor write', async () =>
 		calls: [{ op: 'intent.list' }, { op: 'resource.library' }]
 	});
 	expect(plan.isError).toBe(false);
+});
+
+test('initialize issues a session id; later requests keep the one they send', async () => {
+	const init = await handleMcp(
+		new Request('http://localhost/mcp', {
+			method: 'POST',
+			headers: {
+				'content-type': 'application/json',
+				accept: 'application/json, text/event-stream'
+			},
+			body: JSON.stringify({
+				jsonrpc: '2.0',
+				id: 9,
+				method: 'initialize',
+				params: {
+					protocolVersion: '2025-06-18',
+					capabilities: {},
+					clientInfo: { name: 't', version: '1' }
+				}
+			})
+		}),
+		admin
+	);
+	expect(init.headers.get('mcp-session-id')).toMatch(/^[0-9a-f-]{36}$/);
+	const later = await handleMcp(
+		new Request('http://localhost/mcp', {
+			method: 'POST',
+			headers: {
+				'content-type': 'application/json',
+				accept: 'application/json, text/event-stream',
+				'mcp-session-id': 'kept-1'
+			},
+			body: JSON.stringify({ jsonrpc: '2.0', id: 10, method: 'tools/list' })
+		}),
+		admin
+	);
+	expect(later.status).toBe(200);
+	expect(later.headers.get('mcp-session-id')).toBeNull();
 });
 
 test('bad input and unknown ops are reported, not run', async () => {
