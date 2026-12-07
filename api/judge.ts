@@ -85,11 +85,6 @@ export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
 	if (gate.def_hash !== r.def_hash) return reject('stale_def');
 	if (!Number.isFinite(r.value)) return reject('bad_value');
 
-	let logHash: string | null = null;
-	if (r.log) {
-		const bytes = new TextEncoder().encode(r.log).slice(0, MAX_LOG);
-		logHash = await storeBlob(ctx, bytes, 'text/plain');
-	}
 	const [def] = await ctx.db.query<{ tolerance: number; runner: string }>(
 		'SELECT tolerance, runner FROM gate_def WHERE def_hash = $1',
 		[r.def_hash]
@@ -103,6 +98,12 @@ export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
 	);
 	const baseline = last ? Number(last.value) : null;
 	const { limit, pass } = judgeValue(gate.rule, judged, baseline, Number(def?.tolerance ?? 0));
+
+	// I-75: a log is kept only for a failing verdict, where someone reads why; a pass needs none.
+	const logHash =
+		r.log && !pass
+			? await storeBlob(ctx, new TextEncoder().encode(r.log).slice(0, MAX_LOG), 'text/plain')
+			: null;
 
 	const measurementId = await measure('accepted', null, logHash);
 	const verdictId = crypto.randomUUID();
