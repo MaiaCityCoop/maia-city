@@ -126,6 +126,18 @@
 			}
 		},
 		{
+			"name": "gate.audit",
+			"kind": "query",
+			"role": "admin",
+			"mcp": true,
+			"input": {
+				"$schema": "https://json-schema.org/draft/2020-12/schema",
+				"type": "object",
+				"properties": {},
+				"additionalProperties": false
+			}
+		},
+		{
 			"name": "gate.define",
 			"kind": "mutation",
 			"role": "admin",
@@ -1207,10 +1219,6 @@
 							"article",
 							"doc",
 							"issue",
-							"pr",
-							"commit",
-							"branch",
-							"path",
 							"design",
 							"file",
 							"code",
@@ -1232,11 +1240,6 @@
 					"url": {
 						"type": "string",
 						"pattern": "^https?:\\/\\/"
-					},
-					"locator": {
-						"type": "string",
-						"minLength": 1,
-						"maxLength": 500
 					},
 					"blob_hash": {
 						"type": "string",
@@ -1374,10 +1377,6 @@
 							"article",
 							"doc",
 							"issue",
-							"pr",
-							"commit",
-							"branch",
-							"path",
 							"design",
 							"file",
 							"code",
@@ -1737,10 +1736,6 @@
 										"article",
 										"doc",
 										"issue",
-										"pr",
-										"commit",
-										"branch",
-										"path",
 										"design",
 										"file",
 										"code",
@@ -1762,11 +1757,6 @@
 								"url": {
 									"type": "string",
 									"pattern": "^https?:\\/\\/"
-								},
-								"locator": {
-									"type": "string",
-									"minLength": 1,
-									"maxLength": 500
 								},
 								"blob_hash": {
 									"type": "string",
