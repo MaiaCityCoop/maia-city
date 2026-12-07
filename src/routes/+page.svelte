@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Logo from '#lib/Logo.svelte';
 	import { onMount } from 'svelte';
 	import { updated } from '$app/state';
 	import {
@@ -157,7 +158,7 @@
 	<main class:fit={me && isAdmin && !handoffTo && view === 'intents' && !route.i}>
 		<header>
 			<h1>
-				<span class="mark"><Icon name="live" size={22} /></span>
+				<Logo size="2rem" />
 				Maia City <span class="env eyebrow" data-env={ENV_NAME}>{ENV_NAME}</span>
 			</h1>
 			{#if me}
@@ -344,16 +345,6 @@
 		display: flex;
 		align-items: center;
 		gap: 0.8rem;
-	}
-	.mark {
-		width: 2rem;
-		height: 2rem;
-		border-radius: 50%;
-		display: grid;
-		place-items: center;
-		background: var(--navy);
-		color: var(--amber);
-		box-shadow: 0 0 0 3px var(--amber);
 	}
 	.env {
 		font-family: var(--sans);
