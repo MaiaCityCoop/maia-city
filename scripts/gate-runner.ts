@@ -373,13 +373,18 @@ if (MODE === 'report') {
 	process.exit(results.every((r) => r.verdict?.pass) ? 0 : 1);
 }
 
+// On main: the squash title names the PR that landed.
+const subject = Bun.spawnSync(['git', 'log', '-1', '--format=%s'], { cwd: WS })
+	.stdout.toString()
+	.trim();
+const pr = /\(#(\d+)\)\s*$/.exec(subject)?.[1];
+// I-14: the merge activates the gate changes its intent proposed, before main is planned.
+if (REF === 'refs/heads/main' && pr)
+	await tolerant('gate.apply', () => call(token, 'gate.apply', { pr: Number(pr) }));
+
 await measureGates();
-// On main: the squash title names the PR that landed; its intent becomes merged (I-9).
+// Its intent becomes merged (I-9).
 if (REF === 'refs/heads/main') {
-	const subject = Bun.spawnSync(['git', 'log', '-1', '--format=%s'], { cwd: WS })
-		.stdout.toString()
-		.trim();
-	const pr = /\(#(\d+)\)\s*$/.exec(subject)?.[1];
 	if (pr) {
 		const r = await tolerant('state.merged', () =>
 			call<{ moved: string[] }>(token, 'state.merged', { pr: Number(pr) })

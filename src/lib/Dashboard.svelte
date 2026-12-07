@@ -8,10 +8,10 @@
 
 	type Summary = {
 		intents: Record<string, number>;
-		resources: Record<string, number>;
+		/** I-75: by what they point at, as the Resources page groups them. */
+		resources: Record<'file' | 'link' | 'intent', number>;
 		trace: number;
 		gates: number;
-		blobs: number;
 	};
 	let s = $state<Summary | null>(null);
 	let error = $state<string | null>(null);
@@ -24,7 +24,6 @@
 		sum(s?.intents, ['idea', 'defined', 'working', 'merged', 'testing', 'proposal'])
 	);
 	const resources = $derived(sum(s?.resources));
-	const git = $derived(sum(s?.resources, ['commit', 'pr', 'branch', 'file', 'path']));
 
 	onMount(async () => {
 		try {
@@ -70,9 +69,9 @@
 			Everything the work rests on: files we store and links elsewhere, read the same way.
 		</span>
 		<span class="kinds">
-			<span><span class="n">{s?.blobs ?? 0}</span> files stored</span>
-			<span><span class="n">{resources - git}</span> links</span>
-			<span><span class="n">{git}</span> commits, PRs, paths</span>
+			<span><span class="n">{s?.resources.file ?? 0}</span> files stored</span>
+			<span><span class="n">{s?.resources.link ?? 0}</span> links</span>
+			<span><span class="n">{s?.resources.intent ?? 0}</span> intents</span>
 		</span>
 		<span class="foot">
 			<span class="big">{resources}</span><span class="unit">resources</span>
@@ -80,11 +79,12 @@
 		</span>
 	</button>
 
-	<button class="card gates" onclick={() => onGo('gates')} aria-label="Open gates">
+	<button class="card gates" onclick={() => onGo('gates')} aria-label="Open skills">
 		<span class="eyebrow">Law</span>
-		<span class="title">Gates</span>
+		<span class="title">Skills</span>
 		<span class="line">
-			What must be true before work counts as done: tests, metrics and guidelines, judged on live.
+			What must be true before work counts as done, by Skill: tests, metrics and guidelines, judged
+			on live.
 		</span>
 		<span class="foot">
 			<span class="big">{s?.gates ?? 0}</span><span class="unit">gates</span>

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { updated } from '$app/state';
 	import {
 		authClient,
 		clearSession,
@@ -23,6 +24,7 @@
 	import ResourceLibrary from '#lib/ResourceLibrary.svelte';
 	import ResourceView from '#lib/ResourceView.svelte';
 	import Waitlist from '#lib/Waitlist.svelte';
+	import { shouldReload } from '#lib/release.ts';
 
 	let me = $state<Me | null>(null);
 	let loading = $state(true);
@@ -54,6 +56,9 @@
 		if (route.i) url.searchParams.set('i', route.i);
 		if (route.r) url.searchParams.set('r', route.r);
 		if (route.g) url.searchParams.set('g', route.g);
+		// I-72: a new release is out, so this navigation loads it instead of staying on old code.
+		if (shouldReload({ updated: updated.current, hidden: false, navigating: true, busy: chatOpen }))
+			return location.assign(url);
 		history.pushState(null, '', url);
 		scrollTo(0, 0);
 	}
@@ -62,6 +67,19 @@
 	let error = $state<string | null>(null);
 	/** I-30: the avenMAIA chat, opened from the nav pill's star. */
 	let chatOpen = $state(false);
+	/** I-72: a tab in the background switches to a new release while nobody looks. */
+	function reloadIfAway() {
+		if (
+			shouldReload({
+				updated: updated.current,
+				hidden: document.hidden,
+				navigating: false,
+				busy: chatOpen
+			})
+		)
+			location.reload();
+	}
+	$effect(reloadIfAway);
 	/** Visitors: joining the waitlist and signing in open over the landing page. */
 	let dialog = $state<HTMLDialogElement>();
 	let authMode = $state<'join' | 'signin'>('join');
@@ -120,6 +138,8 @@
 	});
 </script>
 
+<svelte:document onvisibilitychange={reloadIfAway} />
+
 {#if !me && !handoffTo}
 	<Landing onJoin={() => openAccount('join')} onSignIn={() => openAccount('signin')} />
 	<dialog
@@ -150,14 +170,12 @@
 						<button class:on={view === 'resources'} onclick={() => go({ v: 'resources' })}>
 							Resources
 						</button>
-						<button class:on={view === 'gates'} onclick={() => go({ v: 'gates' })}>Gates</button>
+						<button class:on={view === 'gates'} onclick={() => go({ v: 'gates' })}>Skills</button>
 						<button class:on={view === 'members'} onclick={() => go({ v: 'members' })}>
 							Members
 						</button>
 					</nav>
 				{/if}
-				<span class="who">{me.name} · <strong class={me.role}>{me.role}</strong></span>
-				<button onclick={signOut}>Sign out</button>
 			{/if}
 		</header>
 
@@ -172,6 +190,11 @@
 			</section>
 		{:else if me && !isAdmin}
 			<Waitlist {me} />
+			<!-- I-71: no account in the top bar; travelers sign out here. -->
+			<p class="leave">
+				Signed in as {me.name} · <strong class={me.role}>{me.role}</strong>
+				<button onclick={signOut}>Sign out</button>
+			</p>
 		{:else if me}
 			{#if view === 'members'}
 				<Members {me} />
@@ -211,10 +234,12 @@
 					onGate={(g) => go({ v: 'gates', g })}
 				/>
 			{/if}
+			<!-- I-71: the account lives in the pill's right wing (admins; G-47 keeps the pill theirs). -->
 			<NavPill
-				name={me.name}
+				{me}
 				onHome={() => go({ v: 'home' })}
 				onMaia={() => (chatOpen = !chatOpen)}
+				onSignOut={signOut}
 			/>
 			{#if chatOpen}
 				<MaiaChat
@@ -356,13 +381,15 @@
 		border-color: var(--line);
 		box-shadow: 0 1px 2px rgb(22 41 74 / 8%);
 	}
-	.who {
+	.leave {
+		margin-top: 1.5rem;
 		color: var(--muted);
+		display: flex;
+		gap: 0.6rem;
+		align-items: center;
+		justify-content: center;
 	}
-	.admin {
-		color: #9a6a0b;
-	}
-	.traveler {
+	.leave .traveler {
 		color: var(--navy);
 	}
 	.handoff {

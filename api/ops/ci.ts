@@ -3,8 +3,16 @@
 import * as z from 'zod';
 import type { CiClaims } from '../ci';
 import { CHECK_NAME, getForge } from '../forge';
-import { carryCiPass, judgeReport, recordCiPass, reuseVerdicts } from '../judge';
-import { plannedGates } from './gates';
+import {
+	applyGateChanges,
+	carryCiPass,
+	judgeReport,
+	recordCiPass,
+	restoreGateChanges,
+	reuseVerdicts
+} from '../judge';
+import { withChanges } from './gate-changes';
+import { plannedGates, RUNNABLE } from './gates';
 import { appendTrace, moveIntent } from './intents';
 import { openRelease } from './release';
 import { defineOp, OpError, type OpContext } from './registry';
@@ -23,7 +31,8 @@ async function planFor(ctx: OpContext, ci: CiClaims) {
 					[ci.pr]
 				)
 			: [];
-	const gates = (await plannedGates(ctx, intent?.id ?? null)) as Planned[];
+	const planned = (await plannedGates(ctx, intent?.id ?? null)) as Planned[];
+	const gates = await withChanges(ctx, ci, planned, RUNNABLE);
 	return {
 		commit: ci.sha,
 		ref: ci.ref,
@@ -90,6 +99,19 @@ export const ciOps = [
 		run: (ctx) => {
 			if (pushedBranch(ctx.ci) !== 'next') throw new OpError(400, 'next_only');
 			return carryCiPass(ctx, ctx.ci!);
+		}
+	}),
+	defineOp({
+		name: 'gate.apply',
+		kind: 'mutation',
+		role: 'ci',
+		mcp: false,
+		description:
+			"I-14: a push to main landed this PR, so the judge activates and retires what its intent proposed, before main's plan is made.",
+		input: z.object({ pr: z.number().int().positive() }),
+		run: async (ctx, { pr }) => {
+			if (pushedBranch(ctx.ci) !== 'main') throw new OpError(400, 'main_only');
+			return { applied: await applyGateChanges(ctx, pr) };
 		}
 	}),
 	defineOp({
@@ -186,6 +208,7 @@ const ADVANCE: Record<'next' | 'live', { from: string[]; to: string }> = {
  * with one) and it is delegated to claude again (opening the PR had ended the delegation, I-43).
  */
 async function handBack(ctx: OpContext, i: { id: string; state: string }, pr: number, why: string) {
+	await restoreGateChanges(ctx, i.id);
 	await ctx.db.query(
 		`UPDATE intent SET merge_sha = NULL, pr_number = NULL, delegate_to = 'claude',
 		   delegated_at = now() WHERE id = $1`,
@@ -218,6 +241,8 @@ export const stateOps = [
 				[pr]
 			);
 			if (!i || !['defined', 'working'].includes(i.state)) return { moved: [] };
+			// A runner that did not call gate.apply still lands the changes with the merge.
+			await applyGateChanges(ctx, pr);
 			await ctx.db.query('UPDATE intent SET merge_sha = $2, queued_at = NULL WHERE id = $1', [
 				i.id,
 				ctx.ci!.sha
