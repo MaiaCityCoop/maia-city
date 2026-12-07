@@ -3,6 +3,7 @@
 // on live the App's key signs a JWT for an installation token; tests install a recorder.
 import { createPrivateKey } from 'node:crypto';
 import { SignJWT } from 'jose';
+import type { PrCheck, PrFacts } from '../src/lib/waiting';
 import { config } from './config';
 
 export const CHECK_NAME = 'maia judge';
@@ -14,7 +15,11 @@ export type Check = {
 	title: string;
 	summary: string;
 };
-export type Forge = { check(c: Check): Promise<void> };
+export type Forge = {
+	check(c: Check): Promise<void>;
+	/** I-61: what these PRs wait on, by number. */
+	pulls(numbers: number[]): Promise<Record<number, PrFacts>>;
+};
 
 let installed: Forge | null = null;
 
@@ -47,6 +52,40 @@ async function gh<T>(path: string, token: string, init: RequestInit = {}): Promi
 	return (await res.json()) as T;
 }
 
+type Context =
+	{ name: string; status: string; conclusion: string | null } | { context: string; state: string };
+type Pull = {
+	mergeable: string;
+	reviewDecision: string | null;
+	isInMergeQueue: boolean;
+	commits: {
+		nodes: { commit: { statusCheckRollup: { contexts: { nodes: Context[] } } | null } }[];
+	};
+};
+
+const PULL = `mergeable reviewDecision isInMergeQueue commits(last: 1) { nodes { commit { statusCheckRollup {
+	contexts(first: 100) { nodes { ... on CheckRun { name status conclusion } ... on StatusContext { context state } } } } } } }`;
+
+function checkState(c: Context): PrCheck {
+	if ('context' in c) {
+		const state = c.state === 'SUCCESS' ? 'passed' : c.state === 'PENDING' ? 'running' : 'failed';
+		return { name: c.context, state };
+	}
+	if (c.status !== 'COMPLETED') return { name: c.name, state: 'running' };
+	const ok = ['SUCCESS', 'SKIPPED', 'NEUTRAL'].includes(c.conclusion ?? '');
+	return { name: c.name, state: ok ? 'passed' : 'failed' };
+}
+
+function facts(p: Pull): PrFacts {
+	const contexts = p.commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? [];
+	return {
+		conflict: p.mergeable === 'CONFLICTING',
+		review: p.reviewDecision === 'REVIEW_REQUIRED' || p.reviewDecision === 'CHANGES_REQUESTED',
+		queued: p.isInMergeQueue,
+		checks: contexts.map(checkState)
+	};
+}
+
 function appForge(appId: string, pem: string, repo: string): Forge {
 	// App keys come as PKCS#1; node:crypto reads both PKCS#1 and PKCS#8.
 	const key = createPrivateKey(pem.replace(/\\n/g, '\n'));
@@ -68,6 +107,22 @@ function appForge(appId: string, pem: string, repo: string): Forge {
 		return t.token;
 	};
 	return {
+		async pulls(numbers) {
+			const [owner, name] = repo.split('/');
+			const fields = numbers.map((n) => `p${n}: pullRequest(number: ${n}) { ${PULL} }`).join(' ');
+			const query = `query { repository(owner: "${owner}", name: "${name}") { ${fields} } }`;
+			const res = await gh<{ data?: { repository: Record<string, Pull | null> } }>(
+				'/graphql',
+				await installationToken(),
+				{ method: 'POST', body: JSON.stringify({ query }) }
+			);
+			const found: Record<number, PrFacts> = {};
+			for (const n of numbers) {
+				const p = res.data?.repository[`p${n}`];
+				if (p) found[n] = facts(p);
+			}
+			return found;
+		},
 		async check(c) {
 			await gh(`/repos/${repo}/check-runs`, await installationToken(), {
 				method: 'POST',

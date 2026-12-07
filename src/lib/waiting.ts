@@ -1,0 +1,26 @@
+// I-61: why a card with an open PR waits. No runtime dependencies, so gates can import it.
+
+export type PrCheck = { name: string; state: 'passed' | 'failed' | 'running' };
+export type PrFacts = { conflict: boolean; review: boolean; queued: boolean; checks: PrCheck[] };
+
+/** The checks main's rulesets require: until all have reported, a PR cannot merge. */
+const REQUIRED = ['ci', 'gates / gates'];
+
+const named = (checks: PrCheck[], state: PrCheck['state']) =>
+	checks.filter((c) => c.state === state).map((c) => c.name);
+
+/** The first thing in the way, never nothing. */
+export function waitingReason(facts: PrFacts | undefined, decision: string | null | undefined) {
+	if (decision) return "waits for a person's decision";
+	if (!facts) return 'PR state not read';
+	if (facts.conflict) return 'merge conflict';
+	if (facts.review) return "waits for a person's approval";
+	const failed = named(facts.checks, 'failed');
+	if (failed.length) return `checks failed: ${failed.join(', ')}`;
+	if (facts.queued) return 'queued to merge';
+	const running = named(facts.checks, 'running');
+	if (running.length) return `checks running: ${running.join(', ')}`;
+	const missing = REQUIRED.filter((n) => !facts.checks.some((c) => c.name === n));
+	if (missing.length) return `checks missing: ${missing.join(', ')}`;
+	return 'checks passed, waiting to merge';
+}
