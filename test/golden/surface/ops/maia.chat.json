@@ -1,0 +1,38 @@
+{
+	"name": "maia.chat",
+	"kind": "mutation",
+	"role": "admin",
+	"mcp": false,
+	"input": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"message": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 20000
+			},
+			"messages": {
+				"minItems": 1,
+				"maxItems": 40,
+				"type": "array",
+				"items": {
+					"type": "object",
+					"properties": {
+						"role": {
+							"type": "string",
+							"enum": ["user", "assistant"]
+						},
+						"content": {
+							"type": "string",
+							"maxLength": 20000
+						}
+					},
+					"required": ["role", "content"],
+					"additionalProperties": false
+				}
+			}
+		},
+		"additionalProperties": false
+	}
+}

@@ -1,0 +1,22 @@
+{
+	"name": "blob.put",
+	"kind": "mutation",
+	"role": "admin",
+	"mcp": true,
+	"input": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"base64": {
+				"type": "string"
+			},
+			"contentType": {
+				"default": "application/octet-stream",
+				"type": "string",
+				"maxLength": 100
+			}
+		},
+		"required": ["base64", "contentType"],
+		"additionalProperties": false
+	}
+}
