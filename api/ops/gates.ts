@@ -1,6 +1,7 @@
 // The gate library (I-6): gates are standalone and versioned. Every version is immutable
 // and named by its def_hash; activating a version may never loosen the gate's rule.
 import * as z from 'zod';
+import { SKILLS } from '../../src/lib/skills';
 import { defHash } from '../gates/def-hash';
 import { isLooser, parseRule } from '../gates/rule';
 import { storeBlob, type Write } from './intents';
@@ -58,6 +59,7 @@ export function plannedGates(ctx: OpContext, intent: string | null) {
 
 type AuditRow = {
 	id: string;
+	skill: string | null;
 	name: string;
 	title: string;
 	scope: string;
@@ -279,12 +281,12 @@ export const gateOps = [
 		kind: 'query',
 		role: 'admin',
 		description:
-			'Every gate for the gate viewer, global ones first: rule, strength, state, baseline, active def_hash, its latest verdict (pass, value, limit, commit), its trend (the values of its last 20 verdicts on main, oldest first) and how many intents require it.',
+			'Every gate for the Skills view, global ones first: its Skill (I-69), rule, strength, state, baseline, active def_hash, its latest verdict (pass, value, limit, commit), its trend (the values of its last 20 verdicts on main, oldest first) and how many intents require it.',
 		input: z.object({}),
 		run: (ctx) =>
 			ctx.db.query(
 				`SELECT g.id, 'G-' || g.seq AS name, g.title, g.description, g.runner, g.rule, g.strength,
-				        g.scope, g.state, g.baseline, g.def_hash, g.updated_at,
+				        g.scope, g.state, g.baseline, g.def_hash, g.updated_at, g.skill,
 				        (SELECT json_build_object('pass', v.pass, 'value', v.value, 'limit', v.limit_value,
 				                  'commit_sha', v.commit_sha, 'pr_number', v.pr_number, 'at', v.at)
 				           FROM verdict v WHERE v.gate_id = g.id ORDER BY v.at DESC, v.xmin::text::bigint DESC LIMIT 1) AS latest,
@@ -298,16 +300,31 @@ export const gateOps = [
 			)
 	}),
 	defineOp({
+		name: 'gate.skill',
+		kind: 'mutation',
+		role: 'admin',
+		description: `Put a gate in its one Skill (I-69): ${SKILLS.join(', ')}. A grouping for the Skills view and for agents, not part of the gate's definition: no new version, no approval.`,
+		input: z.object({ gate: gateKey, skill: z.enum(SKILLS) }),
+		run: async (ctx, { gate, skill }) => {
+			const id = await gateId(ctx, gate);
+			const [row] = await ctx.db.query<{ id: string; txid: string }>(
+				`UPDATE gate SET skill = $2, updated_at = now() WHERE id = $1 RETURNING id, ${TXID}`,
+				[id, skill]
+			);
+			return row;
+		}
+	}),
+	defineOp({
 		name: 'gate.audit',
 		kind: 'query',
 		role: 'admin',
 		description:
-			"What really measures each gate. status: measured (every PR and every push to main), building (only its own intent's PR), text (instructions only, never scored), idle (active, but nothing measures it), draft, retired. Pushes to next and live measure no gates. last_main is the latest verdict on main (value, ms), never a PR's.",
+			"What really measures each gate, and which active gates have no Skill yet (no_skill, I-69). status: measured (every PR and every push to main), building (only its own intent's PR), text (instructions only, never scored), idle (active, but nothing measures it), draft, retired. Pushes to next and live measure no gates. last_main is the latest verdict on main (value, ms), never a PR's.",
 		input: z.object({}),
 		run: async (ctx) => {
 			const onMain = new Set((await plannedGates(ctx, null)).map((g) => g.gate_id));
 			const rows = await ctx.db.query<AuditRow>(
-				`SELECT g.id, 'G-' || g.seq AS name, g.title, g.scope, g.state, g.runner,
+				`SELECT g.id, 'G-' || g.seq AS name, g.title, g.scope, g.state, g.runner, g.skill,
 				        (SELECT coalesce(json_agg(json_build_object('name', 'I-' || i.seq, 'state', i.state) ORDER BY i.seq), '[]')
 				           FROM ref r JOIN intent i ON i.id = r.from_id
 				           WHERE r.to_id = g.id AND r.rel = 'requires') AS intents,
@@ -321,7 +338,9 @@ export const gateOps = [
 			const counts = Object.fromEntries(
 				STATUSES.map((s) => [s, gates.filter((g) => g.status === s).length])
 			);
-			return { counts, gates };
+			// I-69: every active gate belongs to exactly one Skill; these have none yet.
+			const no_skill = gates.filter((g) => g.state === 'active' && !g.skill).map((g) => g.name);
+			return { counts, gates, no_skill };
 		}
 	}),
 	defineOp({
