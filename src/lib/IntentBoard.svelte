@@ -6,6 +6,7 @@
 	import SignRelease from './SignRelease.svelte';
 	import { Board, op, since } from './intents.svelte';
 	import { COLUMN_HINT, COLUMN_LABEL, COLUMNS, columnOf, type Column } from './stages';
+	import { waitingReason, type PrFacts } from './waiting';
 
 	let { onOpen, onGate }: { onOpen: (name: string) => void; onGate: (name: string) => void } =
 		$props();
@@ -21,12 +22,20 @@
 			.then((d) => (decisions = d))
 			.catch(() => {});
 
+	/** I-61: what each open PR waits on, asked with the same tick. */
+	let prs = $state<Record<string, PrFacts>>({});
+	const loadPrs = () =>
+		op<Record<string, PrFacts>>('intent.pr_status')
+			.then((p) => (prs = p))
+			.catch(() => {});
+
 	const board = new Board();
 	let error = $state<string | null>(null);
 	let now = $state(Date.now());
 	const tick = setInterval(() => {
 		now = Date.now();
 		loadDecisions();
+		loadPrs();
 	}, 30_000);
 
 	/** Cards per column (I-43, I-58): delegated ideas under Waiting, claimed ones under Define. */
@@ -35,6 +44,7 @@
 
 	onMount(() => {
 		loadDecisions();
+		loadPrs();
 		try {
 			board.start();
 		} catch (e) {
@@ -112,6 +122,9 @@
 							<span class="decision" title="Waits for a person's decision (intent.decide)">
 								<Icon name="stop" size={12} /> Needs a decision: {i.needs_decision}
 							</span>
+						{/if}
+						{#if i.pr_number && (i.state === 'defined' || i.state === 'working')}
+							<span class="claim">{waitingReason(prs[i.id], i.needs_decision)}</span>
 						{/if}
 						{#if i.delegate_to && !c}
 							<span class="claim">
