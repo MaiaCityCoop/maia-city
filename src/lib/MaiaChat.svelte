@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Talk to avenMAIA (I-30). The one deliberate text input in the app (G-5 allows exactly this
 	// file): everything she does goes through maia.chat, as you, marked as agent avenMAIA.
+	import { ApiError } from './api.ts';
 	import { op } from './intents.svelte.ts';
 
 	type Msg = { role: 'user' | 'assistant'; content: string };
@@ -39,7 +40,7 @@
 			messages = [...messages, { role: 'assistant', content: r.reply }];
 			steps = [...steps.slice(0, -1), r.steps, []];
 		} catch (e) {
-			const code = (e instanceof Error ? e.message : String(e)).match(/[a-z_]+$/)?.[0] ?? '';
+			const code = e instanceof ApiError ? e.code.split(':')[0] : '';
 			error = ERRORS[code] ?? (e instanceof Error ? e.message : String(e));
 		} finally {
 			busy = false;
