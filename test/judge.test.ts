@@ -30,19 +30,21 @@ afterAll(() => stop());
 const run = (name: string, input: object = {}) => runOp(name, input, admin) as any;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const ci = (name: string, input: object, claims: CiClaims) => runCiOp(name, input, claims) as any;
+// Each call stands for its own run: the judge pins a plan per run (I-76).
+let runs = 0;
 const pr = (n: number, sha: string): CiClaims => ({
 	sha,
 	ref: `refs/pull/${n}/merge`,
 	pr: n,
 	event: 'pull_request',
-	runId: 'r1'
+	runId: `r${++runs}`
 });
 const main = (sha: string): CiClaims => ({
 	sha,
 	ref: 'refs/heads/main',
 	pr: null,
 	event: 'push',
-	runId: 'r2'
+	runId: `r${++runs}`
 });
 const sha = (c: string) => c.repeat(40);
 
