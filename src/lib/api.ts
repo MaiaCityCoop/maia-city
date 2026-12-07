@@ -96,8 +96,26 @@ export async function apiJson<T>(path: string, init: RequestInit = {}): Promise<
 	const headers = new Headers(init.headers);
 	if (typeof init.body === 'string') headers.set('content-type', 'application/json');
 	const res = await api(path, { ...init, headers });
-	if (!res.ok) throw new Error(`${init.method ?? 'GET'} ${path} → ${res.status}`);
+	if (!res.ok) {
+		const body = (await res.json().catch(() => ({}))) as { error?: string };
+		throw new ApiError(
+			`${init.method ?? 'GET'} ${path} → ${res.status}`,
+			res.status,
+			body.error ?? ''
+		);
+	}
 	return res.json() as Promise<T>;
+}
+
+/** A failed API call: the message stays `METHOD path → status`; `code` is the op's error code. */
+export class ApiError extends Error {
+	constructor(
+		message: string,
+		public status: number,
+		public code: string
+	) {
+		super(message);
+	}
 }
 
 // --- Local dev hand-off: localhost borrows a live session -------------------
