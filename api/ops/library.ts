@@ -83,7 +83,7 @@ export const libraryOps = [
 					        (SELECT 'I-' || i.seq FROM ref a JOIN intent i ON i.id = a.to_id
 					          WHERE a.from_id = t.id AND a.rel = 'about' LIMIT 1) AS intent
 					 FROM ref r JOIN trace t ON t.id = r.from_id
-					 WHERE r.to_id = $1 AND r.rel = 'resource' ORDER BY t.at DESC`,
+					 WHERE r.to_id = $1 AND r.rel = 'resource' ORDER BY t.at DESC, t.seq DESC`,
 					[id]
 				)
 			]);
