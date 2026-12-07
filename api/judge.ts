@@ -3,11 +3,14 @@
 import type { CiClaims } from './ci';
 import { getForge } from './forge';
 import { improves, judgeValue } from './gates/rule';
+import { proposedChanges } from './ops/gate-changes';
 import { appendTrace, storeBlob } from './ops/intents';
 import { OpError, type OpContext } from './ops/registry';
 
 /** Names the judge that wrote a verdict; bump when the judging logic changes. */
-export const JUDGE = 'judge-v1';
+export const JUDGE = 'judge-v2';
+/** I-67: a duration gate is judged by the median of this many latest times. */
+export const WINDOW = 5;
 const MAX_LOG = 1024 * 1024;
 
 export type Report = {
@@ -19,6 +22,23 @@ export type Report = {
 	/** I-66: the earlier verdict this one re-judges (same tree, same gate version). */
 	reusedFrom?: string;
 };
+
+/** The median: the middle value, or the mean of the two middle ones. */
+export function median(values: number[]) {
+	const v = [...values].sort((a, b) => a - b);
+	const mid = v.length >> 1;
+	return v.length % 2 ? v[mid]! : (v[mid - 1]! + v[mid]!) / 2;
+}
+
+/** The latest accepted times of a gate before this one, newest first: WINDOW - 1 of them. */
+async function recentValues(ctx: OpContext, gateId: string) {
+	const rows = await ctx.db.query<{ value: number }>(
+		`SELECT value FROM measurement WHERE gate_id = $1 AND status = 'accepted' AND value IS NOT NULL
+		 ORDER BY seq DESC LIMIT $2`,
+		[gateId, WINDOW - 1]
+	);
+	return rows.map((x) => Number(x.value));
+}
 
 export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
 	const [gate] = await ctx.db.query<{
@@ -62,20 +82,30 @@ export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
 	};
 
 	if (!gate) throw new OpError(404, 'not_found');
-	if (gate.state !== 'active') return reject('inactive');
-	if (gate.def_hash !== r.def_hash) return reject('stale_def');
+	// I-14: this run may also be measuring a version its PR proposes.
+	const proposed =
+		ci.pr != null &&
+		(await proposedChanges(ctx, ci)).some(
+			(c) => c.gate_id === gate.id && c.def_hash === r.def_hash
+		);
+	if (!proposed && gate.state !== 'active') return reject('inactive');
+	if (!proposed && gate.def_hash !== r.def_hash) return reject('stale_def');
 	if (!Number.isFinite(r.value)) return reject('bad_value');
 
-	const [def] = await ctx.db.query<{ tolerance: number }>(
-		'SELECT tolerance FROM gate_def WHERE def_hash = $1',
+	const [def] = await ctx.db.query<{ tolerance: number; rule: string; runner: string }>(
+		'SELECT tolerance, rule, runner FROM gate_def WHERE def_hash = $1',
 		[r.def_hash]
 	);
+	if (proposed) gate.rule = def.rule;
+	// I-67: a stage's time is noisy; its gate holds the median of the last WINDOW times.
+	const duration = def?.runner === 'duration';
+	const judged = duration ? median([r.value, ...(await recentValues(ctx, gate.id))]) : r.value;
 	const [last] = await ctx.db.query<{ value: number }>(
 		'SELECT value FROM baseline WHERE gate_id = $1 ORDER BY at DESC LIMIT 1',
 		[gate.id]
 	);
 	const baseline = last ? Number(last.value) : null;
-	const { limit, pass } = judgeValue(gate.rule, r.value, baseline, Number(def?.tolerance ?? 0));
+	const { limit, pass } = judgeValue(gate.rule, judged, baseline, Number(def?.tolerance ?? 0));
 
 	// I-75: a log is kept only for a failing verdict, where someone reads why; a pass needs none.
 	const logHash =
@@ -93,7 +123,7 @@ export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
 			gate.id,
 			r.def_hash,
 			ci.sha,
-			r.value,
+			judged,
 			pass,
 			JUDGE,
 			measurementId,
@@ -104,21 +134,22 @@ export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
 	);
 
 	// The ratchet: only main moves it, only when the value passes and is strictly better. next
-	// reports too (I-56) but never moves a baseline.
+	// reports too (I-56) but never moves a baseline. A duration gate (I-67) is measured only on
+	// its own stage's push, so that push moves it.
 	let tightened = false;
 	if (
 		ci.event === 'push' &&
-		ci.ref === 'refs/heads/main' &&
+		(ci.ref === 'refs/heads/main' || duration) &&
 		pass &&
-		improves(gate.rule, r.value, baseline)
+		improves(gate.rule, judged, baseline)
 	) {
 		await ctx.db.query(
 			'INSERT INTO baseline (id, gate_id, value, commit_sha) VALUES ($1, $2, $3, $4)',
-			[crypto.randomUUID(), gate.id, r.value, ci.sha]
+			[crypto.randomUUID(), gate.id, judged, ci.sha]
 		);
 		await ctx.db.query('UPDATE gate SET baseline = $2, updated_at = now() WHERE id = $1', [
 			gate.id,
-			r.value
+			judged
 		]);
 		tightened = true;
 	}
@@ -143,7 +174,7 @@ export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
 	return {
 		verdict: verdictId,
 		gate: `G-${gate.seq}`,
-		value: r.value,
+		value: judged,
 		limit,
 		pass,
 		baseline,
@@ -247,4 +278,67 @@ export async function reuseVerdicts(ctx: OpContext, ci: CiClaims, gates: Planned
 		missing,
 		verdicts
 	};
+}
+
+/**
+ * I-14: the PR merged, so what its intent proposed takes effect, by the judge alone. What was
+ * there before is kept, so a red merge can be undone.
+ */
+export async function applyGateChanges(ctx: OpContext, pr: number) {
+	const changes = await ctx.db.query<{
+		intent_id: string;
+		gate_id: string;
+		def_hash: string | null;
+		name: string;
+		prev_def_hash: string | null;
+		prev_state: string;
+	}>(
+		`SELECT c.intent_id, c.gate_id, c.def_hash, 'G-' || g.seq AS name,
+		        g.def_hash AS prev_def_hash, g.state AS prev_state
+		 FROM gate_change c JOIN intent i ON i.id = c.intent_id JOIN gate g ON g.id = c.gate_id
+		 WHERE i.pr_number = $1 AND c.applied_at IS NULL ORDER BY g.seq`,
+		[pr]
+	);
+	for (const c of changes) {
+		await setVersion(ctx, c.gate_id, c.def_hash, c.def_hash ? 'active' : 'retired');
+		await ctx.db.query(
+			`UPDATE gate_change SET applied_at = now(), prev_def_hash = $3, prev_state = $4
+			 WHERE intent_id = $1 AND gate_id = $2`,
+			[c.intent_id, c.gate_id, c.prev_def_hash, c.prev_state]
+		);
+		await appendTrace(ctx, {
+			about: [c.intent_id, c.gate_id],
+			kind: 'decided',
+			title: `${c.name} ${c.def_hash ? 'activated' : 'retired'} by the merge of PR #${pr}`
+		});
+	}
+	return changes.map((c) => c.name);
+}
+
+/** Puts back what an intent's merge replaced; its proposals stay for the next PR. */
+export async function restoreGateChanges(ctx: OpContext, intent: string) {
+	const changes = await ctx.db.query<{
+		gate_id: string;
+		prev_def_hash: string | null;
+		prev_state: string;
+	}>(
+		`SELECT gate_id, prev_def_hash, prev_state FROM gate_change
+		 WHERE intent_id = $1 AND applied_at IS NOT NULL`,
+		[intent]
+	);
+	for (const c of changes) await setVersion(ctx, c.gate_id, c.prev_def_hash, c.prev_state);
+	await ctx.db.query('UPDATE gate_change SET applied_at = NULL WHERE intent_id = $1', [intent]);
+}
+
+/** Points a gate at a version (null keeps the one it has) in a state. */
+async function setVersion(ctx: OpContext, gate: string, def_hash: string | null, state: string) {
+	await ctx.db.query(
+		`UPDATE gate g SET state = $3, def_hash = d.def_hash, runner = d.runner, spec = d.spec, rule = d.rule,
+		   activated_by = CASE WHEN $3 = 'active' THEN $4 ELSE g.activated_by END,
+		   activated_at = CASE WHEN $3 = 'active' THEN now() ELSE g.activated_at END, updated_at = now()
+		 FROM gate_def d WHERE g.id = $1 AND d.gate_id = g.id AND d.def_hash = coalesce($2, g.def_hash)`,
+		[gate, def_hash, state, JUDGE]
+	);
+	// A gate that had no version before has none to point at: only its state goes back.
+	await ctx.db.query('UPDATE gate SET state = $2 WHERE id = $1', [gate, state]);
 }

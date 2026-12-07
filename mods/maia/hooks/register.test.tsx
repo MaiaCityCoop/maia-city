@@ -38,7 +38,9 @@ const ok = (...results: unknown[]) => ({
 /** A stand-in board behind the maia MCP; records every op called. */
 function board(
 	on: (event: string, hook: (...a: any[]) => unknown) => void,
-	inbox: { body: string; sender: string }[] = []
+	inbox: { body: string; sender: string }[] = [],
+	/** I-64: the delegated intent i-3 as the board sees it later, and its PR's facts. */
+	later: { state?: string; pr_number?: number; pr?: Record<string, unknown> } = {}
 ) {
 	const ops: { op: string; input?: Record<string, unknown> }[] = [];
 	const prompts: string[] = [];
@@ -70,9 +72,10 @@ function board(
 								name: 'I-12',
 								title: 'Dispatch',
 								description: '',
-								state: 'idea',
+								state: later.state ?? 'idea',
 								claim_agent: null,
-								delegate_to: 'claude'
+								delegate_to: 'claude',
+								pr_number: later.pr_number ?? null
 							},
 							{
 								id: 'i-2',
@@ -90,6 +93,7 @@ function board(
 						};
 					if (c.op === 'intent.heartbeat') return { expires_at: '2026-12-07T13:10:00Z' };
 					if (c.op === 'intent.inbox') return { messages: inbox.splice(0) };
+					if (c.op === 'intent.pr_status') return later.pr ? { 'i-3': later.pr } : {};
 					return { id: 'w', txid: '1' };
 				})
 			);
@@ -139,7 +143,10 @@ test('gh pr create records the PR on the claimed intent', async ($, on) => {
 	await ui.press({ key: 'take-I-31' });
 	await ui.unmount();
 
-	await $.tool.call({ tool: 'Bash', command: 'gh pr create --base main --title x --body y' });
+	await $.tool.call({
+		tool: 'Bash',
+		command: 'gh pr create --base main --title "Claude mod (I-31)" --body y'
+	});
 	const upd = b.ops.find((o) => o.op === 'intent.update');
 	expect(upd?.input).toEqual({ intent: 'i-1', pr_number: 97 });
 	expect(b.ops.some((o) => o.op === 'trace.append')).toBe(true);
@@ -168,7 +175,7 @@ test('a claim the agent makes through the MCP is kept by the mod', async ($, on)
 		tool: 'mcp__maia__execute',
 		calls: [{ op: 'intent.claim', input: { intent: 'I-12' } }]
 	} as never);
-	await $.tool.call({ tool: 'Bash', command: 'gh pr create --title x --body y' });
+	await $.tool.call({ tool: 'Bash', command: 'gh pr create --title "Dispatch (I-12)" --body y' });
 	expect(b.ops.find((o) => o.op === 'intent.update')?.input).toEqual({
 		intent: 'i-3',
 		pr_number: 121
@@ -189,7 +196,7 @@ test('maia worker: the session claims the next delegated idea by itself and is t
 	expect(brief).toContain('I-12');
 });
 
-test('a worker releases its intent when the PR opens', async ($, on) => {
+test('a worker keeps its intent when the PR opens; a PR for other work is not recorded (I-64)', async ($, on) => {
 	const b = board(on);
 	on('clock.every', () => ({ value: undefined }));
 	on('command.register', () => ({ value: { command: 'maia' } }));
@@ -200,8 +207,36 @@ test('a worker releases its intent when the PR opens', async ($, on) => {
 	await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true });
 	await $.prompt.submit({ text: 'maia worker' } as never);
 	await settle();
-	await $.tool.call({ tool: 'Bash', command: 'gh pr create --title x --body y' });
+	await $.tool.call({ tool: 'Bash', command: 'gh pr create --title "Other work (I-63)" --body y' });
+	expect(b.ops.some((o) => o.op === 'intent.update')).toBe(false);
+	await $.tool.call({ tool: 'Bash', command: 'gh pr create --head aven/i-12-dispatch --title x' });
 	expect(b.ops.some((o) => o.op === 'intent.update' && o.input?.pr_number === 120)).toBe(true);
+	expect(b.ops.some((o) => o.op === 'intent.release')).toBe(false);
+});
+
+test('a worker gets its conflicting PR back as work, and lets go once it is merged (I-64)', async ($, on) => {
+	const later: { state?: string; pr_number?: number; pr?: Record<string, unknown> } = {};
+	const b = board(on, [], later);
+	on('clock.every', () => ({ value: undefined }));
+	// Each 'maia worker' runs one worker tick, as the clock and turn.complete do.
+	const tick = () => void $.prompt.submit({ text: 'maia worker' } as never);
+	on('command.register', () => ({ value: { command: 'maia' } }));
+	on('session.start', (_, e) => ({ cwd: e.cwd }));
+	await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true });
+	await $.prompt.submit({ text: 'maia worker' } as never);
+	await settle();
+	Object.assign(later, {
+		state: 'working',
+		pr_number: 120,
+		pr: { conflict: true, review: false, queued: false, checks: [] }
+	});
+	tick();
+	await settle();
+	expect(b.prompts.some((p) => /#120.*merge conflict/.test(p))).toBe(true);
+	expect(b.ops.some((o) => o.op === 'intent.release')).toBe(false);
+	Object.assign(later, { state: 'merged' });
+	tick();
+	await settle();
 	expect(b.ops.some((o) => o.op === 'intent.release')).toBe(true);
 });
 

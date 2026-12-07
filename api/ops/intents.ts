@@ -16,8 +16,8 @@ export const STATES = [
 	'defined',
 	'working',
 	'merged',
-	'testing',
 	'proposal',
+	'shipping',
 	'live',
 	'archived'
 ] as const;
@@ -40,7 +40,7 @@ export interface Intent {
 }
 
 export const BOARD_SQL = `SELECT id, seq, title, description, state, position, branch, pr_number, updated_at, state_since, delegate_to,
-	needs_decision, queued_at
+	needs_decision, queued_at, next_at
 	FROM intent WHERE state <> 'archived' ORDER BY position, seq`;
 export const REQUIRES_SQL = `SELECT from_id, to_id FROM ref WHERE rel = 'requires' ORDER BY from_id, to_id`;
 /** I-8: held claims for the board. No now() in a live query: the client compares expires_at. */
@@ -316,7 +316,7 @@ export const intentOps = [
 		run: (ctx, { archived }) =>
 			ctx.db.query(
 				`SELECT i.id, 'I-' || i.seq AS name, i.title, i.description, i.state, i.position, i.branch,
-				        i.pr_number, i.state_since, i.delegate_to, i.delegated_at, i.needs_decision, i.queued_at,
+				        i.pr_number, i.state_since, i.delegate_to, i.delegated_at, i.needs_decision, i.queued_at, i.next_at,
 				        (SELECT count(*)::int FROM ref r WHERE r.from_id = i.id AND r.rel = 'requires') AS gates,
 				        c.agent AS claim_agent, c.actor AS claim_actor, c.claimed_at, c.expires_at AS claim_expires_at
 				 FROM intent i
@@ -389,7 +389,7 @@ export const intentOps = [
 				),
 				ctx.db.query(
 					`SELECT g.id, 'G-' || g.seq AS name, g.title, g.description, g.runner, g.spec, g.rule,
-					        g.strength, g.scope, g.baseline,
+					        g.strength, g.scope, g.baseline, g.skill,
 					        EXISTS (SELECT 1 FROM ref r WHERE r.from_id = $1 AND r.rel = 'requires' AND r.to_id = g.id) AS required,
 					        (SELECT v.pass FROM verdict v WHERE v.gate_id = g.id ORDER BY v.at DESC LIMIT 1) AS pass
 					 FROM gate g
@@ -515,7 +515,7 @@ export const intentOps = [
 		kind: 'mutation',
 		role: 'admin',
 		description:
-			'Move an intent to another state (idea, defined, working, merged, testing, proposal, live, archived). Writes a "state" record to its trace; give why to say the reason. Leaving idea for anything but archived needs the intent defined: research, a goal with a non-empty "## First principles" section (what it cuts, unifies and rebuilds from verified ground), at least one referenced gate (written as a failing test first) and at least one todo; otherwise it fails with not_defined naming what is missing. Moved to defined by the session that holds its claim, it goes on to working; that session must list the files it will touch in a "## Touches" section of the goal. Defining is refused (overlaps) when that list overlaps an intent in defined or working that the goal does not name (I-62); see intent.overlaps.',
+			'Move an intent to another state (idea, defined, working, merged, proposal, shipping, live, archived; merged: on main, and while next checks it; proposal: the checks on next passed, waiting for the passkey signature; shipping: signed, the release to live is running). Writes a "state" record to its trace; give why to say the reason. Leaving idea for anything but archived needs the intent defined: research, a goal with a non-empty "## First principles" section (what it cuts, unifies and rebuilds from verified ground), at least one referenced gate (written as a failing test first) and at least one todo; otherwise it fails with not_defined naming what is missing. Moved to defined by the session that holds its claim, it goes on to working; that session must list the files it will touch in a "## Touches" section of the goal. Defining is refused (overlaps) when that list overlaps an intent in defined or working that the goal does not name (I-62); see intent.overlaps.',
 		input: z.object({
 			intent: intentKey,
 			state,

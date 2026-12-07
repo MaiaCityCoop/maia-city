@@ -5,7 +5,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { verifyAuthenticationResponse } from '@simplewebauthn/server';
 import * as z from 'zod';
 import { config } from '../config';
-import { appendTrace } from './intents';
+import { appendTrace, moveIntent } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
 
 const CHALLENGE_MS = 5 * 60_000;
@@ -30,7 +30,13 @@ async function digestOf(ctx: OpContext, id: string, nextSha: string, intents: st
 		'SELECT id, merge_sha FROM intent WHERE id = ANY($1::uuid[]) ORDER BY id',
 		[intents]
 	);
-	const canonical = JSON.stringify({ release: id, next_sha: nextSha, intents: rows });
+	// I-14: the one signature covers the gate changes the intents carry, too.
+	const gates = await ctx.db.query(
+		`SELECT gate_id, def_hash FROM gate_change
+		 WHERE intent_id = ANY($1::uuid[]) AND applied_at IS NOT NULL ORDER BY intent_id, gate_id`,
+		[intents]
+	);
+	const canonical = JSON.stringify({ release: id, next_sha: nextSha, intents: rows, gates });
 	return createHash('sha256').update(canonical).digest('hex');
 }
 
@@ -95,7 +101,13 @@ async function passkeysOf(ctx: OpContext, userId: string, credential?: string) {
 const STATUS_COLUMNS = `r.id, 'R-' || r.seq AS name, r.next_sha, r.state, r.digest, r.nonce, r.signer_name AS signed_by,
 	r.signed_at, r.credential_id, r.assertion,
 	(SELECT coalesce(json_agg(json_build_object('id', i.id, 'name', 'I-' || i.seq, 'title', i.title,
-	        'merge_sha', i.merge_sha) ORDER BY i.seq), '[]') FROM intent i WHERE i.id = ANY(r.intents)) AS intents`;
+	        'merge_sha', i.merge_sha, 'pr_number', i.pr_number, 'gates',
+	        (SELECT coalesce(json_agg(json_build_object('name', 'G-' || g.seq, 'title', g.title, 'change',
+	                CASE WHEN c.def_hash IS NULL THEN 'retired' WHEN c.prev_state = 'draft' THEN 'new'
+	                     ELSE 'changed' END) ORDER BY g.seq), '[]')
+	           FROM gate_change c JOIN gate g ON g.id = c.gate_id
+	          WHERE c.intent_id = i.id AND c.applied_at IS NOT NULL)) ORDER BY i.seq), '[]')
+	   FROM intent i WHERE i.id = ANY(r.intents)) AS intents`;
 
 /** The signed release for a next commit, for the deploy check and anyone verifying it. */
 export async function releaseStatus(ctx: OpContext, sha: string | null) {
@@ -208,6 +220,19 @@ export const releaseOps = [
 					description: `Passkey signature over next ${r.next_sha.slice(0, 7)} and its ${r.intents.length} intents`,
 					summary: `Release R-${r.seq}: next ${r.next_sha}, digest ${r.digest}. It goes live by itself.`
 				});
+			// I-78: signed, the release to live is running: its intents are Shipping until live serves them.
+			const signed = await ctx.db.query<{ id: string }>(
+				`SELECT id FROM intent WHERE id = ANY($1::uuid[]) AND state = 'proposal'`,
+				[r.intents]
+			);
+			for (const i of signed)
+				await moveIntent(
+					ctx,
+					i.id,
+					'proposal',
+					'shipping',
+					`Signed by ${ctx.user.name} (R-${r.seq})`
+				);
 			return {
 				release: r.id,
 				next_sha: r.next_sha,

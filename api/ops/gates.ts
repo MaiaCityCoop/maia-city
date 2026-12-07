@@ -1,9 +1,11 @@
 // The gate library (I-6): gates are standalone and versioned. Every version is immutable
 // and named by its def_hash; activating a version may never loosen the gate's rule.
 import * as z from 'zod';
+import { SKILLS } from '../../src/lib/skills';
 import { defHash } from '../gates/def-hash';
 import { isLooser, parseRule } from '../gates/rule';
-import { storeBlob, type Write } from './intents';
+import { propose } from './gate-changes';
+import { intentId, intentKey, storeBlob, type Write } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
 
 const TXID = 'pg_current_xact_id()::text AS txid';
@@ -35,7 +37,7 @@ async function gateId(ctx: OpContext, key: string): Promise<string> {
 }
 
 /** v0 runs these runners in CI; review, proof and manual gates are judged elsewhere. */
-const RUNNABLE = ['test', 'metric'];
+export const RUNNABLE = ['test', 'metric'];
 
 /**
  * The gates a CI run measures: active global gates, gates of delivered intents, and those of
@@ -50,7 +52,7 @@ export function plannedGates(ctx: OpContext, intent: string | null) {
 		        OR g.id IN (SELECT to_id FROM ref WHERE from_id = $1 AND rel = 'requires')
 		        OR g.id IN (
 		              SELECT r.to_id FROM ref r JOIN intent i ON i.id = r.from_id
-		              WHERE r.rel = 'requires' AND i.state IN ('merged', 'testing', 'proposal', 'live')))
+		              WHERE r.rel = 'requires' AND i.state IN ('merged', 'proposal', 'shipping', 'live')))
 		 ORDER BY g.seq`,
 		[intent, RUNNABLE]
 	);
@@ -58,6 +60,7 @@ export function plannedGates(ctx: OpContext, intent: string | null) {
 
 type AuditRow = {
 	id: string;
+	skill: string | null;
 	name: string;
 	title: string;
 	scope: string;
@@ -106,13 +109,31 @@ async function personForNewTest(ctx: OpContext, id: string, next: Def) {
 		);
 }
 
+/** A new version may never loosen the active rule, however it is activated (I-6). */
+async function refuseLooser(ctx: OpContext, id: string, next: Def) {
+	const [cur] = await ctx.db.query<Def>(
+		`SELECT d.* FROM gate g JOIN gate_def d ON d.def_hash = g.def_hash
+		 WHERE g.id = $1 AND g.state = 'active'`,
+		[id]
+	);
+	if (
+		cur &&
+		cur.def_hash !== next.def_hash &&
+		(cur.runner !== next.runner ||
+			isLooser(next.rule, cur.rule) ||
+			Number(next.tolerance) > Number(cur.tolerance))
+	)
+		throw new OpError(400, 'looser_rule');
+}
+
 /** New tests or specs for gates that are active: each waits for a person (I-53, I-56). */
 export const PENDING_GATES = `SELECT g.id AS gate_id, 'G-' || g.seq AS name, g.title, d.def_hash, d.created_by, d.created_at
 	FROM gate g
 	JOIN gate_def a ON a.def_hash = g.def_hash AND a.gate_id = g.id
 	JOIN gate_def d ON d.gate_id = g.id AND d.created_at > a.created_at
 	WHERE g.activated_at IS NOT NULL AND g.state = 'active'
-	  AND (d.source_hash <> a.source_hash OR d.spec::text <> a.spec::text)`;
+	  AND (d.source_hash <> a.source_hash OR d.spec::text <> a.spec::text)
+	  AND NOT EXISTS (SELECT 1 FROM gate_change c WHERE c.gate_id = g.id AND c.def_hash = d.def_hash)`;
 
 export const gateOps = [
 	defineOp({
@@ -120,12 +141,13 @@ export const gateOps = [
 		kind: 'mutation',
 		role: 'admin',
 		description:
-			'Define a gate, or a new version of one (give id). runner: test or metric (v0 runs these); spec: { path, name? } where path is where the source is written in the workspace and name filters a test; rule like "== 1" or "<= 180000"; tolerance is the ratchet slack (0.05 = 5%); source is the test or measure script as base64 (or the hash of a stored blob). The version is a draft until gate.activate. Measures must be deterministic: no network, clock or unseeded randomness.',
+			'Define a gate, or a new version of one (give id). runner: test or metric (CI runs these), or duration (I-67: the wall time of a stage in seconds, reported by the push job; spec.path stage/main, stage/next or stage/live; judged by the median of the last five); spec: { path, name? } where path is where the source is written in the workspace and name filters a test; rule like "== 1" or "<= 180000"; tolerance is the ratchet slack (0.05 = 5%); source is the test or measure script as base64 (or the hash of a stored blob). The version is a draft until gate.activate. With intent, it is proposed on that intent instead (also how an active or global gate changes): measured on its PR only and activated by the judge when the PR merges. Measures must be deterministic: no network, clock or unseeded randomness.',
 		input: z.object({
 			id: gateKey.optional(),
+			intent: intentKey.optional(),
 			title: z.string().trim().min(1).max(120),
 			description: z.string().max(4000).optional(),
-			runner: z.enum(['test', 'proof', 'metric', 'review', 'manual']),
+			runner: z.enum(['test', 'proof', 'metric', 'review', 'manual', 'duration']),
 			spec: z.object({
 				path: z.string().regex(/^[\w./-]+$/),
 				name: z.string().max(200).optional()
@@ -140,6 +162,14 @@ export const gateOps = [
 			])
 		}),
 		run: async (ctx, g) => {
+			// I-67: a duration gate names its stage and only bounds time from above.
+			if (g.runner === 'duration' && !/^stage\/(main|next|live)$/.test(g.spec.path))
+				throw new OpError(
+					400,
+					'bad_input: a duration gate is spec.path stage/main, stage/next or stage/live'
+				);
+			if (g.runner === 'duration' && !/^<=? /.test(g.rule))
+				throw new OpError(400, 'bad_input: a duration gate bounds seconds from above (<= or <)');
 			let source_hash: string;
 			if ('hash' in g.source) {
 				const [b] = await ctx.db.query('SELECT 1 FROM blob WHERE hash = $1', [g.source.hash]);
@@ -157,16 +187,17 @@ export const gateOps = [
 				source_hash
 			};
 			const def_hash = defHash(def);
-			let id: string;
-			if (g.id) {
-				id = await gateId(ctx, g.id);
+			const intent = g.intent === undefined ? null : await intentId(ctx, g.intent);
+			const id = g.id ? await gateId(ctx, g.id) : crypto.randomUUID();
+			// A proposal leaves an existing gate as it is until its PR merges.
+			if (g.id && intent) await refuseLooser(ctx, id, { ...def, def_hash });
+			else if (g.id) {
 				await ctx.db.query(
 					`UPDATE gate SET title = $2, description = coalesce($3, description), strength = $4,
 					   scope = coalesce($5, scope), updated_at = now() WHERE id = $1`,
 					[id, g.title, g.description ?? null, g.strength, g.scope ?? null]
 				);
 			} else {
-				id = crypto.randomUUID();
 				await ctx.db.query(
 					`INSERT INTO gate (id, title, description, runner, spec, rule, strength, scope, owner, state)
 					 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'draft')`,
@@ -199,7 +230,14 @@ export const gateOps = [
 					ctx.user.name
 				]
 			);
-			return { id, def_hash, txid: w.txid };
+			if (intent) {
+				await ctx.db.query(
+					`INSERT INTO ref (from_id, rel, to_id) VALUES ($1, 'requires', $2) ON CONFLICT DO NOTHING`,
+					[intent, id]
+				);
+				return { id: id, def_hash, txid: await propose(ctx, intent, id, def_hash) };
+			}
+			return { id: id, def_hash, txid: w.txid };
 		}
 	}),
 	defineOp({
@@ -217,19 +255,7 @@ export const gateOps = [
 			);
 			if (!next) throw new OpError(404, 'not_found');
 			await personForNewTest(ctx, id, next);
-			const [cur] = await ctx.db.query<Def & { state: string }>(
-				`SELECT d.*, g.state FROM gate g JOIN gate_def d ON d.def_hash = g.def_hash
-				 WHERE g.id = $1 AND g.state = 'active'`,
-				[id]
-			);
-			if (
-				cur &&
-				cur.def_hash !== next.def_hash &&
-				(cur.runner !== next.runner ||
-					isLooser(next.rule, cur.rule) ||
-					Number(next.tolerance) > Number(cur.tolerance))
-			)
-				throw new OpError(400, 'looser_rule');
+			await refuseLooser(ctx, id, next);
 			const [w] = await ctx.db.query<Write>(
 				`UPDATE gate SET def_hash = $2, runner = $3, spec = $4, rule = $5, state = 'active',
 				   activated_by = $6, activated_at = now(), updated_at = now()
@@ -244,9 +270,13 @@ export const gateOps = [
 		kind: 'mutation',
 		role: 'admin',
 		description:
-			"Retire a gate: no longer measured; its history stays. A person's decision: agent sessions are refused (needs_person, I-53).",
-		input: z.object({ id: gateKey }),
+			"Retire a gate: no longer measured; its history stays. With intent, the retirement is proposed on that intent and takes effect when its PR merges. Without, it is a person's decision: agent sessions are refused (needs_person, I-53).",
+		input: z.object({ id: gateKey, intent: intentKey.optional() }),
 		run: async (ctx, i) => {
+			if (i.intent !== undefined) {
+				const id = await gateId(ctx, i.id);
+				return { id, txid: await propose(ctx, await intentId(ctx, i.intent), id, null) };
+			}
 			if (ctx.user.agent)
 				throw new OpError(403, "needs_person: retiring a gate is a person's decision");
 			const id = await gateId(ctx, i.id);
@@ -279,12 +309,12 @@ export const gateOps = [
 		kind: 'query',
 		role: 'admin',
 		description:
-			'Every gate for the gate viewer, global ones first: rule, strength, state, baseline, active def_hash, its latest verdict (pass, value, limit, commit), its trend (the values of its last 20 verdicts on main, oldest first) and how many intents require it.',
+			'Every gate for the Skills view, global ones first: its Skill (I-69), rule, strength, state, baseline, active def_hash, its latest verdict (pass, value, limit, commit), its trend (the values of its last 20 verdicts on main, oldest first) and how many intents require it.',
 		input: z.object({}),
 		run: (ctx) =>
 			ctx.db.query(
 				`SELECT g.id, 'G-' || g.seq AS name, g.title, g.description, g.runner, g.rule, g.strength,
-				        g.scope, g.state, g.baseline, g.def_hash, g.updated_at,
+				        g.scope, g.state, g.baseline, g.def_hash, g.updated_at, g.skill,
 				        (SELECT json_build_object('pass', v.pass, 'value', v.value, 'limit', v.limit_value,
 				                  'commit_sha', v.commit_sha, 'pr_number', v.pr_number, 'at', v.at)
 				           FROM verdict v WHERE v.gate_id = g.id ORDER BY v.at DESC, v.xmin::text::bigint DESC LIMIT 1) AS latest,
@@ -298,16 +328,31 @@ export const gateOps = [
 			)
 	}),
 	defineOp({
+		name: 'gate.skill',
+		kind: 'mutation',
+		role: 'admin',
+		description: `Put a gate in its one Skill (I-69): ${SKILLS.join(', ')}. A grouping for the Skills view and for agents, not part of the gate's definition: no new version, no approval.`,
+		input: z.object({ gate: gateKey, skill: z.enum(SKILLS) }),
+		run: async (ctx, { gate, skill }) => {
+			const id = await gateId(ctx, gate);
+			const [row] = await ctx.db.query<{ id: string; txid: string }>(
+				`UPDATE gate SET skill = $2, updated_at = now() WHERE id = $1 RETURNING id, ${TXID}`,
+				[id, skill]
+			);
+			return row;
+		}
+	}),
+	defineOp({
 		name: 'gate.audit',
 		kind: 'query',
 		role: 'admin',
 		description:
-			"What really measures each gate. status: measured (every PR and every push to main), building (only its own intent's PR), text (instructions only, never scored), idle (active, but nothing measures it), draft, retired. Pushes to next and live measure no gates. last_main is the latest verdict on main (value, ms), never a PR's.",
+			"What really measures each gate, and which active gates have no Skill yet (no_skill, I-69). status: measured (every PR and every push to main), building (only its own intent's PR), text (instructions only, never scored), idle (active, but nothing measures it), draft, retired. Pushes to next and live measure no gates. last_main is the latest verdict on main (value, ms), never a PR's.",
 		input: z.object({}),
 		run: async (ctx) => {
 			const onMain = new Set((await plannedGates(ctx, null)).map((g) => g.gate_id));
 			const rows = await ctx.db.query<AuditRow>(
-				`SELECT g.id, 'G-' || g.seq AS name, g.title, g.scope, g.state, g.runner,
+				`SELECT g.id, 'G-' || g.seq AS name, g.title, g.scope, g.state, g.runner, g.skill,
 				        (SELECT coalesce(json_agg(json_build_object('name', 'I-' || i.seq, 'state', i.state) ORDER BY i.seq), '[]')
 				           FROM ref r JOIN intent i ON i.id = r.from_id
 				           WHERE r.to_id = g.id AND r.rel = 'requires') AS intents,
@@ -321,7 +366,9 @@ export const gateOps = [
 			const counts = Object.fromEntries(
 				STATUSES.map((s) => [s, gates.filter((g) => g.status === s).length])
 			);
-			return { counts, gates };
+			// I-69: every active gate belongs to exactly one Skill; these have none yet.
+			const no_skill = gates.filter((g) => g.state === 'active' && !g.skill).map((g) => g.name);
+			return { counts, gates, no_skill };
 		}
 	}),
 	defineOp({

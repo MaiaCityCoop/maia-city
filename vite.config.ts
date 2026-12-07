@@ -14,7 +14,9 @@ export default defineConfig({
 			},
 			// Static SPA: the backend is the Neon Function, not this host.
 			adapter: adapter({ fallback: '404.html' }),
-			paths: { base }
+			paths: { base },
+			// I-72: an open tab finds a new release within a minute (default: an hour).
+			version: { pollInterval: 60_000 }
 		})
 	],
 	server: { port: Number(process.env.PORT ?? 5173), strictPort: true }

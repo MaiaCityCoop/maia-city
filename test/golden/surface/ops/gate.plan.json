@@ -1,6 +1,6 @@
 {
 	"name": "gate.plan",
-	"kind": "query",
+	"kind": "mutation",
 	"role": "ci",
 	"mcp": false,
 	"input": {
