@@ -1508,6 +1508,32 @@
 			}
 		},
 		{
+			"name": "state.queue",
+			"kind": "mutation",
+			"role": "ci",
+			"mcp": false,
+			"input": {
+				"$schema": "https://json-schema.org/draft/2020-12/schema",
+				"type": "object",
+				"properties": {
+					"status": {
+						"type": "string",
+						"enum": ["queued", "dropped"]
+					},
+					"gates": {
+						"maxItems": 50,
+						"type": "array",
+						"items": {
+							"type": "string",
+							"maxLength": 20
+						}
+					}
+				},
+				"required": ["status"],
+				"additionalProperties": false
+			}
+		},
+		{
 			"name": "state.red",
 			"kind": "mutation",
 			"role": "ci",
