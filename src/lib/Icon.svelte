@@ -6,8 +6,9 @@
 		| 'defined'
 		| 'working'
 		| 'merged'
-		| 'testing'
+		| 'flask'
 		| 'proposal'
+		| 'shipping'
 		| 'live'
 		| 'archived'
 		| 'arrow'
@@ -62,7 +63,10 @@
 		<circle cx="6" cy="19" r="2" />
 		<circle cx="18" cy="12" r="2" />
 		<path d="M6 7v10M6 9c0 3 4 3 10 3" />
-	{:else if name === 'testing'}
+	{:else if name === 'shipping'}
+		<path d="M3 12h13M12 6l6 6-6 6" />
+		<path d="M20 5v14" />
+	{:else if name === 'flask'}
 		<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3" />
 		<path d="M7.5 15h9" />
 	{:else if name === 'proposal'}
