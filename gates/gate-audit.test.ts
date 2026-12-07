@@ -47,7 +47,8 @@ test('every gate is told apart by what really measures it', async () => {
 		[(await gate('prose', 'review')).id]: 'text'
 	};
 	const gone = await gate('gone');
-	await run('gate.retire', { id: gone.id });
+	// v2 (I-53): retiring a gate is a person's decision.
+	await ops.runOp('gate.retire', { id: gone.id }, { ...admin, agent: false });
 	want[gone.id] = 'retired';
 
 	const audit = await run('gate.audit');

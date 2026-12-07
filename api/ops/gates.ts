@@ -262,7 +262,7 @@ export const gateOps = [
 				        g.scope, g.state, g.baseline, g.def_hash, g.updated_at,
 				        (SELECT json_build_object('pass', v.pass, 'value', v.value, 'limit', v.limit_value,
 				                  'commit_sha', v.commit_sha, 'pr_number', v.pr_number, 'at', v.at)
-				           FROM verdict v WHERE v.gate_id = g.id ORDER BY v.at DESC LIMIT 1) AS latest,
+				           FROM verdict v WHERE v.gate_id = g.id ORDER BY v.at DESC, v.xmin::text::bigint DESC LIMIT 1) AS latest,
 				        (SELECT coalesce(json_agg(t.value ORDER BY t.at, t.tx), '[]'::json) FROM (
 				           SELECT v.value, v.at, v.xmin::text::bigint AS tx FROM verdict v
 				            WHERE v.gate_id = g.id AND v.pr_number IS NULL
