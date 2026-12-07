@@ -185,14 +185,14 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	const created = await liveOp(alice, 'intent.create', {
 		title: card,
 		description: 'A first piece of work',
-		goal: '## Goal\n\nShip **it**.\n\n## First principles\n\nOne migration, no fallback.',
+		goal: '## Goal\n\nShip **it**.',
 		research: 'Why and how.'
 	});
 	expect(created.status).toBe(200);
 	const id = created.body.id;
 	await expect(alice.locator('.card', { hasText: card })).toBeVisible();
 
-	// Defined needs research, a goal with first principles, a gate and a todo: refused until all four exist.
+	// Defined needs research, goal, a gate and a todo: refused until all four exist.
 	const early = await liveOp(alice, 'intent.move', { intent: id, state: 'defined' });
 	expect([early.status, early.body.error]).toEqual([
 		400,

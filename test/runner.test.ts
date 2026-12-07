@@ -199,11 +199,7 @@ test('a red main blames the PR that broke it and hands its intent back (I-10)', 
 	await runCiOp('gate.report', { gate_id: g.id, def_hash: g.def_hash, value: 0 }, push(shas[0]));
 
 	// The intent of #202 landed and is delivered.
-	const intent = await run('intent.create', {
-		title: 'Breaks main',
-		goal: '## First principles\ng',
-		research: 'r'
-	});
+	const intent = await run('intent.create', { title: 'Breaks main', goal: 'g', research: 'r' });
 	await run('todo.add', { intent: intent.id, title: 't' });
 	await run('intent.require', { intent: intent.id, gate: g.id });
 	await run('intent.move', { intent: intent.id, state: 'working' });
