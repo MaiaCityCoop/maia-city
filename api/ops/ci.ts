@@ -3,7 +3,7 @@
 import * as z from 'zod';
 import type { CiClaims } from '../ci';
 import { CHECK_NAME, getForge } from '../forge';
-import { judgeReport } from '../judge';
+import { judgeReport, reuseVerdicts } from '../judge';
 import { plannedGates } from './gates';
 import { appendTrace, moveIntent } from './intents';
 import { openRelease } from './release';
@@ -105,6 +105,20 @@ export const ciOps = [
 			log: z.string().max(2_000_000).optional()
 		}),
 		run: (ctx, r) => judgeReport(ctx, ctx.ci!, r)
+	}),
+	defineOp({
+		name: 'gate.reuse',
+		kind: 'mutation',
+		role: 'ci',
+		mcp: false,
+		description:
+			"I-66: a tree is measured once. The judge looks, in its own verdicts, for a commit with the same git tree as the token's (asked of GitHub) where every planned gate at its active version passed and still passes against today's baseline; if so it judges those values again for this run and nothing needs measuring. Takes no input: the run cannot claim a pass.",
+		input: z.object({}).strict(),
+		run: async (ctx) => {
+			const ci = ctx.ci!;
+			const { gates } = await planFor(ctx, ci);
+			return reuseVerdicts(ctx, ci, gates);
+		}
 	}),
 	defineOp({
 		name: 'gate.finish',

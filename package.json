@@ -24,6 +24,8 @@
 		"test": "bun --no-env-file test test/ gates/",
 		"golden": "bun --no-env-file scripts/golden.ts --write && prettier --write test/golden db/migrations/lock.json",
 		"test:bundle": "bun run build:fn && bun scripts/bundle-smoke.mjs",
+		"check:neon": "bun --no-env-file scripts/check-neon-config.ts",
+		"ci:lanes": "bun scripts/ci-lanes.ts",
 		"build:fn": "bun scripts/build-fn.mjs"
 	},
 	"devDependencies": {
