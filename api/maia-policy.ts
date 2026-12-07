@@ -1,5 +1,6 @@
-// What avenMAIA may run (I-12, I-42): she coordinates, she does not define. Reads, ideas,
-// delegation, messages and trace, and archiving an idea when the admin asks; goals, research,
+// What avenMAIA may run (I-12, I-42, I-47): she coordinates, she does not define. Reads, ideas,
+// delegation, messages and trace; archiving an idea or fixing its title and description when the
+// admin asks; goals, research,
 // todos, gates and moves past idea are written by the Claude sessions and external agents
 // that take the work. Pure, so the rule is tested without a model or a database.
 
@@ -12,6 +13,7 @@ const MAIA_OPS = new Set([
 	'intent.delegate',
 	'intent.message',
 	'intent.move',
+	'intent.update',
 	'trace.append',
 	'gate.list',
 	'gate.get',
@@ -25,10 +27,21 @@ const MAIA_OPS = new Set([
 /** True for an intent.move to archived: the only move she may make, and only for an idea. */
 export const isArchive = (c: Call) => c.op === 'intent.move' && c.input?.state === 'archived';
 
-/** The call's shape is hers to run; an archive still needs its intent to be an idea. */
+/** Fields she may change with intent.update (I-47): what an idea is called and says. */
+const IDEA_FIELDS = new Set(['intent', 'title', 'description']);
+
+/** True for an intent.update that only renames or redescribes. */
+export const isIdeaEdit = (c: Call) =>
+	c.op === 'intent.update' && Object.keys(c.input ?? {}).every((k) => IDEA_FIELDS.has(k));
+
+/** Calls that act on an existing intent and so need it to still be an idea. */
+const needsIdea = (c: Call) => isArchive(c) || isIdeaEdit(c);
+
+/** The call's shape is hers to run; an archive or edit still needs its intent to be an idea. */
 export const allowedShape = (c: Call) =>
 	MAIA_OPS.has(c.op) &&
 	!(c.op === 'intent.move' && !isArchive(c)) &&
+	!(c.op === 'intent.update' && !isIdeaEdit(c)) &&
 	!(c.op === 'intent.create' && c.input?.state !== undefined && c.input.state !== 'idea') &&
 	!(c.op === 'intent.create' && (c.input?.goal || c.input?.research));
 
@@ -42,7 +55,7 @@ export async function firstRefused(
 ) {
 	for (const [i, c] of calls.entries()) {
 		if (!allowedShape(c)) return i;
-		if (!isArchive(c)) continue;
+		if (!needsIdea(c)) continue;
 		const state = await stateOf(c.input?.intent);
 		if (state !== undefined && state !== 'idea') return i;
 	}
@@ -51,4 +64,4 @@ export async function firstRefused(
 
 /** What she says after a refusal: she stops and names it instead of retrying (I-42). */
 export const refusedReply = (op: string) =>
-	`I can't run ${op}: it is not allowed for avenMAIA (not_for_avenmaia), so I stopped. I may only archive intents that are still ideas; anything past that is for an admin or the working agent.`;
+	`I can't run ${op}: it is not allowed for avenMAIA (not_for_avenmaia), so I stopped. I may only archive ideas or change their title and description; anything past that is for an admin or the working agent.`;
