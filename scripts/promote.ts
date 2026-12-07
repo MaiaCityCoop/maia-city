@@ -31,7 +31,7 @@ export async function promote(o: {
 	if (git(dir, 'merge-base', '--is-ancestor', sha, base).ok) return { skipped: 'up_to_date' };
 	// A merge GitHub could not make is left to a person; nothing is pushed or opened.
 	if (!git(dir, 'merge-tree', '--write-tree', base, sha).ok) return { skipped: 'conflict' };
-	const branch = `promote/${to}-${sha.slice(0, 7)}`;
+	const branch = promoteBranch(to, sha);
 	if (await forge.branchExists(branch)) return { skipped: 'open' };
 	await forge.pushBranch(branch, sha);
 	const pr = await forge.openPr({
@@ -46,3 +46,9 @@ export async function promote(o: {
 	await forge.autoMerge(pr, 'merge');
 	return { pr };
 }
+
+/** The branch a promotion of `sha` into `to` is opened from. */
+export const promoteBranch = (to: string, sha: string) => `promote/${to}-${sha.slice(0, 7)}`;
+
+// I-81: landing a promotion PR lives beside the other gh commands.
+export { landOpen, landPr, type Sh } from './gh';

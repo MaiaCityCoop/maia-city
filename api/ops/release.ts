@@ -5,6 +5,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { verifyAuthenticationResponse } from '@simplewebauthn/server';
 import * as z from 'zod';
 import { config } from '../config';
+import { getForge } from '../forge';
 import { appendTrace, moveIntent } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
 
@@ -232,6 +233,17 @@ export const releaseOps = [
 					'proposal',
 					'shipping',
 					`Signed by ${ctx.user.name} (R-${r.seq})`
+				);
+			// I-81: the signature starts the promotion to live; the schedule is only the fallback.
+			const dispatch = getForge()?.dispatch;
+			if (dispatch)
+				await dispatch('release-signed', { sha: r.next_sha }).catch((e: Error) =>
+					appendTrace(ctx, {
+						about: r.intents,
+						kind: 'note',
+						title: `R-${r.seq}: could not start the promotion now (${e.message.slice(0, 80)})`,
+						description: 'The 5-minute schedule picks the signed release up instead.'
+					})
 				);
 			return {
 				release: r.id,
