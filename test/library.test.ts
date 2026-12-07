@@ -74,8 +74,7 @@ test('library lists blobs and links alike, with what references them', async () 
 
 	const summary = await run('dashboard.summary');
 	expect(summary.intents.idea).toBeGreaterThan(0);
-	expect(summary.resources.file).toBe(1);
-	expect(summary.blobs).toBe(1);
+	expect(summary.resources).toEqual({ file: 1, link: 2, intent: 0 });
 });
 
 test('the library is for admins only', async () => {
