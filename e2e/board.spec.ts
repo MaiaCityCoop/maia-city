@@ -198,6 +198,16 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await liveOp(alice, 'intent.move', { intent: id, state: 'defined' });
 	await expect(alice.locator('section[data-state=defined]').getByText(card)).toBeVisible();
 
+	// Local-first (I-18): with live's API unreachable, a reload still paints the board from
+	// the rows stored on the last visit, marked as connecting.
+	await alice.route('http://localhost:8788/**', (r) => r.abort());
+	await alice.goto(`${LIVE}/?v=intents`);
+	await expect(alice.locator('section[data-state=defined]').getByText(card)).toBeVisible();
+	await expect(alice.locator('.status[data-status=connecting]')).toBeVisible();
+	await alice.unroute('http://localhost:8788/**');
+	await alice.reload();
+	await expect(alice.locator('.status[data-status=live]')).toBeVisible();
+
 	await liveOp(alice, 'trace.append', {
 		intent: id,
 		kind: 'decided',
@@ -247,6 +257,15 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await expect(alice.getByRole('button', { name: new RegExp(card) })).toBeVisible();
 	await alice.getByRole('button', { name: new RegExp(card) }).click();
 	await expect(alice.getByRole('heading', { name: card })).toBeVisible();
+
+	// --- Gate viewer (I-17): the library lists gates; a gate shows its source and who needs it
+	await alice.getByRole('button', { name: 'Dashboard' }).click();
+	await alice.getByRole('button', { name: 'Open gates' }).click();
+	await alice.locator('.list .row', { hasText: 'Migration applies' }).click();
+	await expect(alice.getByRole('heading', { name: 'Migration applies' })).toBeVisible();
+	await expect(alice.locator('pre', { hasText: 'test' })).toBeVisible();
+	await expect(alice.getByRole('button', { name: new RegExp(card) })).toBeVisible();
+	await expect(alice.locator('input, textarea, select')).toHaveCount(0);
 
 	// --- Storage test upload: admins only, on the Members page
 	await alice.getByRole('button', { name: 'Members' }).click();

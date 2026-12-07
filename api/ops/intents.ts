@@ -38,9 +38,9 @@ export interface Intent {
 	state_since: Date;
 }
 
-const BOARD_SQL = `SELECT id, seq, title, description, state, position, branch, pr_number, updated_at, state_since
+export const BOARD_SQL = `SELECT id, seq, title, description, state, position, branch, pr_number, updated_at, state_since
 	FROM intent WHERE state <> 'archived' ORDER BY position, seq`;
-const REQUIRES_SQL = `SELECT from_id, to_id FROM ref WHERE rel = 'requires' ORDER BY from_id, to_id`;
+export const REQUIRES_SQL = `SELECT from_id, to_id FROM ref WHERE rel = 'requires' ORDER BY from_id, to_id`;
 const MAX_BLOB = 5 * 1024 * 1024;
 
 const state = z.enum(STATES);

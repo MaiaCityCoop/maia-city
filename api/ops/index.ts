@@ -3,6 +3,7 @@ import { config } from '../config';
 import { getAdapters } from '../adapters';
 import type { CiClaims } from '../ci';
 import type { User } from '../identity';
+import { bootOps } from './boot';
 import { ciOps } from './ci';
 import { gateOps } from './gates';
 import { intentOps } from './intents';
@@ -13,6 +14,7 @@ import { storageOps } from './storage';
 
 /** Every query and mutation the app and agents can run. */
 export const ops: Op[] = [
+	...bootOps,
 	...intentOps,
 	...gateOps,
 	...libraryOps,
