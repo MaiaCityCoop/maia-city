@@ -2,7 +2,8 @@
 // her text reaches the browser as the model writes it. Frames, one JSON object each:
 //   { type: 'text', text }   a piece of her answer
 //   { type: 'reset' }        the text so far preceded tool calls; drop it
-//   { type: 'step', step }   a tool call she ran
+//   { type: 'call', call }   a tool call she starts (tool, input), before it runs
+//   { type: 'step', step }   that tool call's outcome (tool, input, ok)
 //   { type: 'done', reply }  her verified answer (reply, steps, receipts)
 //   { type: 'error', code }  nothing more comes
 // Tools still run only after their answer's receipt is verified; streamed text is shown as it
@@ -34,6 +35,7 @@ export function maiaStream(user: User, rawInput: unknown): Response {
 				const reply = await chatWithMaia(contextFor(user), parsed.data.messages, {
 					text: (text) => send({ type: 'text', text }),
 					reset: () => send({ type: 'reset' }),
+					call: (call) => send({ type: 'call', call }),
 					step: (step) => send({ type: 'step', step })
 				});
 				send({ type: 'done', reply });

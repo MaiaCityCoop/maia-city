@@ -3,6 +3,7 @@
 	// file): everything she does goes through maia.chat, as you, marked as agent avenMAIA. Her
 	// answer streams from POST /api/maia/stream as she writes it (I-38).
 	import { api } from './api.ts';
+	import { describeCall } from './maia-calls.ts';
 
 	type Msg = { role: 'user' | 'assistant'; content: string };
 	type Step = { tool: string; input: string; ok: boolean };
@@ -14,9 +15,9 @@
 	let draft = $state('');
 	let busy = $state(false);
 	let error = $state<string | null>(null);
-	/** Her answer as it streams in, and the steps she has run so far this turn. */
+	/** Her answer as it streams in, and the calls of this turn: running (ok undefined) or done. */
 	let live = $state('');
-	let liveSteps = $state<Step[]>([]);
+	let liveSteps = $state<(Omit<Step, 'ok'> & { ok?: boolean })[]>([]);
 	let log: HTMLElement | undefined = $state();
 	/** Seconds since the question was sent, while avenMAIA works. */
 	let waited = $state(0);
@@ -34,13 +35,13 @@
 
 	/** Intent names an execute step touched, for the chips. */
 	const intentsIn = (s: Step) => [...new Set(s.input.match(/I-\d+/g) ?? [])];
-	const opsIn = (s: Step) => [
-		...new Set([...s.input.matchAll(/"op":"([\w.]+)"/g)].map((m) => m[1]))
-	];
+	/** The real ops a step runs, each with a short summary of its input. */
+	const opsIn = (s: { tool: string; input: string }) => describeCall(s.tool, s.input);
 
 	type Frame =
 		| { type: 'text'; text: string }
 		| { type: 'reset' }
+		| { type: 'call'; call: { tool: string; input: string } }
 		| { type: 'step'; step: Step }
 		| { type: 'done'; reply: Reply }
 		| { type: 'error'; code: string };
@@ -64,7 +65,11 @@
 				if (f.type === 'error') throw new Error(ERRORS[f.code.split(':')[0]] ?? f.code);
 				if (f.type === 'text') live += f.text;
 				if (f.type === 'reset') live = '';
-				if (f.type === 'step') liveSteps = [...liveSteps, f.step];
+				if (f.type === 'call') liveSteps = [...liveSteps, f.call];
+				if (f.type === 'step') {
+					const i = liveSteps.findLastIndex((x) => x.ok === undefined);
+					liveSteps = i < 0 ? [...liveSteps, f.step] : liveSteps.with(i, f.step);
+				}
 				scroll();
 			}
 		}
@@ -130,9 +135,9 @@
 			{#if m.role === 'assistant' && steps[Math.floor(i / 2)]?.length}
 				<div class="steps">
 					{#each steps[Math.floor(i / 2)] as s, j (j)}
-						<span class="chip" class:failed={!s.ok}>
-							{s.tool}{opsIn(s).length ? `: ${opsIn(s).join(', ')}` : ''}
-						</span>
+						{#each opsIn(s) as c, k (k)}
+							<span class="chip" class:failed={!s.ok} title={c.detail}>{c.op}</span>
+						{/each}
 						{#each intentsIn(s) as name (name)}
 							<button class="chip link" onclick={() => onIntent(name)}>{name}</button>
 						{/each}
@@ -141,13 +146,17 @@
 			{/if}
 		{/each}
 		{#if busy && liveSteps.length}
-			<div class="steps">
+			<ol class="calls" aria-label="What avenMAIA runs" aria-live="polite">
 				{#each liveSteps as s, j (j)}
-					<span class="chip" class:failed={!s.ok}>
-						{s.tool}{opsIn(s).length ? `: ${opsIn(s).join(', ')}` : ''}
-					</span>
+					{#each opsIn(s) as c, k (k)}
+						<li class:failed={s.ok === false} class:running={s.ok === undefined}>
+							<code>{c.op}</code>
+							{#if c.detail}<span class="detail">{c.detail}</span>{/if}
+							<small>{s.ok === undefined ? 'running' : s.ok ? 'done' : 'failed'}</small>
+						</li>
+					{/each}
 				{/each}
-			</div>
+			</ol>
 		{/if}
 		{#if busy && live}
 			<p class="msg assistant streaming" aria-live="polite">{live}</p>
@@ -235,6 +244,37 @@
 	.msg.assistant {
 		background: color-mix(in srgb, var(--navy) 8%, transparent);
 		margin-right: 3rem;
+	}
+	.calls {
+		list-style: none;
+		margin: 0.4rem 3rem 0.4rem 0;
+		padding: 0;
+		font-size: 0.8rem;
+	}
+	.calls li {
+		display: flex;
+		gap: 0.5rem;
+		align-items: baseline;
+		padding: 0.15rem 0;
+		color: var(--muted);
+	}
+	.calls code {
+		color: var(--navy);
+	}
+	.calls .detail {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.calls small {
+		margin-left: auto;
+	}
+	.calls li.running small {
+		color: var(--amber);
+	}
+	.calls li.failed,
+	.calls li.failed code {
+		color: var(--red);
 	}
 	.streaming {
 		opacity: 0.85;

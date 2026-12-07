@@ -112,9 +112,10 @@ export const maiaChatInput = z.object({
 });
 export type MaiaStep = { tool: string; input: string; ok: boolean };
 export type MaiaReply = { reply: string; steps: MaiaStep[]; receipts: string[] };
-/** I-38: what a reader sees while avenMAIA works: her text as it streams, each step, and a reset when a round's text turns out to precede tool calls. */
+/** I-38: what a reader sees while avenMAIA works: her text as it streams, each tool call as it starts and as it ends, and a reset when a round's text turns out to precede tool calls. */
 export type MaiaEvents = {
 	text(delta: string): void;
+	call(call: { tool: string; input: string }): void;
 	step(step: MaiaStep): void;
 	reset(): void;
 };
@@ -148,6 +149,7 @@ export async function chatWithMaia(
 		events?.reset();
 		convo.push(answer.message);
 		for (const c of calls) {
+			events?.call({ tool: c.function.name, input: c.function.arguments.slice(0, 2000) });
 			const r = await runTool(as, c.function.name, c.function.arguments);
 			const step = { tool: c.function.name, input: c.function.arguments.slice(0, 2000), ok: r.ok };
 			steps.push(step);

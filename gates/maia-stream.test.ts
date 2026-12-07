@@ -1,10 +1,12 @@
 // I-38: avenMAIA's answers stream in realtime. POST /api/maia/stream answers with server-sent
 // events; her text reaches the reader while the model is still writing, tool calls still wait
-// for a verified receipt, and the chat in the browser reads the stream.
+// for a verified receipt, and the chat in the browser reads the stream. The chat also shows the
+// real op each tool call runs, with a summary of its input, as the call starts.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { AiChat, AiGateway } from '../api/ai';
 import type { User } from '../api/identity';
+import { describeCall } from '../src/lib/maia-calls';
 
 let stop = async () => {};
 let setAiGateway: (g: AiGateway | null) => void;
@@ -33,7 +35,8 @@ type Frame = {
 	type: string;
 	text?: string;
 	code?: string;
-	step?: { tool: string };
+	step?: { tool: string; ok: boolean };
+	call?: { tool: string; input: string };
 	reply?: { reply: string };
 };
 
@@ -73,7 +76,11 @@ test('her text reaches the reader while the model is still writing; the verified
 						role: 'assistant',
 						content: 'Let me look. ',
 						tool_calls: [
-							{ id: 'c-1', type: 'function', function: { name: 'search', arguments: '{}' } }
+							{
+								id: 'c-1',
+								type: 'function',
+								function: { name: 'search', arguments: '{"query":"intent"}' }
+							}
 						]
 					}
 				};
@@ -95,8 +102,10 @@ test('her text reaches the reader while the model is still writing; the verified
 		}
 	});
 	expect(sawBeforeEnd).toBe(true);
-	expect(all.map((f) => f.type)).toEqual(['text', 'reset', 'step', 'text', 'text', 'done']);
-	expect(all[2].step?.tool).toBe('search');
+	expect(all.map((f) => f.type)).toEqual(['text', 'reset', 'call', 'step', 'text', 'text', 'done']);
+	// The call is announced before it runs, with its real input; its outcome follows.
+	expect(all[2].call).toEqual({ tool: 'search', input: '{"query":"intent"}' });
+	expect(all[3].step).toMatchObject({ tool: 'search', ok: true });
 	expect(all.at(-1)?.reply?.reply).toBe('Hello');
 });
 
@@ -117,7 +126,7 @@ test('an unverified answer ends the stream with an error and runs no tool', asyn
 		}
 	});
 	const all = await frames(maiaStream(admin, ask));
-	expect(all.some((f) => f.type === 'step')).toBe(false);
+	expect(all.some((f) => f.type === 'step' || f.type === 'call')).toBe(false);
 	expect(all.at(-1)).toEqual({ type: 'error', code: 'unverified_answer' });
 });
 
@@ -132,4 +141,30 @@ test('the API serves it and the chat reads it as a stream', async () => {
 	const chat = readFileSync(new URL('../src/lib/MaiaChat.svelte', import.meta.url), 'utf8');
 	expect(chat).toContain('/api/maia/stream');
 	expect(chat).toMatch(/getReader\(\)/);
+});
+
+test('a tool call reads as the real ops it runs, with enough of each input', () => {
+	const exec = JSON.stringify({
+		calls: [
+			{ op: 'intent.get', input: { intent: 'I-26' } },
+			{ op: 'intent.delegate', input: { intent: 'I-38', to: 'claude', note: 'x'.repeat(200) } }
+		]
+	});
+	const views = describeCall('execute', exec);
+	expect(views.map((v) => v.op)).toEqual(['intent.get', 'intent.delegate']);
+	expect(views[0].detail).toBe('intent: I-26');
+	expect(views[1].detail).toContain('intent: I-38, to: claude');
+	expect(views[1].detail.length).toBeLessThanOrEqual(80);
+	expect(describeCall('search', '{"query":"gate"}')).toEqual([{ op: 'search', detail: '"gate"' }]);
+	// Cut off at 2000 characters: the op names still show.
+	expect(
+		describeCall('execute', '{"calls":[{"op":"intent.list"},{"op":"gate.li').map((v) => v.op)
+	).toEqual(['intent.list']);
+});
+
+test('the chat shows each op as it starts, with its input', () => {
+	const chat = readFileSync(new URL('../src/lib/MaiaChat.svelte', import.meta.url), 'utf8');
+	expect(chat).toMatch(/import \{ describeCall \} from '\.\/maia-calls(\.ts)?'/);
+	expect(chat).toMatch(/f\.type === 'call'/);
+	expect(chat).toMatch(/c\.detail/);
 });
