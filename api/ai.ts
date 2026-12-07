@@ -28,6 +28,8 @@ export type AiGateway = {
 		messages: AiMessage[];
 		tools: ToolDef[];
 		onDelta?: (text: string) => void;
+		/** 'required': the answer must call a tool (I-85, after a claim with no call). */
+		toolChoice?: 'required';
 	}): Promise<AiAnswer>;
 };
 
@@ -72,7 +74,7 @@ function redpill(): AiGateway {
 		};
 	};
 	return {
-		async chat({ messages, tools, onDelta }) {
+		async chat({ messages, tools, onDelta, toolChoice }) {
 			if (!conn) conn = connect().catch((e) => ((conn = null), Promise.reject(e)));
 			let { aci, client } = await conn;
 			if (Date.now() >= aci.identity.expiresAt) {
@@ -87,6 +89,7 @@ function redpill(): AiGateway {
 				messages: messages as any,
 				// eslint-disable-next-line @typescript-eslint/no-explicit-any
 				tools: tools as any,
+				...(toolChoice ? { tool_choice: toolChoice } : {}),
 				stream: true
 			});
 			const message = await collect(stream, onDelta);
