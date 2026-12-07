@@ -292,6 +292,8 @@
 	/* I-48: on the board the page does not scroll; main fills the space left and the columns scroll. */
 	main.fit {
 		min-height: 0;
+		/* I-57: the columns run to the bottom; each column keeps the nav pill's room itself. */
+		padding-bottom: 0.75rem;
 		display: flex;
 		flex-direction: column;
 	}

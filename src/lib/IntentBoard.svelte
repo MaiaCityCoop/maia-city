@@ -30,8 +30,6 @@
 	/** Cards per column (I-43): delegated or claimed ideas under Delegated. */
 	const inColumn = (col: Column) =>
 		board.intents.filter((i) => columnOf(i, !!board.claimOf(i.id, now)) === col);
-	const inFlight = $derived(board.intents.filter((i) => i.state !== 'live').length);
-	const live = $derived(inColumn('live').length);
 
 	onMount(() => {
 		loadDecisions();
@@ -47,22 +45,10 @@
 	});
 </script>
 
-<!-- I-48: the board fills the viewport; each column scrolls on its own, never the page. -->
+<!-- I-48: the board fills the viewport; each column scrolls on its own, never the page.
+     I-57: no page header or counters; the stage strip is the top, the columns run to the bottom.
+     The sync state stays readable as data-status, without a visible dot. -->
 <div class="intents">
-	<section class="hero">
-		<div class="lead">
-			<p class="eyebrow">Maia City · Intent board</p>
-			<h2>Intents</h2>
-			<p class="sub">
-				Every piece of work, from the first idea to live. Agents write it, people decide.
-			</p>
-		</div>
-		<div class="stats">
-			<div class="stat"><span class="num">{inFlight}</span><span>in flight</span></div>
-			<div class="stat"><span class="num live">{live}</span><span>live</span></div>
-			<p class="status" data-status={board.status}><span class="pulse"></span>{board.status}</p>
-		</div>
-	</section>
 	{#if board.error || error}<p class="error" role="alert">{board.error ?? error}</p>{/if}
 
 	{#if decisions.gates.length || decisions.intents.length}
@@ -86,7 +72,7 @@
 		</section>
 	{/if}
 
-	<ol class="pipeline" aria-label="Stages">
+	<ol class="pipeline" aria-label="Stages" data-status={board.status}>
 		{#each COLUMNS as s, n (s)}
 			<li data-state={s}>
 				<span class="stage"><Icon name={s} size={16} /></span>
@@ -180,71 +166,6 @@
 		font-size: 0.78rem;
 		color: var(--amber-ink);
 	}
-	.hero {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: flex-end;
-		justify-content: space-between;
-		gap: 1rem 2rem;
-		margin: 0.2rem 0 0.7rem;
-	}
-	.hero .eyebrow {
-		margin: 0;
-	}
-	h2 {
-		margin: 0.1rem 0 0.3rem;
-		font-size: clamp(1.8rem, 3vw, 2.4rem);
-		line-height: 1;
-	}
-	.sub {
-		margin: 0;
-		font-size: 0.95rem;
-		color: var(--muted);
-	}
-	.stats {
-		display: flex;
-		align-items: baseline;
-		gap: 1.4rem;
-	}
-	.stat {
-		display: flex;
-		align-items: baseline;
-		gap: 0.35rem;
-		font-size: 0.85rem;
-		color: var(--muted);
-	}
-	.num {
-		font-family: var(--serif);
-		font-size: 1.7rem;
-		line-height: 1;
-		color: var(--ink);
-	}
-	.num.live {
-		color: var(--green);
-	}
-	.status {
-		display: flex;
-		align-items: center;
-		gap: 0.35rem;
-		margin: 0;
-		font-size: 0.7rem;
-		letter-spacing: 0.14em;
-		text-transform: uppercase;
-		color: var(--muted);
-	}
-	.pulse {
-		width: 0.45rem;
-		height: 0.45rem;
-		border-radius: 50%;
-		background: var(--muted);
-	}
-	.status[data-status='live'] {
-		color: var(--green);
-	}
-	.status[data-status='live'] .pulse {
-		background: var(--green);
-		box-shadow: 0 0 0 3px rgb(62 138 58 / 18%);
-	}
 	.error {
 		color: var(--red);
 	}
@@ -326,7 +247,9 @@
 		background: var(--card);
 		border-radius: var(--radius);
 		box-shadow: var(--shadow);
-		padding: 0 0.4rem 0.4rem;
+		padding: 0 0.4rem;
+		/* I-57: the column runs to the bottom of the screen; its last card scrolls clear of the nav pill. */
+		padding-bottom: 6rem;
 	}
 	.column header {
 		position: sticky;

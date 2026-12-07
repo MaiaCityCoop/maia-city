@@ -86,31 +86,29 @@ async function link(ctx: OpContext, from: string, rel: string, to: string) {
 	return now.txid;
 }
 
-/** A resource to create: exactly one target (url, locator, blob_hash or target_id). */
+/** A resource to create: exactly one target (url, blob_hash or target_id). */
 type ResourceIn = {
 	kind: string;
 	title: string;
 	note?: string;
 	url?: string;
-	locator?: string;
 	blob_hash?: string;
 	target_id?: string;
 };
 
 async function createResource(ctx: OpContext, r: ResourceIn): Promise<Write> {
-	const targets = [r.url, r.locator, r.blob_hash, r.target_id].filter((v) => v !== undefined);
+	const targets = [r.url, r.blob_hash, r.target_id].filter((v) => v !== undefined);
 	if (targets.length !== 1)
-		throw new OpError(400, 'bad_input: give exactly one of url, locator, blob_hash, target_id');
+		throw new OpError(400, 'bad_input: give exactly one of url, blob_hash, target_id');
 	const [w] = await ctx.db.query<Write>(
-		`INSERT INTO resource (id, kind, title, note, url, locator, blob_hash, target_id, created_by)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, ${TXID}`,
+		`INSERT INTO resource (id, kind, title, note, url, blob_hash, target_id, created_by)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, ${TXID}`,
 		[
 			crypto.randomUUID(),
 			r.kind,
 			r.title,
 			r.note ?? '',
 			r.url ?? null,
-			r.locator ?? null,
 			r.blob_hash ?? null,
 			r.target_id ?? null,
 			ctx.user.id
@@ -209,16 +207,21 @@ export const resourceKind = z.enum([
 	'intent',
 	'other'
 ]);
-/** What a resource points at: one of url, locator (commit sha, PR number, branch, repo path), blob_hash, target_id. */
+/**
+ * I-50: what a new resource may be. Resources are things you open: a stored file, a link or
+ * another intent. Commits, PRs, branches and repo paths live on the verdict (commit_sha) and the
+ * intent (pr_number, branch, merge_sha); rows of those kinds made before stay readable.
+ */
+export const newResourceKind = resourceKind.exclude(['commit', 'pr', 'branch', 'path']);
+/** What a new resource points at: one of url, blob_hash, target_id. */
 const resourceIn = z.object({
-	kind: resourceKind,
+	kind: newResourceKind,
 	title: title(200),
 	note: z.string().max(1000).optional(),
 	url: z
 		.url()
 		.regex(/^https?:\/\//)
 		.optional(),
-	locator: z.string().trim().min(1).max(500).optional(),
 	blob_hash: z
 		.string()
 		.regex(/^[0-9a-f]{64}$/)
@@ -572,7 +575,7 @@ export const intentOps = [
 		kind: 'mutation',
 		role: 'admin',
 		description:
-			'Add a resource and link it to an intent (or to any entity, as about). kind: paper, article, doc, issue, pr, commit, branch, file, path, design, code, video, intent, other. Exactly one target: url, locator (a commit sha, PR number, branch name or repo path, for kinds commit, pr, branch, file, path), blob_hash (from blob.put) or target_id (e.g. another intent).',
+			'Add a resource and link it to an intent (or to any entity, as about). Resources are things you open: kind paper, article, doc, issue, file, design, code, video, image, intent, other. Exactly one target: url, blob_hash (from blob.put) or target_id (e.g. another intent). Commits, PRs and branches are not resources: they live on the verdict and the intent (pr_number, branch).',
 		input: resourceIn.extend({ intent: intentKey.optional(), about: uuid.optional() }),
 		run: async (ctx, { intent, about, ...r }) => {
 			const owner = about ?? (intent !== undefined ? await intentId(ctx, intent) : null);
@@ -637,7 +640,7 @@ export const intentOps = [
 		kind: 'mutation',
 		role: 'admin',
 		description:
-			'Write one memory record at every checkpoint while working. Shape: kind (note, tried, rejected, tested, decided, learned, blocked, measured); title (one line, max 200: what happened or was decided); description (one line, max 280: why it matters); summary (Markdown, max 8000: context, what exactly happened or was measured, what it means next); outcome (ok, fail, open); resources (what it rests on: commits, PRs, branches, files and paths by locator, links by url, blobs by hash); about (the intent, plus any other entity ids). Records are never edited.',
+			'Write one memory record at every checkpoint while working. Shape: kind (note, tried, rejected, tested, decided, learned, blocked, measured); title (one line, max 200: what happened or was decided); description (one line, max 280: why it matters); summary (Markdown, max 8000: context, what exactly happened or was measured, what it means next); outcome (ok, fail, open); resources (what it rests on that someone can open: links by url, files by blob hash, other intents by id; commits and PRs go in the text); about (the intent, plus any other entity ids). Records are never edited.',
 		input: z.object({
 			intent: intentKey.optional(),
 			about: z.array(uuid).max(20).optional(),
