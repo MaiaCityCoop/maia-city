@@ -83,6 +83,10 @@
 				"type": "string",
 				"enum": ["global", "referenced"]
 			},
+			"skill": {
+				"type": "string",
+				"enum": ["Security", "Delivery", "Coding", "Intent", "Interface", "avenMAIA"]
+			},
 			"source": {
 				"anyOf": [
 					{

@@ -1,13 +1,13 @@
 <script lang="ts">
 	// Travelers have no access yet: they wait until an admin lets them in.
 	import type { Me } from './api';
-	import Icon from './Icon.svelte';
+	import Logo from './Logo.svelte';
 
 	let { me }: { me: Me } = $props();
 </script>
 
 <section class="wait">
-	<span class="mark"><Icon name="live" size={28} /></span>
+	<Logo size="3.4rem" class="mark" />
 	<p class="eyebrow">Maia City · Wait list</p>
 	<h2>You're on the wait list</h2>
 	<p class="line">
@@ -26,16 +26,8 @@
 		box-shadow: var(--shadow);
 		text-align: center;
 	}
-	.mark {
-		width: 3.4rem;
-		height: 3.4rem;
-		margin: 0 auto 1rem;
-		border-radius: 50%;
-		display: grid;
-		place-items: center;
-		background: var(--navy);
-		color: var(--amber);
-		box-shadow: 0 0 0 4px var(--amber);
+	:global(.mark) {
+		margin: 0 auto 0.8rem;
 	}
 	.eyebrow {
 		margin: 0;

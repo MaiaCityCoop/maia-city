@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Logo from './Logo.svelte';
 	// The bottom navigation pill (I-30): home, avenMAIA (the star, admins only) and who you are.
 	// I-71: the right wing is the account: the signed-in person's initial; it opens a small panel
 	// centred above it with name, role and Sign out. No profile settings exist yet, so none are
@@ -56,8 +57,8 @@
 <nav class="pill" aria-label="Quick">
 	<button class="home" aria-label="Home" onclick={onHome}>
 		<svg
-			width="24"
-			height="24"
+			width="19"
+			height="19"
 			viewBox="0 0 24 24"
 			fill="none"
 			stroke="currentColor"
@@ -69,13 +70,7 @@
 	</button>
 	{#if onMaia}
 		<button class="star" aria-label="Talk to avenMAIA" onclick={onMaia}>
-			<svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">
-				<path
-					d="M20 3 23.2 16.8 37 20 23.2 23.2 20 37 16.8 23.2 3 20 16.8 16.8Z"
-					fill="var(--amber)"
-				/>
-				<circle cx="20" cy="20" r="4.5" fill="var(--amber-ink, #f4d58d)" opacity="0.85" />
-			</svg>
+			<Logo size="100%" />
 		</button>
 	{/if}
 	<button
@@ -106,8 +101,8 @@
 		transform: translateX(-50%);
 		display: flex;
 		align-items: center;
-		gap: 1.1rem;
-		padding: 0.35rem 1.2rem;
+		gap: 0.3rem;
+		padding: 0.28rem 0.35rem;
 		border-radius: 999px;
 		background: color-mix(in srgb, var(--card) 80%, transparent);
 		backdrop-filter: blur(12px);
@@ -126,34 +121,46 @@
 	.home:hover {
 		color: var(--ink);
 	}
+	.home,
+	.me {
+		width: 2.75rem;
+		height: 2.75rem;
+		margin: -0.4rem 0;
+	}
 	.star {
-		width: 4.6rem;
-		height: 4.6rem;
-		margin: -1rem 0;
+		width: 3.68rem;
+		height: 3.68rem;
+		margin: -0.8rem 0;
 		border-radius: 50%;
-		background: var(--navy);
-		border: 3px solid var(--amber);
+		border: 2px solid var(--amber);
 		box-shadow: var(--shadow);
 		transition: transform 0.15s;
 	}
 	.star:hover {
 		transform: scale(1.05);
 	}
+	/* The hexagon is drawn behind the initial, so the tap target stays the whole square. */
 	.me {
-		width: 2.4rem;
-		height: 2.4rem;
+		position: relative;
+		isolation: isolate;
 		font-weight: 700;
-		font-size: 0.9rem;
+		font-size: 0.72rem;
 		color: var(--navy);
+	}
+	.me::before {
+		content: '';
+		position: absolute;
+		inset: 0.415rem;
+		z-index: -1;
 		background: var(--card);
 		clip-path: polygon(25% 5%, 75% 5%, 100% 50%, 75% 95%, 25% 95%, 0% 50%);
 	}
-	.me[aria-expanded='true'] {
+	.me[aria-expanded='true']::before {
 		background: var(--amber);
 	}
 	.account {
 		position: fixed;
-		bottom: 5.4rem;
+		bottom: 4.6rem;
 		width: 14rem;
 		max-width: calc(100vw - 24px);
 		box-sizing: border-box;

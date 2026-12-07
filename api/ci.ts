@@ -8,6 +8,8 @@ export const CI_ISSUER = 'https://token.actions.githubusercontent.com';
 export const CI_AUDIENCE = 'maia.city';
 export const CI_REPOSITORY = 'MaiaCityCoop/maia.city';
 export const CI_RUNNER_WORKFLOW = `${CI_REPOSITORY}/.github/workflows/gate-runner.yml@refs/heads/main`;
+/** I-68: CI itself, from main, may report only that it passed on a push to main (ci.passed). */
+export const CI_WORKFLOW = `${CI_REPOSITORY}/.github/workflows/ci.yml@refs/heads/main`;
 
 export type CiClaims = {
 	/** The commit the run checked out: for a PR the merge commit, for main the pushed commit. */
@@ -20,6 +22,8 @@ export type CiClaims = {
 	/** For pushes: which long-lived branch moved. */
 	branch?: 'main' | 'next' | 'live';
 	runId: string;
+	/** I-68: 'ci' for a token from ci.yml on main; absent for the gate runner. */
+	runner?: 'ci';
 };
 
 let keys: JWTVerifyGetKey = createRemoteJWKSet(new URL(`${CI_ISSUER}/.well-known/jwks`), {
@@ -44,11 +48,18 @@ export async function verifyCiToken(authorization: string | undefined): Promise<
 		throw untrusted('bad signature, issuer, audience or expiry');
 	}
 	if (c.repository !== CI_REPOSITORY) throw untrusted('repository');
-	if (c.job_workflow_ref !== CI_RUNNER_WORKFLOW) throw untrusted('workflow');
 	const sha = String(c.sha ?? '');
-	if (!/^[0-9a-f]{40}$/.test(sha)) throw untrusted('sha');
 	const ref = String(c.ref ?? '');
 	const runId = String(c.run_id ?? '');
+	// I-60: a run started by hand or on a schedule stands in for the push it replaces.
+	const asPush = ['push', 'workflow_dispatch', 'schedule'].includes(String(c.event_name));
+	if (c.job_workflow_ref !== CI_WORKFLOW && c.job_workflow_ref !== CI_RUNNER_WORKFLOW)
+		throw untrusted('workflow');
+	if (!/^[0-9a-f]{40}$/.test(sha)) throw untrusted('sha');
+	if (c.job_workflow_ref === CI_WORKFLOW) {
+		if (!asPush || ref !== 'refs/heads/main') throw untrusted('event');
+		return { sha, ref, pr: null, event: 'push', runId, branch: 'main', runner: 'ci' };
+	}
 	if (c.event_name === 'pull_request') {
 		const m = /^refs\/pull\/(\d+)\/merge$/.exec(ref);
 		if (!m) throw untrusted('ref');
@@ -61,8 +72,6 @@ export async function verifyCiToken(authorization: string | undefined): Promise<
 		return { sha, ref, pr: Number(queued[1]), event: 'merge_group', runId };
 	}
 	const pushed = /^refs\/heads\/(main|next|live)$/.exec(ref);
-	// I-60: a run started by hand or on a schedule stands in for the push it replaces.
-	const asPush = ['push', 'workflow_dispatch', 'schedule'].includes(String(c.event_name));
 	if (asPush && pushed)
 		return {
 			sha,

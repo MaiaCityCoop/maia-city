@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Logo from '#lib/Logo.svelte';
 	import { onMount } from 'svelte';
 	import { updated } from '$app/state';
 	import {
@@ -29,33 +30,43 @@
 	let me = $state<Me | null>(null);
 	let loading = $state(true);
 	/** Where we are, kept in the URL so every view can be linked and reloaded:
-	 *  ?v=home|intents|resources|gates|members, ?i=I-12, ?r=<uuid> (a resource), ?g=G-3. */
+	 *  ?v=home|intents|resources|gates|members, ?i=I-12, ?r=<uuid> (a resource), ?g=G-3,
+	 *  ?s=Security (an open Skill, I-84). */
 	type View = 'home' | 'intents' | 'resources' | 'gates' | 'members';
-	type Route = { v: View; i: string | null; r: string | null; g: string | null };
+	type Route = {
+		v: View;
+		i: string | null;
+		r: string | null;
+		g: string | null;
+		s: string | null;
+	};
 	const VIEWS: View[] = ['home', 'intents', 'resources', 'gates', 'members'];
 	function readRoute(): Route {
 		const p = new URLSearchParams(location.search);
 		const i = p.get('i');
 		const r = p.get('r');
 		const g = p.get('g');
+		const s = p.get('s');
 		const v = p.get('v') as View | null;
 		return {
-			v: v && VIEWS.includes(v) ? v : i ? 'intents' : r ? 'resources' : g ? 'gates' : 'home',
+			v: v && VIEWS.includes(v) ? v : i ? 'intents' : r ? 'resources' : g || s ? 'gates' : 'home',
 			i,
 			r,
-			g
+			g,
+			s
 		};
 	}
 	let route = $state<Route>(readRoute());
 
 	function go(next: Partial<Route>) {
-		route = { v: 'home', i: null, r: null, g: null, ...next };
+		route = { v: 'home', i: null, r: null, g: null, s: null, ...next };
 		const url = new URL(location.href);
-		for (const k of ['v', 'i', 'r', 'g']) url.searchParams.delete(k);
+		for (const k of ['v', 'i', 'r', 'g', 's']) url.searchParams.delete(k);
 		if (route.v !== 'home') url.searchParams.set('v', route.v);
 		if (route.i) url.searchParams.set('i', route.i);
 		if (route.r) url.searchParams.set('r', route.r);
 		if (route.g) url.searchParams.set('g', route.g);
+		if (route.s) url.searchParams.set('s', route.s);
 		// I-72: a new release is out, so this navigation loads it instead of staying on old code.
 		if (shouldReload({ updated: updated.current, hidden: false, navigating: true, busy: chatOpen }))
 			return location.assign(url);
@@ -157,7 +168,7 @@
 	<main class:fit={me && isAdmin && !handoffTo && view === 'intents' && !route.i}>
 		<header>
 			<h1>
-				<span class="mark"><Icon name="live" size={22} /></span>
+				<Logo size="2rem" />
 				Maia City <span class="env eyebrow" data-env={ENV_NAME}>{ENV_NAME}</span>
 			</h1>
 			{#if me}
@@ -209,7 +220,11 @@
 					/>
 				{/key}
 			{:else if view === 'gates'}
-				<GateLibrary onOpen={(g) => go({ v: 'gates', g })} />
+				<GateLibrary
+					skill={route.s}
+					onSkill={(s) => go({ v: 'gates', s })}
+					onOpen={(g) => go({ v: 'gates', g })}
+				/>
 			{:else if view === 'resources' && route.r}
 				{#key route.r}
 					<ResourceView
@@ -341,16 +356,6 @@
 		display: flex;
 		align-items: center;
 		gap: 0.8rem;
-	}
-	.mark {
-		width: 2rem;
-		height: 2rem;
-		border-radius: 50%;
-		display: grid;
-		place-items: center;
-		background: var(--navy);
-		color: var(--amber);
-		box-shadow: 0 0 0 3px var(--amber);
 	}
 	.env {
 		font-family: var(--sans);
