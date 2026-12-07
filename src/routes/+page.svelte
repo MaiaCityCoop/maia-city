@@ -134,7 +134,7 @@
 		<Auth onSignedIn={signedIn} mode={authMode} />
 	</dialog>
 {:else}
-	<main>
+	<main class:fit={me && isAdmin && !handoffTo && view === 'intents' && !route.i}>
 		<header>
 			<h1>
 				<span class="mark"><Icon name="live" size={22} /></span>
@@ -285,6 +285,12 @@
 		max-width: 1400px;
 		margin: 0 auto;
 		padding: 1rem 1.25rem 7rem;
+	}
+	/* I-48: on the board the page does not scroll; main fills the space left and the columns scroll. */
+	main.fit {
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
 	}
 	/* I-40: the bar with the tabs stays in view while the page scrolls; under the nav pill and chat. */
 	header {
