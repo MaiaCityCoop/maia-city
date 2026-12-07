@@ -27,9 +27,12 @@ runs:
     - name: Build function bundles
       shell: bash
       run: bun run build:fn
+    - name: Stamp the commit (served at /health, I-9)
+      shell: bash
+      run: echo "MAIA_COMMIT=${{ github.sha }}" >> .env.deploy
     - name: Deploy services (neon.ts)
       shell: bash
-      run: bunx neon@latest deploy --project-id "$NEON_PROJECT_ID" --branch "${{ inputs.neon-branch }}" --env .env.deploy --no-env-pull -y
+      run: MAIA_COMMIT=${{ github.sha }} bunx neon@latest deploy --project-id "$NEON_PROJECT_ID" --branch "${{ inputs.neon-branch }}" --env .env.deploy --no-env-pull -y
     - name: Health check
       shell: bash
       run: for i in $(seq 1 30); do curl -fsS "${{ steps.env.outputs.api }}/health" && exit 0; sleep 4; done; exit 1

@@ -85,6 +85,56 @@ function measure(g: Gate) {
 }
 
 const token = await oidcToken();
+const REF = process.env.GITHUB_REF ?? '';
+const SHA = process.env.GITHUB_SHA ?? '';
+/** Where each environment's API answers /health with the commit it serves (I-9). */
+const ENV_API: Record<string, string> = {
+	next:
+		process.env.MAIA_NEXT_API ??
+		'https://br-wild-fog-bhxug8xx-api.compute.c-10.eu-central-1.aws.neon.tech',
+	live: LIVE
+};
+
+/** On next and live: advance the intents whose merge commits this push carries, once served. */
+async function advanceBranch(branch: 'next' | 'live') {
+	const { candidates } = await call<{ candidates: { intent: string; merge_sha: string }[] }>(
+		token,
+		'state.candidates',
+		{}
+	);
+	const contained = candidates.filter(
+		(c) =>
+			Bun.spawnSync(['git', 'merge-base', '--is-ancestor', c.merge_sha, 'HEAD'], { cwd: WS })
+				.exitCode === 0
+	);
+	console.log(
+		`${branch} @ ${SHA.slice(0, 7)} carries: ${contained.map((c) => c.intent).join(', ') || 'no new intents'}`
+	);
+	if (!contained.length) return;
+	// A finished deploy is not yet serving code: wait until /health reports this commit.
+	const deadline = Date.now() + 15 * 60_000;
+	for (;;) {
+		const served = await fetch(`${ENV_API[branch]}/health`)
+			.then((r) => r.json() as Promise<{ commit?: string }>)
+			.then((h) => h.commit)
+			.catch(() => undefined);
+		if (served === SHA) break;
+		if (Date.now() > deadline)
+			throw new Error(`${branch} never served ${SHA.slice(0, 7)} (serves ${served ?? 'unknown'})`);
+		await Bun.sleep(20_000);
+	}
+	const { moved } = await call<{ moved: string[] }>(token, 'state.advance', {
+		shas: contained.map((c) => c.merge_sha)
+	});
+	console.log(`${branch} serves ${SHA.slice(0, 7)}: moved ${moved.join(', ') || 'nothing'}`);
+}
+
+const pushed = /^refs\/heads\/(next|live)$/.exec(REF)?.[1] as 'next' | 'live' | undefined;
+if (pushed) {
+	await advanceBranch(pushed);
+	process.exit(0);
+}
+
 const plan = await call<{ commit: string; ref: string; intent: string | null; gates: Gate[] }>(
 	token,
 	'gate.plan',
@@ -126,4 +176,16 @@ for (const { gate, verdict, error } of results)
 			? `ERROR ${gate.name} ${gate.title}: ${error}`
 			: `${verdict!.pass ? 'PASS ' : 'FAIL '} ${gate.name} ${gate.title}: ${verdict!.value} (${gate.rule.split(' ')[0]} ${verdict!.limit})${verdict!.tightened ? ' baseline tightened' : ''}`
 	);
+// On main: the squash title names the PR that landed; its intent becomes merged (I-9).
+if (REF === 'refs/heads/main') {
+	const subject = Bun.spawnSync(['git', 'log', '-1', '--format=%s'], { cwd: WS })
+		.stdout.toString()
+		.trim();
+	const pr = /\(#(\d+)\)\s*$/.exec(subject)?.[1];
+	if (pr) {
+		const { moved } = await call<{ moved: string[] }>(token, 'state.merged', { pr: Number(pr) });
+		console.log(`PR #${pr} landed: ${moved.join(', ') || 'no intent in working'} -> merged`);
+	} else console.log(`No PR number in "${subject}"; no intent moved.`);
+}
+
 process.exit(results.every((r) => r.verdict?.pass) ? 0 : 1);

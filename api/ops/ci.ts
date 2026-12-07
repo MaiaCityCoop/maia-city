@@ -1,8 +1,10 @@
 // What the gate runner may call (role 'ci', reached only through runCiOp with a verified
 // GitHub OIDC token): which gates to run, their sources by hash, and reports to the judge.
 import * as z from 'zod';
+import type { CiClaims } from '../ci';
 import { judgeReport } from '../judge';
-import { defineOp, OpError } from './registry';
+import { appendTrace } from './intents';
+import { defineOp, OpError, type OpContext } from './registry';
 
 /** v0 runs these runners in CI; review, proof and manual gates are judged elsewhere. */
 const RUNNABLE = ['test', 'metric'];
@@ -76,5 +78,104 @@ export const ciOps = [
 			log: z.string().max(2_000_000).optional()
 		}),
 		run: (ctx, r) => judgeReport(ctx, ctx.ci!, r)
+	})
+];
+
+/** Which branch a push token is for; state ops accept only pushes. */
+function pushedBranch(ci: CiClaims | undefined) {
+	if (!ci || ci.event !== 'push') throw new OpError(400, 'push_only');
+	return /^refs\/heads\/(main|next|live)$/.exec(ci.ref)?.[1] ?? null;
+}
+
+/** States each branch moves intents from, and to. */
+const ADVANCE: Record<'next' | 'live', { from: string[]; to: string }> = {
+	next: { from: ['merged'], to: 'testing' },
+	live: { from: ['merged', 'testing', 'proposal'], to: 'live' }
+};
+
+async function moveIntent(ctx: OpContext, id: string, from: string, to: string, why: string) {
+	await ctx.db.query(
+		`UPDATE intent SET state = $2, state_since = now(), updated_at = now() WHERE id = $1`,
+		[id, to]
+	);
+	await appendTrace(ctx, {
+		about: [id],
+		kind: 'state',
+		title: `${from} -> ${to}`,
+		description: why
+	});
+}
+
+// I-9: merged, testing and live follow git. Only the pinned runner reports, per push.
+export const stateOps = [
+	defineOp({
+		name: 'state.merged',
+		kind: 'mutation',
+		role: 'ci',
+		mcp: false,
+		description:
+			"A push to main landed this PR: its intent becomes merged, with the token's commit.",
+		input: z.object({ pr: z.number().int().positive() }),
+		run: async (ctx, { pr }) => {
+			if (pushedBranch(ctx.ci) !== 'main') throw new OpError(400, 'main_only');
+			const [i] = await ctx.db.query<{ id: string; seq: string; state: string }>(
+				'SELECT id, seq, state FROM intent WHERE pr_number = $1',
+				[pr]
+			);
+			if (!i || !['defined', 'working'].includes(i.state)) return { moved: [] };
+			await ctx.db.query('UPDATE intent SET merge_sha = $2 WHERE id = $1', [i.id, ctx.ci!.sha]);
+			await moveIntent(
+				ctx,
+				i.id,
+				i.state,
+				'merged',
+				`PR #${pr} landed on main as ${ctx.ci!.sha.slice(0, 7)}`
+			);
+			return { moved: [`I-${i.seq}`] };
+		}
+	}),
+	defineOp({
+		name: 'state.candidates',
+		kind: 'query',
+		role: 'ci',
+		mcp: false,
+		description: 'Intents whose merge commit may now be on the pushed branch (next or live).',
+		input: z.object({}),
+		run: async (ctx) => {
+			const branch = pushedBranch(ctx.ci);
+			if (branch !== 'next' && branch !== 'live') throw new OpError(400, 'next_or_live_only');
+			const rows = await ctx.db.query<{ seq: string; merge_sha: string }>(
+				`SELECT seq, merge_sha FROM intent WHERE merge_sha IS NOT NULL AND state = ANY($1::text[]) ORDER BY seq`,
+				[ADVANCE[branch].from]
+			);
+			return { candidates: rows.map((r) => ({ intent: `I-${r.seq}`, merge_sha: r.merge_sha })) };
+		}
+	}),
+	defineOp({
+		name: 'state.advance',
+		kind: 'mutation',
+		role: 'ci',
+		mcp: false,
+		description:
+			'These merge commits are on the pushed branch and its environment serves them: next moves their intents to testing, live to live.',
+		input: z.object({ shas: z.array(z.string().regex(/^[0-9a-f]{40}$/)).max(200) }),
+		run: async (ctx, { shas }) => {
+			const branch = pushedBranch(ctx.ci);
+			if (branch !== 'next' && branch !== 'live') throw new OpError(400, 'next_or_live_only');
+			const { from, to } = ADVANCE[branch];
+			const rows = await ctx.db.query<{ id: string; seq: string; state: string }>(
+				`SELECT id, seq, state FROM intent WHERE merge_sha = ANY($1::text[]) AND state = ANY($2::text[])`,
+				[shas, from]
+			);
+			for (const r of rows)
+				await moveIntent(
+					ctx,
+					r.id,
+					r.state,
+					to,
+					`On ${branch} at ${ctx.ci!.sha.slice(0, 7)}, served by ${branch}`
+				);
+			return { moved: rows.map((r) => `I-${r.seq}`) };
+		}
 	})
 ];

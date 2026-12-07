@@ -13,9 +13,11 @@ export type CiClaims = {
 	/** The commit the run checked out: for a PR the merge commit, for main the pushed commit. */
 	sha: string;
 	ref: string;
-	/** The PR number for pull_request runs, null on main. */
+	/** The PR number for pull_request runs, null on pushes. */
 	pr: number | null;
 	event: 'pull_request' | 'push';
+	/** For pushes: which long-lived branch moved. */
+	branch?: 'main' | 'next' | 'live';
 	runId: string;
 };
 
@@ -51,7 +53,15 @@ export async function verifyCiToken(authorization: string | undefined): Promise<
 		if (!m) throw untrusted('ref');
 		return { sha, ref, pr: Number(m[1]), event: 'pull_request', runId };
 	}
-	if (c.event_name === 'push' && ref === 'refs/heads/main')
-		return { sha, ref, pr: null, event: 'push', runId };
+	const pushed = /^refs\/heads\/(main|next|live)$/.exec(ref);
+	if (c.event_name === 'push' && pushed)
+		return {
+			sha,
+			ref,
+			pr: null,
+			event: 'push',
+			runId,
+			branch: pushed[1] as 'main' | 'next' | 'live'
+		};
 	throw untrusted('event');
 }
