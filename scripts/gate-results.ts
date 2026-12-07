@@ -1,3 +1,7 @@
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 // I-53: what the measuring job hands the reporting job. The measuring job runs PR code, so the
 // reporter trusts none of it beyond numbers: it keeps one finite value per gate that the judge's
 // fresh plan names, under the planned version, and drops everything else.
@@ -26,18 +30,59 @@ export function acceptResults<P extends Planned>(plan: P[], results: Result[]) {
 /** Every gate run ends by itself after this long (the process is killed). */
 export const GATE_TIMEOUT_MS = 60_000;
 
+/** I-92: the files a test gate's run needs, outside the workspace the PR controls. */
+export type TestFiles = { config: string; report: string };
+
+/** An empty bunfig, so the workspace's own (preloads, coverage, anything) is never loaded. */
+export function testFiles(): TestFiles {
+	const dir = mkdtempSync(join(tmpdir(), 'maia-gate-'));
+	const config = join(dir, 'bunfig.toml');
+	writeFileSync(config, '');
+	return { config, report: join(dir, 'report.xml') };
+}
+
 /**
  * How a test gate runs. bun's own per-test and hook limit is 5 s: with gates measured side by
  * side (I-66), a test that boots a local database in beforeAll can take longer and failed as
  * '(unnamed)' on main (2026-12-07). The gate's limit is the process's 60 s, not bun's 5 s.
+ * I-92: bun reads the runner's empty config instead of the workspace's bunfig, and writes a
+ * JUnit report the value is read from: the exit code alone proves nothing.
  */
-export function testCommand(spec: { path: string; name?: string }) {
+export function testCommand(spec: { path: string; name?: string }, files: TestFiles) {
 	return [
 		'bun',
+		`--config=${files.config}`,
 		'test',
 		'--timeout',
 		String(GATE_TIMEOUT_MS),
+		'--reporter=junit',
+		`--reporter-outfile=${files.report}`,
 		spec.path,
 		...(spec.name ? ['-t', spec.name] : [])
 	];
+}
+
+const count = (xml: string, attr: string) => {
+	const m = new RegExp(`<testsuites\\b[^>]*\\s${attr}="(\\d+)"`).exec(xml);
+	return m ? Number(m[1]) : null;
+};
+
+/**
+ * I-92: a test gate passes only on a completed run. A process that exits 0 before bun reports
+ * (a preload or an imported module calling process.exit) leaves no report; a file whose tests are
+ * all skipped passes nothing. So: exit 0, a report, no failures or errors, at least one test run,
+ * and no skipped test unless the gate filters by name (filtered tests count as skipped).
+ */
+export function testValue(code: number, report: string | null, spec: { name?: string }) {
+	if (code !== 0 || !report) return 0;
+	const [tests, failures, skipped] = ['tests', 'failures', 'skipped'].map((a) => count(report, a));
+	if (tests == null || failures == null || skipped == null) return 0;
+	if (failures > 0 || (count(report, 'errors') ?? 0) > 0) return 0;
+	if (!spec.name && skipped > 0) return 0;
+	return tests - skipped >= 1 ? 1 : 0;
+}
+
+/** The report bun wrote, or null when the run ended before it reported. */
+export function readReport(files: TestFiles) {
+	return existsSync(files.report) ? readFileSync(files.report, 'utf8') : null;
 }
