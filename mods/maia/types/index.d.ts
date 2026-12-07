@@ -12,7 +12,12 @@ export type HeldClaim = {
 	token: number;
 	expiresAt: string;
 };
-export type BoardState = { ready: ReadyIntent[]; error: string | null; checkedAt: string | null };
+export type BoardState = {
+	ready: ReadyIntent[];
+	delegated: ReadyIntent[];
+	error: string | null;
+	checkedAt: string | null;
+};
 
 declare module 'claude-code' {
 	interface PluginState {

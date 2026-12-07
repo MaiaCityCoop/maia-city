@@ -72,6 +72,11 @@
 					<span class="eyebrow">I-{i.seq} · {since(i.state_since, now)}</span>
 					<span class="title">{i.title}</span>
 					{#if i.description}<span class="desc">{i.description}</span>{/if}
+					{#if i.delegate_to && !c}
+						<span class="claim">
+							delegated to {i.delegate_to === 'claude' ? 'Claude' : i.delegate_to}
+						</span>
+					{/if}
 					{#if c}
 						<span
 							class="claim"

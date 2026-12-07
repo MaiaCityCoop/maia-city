@@ -48,6 +48,8 @@ export type IntentCard = {
 	pr_number: number | null;
 	updated_at: string;
 	state_since: string;
+	/** I-12: delegated to an agent kind ('claude'), dispatched by the master session. */
+	delegate_to?: string | null;
 };
 
 /** I-8: who holds an intent's claim, and until when (compared with the client's clock). */
