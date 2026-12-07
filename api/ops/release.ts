@@ -6,7 +6,7 @@ import { verifyAuthenticationResponse } from '@simplewebauthn/server';
 import * as z from 'zod';
 import { config } from '../config';
 import { getForge } from '../forge';
-import { appendTrace } from './intents';
+import { appendTrace, moveIntent } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
 
 const CHALLENGE_MS = 5 * 60_000;
@@ -221,6 +221,19 @@ export const releaseOps = [
 					description: `Passkey signature over next ${r.next_sha.slice(0, 7)} and its ${r.intents.length} intents`,
 					summary: `Release R-${r.seq}: next ${r.next_sha}, digest ${r.digest}. It goes live by itself.`
 				});
+			// I-78: signed, the release to live is running: its intents are Shipping until live serves them.
+			const signed = await ctx.db.query<{ id: string }>(
+				`SELECT id FROM intent WHERE id = ANY($1::uuid[]) AND state = 'proposal'`,
+				[r.intents]
+			);
+			for (const i of signed)
+				await moveIntent(
+					ctx,
+					i.id,
+					'proposal',
+					'shipping',
+					`Signed by ${ctx.user.name} (R-${r.seq})`
+				);
 			// I-81: the signature starts the promotion to live; the schedule is only the fallback.
 			const dispatch = getForge()?.dispatch;
 			if (dispatch)
