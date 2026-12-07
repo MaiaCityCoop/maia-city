@@ -11,6 +11,13 @@ let runOp: (name: string, input: unknown, user: User) => Promise<unknown>;
 let stop = async () => {};
 let api: ReturnType<typeof Bun.serve>;
 let tokens: ReturnType<typeof Bun.serve>;
+let runCiOp: (name: string, input: unknown, ci: unknown) => Promise<unknown>;
+/** What the stand-in OIDC endpoint signs: a PR run unless a test says otherwise. */
+let claims: Record<string, string> = {
+	event_name: 'pull_request',
+	ref: 'refs/pull/90/merge',
+	sha: 'b'.repeat(40)
+};
 const admin: User = { id: 'u-admin', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
 
 beforeAll(async () => {
@@ -21,7 +28,7 @@ beforeAll(async () => {
 		filesDir: `/tmp/maia-runner-${Date.now()}`
 	});
 	stop = local.stop;
-	({ runOp } = await import('../api/ops'));
+	({ runOp, runCiOp } = await import('../api/ops'));
 	const { CI_AUDIENCE, CI_ISSUER, CI_RUNNER_WORKFLOW, useCiKeys } = await import('../api/ci');
 	const app = (await import('../api/index')).default;
 	api = Bun.serve({ port: 0, fetch: (req) => app.fetch(req) });
@@ -37,9 +44,7 @@ beforeAll(async () => {
 				value: await new SignJWT({
 					repository: 'MaiaCityCoop/maia.city',
 					job_workflow_ref: CI_RUNNER_WORKFLOW,
-					event_name: 'pull_request',
-					ref: 'refs/pull/90/merge',
-					sha: 'b'.repeat(40),
+					...claims,
 					run_id: '7'
 				})
 					.setProtectedHeader({ alg: 'RS256', kid: 'k1' })
@@ -62,7 +67,7 @@ const run = (name: string, input: object = {}) => runOp(name, input, admin) as a
 const b64 = (s: string) => ({ base64: Buffer.from(s).toString('base64') });
 
 /** Async, so this process's API can answer the runner while it runs. */
-async function runner(ws: string) {
+async function runner(ws: string, env: Record<string, string> = {}) {
 	const p = Bun.spawn(['bun', 'scripts/gate-runner.ts', ws], {
 		stdout: 'pipe',
 		stderr: 'pipe',
@@ -70,7 +75,8 @@ async function runner(ws: string) {
 			...process.env,
 			MAIA_GATE_API: `http://localhost:${api.port}`,
 			ACTIONS_ID_TOKEN_REQUEST_URL: `http://localhost:${tokens.port}/token?x=1`,
-			ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'request-token'
+			ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'request-token',
+			...env
 		}
 	});
 	const [out, err, code] = await Promise.all([
@@ -139,4 +145,77 @@ test('the runner judges a PR with the locked sources, not the workspace copies',
 	const r2 = await runner(ws);
 	expect(r2.out).toContain('FAIL  G-');
 	expect(r2.code).toBe(1);
+}, 60_000);
+
+const git = (dir: string, ...args: string[]) =>
+	Bun.spawnSync(['git', ...args], {
+		cwd: dir,
+		env: {
+			PATH: process.env.PATH ?? '',
+			HOME: dir,
+			GIT_AUTHOR_NAME: 't',
+			GIT_AUTHOR_EMAIL: 't@t',
+			GIT_COMMITTER_NAME: 't',
+			GIT_COMMITTER_EMAIL: 't@t'
+		}
+	})
+		.stdout.toString()
+		.trim();
+
+test('a red main blames the PR that broke it and hands its intent back (I-10)', async () => {
+	// Earlier tests' gates stay active; retire them so only this gate decides.
+	for (const g of await run('gate.list')) await run('gate.retire', { id: g.id });
+	const g = await run('gate.define', {
+		title: 'Nothing broken',
+		runner: 'metric',
+		scope: 'global',
+		spec: { path: 'gates/broken.ts' },
+		rule: '== 0',
+		strength: 'measured',
+		source: b64(
+			"import { existsSync } from 'node:fs';\nconsole.log(existsSync('broken') ? 1 : 0);\n"
+		)
+	});
+	await run('gate.activate', { id: g.id, def_hash: g.def_hash });
+
+	// main: a green start, then PRs #201..#204, where #202 breaks the gate.
+	const ws = mkdtempSync(join(tmpdir(), 'maia-red-'));
+	git(ws, 'init', '-q', '-b', 'main');
+	const shas: string[] = [];
+	for (let n = 200; n <= 204; n++) {
+		writeFileSync(join(ws, 'n.txt'), String(n));
+		if (n === 202) writeFileSync(join(ws, 'broken'), '');
+		git(ws, 'add', '.');
+		git(ws, 'commit', '-qm', n === 200 ? 'Start' : `Change ${n} (#${n})`);
+		shas.push(git(ws, 'rev-parse', 'HEAD'));
+	}
+	const push = (sha: string) => ({
+		sha,
+		ref: 'refs/heads/main',
+		pr: null,
+		event: 'push',
+		runId: 'r'
+	});
+	await runCiOp('gate.report', { gate_id: g.id, def_hash: g.def_hash, value: 0 }, push(shas[0]));
+
+	// The intent of #202 landed and is delivered.
+	const intent = await run('intent.create', { title: 'Breaks main', goal: 'g', research: 'r' });
+	await run('todo.add', { intent: intent.id, title: 't' });
+	await run('intent.require', { intent: intent.id, gate: g.id });
+	await run('intent.move', { intent: intent.id, state: 'working' });
+	await run('intent.update', { intent: intent.id, pr_number: 202 });
+	await runCiOp('state.merged', { pr: 202 }, push(shas[2]));
+
+	claims = { event_name: 'push', ref: 'refs/heads/main', sha: shas[4] };
+	const r = await runner(ws, { GITHUB_REF: 'refs/heads/main', GITHUB_SHA: shas[4] });
+	expect(r.out).toContain(`Red on main: blamed ${shas[2].slice(0, 7)} "Change 202 (#202)"`);
+	expect(r.code).toBe(1);
+	const i = await run('intent.get', { intent: intent.id });
+	expect(i.state).toBe('working');
+	expect(i.trace.find((t: { kind: string }) => t.kind === 'blocked').summary).toContain(
+		`git revert ${shas[2]}`
+	);
+	// The probes were not reported: main's only red verdict is the run's own.
+	const v = (await run('gate.get', { id: g.id })).verdicts;
+	expect(v.map((x: { commit_sha: string }) => x.commit_sha)).toEqual([shas[4], shas[0]]);
 }, 60_000);

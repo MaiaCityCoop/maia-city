@@ -4,7 +4,7 @@ import { getAdapters } from '../adapters';
 import type { CiClaims } from '../ci';
 import type { User } from '../identity';
 import { bootOps } from './boot';
-import { ciOps } from './ci';
+import { ciOps, stateOps } from './ci';
 import { gateOps } from './gates';
 import { intentOps } from './intents';
 import { libraryOps } from './library';
@@ -20,7 +20,8 @@ export const ops: Op[] = [
 	...libraryOps,
 	...memberOps,
 	...storageOps,
-	...ciOps
+	...ciOps,
+	...stateOps
 ] as Op[];
 const byName = new Map(ops.map((op) => [op.name, op]));
 

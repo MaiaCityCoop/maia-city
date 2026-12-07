@@ -5,7 +5,8 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    # On next and live the runner moves intents to testing and live (I-9).
+    branches: [main, next, live]
 
 permissions:
   contents: read
