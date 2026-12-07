@@ -12,6 +12,7 @@ export function tools(dir: string) {
 		return r.out;
 	};
 	return {
+		sh,
 		must,
 		// ls-remote exits 2 when no such branch exists.
 		branchExists: async (b: string) =>
@@ -36,4 +37,40 @@ export function tools(dir: string) {
 			return Number(n);
 		}
 	};
+}
+
+/** Runs a command; the promote job's gh and git, or a stand-in. */
+export type Sh = (cmd: string[]) => { code: number | null; out: string; err: string };
+
+/**
+ * I-81: lands a promotion PR. Auto-merge with a merge commit (the train, I-24); a PR that is
+ * already green cannot take auto-merge (GitHub: 'clean status'), so it is merged at once.
+ */
+export async function landPr(sh: Sh, pr: number): Promise<'auto' | 'merged'> {
+	const auto = sh(['gh', 'pr', 'merge', String(pr), '--auto', '--merge', '--delete-branch']);
+	if (auto.code === 0) return 'auto';
+	if (!/clean status/i.test(auto.err)) throw new Error(`gh pr merge --auto #${pr}: ${auto.err}`);
+	const now = sh(['gh', 'pr', 'merge', String(pr), '--merge', '--delete-branch']);
+	if (now.code !== 0) throw new Error(`gh pr merge #${pr}: ${now.err}`);
+	return 'merged';
+}
+
+/** I-81: a promotion an earlier run opened and left open is landed by the next run. */
+export async function landOpen(sh: Sh, branch: string) {
+	const found = sh([
+		'gh',
+		'pr',
+		'list',
+		'--head',
+		branch,
+		'--state',
+		'open',
+		'--json',
+		'number',
+		'-q',
+		'.[0].number'
+	]);
+	const pr = Number(found.out);
+	if (found.code !== 0 || !Number.isInteger(pr) || pr <= 0) return null;
+	return { pr, landed: await landPr(sh, pr) };
 }

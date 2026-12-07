@@ -23,6 +23,8 @@ export type Forge = {
 	pulls(numbers: number[]): Promise<Record<number, PrFacts>>;
 	/** I-66: a commit's tree and parents, so the judge can tell when a tree was already judged. */
 	commit?(sha: string): Promise<{ tree: string; parents: string[] }>;
+	/** I-81: starts a workflow by repository_dispatch (release-signed starts the promotion). */
+	dispatch?(event: string, payload: Record<string, unknown>): Promise<void>;
 };
 
 let installed: Forge | null = null;
@@ -126,6 +128,19 @@ function appForge(appId: string, pem: string, repo: string): Forge {
 				if (p) found[n] = facts(p);
 			}
 			return found;
+		},
+		async dispatch(event, payload) {
+			const res = await fetch(`${API}/repos/${repo}/dispatches`, {
+				method: 'POST',
+				headers: {
+					accept: 'application/vnd.github+json',
+					authorization: `Bearer ${await installationToken()}`,
+					'x-github-api-version': '2022-11-28',
+					'content-type': 'application/json'
+				},
+				body: JSON.stringify({ event_type: event, client_payload: payload })
+			});
+			if (!res.ok) throw new Error(`github /dispatches: ${res.status}`);
 		},
 		async commit(sha) {
 			const c = await gh<{ tree: { sha: string }; parents: { sha: string }[] }>(
