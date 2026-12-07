@@ -138,7 +138,9 @@ test('a PR run is planned, measured and judged; main tightens the ratchet', asyn
 	expect(measured).toHaveLength(4);
 	expect(measured.map((t: { outcome: string }) => t.outcome)).toEqual(['fail', 'ok', 'ok', 'fail']);
 	expect(measured.some((t: { outcome: string }) => t.outcome === 'fail')).toBe(true);
-	expect(measured[0].resources[0].locator).toBe(sha('f'));
+	// I-50: the commit is named in the record, not stored as a resource.
+	expect(measured[0].resources).toEqual([]);
+	expect(measured[0].summary).toContain(sha('f'));
 });
 
 test('stale versions, inactive gates and bad values are rejected, never judged', async () => {
