@@ -119,6 +119,38 @@ async function createResource(ctx: OpContext, r: ResourceIn): Promise<Write> {
 	return w;
 }
 
+/** Who holds a claim (I-8): an agent's MCP session, else the account. */
+export const holderOf = (ctx: OpContext) => ctx.user.session ?? `user:${ctx.user.id}`;
+
+/** True while the caller holds a running claim on the intent. */
+async function holds(ctx: OpContext, id: string) {
+	const [c] = await ctx.db.query(
+		'SELECT 1 FROM claim WHERE intent_id = $1 AND holder = $2 AND expires_at > now()',
+		[id, holderOf(ctx)]
+	);
+	return !!c;
+}
+
+/** Moves an intent from one state to another and records it on its trace, with the reason. */
+export async function moveIntent(
+	ctx: OpContext,
+	id: string,
+	from: string,
+	to: string,
+	why: string
+) {
+	await ctx.db.query(
+		`UPDATE intent SET state = $2, state_since = now(), updated_at = now() WHERE id = $1`,
+		[id, to]
+	);
+	return appendTrace(ctx, {
+		about: [id],
+		kind: 'state',
+		title: `${from} -> ${to}`,
+		description: why
+	});
+}
+
 /** Appends one trace record about the given entities, with its resources. */
 export async function appendTrace(
 	ctx: OpContext,
@@ -377,7 +409,7 @@ export const intentOps = [
 		kind: 'mutation',
 		role: 'admin',
 		description:
-			"Change an intent's fields (not its state: use intent.move). Pass null for branch or pr_number to clear them.",
+			"Change an intent's fields (not its state: use intent.move). Pass null for branch or pr_number to clear them. Setting pr_number on a defined intent moves it to working: an open PR is work in progress.",
 		input: z.object({
 			intent: intentKey,
 			title: title(120).optional(),
@@ -391,7 +423,7 @@ export const intentOps = [
 		run: async (ctx, i) => {
 			const id = await intentId(ctx, i.intent);
 			// I-43: an open PR ends the delegation; the agent's work now lives on the PR.
-			const [w] = await ctx.db.query<Write & { was_delegated: string | null }>(
+			const [w] = await ctx.db.query<Write & { was_delegated: string | null; state: string }>(
 				`WITH before AS (SELECT delegate_to FROM intent WHERE id = $1)
 				 UPDATE intent SET title = coalesce($2, title), description = coalesce($3, description),
 				   goal = coalesce($4, goal), research = coalesce($5, research),
@@ -401,7 +433,8 @@ export const intentOps = [
 				   delegate_to = CASE WHEN $10::int IS NOT NULL THEN NULL ELSE delegate_to END,
 				   delegated_at = CASE WHEN $10::int IS NOT NULL THEN NULL ELSE delegated_at END,
 				   updated_at = now()
-				 WHERE id = $1 RETURNING id, ${TXID}, (SELECT delegate_to FROM before) AS was_delegated`,
+				 WHERE id = $1
+				 RETURNING id, state, ${TXID}, (SELECT delegate_to FROM before) AS was_delegated`,
 				[
 					id,
 					i.title ?? null,
@@ -423,6 +456,11 @@ export const intentOps = [
 					title: `Delegation cleared: PR #${i.pr_number} opened`,
 					description: `Was delegated to ${w.was_delegated}; the work continues on the PR.`
 				});
+			// I-58: an open PR is work in progress, whoever opened it and however it was claimed.
+			if (i.pr_number && w.state === 'defined') {
+				const t = await moveIntent(ctx, id, 'defined', 'working', `PR #${i.pr_number} opened`);
+				return { id: w.id, txid: t.txid };
+			}
 			return { id: w.id, txid: w.txid };
 		}
 	}),
@@ -431,7 +469,7 @@ export const intentOps = [
 		kind: 'mutation',
 		role: 'admin',
 		description:
-			'Move an intent to another state (idea, defined, working, merged, testing, proposal, live, archived). Writes a "state" record to its trace; give why to say the reason. Leaving idea for anything but archived needs the intent defined: research, a goal with a non-empty "## First principles" section (what it cuts, unifies and rebuilds from verified ground), at least one referenced gate (written as a failing test first) and at least one todo; otherwise it fails with not_defined naming what is missing.',
+			'Move an intent to another state (idea, defined, working, merged, testing, proposal, live, archived). Writes a "state" record to its trace; give why to say the reason. Leaving idea for anything but archived needs the intent defined: research, a goal with a non-empty "## First principles" section (what it cuts, unifies and rebuilds from verified ground), at least one referenced gate (written as a failing test first) and at least one todo; otherwise it fails with not_defined naming what is missing. Moved to defined by the session that holds its claim, it goes on to working.',
 		input: z.object({
 			intent: intentKey,
 			state,
@@ -483,7 +521,10 @@ export const intentOps = [
 				title: `${before.state} -> ${i.state}`,
 				description: i.why
 			});
-			return { id, txid: t.txid };
+			// I-58: the session that defined what it holds builds on; Define is for being defined.
+			if (i.state !== 'defined' || !(await holds(ctx, id))) return { id, txid: t.txid };
+			const on = await moveIntent(ctx, id, 'defined', 'working', 'Defined by its claim holder');
+			return { id, txid: on.txid };
 		}
 	}),
 

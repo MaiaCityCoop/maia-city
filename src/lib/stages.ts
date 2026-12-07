@@ -1,6 +1,7 @@
-// The intent stages and the board's columns (I-43), with no runtime dependencies so gates can
-// import them. Columns are the states plus one derived column: Delegated, for ideas that are
-// delegated to an agent or claimed by one. It is not a state; nothing is ever stored as it.
+// The intent stages and the board's columns (I-43, I-58), with no runtime dependencies so gates
+// can import them. Columns are the states plus one derived column: Waiting (key delegated), for delegated ideas waiting
+// for an agent to claim them. It is not a state; nothing is ever stored as it. The flow: Idea,
+// Waiting (delegated, not yet claimed), Define (claimed and being defined), Working (from when it builds).
 export const STATES = [
 	'idea',
 	'defined',
@@ -26,8 +27,8 @@ export const STATE_LABEL: Record<State, string> = {
 /** What each stage means, in a line. */
 export const STATE_HINT: Record<State, string> = {
 	idea: 'Captured, not yet defined.',
-	defined: 'Goal and gates written and signed.',
-	working: 'Claimed by an agent, on its own branch.',
+	defined: 'Being defined by the agent that claimed it, or defined and waiting for one.',
+	working: 'Being built, on its own branch; every intent with an open PR.',
 	merged: 'Integrated into main.',
 	testing: 'On next, tested with real data.',
 	proposal: 'Tested, waiting for a passkey signature.',
@@ -38,17 +39,21 @@ export const STATE_HINT: Record<State, string> = {
 export const COLUMNS = ['idea', 'delegated', ...STATES.slice(1)] as const;
 export type Column = (typeof COLUMNS)[number];
 
-export const COLUMN_LABEL: Record<Column, string> = { ...STATE_LABEL, delegated: 'Delegated' };
+export const COLUMN_LABEL: Record<Column, string> = { ...STATE_LABEL, delegated: 'Waiting' };
 export const COLUMN_HINT: Record<Column, string> = {
 	...STATE_HINT,
-	delegated: 'Ideas an agent was asked to define, or is defining now.'
+	delegated: 'Delegated to an agent, waiting to be claimed.'
 };
 
-/** Where a card sits: a delegated or claimed idea under Delegated, everything else by its state. */
+/**
+ * Where a card sits (I-58): a claimed idea is being defined, so it sits under Define; a delegated
+ * one nobody holds yet sits under Waiting; everything else by its state.
+ */
 export function columnOf(
 	i: { state: State; delegate_to?: string | null },
 	claimed: boolean
 ): Column | 'archived' {
-	if (i.state === 'idea' && (i.delegate_to || claimed)) return 'delegated';
-	return i.state;
+	if (i.state !== 'idea') return i.state;
+	if (claimed) return 'defined';
+	return i.delegate_to ? 'delegated' : 'idea';
 }
