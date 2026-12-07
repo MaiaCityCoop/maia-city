@@ -1,0 +1,17 @@
+{
+	"name": "gate.list",
+	"kind": "query",
+	"role": "admin",
+	"mcp": true,
+	"input": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"scope": {
+				"type": "string",
+				"enum": ["global", "referenced"]
+			}
+		},
+		"additionalProperties": false
+	}
+}
