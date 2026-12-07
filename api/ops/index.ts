@@ -6,6 +6,7 @@ import type { User } from '../identity';
 import { bootOps } from './boot';
 import { ciOps, stateOps } from './ci';
 import { gateOps } from './gates';
+import { harnessOps } from './harness';
 import { claimOps } from './claims';
 import { intentOps } from './intents';
 import { libraryOps } from './library';
@@ -29,7 +30,8 @@ export const ops: Op[] = [
 	...ciOps,
 	...stateOps,
 	...releaseOps,
-	...prOps
+	...prOps,
+	...harnessOps
 ] as Op[];
 const byName = new Map(ops.map((op) => [op.name, op]));
 /** True for an op that writes: what avenMAIA's replies report as changed (I-55). */
