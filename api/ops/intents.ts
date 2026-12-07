@@ -38,7 +38,8 @@ export interface Intent {
 	state_since: Date;
 }
 
-export const BOARD_SQL = `SELECT id, seq, title, description, state, position, branch, pr_number, updated_at, state_since, delegate_to
+export const BOARD_SQL = `SELECT id, seq, title, description, state, position, branch, pr_number, updated_at, state_since, delegate_to,
+	needs_decision
 	FROM intent WHERE state <> 'archived' ORDER BY position, seq`;
 export const REQUIRES_SQL = `SELECT from_id, to_id FROM ref WHERE rel = 'requires' ORDER BY from_id, to_id`;
 /** I-8: held claims for the board. No now() in a live query: the client compares expires_at. */
@@ -231,12 +232,12 @@ export const intentOps = [
 		kind: 'query',
 		role: 'admin',
 		description:
-			'All intents that are not archived, ordered by position, with how many gates each references, whether it is delegated (delegate_to, delegated_at) and who holds its claim (claim_agent, claim_actor, claimed_at, claim_expires_at). Pass archived: true for the archived ones instead.',
+			'All intents that are not archived, ordered by position, with how many gates each references, whether it is delegated (delegate_to, delegated_at), the question it waits on a person for (needs_decision) and who holds its claim (claim_agent, claim_actor, claimed_at, claim_expires_at). Pass archived: true for the archived ones instead.',
 		input: z.object({ archived: z.boolean().optional() }),
 		run: (ctx, { archived }) =>
 			ctx.db.query(
 				`SELECT i.id, 'I-' || i.seq AS name, i.title, i.description, i.state, i.position, i.branch,
-				        i.pr_number, i.state_since, i.delegate_to, i.delegated_at,
+				        i.pr_number, i.state_since, i.delegate_to, i.delegated_at, i.needs_decision,
 				        (SELECT count(*)::int FROM ref r WHERE r.from_id = i.id AND r.rel = 'requires') AS gates,
 				        c.agent AS claim_agent, c.actor AS claim_actor, c.claimed_at, c.expires_at AS claim_expires_at
 				 FROM intent i
