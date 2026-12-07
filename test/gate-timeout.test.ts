@@ -1,0 +1,44 @@
+// I-66 follow-up: measuring gates side by side made about 17 gates red on main (2026-12-07, runs
+// 47919024796 and 47919429575): each boots a local database in beforeAll, which under load takes
+// longer than bun's default 5 s hook limit. A gate runs under the runner's own limit instead.
+import { expect, test } from 'bun:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { GATE_TIMEOUT_MS, testCommand } from '../scripts/gate-results';
+
+const slow = `import { beforeAll, expect, test } from 'bun:test';
+beforeAll(async () => { await Bun.sleep(5500); });
+test('after a slow start', () => expect(1).toBe(1));
+`;
+
+test('a gate whose setup takes longer than 5 s passes under the gate command', async () => {
+	const dir = mkdtempSync(join(import.meta.dir, '.slow-gate-'));
+	try {
+		writeFileSync(join(dir, 'slow.test.ts'), slow);
+		const run = (cmd: string[]) =>
+			Bun.spawn(cmd, { cwd: dir, stdout: 'ignore', stderr: 'ignore' }).exited;
+		// Plain 'bun test' fails it: bun's own 5 s hook limit, the failure seen on main.
+		expect(await run(['bun', 'test', 'slow.test.ts'])).not.toBe(0);
+		expect(await run(testCommand({ path: 'slow.test.ts' }))).toBe(0);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+}, 30_000);
+
+test('the gate command keeps a name filter and the 60 s limit', () => {
+	expect(GATE_TIMEOUT_MS).toBe(60_000);
+	expect(testCommand({ path: 'gates/a.test.ts', name: 'x' })).toEqual([
+		'bun',
+		'test',
+		'--timeout',
+		'60000',
+		'gates/a.test.ts',
+		'-t',
+		'x'
+	]);
+	const runner = Bun.file('scripts/gate-runner.ts');
+	return runner.text().then((src) => {
+		expect(src).toMatch(/run\(testCommand\(g\.spec\)\)/);
+		expect(src).not.toMatch(/\['bun', 'test', g\.spec\.path/);
+	});
+});

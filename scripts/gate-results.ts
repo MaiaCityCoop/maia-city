@@ -22,3 +22,22 @@ export function acceptResults<P extends Planned>(plan: P[], results: Result[]) {
 	}
 	return kept;
 }
+
+/** Every gate run ends by itself after this long (the process is killed). */
+export const GATE_TIMEOUT_MS = 60_000;
+
+/**
+ * How a test gate runs. bun's own per-test and hook limit is 5 s: with gates measured side by
+ * side (I-66), a test that boots a local database in beforeAll can take longer and failed as
+ * '(unnamed)' on main (2026-12-07). The gate's limit is the process's 60 s, not bun's 5 s.
+ */
+export function testCommand(spec: { path: string; name?: string }) {
+	return [
+		'bun',
+		'test',
+		'--timeout',
+		String(GATE_TIMEOUT_MS),
+		spec.path,
+		...(spec.name ? ['-t', spec.name] : [])
+	];
+}

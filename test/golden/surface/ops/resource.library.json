@@ -1,0 +1,33 @@
+{
+	"name": "resource.library",
+	"kind": "query",
+	"role": "admin",
+	"mcp": true,
+	"input": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"kind": {
+				"type": "string",
+				"enum": [
+					"paper",
+					"article",
+					"doc",
+					"issue",
+					"pr",
+					"commit",
+					"branch",
+					"path",
+					"design",
+					"file",
+					"code",
+					"video",
+					"image",
+					"intent",
+					"other"
+				]
+			}
+		},
+		"additionalProperties": false
+	}
+}
