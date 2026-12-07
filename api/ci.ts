@@ -61,7 +61,9 @@ export async function verifyCiToken(authorization: string | undefined): Promise<
 		return { sha, ref, pr: Number(queued[1]), event: 'merge_group', runId };
 	}
 	const pushed = /^refs\/heads\/(main|next|live)$/.exec(ref);
-	if (c.event_name === 'push' && pushed)
+	// I-60: a run started by hand or on a schedule stands in for the push it replaces.
+	const asPush = ['push', 'workflow_dispatch', 'schedule'].includes(String(c.event_name));
+	if (asPush && pushed)
 		return {
 			sha,
 			ref,

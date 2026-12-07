@@ -16,6 +16,7 @@ permissions:
 jobs:
   dns:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - run: scripts/hetzner-dns.sh ${{ inputs.apply && '--apply' || '' }}

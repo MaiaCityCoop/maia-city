@@ -1,0 +1,39 @@
+# I-60: the pipeline heals itself. Every 10 minutes this compares what should be true (main checked,
+# next and live checked and serving their branch's head, every open PR with checks) with what is,
+# and starts what is missing: dispatches runs and deploys, re-runs dropped runs, cancels hung ones,
+# reopens a PR whose events were lost. Real failures are left alone. Runs main's own script with the
+# App token (so reopened PRs and dispatched runs fire workflows) and never installs or tests.
+name: Reconcile
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+  pull-requests: write
+
+concurrency: reconcile
+
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Mint the App token
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.MAIA_BOT_APP_ID }}
+          private-key: ${{ secrets.MAIA_BOT_PRIVATE_KEY }}
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: oven-sh/setup-bun@v2
+      - name: Compare and start what is missing
+        run: bun scripts/reconcile.ts
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
