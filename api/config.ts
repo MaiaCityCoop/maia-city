@@ -78,6 +78,16 @@ export const config = {
 		model: process.env.AVENMAIA_MODEL ?? 'phala/qwen4-35b-a3b-uncensored',
 		/** Speech to text for the chat's voice input (I-39): the larger Qwen ASR, served in a TEE. */
 		asrModel: process.env.AVENMAIA_ASR_MODEL ?? 'qwen/qwen3-asr-1.7b'
+	},
+	/** The GitHub App the judge posts its check with (I-53). Set on live only. */
+	github: {
+		repository: 'MaiaCityCoop/maia.city',
+		get appId() {
+			return process.env.MAIA_BOT_APP_ID ?? '';
+		},
+		get privateKey() {
+			return process.env.MAIA_BOT_PRIVATE_KEY ?? '';
+		}
 	}
 };
 

@@ -6,12 +6,112 @@ name: Gate runner
 on:
   workflow_call:
 
+# No job inherits the token: each job that reports asks for it, and none of those runs PR code (I-53).
 permissions:
   contents: read
-  id-token: write
 
 jobs:
+  # I-53: on a PR, PR code never shares a job with the token. plan and report check out only main's
+  # runner and hold id-token; measure installs and tests the PR without it.
+  plan:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out the runner from main
+        uses: actions/checkout@v4
+        with:
+          repository: MaiaCityCoop/maia.city
+          ref: main
+          path: runner
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+        working-directory: runner
+      - name: Ask live's judge which gates to run, with their sources
+        run: bun runner/scripts/gate-runner.ts --plan gate-plan
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gate-plan
+          path: gate-plan
+
+  measure:
+    if: github.event_name == 'pull_request'
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the commit to judge
+        uses: actions/checkout@v4
+        with:
+          path: ws
+      - name: Check out the runner from main
+        uses: actions/checkout@v4
+        with:
+          repository: MaiaCityCoop/maia.city
+          ref: main
+          path: runner
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+        working-directory: runner
+      - run: bun install --frozen-lockfile
+        working-directory: ws
+      - uses: actions/download-artifact@v4
+        with:
+          name: gate-plan
+          path: gate-plan
+      - name: Measure every planned gate (no token in this job)
+        run: bun runner/scripts/gate-runner.ts --measure ws gate-plan gate-results
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gate-results
+          path: gate-results
+
+  report:
+    # Named gates: until the ruleset requires 'maia judge', the required check 'gates / gates' is
+    # this job on a PR, so it still fails when a gate fails.
+    name: gates
+    if: always() && github.event_name == 'pull_request' && needs.plan.result == 'success'
+    needs: [plan, measure]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out the runner from main
+        uses: actions/checkout@v4
+        with:
+          repository: MaiaCityCoop/maia.city
+          ref: main
+          path: runner
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+        working-directory: runner
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: gate-results
+          path: gate-results
+      - name: Report to live's judge, then let it post its check
+        run: |
+          mkdir -p gate-results
+          [ -f gate-results/results.json ] || echo '[]' > gate-results/results.json
+          bun runner/scripts/gate-runner.ts --report gate-results
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+
+  # Pushes to main, next and live run merged code only: one job measures and reports.
   gates:
+    name: gates (push)
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ubuntu-latest
     # Up to 15 minutes on next and live: it waits until the environment serves the pushed commit.
     timeout-minutes: 25

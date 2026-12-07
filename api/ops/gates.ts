@@ -43,6 +43,28 @@ type Def = {
 	source_hash: string;
 };
 
+const specKey = (s: Record<string, unknown>) => `${s.path ?? ''}\u0000${s.name ?? ''}`;
+
+/**
+ * I-53: what a gate tests is a person's decision once it has been active. Agents act as admin, so
+ * otherwise an agent could swap a gate's test for one that always passes. First versions, and new
+ * rules over the same test, stay with the agents.
+ */
+async function personForNewTest(ctx: OpContext, id: string, next: Def) {
+	if (!ctx.user.agent) return;
+	const [last] = await ctx.db.query<Def>(
+		`SELECT d.* FROM gate g JOIN gate_def d ON d.def_hash = g.def_hash
+		 WHERE g.id = $1 AND g.activated_at IS NOT NULL`,
+		[id]
+	);
+	if (!last) return;
+	if (last.source_hash !== next.source_hash || specKey(last.spec) !== specKey(next.spec))
+		throw new OpError(
+			403,
+			'needs_person: a new test for an active gate needs a person to activate it'
+		);
+}
+
 export const gateOps = [
 	defineOp({
 		name: 'gate.define',
@@ -136,7 +158,7 @@ export const gateOps = [
 		kind: 'mutation',
 		role: 'admin',
 		description:
-			'Make a defined version of a gate the active one. Refused if it would loosen the active rule (a looser rule, a wider tolerance, another runner or another direction). Activation by an admin; a passkey signature comes later (I-11).',
+			'Make a defined version of a gate the active one. Refused if it would loosen the active rule (a looser rule, a wider tolerance, another runner or another direction). Activation by an admin. An agent may activate the first version of a gate and tighten its rule; another source or spec for a gate that was ever active needs a person (needs_person, I-53).',
 		input: z.object({ id: gateKey, def_hash: hash }),
 		run: async (ctx, i) => {
 			const id = await gateId(ctx, i.id);
@@ -145,6 +167,7 @@ export const gateOps = [
 				[i.def_hash, id]
 			);
 			if (!next) throw new OpError(404, 'not_found');
+			await personForNewTest(ctx, id, next);
 			const [cur] = await ctx.db.query<Def & { state: string }>(
 				`SELECT d.*, g.state FROM gate g JOIN gate_def d ON d.def_hash = g.def_hash
 				 WHERE g.id = $1 AND g.state = 'active'`,
@@ -171,9 +194,12 @@ export const gateOps = [
 		name: 'gate.retire',
 		kind: 'mutation',
 		role: 'admin',
-		description: 'Retire a gate: no longer measured; its history stays.',
+		description:
+			"Retire a gate: no longer measured; its history stays. A person's decision: agent sessions are refused (needs_person, I-53).",
 		input: z.object({ id: gateKey }),
 		run: async (ctx, i) => {
+			if (ctx.user.agent)
+				throw new OpError(403, "needs_person: retiring a gate is a person's decision");
 			const id = await gateId(ctx, i.id);
 			const [w] = await ctx.db.query<Write>(
 				`UPDATE gate SET state = 'retired', updated_at = now() WHERE id = $1 RETURNING id, ${TXID}`,

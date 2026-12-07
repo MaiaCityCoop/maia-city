@@ -216,6 +216,23 @@
 			}
 		},
 		{
+			"name": "gate.finish",
+			"kind": "mutation",
+			"role": "ci",
+			"mcp": false,
+			"input": {
+				"$schema": "https://json-schema.org/draft/2020-12/schema",
+				"type": "object",
+				"properties": {
+					"head_sha": {
+						"type": "string",
+						"pattern": "^[0-9a-f]{40}$"
+					}
+				},
+				"additionalProperties": false
+			}
+		},
+		{
 			"name": "gate.get",
 			"kind": "query",
 			"role": "admin",
