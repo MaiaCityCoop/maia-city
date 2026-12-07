@@ -177,5 +177,55 @@ export const stateOps = [
 				);
 			return { moved: rows.map((r) => `I-${r.seq}`) };
 		}
+	}),
+	// I-10: a red main finds its guilty intent and hands it back.
+	defineOp({
+		name: 'state.last_green',
+		kind: 'query',
+		role: 'ci',
+		mcp: false,
+		description:
+			"main's newest commit whose verdicts all passed: the lower bound when a red main is bisected.",
+		input: z.object({}),
+		run: async (ctx) => {
+			if (pushedBranch(ctx.ci) !== 'main') throw new OpError(400, 'main_only');
+			const [row] = await ctx.db.query<{ commit_sha: string }>(
+				`SELECT commit_sha FROM verdict WHERE ref = 'refs/heads/main'
+				 GROUP BY commit_sha HAVING bool_and(pass)
+				 ORDER BY max(at) DESC, max(xmin::text::bigint) DESC LIMIT 1`
+			);
+			return { sha: row?.commit_sha ?? null };
+		}
+	}),
+	defineOp({
+		name: 'state.red',
+		kind: 'mutation',
+		role: 'ci',
+		mcp: false,
+		description:
+			"Bisect on main blamed this PR's commit: its intent goes back to working with the failing gates and the revert recipe.",
+		input: z.object({
+			pr: z.number().int().positive(),
+			sha: z.string().regex(/^[0-9a-f]{40}$/),
+			gates: z.array(z.string().max(20)).min(1).max(50)
+		}),
+		run: async (ctx, { pr, sha, gates }) => {
+			if (pushedBranch(ctx.ci) !== 'main') throw new OpError(400, 'main_only');
+			const [i] = await ctx.db.query<{ id: string; seq: string; state: string }>(
+				'SELECT id, seq, state FROM intent WHERE pr_number = $1',
+				[pr]
+			);
+			if (!i || !['merged', 'testing', 'proposal'].includes(i.state)) return { moved: [] };
+			await appendTrace(ctx, {
+				about: [i.id],
+				kind: 'blocked',
+				title: `Red on main: ${gates.join(', ')}`,
+				description: `Bisect blamed ${sha.slice(0, 7)} (PR #${pr}) at main ${ctx.ci!.sha.slice(0, 7)}`,
+				summary: `The commit of PR #${pr} turned these gates red on main: ${gates.join(', ')}. Revert it on a branch and open a PR:\n\n\`\`\`\ngit revert ${sha}\n\`\`\`\n\nThen fix the change and ship it again as a new PR.`
+			});
+			await ctx.db.query('UPDATE intent SET merge_sha = NULL WHERE id = $1', [i.id]);
+			await moveIntent(ctx, i.id, i.state, 'working', `Red on main at ${ctx.ci!.sha.slice(0, 7)}`);
+			return { moved: [`I-${i.seq}`] };
+		}
 	})
 ];

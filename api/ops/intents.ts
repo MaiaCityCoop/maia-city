@@ -285,7 +285,7 @@ export const intentOps = [
 					                  FROM ref x JOIN resource s ON s.id = x.to_id
 					                  WHERE x.from_id = t.id AND x.rel = 'resource'), '[]') AS resources
 					 FROM ref r JOIN trace t ON t.id = r.from_id
-					 WHERE r.to_id = $1 AND r.rel = 'about' ORDER BY t.at DESC LIMIT 500`,
+					 WHERE r.to_id = $1 AND r.rel = 'about' ORDER BY t.at DESC, t.seq DESC LIMIT 500`,
 					[id]
 				),
 				ctx.db.query(
