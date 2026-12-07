@@ -2,10 +2,66 @@
 // GitHub OIDC token): which gates to run, their sources by hash, and reports to the judge.
 import * as z from 'zod';
 import type { CiClaims } from '../ci';
+import { CHECK_NAME, getForge } from '../forge';
 import { judgeReport } from '../judge';
 import { plannedGates } from './gates';
 import { appendTrace } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
+
+type Planned = { gate_id: string; name: string; def_hash: string };
+
+/** The gates a run must measure (I-44); gate.plan hands it out, gate.finish holds the run to it. */
+async function planFor(ctx: OpContext, ci: CiClaims) {
+	const [intent] =
+		ci.pr != null
+			? await ctx.db.query<{ id: string; seq: string }>(
+					'SELECT id, seq FROM intent WHERE pr_number = $1',
+					[ci.pr]
+				)
+			: [];
+	const gates = (await plannedGates(ctx, intent?.id ?? null)) as Planned[];
+	return {
+		commit: ci.sha,
+		ref: ci.ref,
+		pr: ci.pr,
+		intent: intent ? `I-${intent.seq}` : null,
+		gates
+	};
+}
+
+/**
+ * I-53: the run's verdict as one check. Every planned gate needs a verdict for this commit and
+ * ref under its active version, and the newest must pass.
+ */
+async function finish(ctx: OpContext, ci: CiClaims, headSha: string) {
+	const { gates } = await planFor(ctx, ci);
+	const verdicts = await ctx.db.query<{ gate_id: string; def_hash: string; pass: boolean }>(
+		`SELECT DISTINCT ON (gate_id, def_hash) gate_id, def_hash, pass FROM verdict
+		 WHERE commit_sha = $1 AND ref = $2 ORDER BY gate_id, def_hash, at DESC, xmin::text::bigint DESC`,
+		[ci.sha, ci.ref]
+	);
+	const passOf = new Map(verdicts.map((v) => [`${v.gate_id} ${v.def_hash}`, v.pass]));
+	const missing = gates.filter((g) => !passOf.has(`${g.gate_id} ${g.def_hash}`)).map((g) => g.name);
+	const failing = gates
+		.filter((g) => passOf.get(`${g.gate_id} ${g.def_hash}`) === false)
+		.map((g) => g.name);
+	const conclusion: 'success' | 'failure' =
+		missing.length || failing.length ? 'failure' : 'success';
+	const title =
+		conclusion === 'success'
+			? `${gates.length} gates passed`
+			: `${failing.length} failed, ${missing.length} not reported`;
+	const summary = [
+		`${gates.length} gates planned for ${ci.ref} at ${ci.sha.slice(0, 7)}.`,
+		failing.length ? `Failed: ${failing.join(', ')}` : '',
+		missing.length ? `Not reported: ${missing.join(', ')}` : ''
+	]
+		.filter(Boolean)
+		.join('\n\n');
+	const forge = getForge();
+	if (forge) await forge.check({ sha: headSha, name: CHECK_NAME, conclusion, title, summary });
+	return { conclusion, missing, failing, posted: !!forge };
+}
 
 export const ciOps = [
 	defineOp({
@@ -16,24 +72,7 @@ export const ciOps = [
 		description:
 			"The gates to run for the token's run: the active global gates and the gates of delivered intents (merged, testing, proposal, live) everywhere, plus, on a PR, its own intent's gates. A PR so measures everything main will after it merges (I-44). Gates of other intents still being built are written first and fail until they ship, so no other run measures them.",
 		input: z.object({}),
-		run: async (ctx) => {
-			const ci = ctx.ci!;
-			const [intent] =
-				ci.pr != null
-					? await ctx.db.query<{ id: string; seq: string }>(
-							'SELECT id, seq FROM intent WHERE pr_number = $1',
-							[ci.pr]
-						)
-					: [];
-			const gates = await plannedGates(ctx, intent?.id ?? null);
-			return {
-				commit: ci.sha,
-				ref: ci.ref,
-				pr: ci.pr,
-				intent: intent ? `I-${intent.seq}` : null,
-				gates
-			};
-		}
+		run: (ctx) => planFor(ctx, ctx.ci!)
 	}),
 	defineOp({
 		name: 'gate.source',
@@ -65,6 +104,26 @@ export const ciOps = [
 			log: z.string().max(2_000_000).optional()
 		}),
 		run: (ctx, r) => judgeReport(ctx, ctx.ci!, r)
+	}),
+	defineOp({
+		name: 'gate.finish',
+		kind: 'mutation',
+		role: 'ci',
+		mcp: false,
+		description:
+			"End the token's run (I-53): the judge posts the required check 'maia judge' on the head commit (head_sha, required on a PR), success only when every planned gate was reported for this commit and passed.",
+		input: z.object({
+			head_sha: z
+				.string()
+				.regex(/^[0-9a-f]{40}$/)
+				.optional()
+		}),
+		run: (ctx, { head_sha }) => {
+			const ci = ctx.ci!;
+			if (ci.pr != null && !head_sha)
+				throw new OpError(400, 'bad_input: head_sha is required on a PR');
+			return finish(ctx, ci, head_sha ?? ci.sha);
+		}
 	})
 ];
 
