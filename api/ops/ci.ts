@@ -4,11 +4,9 @@ import * as z from 'zod';
 import type { CiClaims } from '../ci';
 import { CHECK_NAME, getForge } from '../forge';
 import { judgeReport } from '../judge';
+import { plannedGates } from './gates';
 import { appendTrace } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
-
-/** v0 runs these runners in CI; review, proof and manual gates are judged elsewhere. */
-const RUNNABLE = ['test', 'metric'];
 
 type Planned = { gate_id: string; name: string; def_hash: string };
 
@@ -21,18 +19,7 @@ async function planFor(ctx: OpContext, ci: CiClaims) {
 					[ci.pr]
 				)
 			: [];
-	const gates = await ctx.db.query<Planned>(
-		`SELECT g.id AS gate_id, 'G-' || g.seq AS name, g.title, g.def_hash, d.runner, d.spec, d.rule, d.source_hash
-		 FROM gate g JOIN gate_def d ON d.def_hash = g.def_hash
-		 WHERE g.state = 'active' AND d.runner = ANY($2::text[])
-		   AND (g.scope = 'global'
-		        OR g.id IN (SELECT to_id FROM ref WHERE from_id = $1 AND rel = 'requires')
-		        OR g.id IN (
-		              SELECT r.to_id FROM ref r JOIN intent i ON i.id = r.from_id
-		              WHERE r.rel = 'requires' AND i.state IN ('merged', 'testing', 'proposal', 'live')))
-		 ORDER BY g.seq`,
-		[intent?.id ?? null, RUNNABLE]
-	);
+	const gates = (await plannedGates(ctx, intent?.id ?? null)) as Planned[];
 	return {
 		commit: ci.sha,
 		ref: ci.ref,

@@ -114,6 +114,18 @@
 			}
 		},
 		{
+			"name": "gate.audit",
+			"kind": "query",
+			"role": "admin",
+			"mcp": true,
+			"input": {
+				"$schema": "https://json-schema.org/draft/2020-12/schema",
+				"type": "object",
+				"properties": {},
+				"additionalProperties": false
+			}
+		},
+		{
 			"name": "gate.define",
 			"kind": "mutation",
 			"role": "admin",
@@ -1163,6 +1175,7 @@
 							"file",
 							"code",
 							"video",
+							"image",
 							"intent",
 							"other"
 						]
@@ -1265,6 +1278,7 @@
 							"file",
 							"code",
 							"video",
+							"image",
 							"intent",
 							"other"
 						]
@@ -1328,6 +1342,7 @@
 							"file",
 							"code",
 							"video",
+							"image",
 							"intent",
 							"other"
 						]
@@ -1668,6 +1683,7 @@
 										"file",
 										"code",
 										"video",
+										"image",
 										"intent",
 										"other"
 									]

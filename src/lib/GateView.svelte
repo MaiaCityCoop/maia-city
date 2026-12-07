@@ -1,6 +1,8 @@
 <script lang="ts">
 	// One gate: what it demands, its source, the ratchet, its verdicts and who requires it (I-17).
+	// Measured gates lead with latest, limit and baseline as large numbers over their trend (I-52).
 	import { onMount } from 'svelte';
+	import { chart, formatValue } from './gate-numbers';
 	import Icon from './Icon.svelte';
 	import Markdown from './Markdown.svelte';
 	import { op, REPO, since } from './intents.svelte';
@@ -53,6 +55,21 @@
 	let error = $state<string | null>(null);
 	const active = $derived(g?.defs.find((d) => d.def_hash === g?.def_hash) ?? g?.defs[0]);
 	const isGuide = $derived(g?.runner === 'review' || g?.runner === 'manual');
+
+	const latest = $derived(g?.verdicts[0]);
+	/** Verdicts on main, oldest first: the system's own history (PR runs are listed, not plotted). */
+	const onMain = $derived((g?.verdicts ?? []).filter((v) => v.pr_number == null).reverse());
+	const TREND = { w: 600, h: 120 };
+	/** Value and limit on one scale; the limit only where every verdict recorded one. */
+	const trend = $derived.by(() => {
+		const values = onMain.map((v) => Number(v.value));
+		const limits = onMain.every((v) => v.limit_value != null)
+			? onMain.map((v) => Number(v.limit_value))
+			: [];
+		const value = chart(values, TREND.w, TREND.h, limits);
+		if (!value) return null;
+		return { value, limit: chart(limits, TREND.w, TREND.h, values) };
+	});
 
 	/** The ratchet as a step line: every baseline in order (it only moves one way). */
 	const steps = $derived.by(() => {
@@ -128,6 +145,53 @@
 				</span>{/if}
 		</div>
 	</section>
+
+	{#if !isGuide}
+		<section class="numbers" data-pass={latest?.pass ?? null}>
+			<div class="figures">
+				<div class="figure latest">
+					<span class="label">Latest</span>
+					<span class="big">{formatValue(latest?.value)}</span>
+					{#if latest}<small>
+							{latest.pr_number ? `PR #${latest.pr_number}` : 'main'} · {latest.commit_sha.slice(
+								0,
+								7
+							)}
+							· {since(latest.at)}
+						</small>{/if}
+				</div>
+				<div class="figure">
+					<span class="label">Limit</span>
+					<span class="big">{formatValue(latest?.limit_value)}</span>
+					<small>rule {g.rule}</small>
+				</div>
+				<div class="figure">
+					<span class="label">Baseline</span>
+					<span class="big">{formatValue(g.baseline)}</span>
+					<small>
+						{g.baseline == null ? 'set by the first pass on main' : 'best value on main'}
+					</small>
+				</div>
+			</div>
+			{#if trend}
+				<svg
+					class="trend"
+					viewBox={`-4 -4 ${TREND.w + 8} ${TREND.h + 8}`}
+					preserveAspectRatio="none"
+					aria-label={`Value on main over ${onMain.length} commits, with its limit`}
+				>
+					{#if trend.limit}<polyline class="limit-line" points={trend.limit.points} />{/if}
+					<polyline class="value-line" points={trend.value.points} />
+				</svg>
+				<p class="legend">
+					<span class="key value"></span> value <span class="key limit"></span> limit · last {onMain.length}
+					runs on main
+				</p>
+			{:else}
+				<p class="empty">The trend appears after two runs on main.</p>
+			{/if}
+		</section>
+	{/if}
 
 	<div class="grid">
 		<div>
@@ -298,6 +362,76 @@
 	}
 	.hash {
 		font-family: ui-monospace, monospace;
+	}
+	.numbers {
+		padding: 1.2rem 1.6rem;
+		margin-bottom: 0.8rem;
+		border-radius: var(--radius);
+		background: var(--card);
+		box-shadow: var(--shadow);
+	}
+	.figures {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 1rem 3rem;
+		margin-bottom: 0.9rem;
+	}
+	.figure {
+		display: grid;
+		gap: 0.2rem;
+	}
+	.label {
+		font-size: 0.62rem;
+		letter-spacing: 0.14em;
+		text-transform: uppercase;
+		color: var(--muted);
+	}
+	.big {
+		font-size: clamp(2.4rem, 5vw, 3.6rem);
+		font-weight: 600;
+		line-height: 1;
+		color: var(--ink);
+		font-variant-numeric: tabular-nums;
+	}
+	[data-pass='true'] .latest .big {
+		color: var(--green);
+	}
+	[data-pass='false'] .latest .big {
+		color: var(--red);
+	}
+	.trend {
+		width: 100%;
+		height: 8rem;
+	}
+	.trend polyline {
+		fill: none;
+		vector-effect: non-scaling-stroke;
+	}
+	.value-line {
+		stroke: var(--navy);
+		stroke-width: 2.5;
+	}
+	.limit-line {
+		stroke: var(--red);
+		stroke-width: 1.5;
+		stroke-dasharray: 6 4;
+	}
+	.legend {
+		display: flex;
+		align-items: center;
+		gap: 0.35rem;
+		margin: 0.3rem 0 0;
+		font-size: 0.75rem;
+		color: var(--muted);
+	}
+	.key {
+		display: inline-block;
+		width: 1rem;
+		border-top: 2.5px solid var(--navy);
+	}
+	.key.limit {
+		margin-left: 0.6rem;
+		border-top: 1.5px dashed var(--red);
 	}
 	.grid {
 		display: grid;
