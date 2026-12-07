@@ -9,7 +9,12 @@ export type OpContext = Adapters & {
 	isAccountSystem: boolean;
 	/** Set only for ops called by CI with a verified GitHub OIDC token. */
 	ci?: CiClaims;
+	/** Progress events for the stream route (I-33); absent on the plain route, so ops may skip them. */
+	emit?: Emit;
 };
+
+/** One server-sent event: a name and a JSON payload. */
+export type Emit = (event: string, data: Record<string, unknown>) => void;
 
 export type Op<I extends z.ZodType = z.ZodType, O = unknown> = {
 	name: string;

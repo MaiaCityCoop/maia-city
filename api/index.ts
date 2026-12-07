@@ -10,6 +10,7 @@ import { OpError, runCiOp } from './ops';
 import { members } from './routes/members';
 import { storage } from './routes/storage';
 import { opRoutes } from './routes/ops';
+import { streamRoutes } from './routes/stream';
 
 const app = new Hono<AppEnv>();
 
@@ -128,6 +129,7 @@ app.use('/api/*', requireUser);
 app.get('/api/me', (c) => c.json({ ...c.get('user'), env: config.env }));
 app.route('/api/members', members);
 app.route('/api/op', opRoutes);
+app.route('/api/stream', streamRoutes);
 app.route('/api/storage', storage);
 
 app.notFound((c) => c.json({ error: 'not_found' }, 404));

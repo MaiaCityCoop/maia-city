@@ -1,11 +1,15 @@
 <script lang="ts">
 	// Talk to avenMAIA (I-30). The one deliberate text input in the app (G-5 allows exactly this
 	// file): everything she does goes through maia.chat, as you, marked as agent avenMAIA.
-	import { ApiError } from './api.ts';
+	// Her work streams (I-33): steps as they start and end, text as she writes it, unverified
+	// until its receipt checks out; the plain op is the fallback when the stream cannot open.
+	import { ApiError, opStream } from './api.ts';
 	import { op } from './intents.svelte.ts';
+	import { describeCall } from './maia-calls.ts';
 
 	type Msg = { role: 'user' | 'assistant'; content: string };
-	type Step = { tool: string; input: string; ok: boolean };
+	/** ok is undefined while the step runs. */
+	type Step = { tool: string; input: string; ok?: boolean };
 	type Reply = { reply: string; steps: Step[]; receipts: string[] };
 
 	let { onClose, onIntent }: { onClose: () => void; onIntent: (name: string) => void } = $props();
@@ -14,6 +18,11 @@
 	let draft = $state('');
 	let busy = $state(false);
 	let error = $state<string | null>(null);
+	/** The answer being written: its text per model round, and which rounds are verified. */
+	let rounds = $state<{ text: string; verified: boolean }[]>([]);
+	let liveSteps = $state<Step[]>([]);
+	const liveText = $derived(rounds.map((r) => r.text).join('\n\n'));
+	const unverified = $derived(rounds.some((r) => r.text && !r.verified));
 	let log: HTMLElement | undefined = $state();
 	/** Seconds since the question was sent, while avenMAIA works. */
 	let waited = $state(0);
@@ -26,14 +35,40 @@
 
 	const ERRORS: Record<string, string> = {
 		ai_unavailable: 'avenMAIA is not connected in this environment (she runs on live).',
-		unverified_answer: 'An answer failed verification, so nothing was done.'
+		unverified_answer: 'An answer failed verification, so nothing was done.',
+		stream_broken: 'The connection dropped while avenMAIA worked; check the board for what she did.'
 	};
+
+	/** Applies one streamed event to the answer being written. */
+	function onEvent(event: string, d: Record<string, unknown>) {
+		const round = Number(d.round ?? 0);
+		const r = (rounds[round] ??= { text: '', verified: false });
+		if (event === 'text-delta') r.text += String(d.text ?? '');
+		if (event === 'verified') r.verified = true;
+		if (event === 'withdrawn') r.text = '';
+		if (event === 'step-started')
+			liveSteps = [...liveSteps, { tool: String(d.tool), input: String(d.input ?? '') }];
+		if (event === 'step-done') {
+			const i = liveSteps.findLastIndex((s) => s.tool === d.tool && s.ok === undefined);
+			if (i >= 0) liveSteps[i] = { ...liveSteps[i], ok: d.ok === true };
+		}
+		queueMicrotask(() => log?.scrollTo({ top: log.scrollHeight }));
+	}
+
+	/** Streams the answer; falls back to the plain op only if the stream never opened. */
+	async function ask(): Promise<Reply> {
+		try {
+			return await opStream<Reply>('maia.chat', { messages }, onEvent);
+		} catch (e) {
+			if (!(e instanceof ApiError) || e.code !== 'stream_unavailable') throw e;
+			return op<Reply>('maia.chat', { messages });
+		}
+	}
 
 	/** Intent names an execute step touched, for the chips. */
 	const intentsIn = (s: Step) => [...new Set(s.input.match(/I-\d+/g) ?? [])];
-	const opsIn = (s: Step) => [
-		...new Set([...s.input.matchAll(/"op":"([\w.]+)"/g)].map((m) => m[1]))
-	];
+	/** The real ops a step runs, with a short summary of each input (from I-38). */
+	const opsIn = (s: Step) => describeCall(s.tool, s.input);
 
 	async function send() {
 		const text = draft.trim();
@@ -43,8 +78,10 @@
 		draft = '';
 		busy = true;
 		error = null;
+		rounds = [];
+		liveSteps = [];
 		try {
-			const r = await op<Reply>('maia.chat', { messages });
+			const r = await ask();
 			messages = [...messages, { role: 'assistant', content: r.reply }];
 			steps = [...steps.slice(0, -1), r.steps, []];
 		} catch (e) {
@@ -52,6 +89,8 @@
 			error = ERRORS[code] ?? (e instanceof Error ? e.message : String(e));
 		} finally {
 			busy = false;
+			rounds = [];
+			liveSteps = [];
 			queueMicrotask(() => log?.scrollTo({ top: log.scrollHeight }));
 		}
 	}
@@ -64,6 +103,26 @@
 		if (e.key === 'Escape') onClose();
 	}
 </script>
+
+{#snippet chips(list: Step[])}
+	<div class="steps">
+		{#each list as s, j (j)}
+			{#each opsIn(s) as c, k (k)}
+				<span
+					class="chip"
+					class:failed={s.ok === false}
+					class:running={s.ok === undefined}
+					title={c.detail}
+				>
+					{c.op}{#if s.ok === undefined && c.detail}<small>{c.detail}</small>{/if}
+				</span>
+			{/each}
+			{#each intentsIn(s) as name (name)}
+				<button class="chip link" onclick={() => onIntent(name)}>{name}</button>
+			{/each}
+		{/each}
+	</div>
+{/snippet}
 
 <div class="backdrop" role="presentation" onclick={onClose}></div>
 <div class="chat" role="dialog" aria-label="avenMAIA" aria-modal="true" tabindex="-1">
@@ -81,18 +140,18 @@
 		{#each messages as m, i (i)}
 			<p class="msg {m.role}">{m.content}</p>
 			{#if m.role === 'assistant' && steps[Math.floor(i / 2)]?.length}
-				<div class="steps">
-					{#each steps[Math.floor(i / 2)] as s, j (j)}
-						<span class="chip" class:failed={!s.ok}>
-							{s.tool}{opsIn(s).length ? `: ${opsIn(s).join(', ')}` : ''}
-						</span>
-						{#each intentsIn(s) as name (name)}
-							<button class="chip link" onclick={() => onIntent(name)}>{name}</button>
-						{/each}
-					{/each}
-				</div>
+				{@render chips(steps[Math.floor(i / 2)])}
 			{/if}
 		{/each}
+		{#if busy && liveSteps.length}
+			{@render chips(liveSteps)}
+		{/if}
+		{#if busy && liveText}
+			<p class="msg assistant streaming" class:unverified>
+				{liveText}
+				{#if unverified}<small class="badge">unverified, checking the receipt</small>{/if}
+			</p>
+		{/if}
 		{#if busy}
 			<div class="msg assistant thinking" role="status" aria-live="polite">
 				<svg class="spark" width="22" height="22" viewBox="0 0 40 40" aria-hidden="true">
@@ -250,6 +309,23 @@
 	}
 	.chip.failed {
 		color: var(--red);
+	}
+	.chip small {
+		margin-left: 0.35rem;
+		opacity: 0.8;
+	}
+	.chip.running {
+		color: var(--navy);
+		outline: 1px dashed currentColor;
+	}
+	.streaming.unverified {
+		opacity: 0.7;
+	}
+	.badge {
+		display: block;
+		margin-top: 0.3rem;
+		color: var(--muted);
+		font-size: 0.75rem;
 	}
 	form {
 		display: flex;
