@@ -7,6 +7,8 @@ import type { PrCheck, PrFacts } from '../src/lib/waiting';
 import { config } from './config';
 
 export const CHECK_NAME = 'maia judge';
+/** I-68: CI passed this tree on main; next and live require it instead of re-running CI. */
+export const CI_CHECK_NAME = 'maia ci';
 
 export type Check = {
 	sha: string;

@@ -15,15 +15,13 @@ import { dirname, join, normalize } from 'node:path';
 import { judgeValue } from '../api/gates/rule';
 import { findGuilty, type Guilty } from './bisect';
 import { acceptResults, type Result } from './gate-results';
+import { call, LIVE, oidcToken } from './live-call';
 import { inParallel } from './pool';
 import { retry } from './retry';
 import { smoke } from './smoke';
 import { trainRange } from './train';
 import { OpCallError, tolerant } from './state-sync';
 
-const LIVE =
-	process.env.MAIA_GATE_API ??
-	'https://br-silent-hall-bh3dqkli-api.compute.c-10.eu-central-1.aws.neon.tech';
 const MODE = /^--(plan|measure|report)$/.exec(process.argv[2] ?? '')?.[1] ?? null;
 const ARGS = MODE ? process.argv.slice(3) : process.argv.slice(2);
 const WS = MODE === 'measure' ? ARGS[0] : MODE ? '.' : (ARGS[0] ?? '.');
@@ -43,29 +41,6 @@ type Gate = {
 	source_hash: string;
 };
 type Verdict = { gate: string; value: number; limit: number; pass: boolean; tightened: boolean };
-
-/** A GitHub Actions OIDC token for live (audience maia.city). */
-async function oidcToken(): Promise<string> {
-	const url = process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
-	const bearer = process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
-	if (!url || !bearer) throw new Error('No OIDC token: the job needs permissions id-token: write');
-	const res = await fetch(`${url}&audience=maia.city`, {
-		headers: { authorization: `Bearer ${bearer}` }
-	});
-	if (!res.ok) throw new Error(`OIDC token request failed: ${res.status}`);
-	return ((await res.json()) as { value: string }).value;
-}
-
-async function call<T>(token: string, op: string, input: object): Promise<T> {
-	const res = await fetch(`${LIVE}/ci/${op}`, {
-		method: 'POST',
-		headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-		body: JSON.stringify(input)
-	});
-	const body = (await res.json().catch(() => ({}))) as T & { error?: string };
-	if (!res.ok) throw new OpCallError(op, res.status, body.error ?? '');
-	return body;
-}
 
 /** Runs a command in the workspace with nothing from CI in its environment. */
 async function run(cmd: string[]) {
@@ -326,6 +301,12 @@ async function queue(status: 'queued' | 'dropped', gates: string[]) {
 
 const pushed = /^refs\/heads\/(next|live)$/.exec(REF)?.[1] as 'next' | 'live' | undefined;
 if (pushed === 'next') {
+	// I-68: the judge posts 'maia ci' on this commit when CI passed its tree on main; the live
+	// promotion PR's head is this commit, so live does not run CI again.
+	const ci = await tolerant('ci.carry', () => call<{ pass: boolean }>(token, 'ci.carry', {})).catch(
+		(e: Error) => (console.log(`::warning::ci.carry failed: ${e.message}`), null)
+	);
+	if (ci) console.log(`maia ci on next: ${ci.pass ? 'carried' : 'no CI pass for this tree'}`);
 	// I-24: next must pass its smoke check before its train moves on.
 	await waitServed('next');
 	const failed = await smoke(ENV_API.next, SHA, { attempts: 4, log: console.log });
