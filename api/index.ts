@@ -33,6 +33,8 @@ app.get('/health', (c) =>
 		{
 			ok: !accountSystemError,
 			env: config.env,
+			// The deployed commit (I-9): an intent is live only once live serves its commit.
+			commit: process.env.MAIA_COMMIT ?? null,
 			accountSystem: config.isAccountSystem,
 			authUrl: config.authUrl,
 			...(accountSystemError ? { accountSystemError } : {})

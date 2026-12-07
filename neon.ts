@@ -23,7 +23,9 @@ export default defineConfig({
 			env: {
 				// Only the account system (live, the default branch) needs it.
 				BETTER_AUTH_SECRET: { value: process.env.BETTER_AUTH_SECRET, required: 'default-branch' },
-				NEON_REALTIME_SECRET: { value: process.env.NEON_REALTIME_SECRET, required: true }
+				NEON_REALTIME_SECRET: { value: process.env.NEON_REALTIME_SECRET, required: true },
+				// The deployed commit, reported by /health (I-9).
+				MAIA_COMMIT: { value: process.env.MAIA_COMMIT }
 			}
 		}
 	},

@@ -107,6 +107,7 @@ export type Gate = {
 	pass: boolean | null;
 };
 export type IntentDetail = IntentCard & {
+	merge_sha?: string | null;
 	name: string;
 	goal: string;
 	research: string;
