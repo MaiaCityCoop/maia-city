@@ -9,7 +9,8 @@ let runCiOp: (name: string, input: unknown, ci: CiClaims) => Promise<unknown>;
 let catalog: () => { name: string }[];
 let fetchApp: (req: Request) => Promise<Response>;
 let stop = async () => {};
-const admin: User = { id: 'u-admin', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
+// A person: retiring gates and swapping their tests is a person's decision (I-53).
+const admin: User = { id: 'u-admin', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
 
 beforeAll(async () => {
 	const { startLocal } = await import('../api/local');
