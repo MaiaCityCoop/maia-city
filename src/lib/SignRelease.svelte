@@ -4,13 +4,19 @@
 	// input field (G-5). Admins only; the API refuses agents.
 	import { startAuthentication } from '@simplewebauthn/browser';
 	import { onMount } from 'svelte';
-	import { op } from './intents.svelte';
+	import { op, REPO } from './intents.svelte';
 
 	type Release = {
 		id: string;
 		name: string;
 		next_sha: string;
-		intents: { id: string; name: string; title: string }[];
+		intents: {
+			id: string;
+			name: string;
+			title: string;
+			pr_number: number | null;
+			gates: { name: string; title: string; change: 'new' | 'changed' | 'retired' }[];
+		}[];
 	};
 
 	let release = $state<Release | null>(null);
@@ -57,9 +63,31 @@
 		{busy ? 'Signing...' : `Sign ${release.intents.length} for live`}
 	</button>
 {/if}
+<!-- I-14: what the signature also covers; the test diff is in the intent's PR. -->
+{#if release?.intents.some((i) => i.gates.length)}
+	<ul class="gates" aria-label="Gate changes in this release">
+		{#each release.intents as i (i.id)}
+			{#each i.gates as g (g.name)}
+				<li title={g.title}>
+					{g.name}
+					{g.change} by {i.name}
+					{#if i.pr_number}<a href={`${REPO}/pull/${i.pr_number}/files`} target="_blank">
+							diff
+						</a>{/if}
+				</li>
+			{/each}
+		{/each}
+	</ul>
+{/if}
 {#if note}<p class="note" role="status">{note}</p>{/if}
 
 <style>
+	.gates {
+		flex-basis: 100%;
+		margin: 0;
+		padding-left: 1rem;
+		font-size: 0.7rem;
+	}
 	.sign {
 		margin-left: auto;
 		font: inherit;
