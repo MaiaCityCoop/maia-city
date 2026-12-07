@@ -80,14 +80,25 @@
 	let gridH = $state(450);
 	/** The button's centre, in the grid layer's coordinates. */
 	let origin = $state({ x: 720, y: 300 });
-	/**
-	 * How far the social strip moves to sit on grid cells. Wide screens: a straight line on the
-	 * button's row (every second column). Narrow screens: a honeycomb under the button, where
-	 * parity is the column parity of its first cell.
+	/*
+	 * The social links: a triangle of five grid cells pointing up, as wide as the button.
+	 * Each cell is [column, row] from the apex column's base cell; odd columns sit half a row
+	 * lower, so the anchor column must be even. Wide screens: right of the button, the base on
+	 * the button's row. Narrow screens: under the button.
 	 */
-	let snap = $state({ x: 0, y: 0, parity: 0, straight: true });
-	const socialLeft = (i: number) => i * (snap.straight ? 2 : 1) * COL;
-	const socialTop = (i: number) => (snap.straight ? 0 : (mod2(snap.parity + i) * ROW) / 2);
+	const TRIANGLE = [
+		[-2, 0],
+		[-1, -0.5],
+		[0, -1],
+		[1, -0.5],
+		[2, 0]
+	];
+	const TRI_W = 4 * COL + 2 * R;
+	const TRI_H = 2 * ROW;
+	const socialLeft = (i: number) => (TRIANGLE[i][0] + 2) * COL;
+	const socialTop = (i: number) => (TRIANGLE[i][1] + 1) * ROW;
+	/** How far the triangle moves to sit on grid cells. */
+	let snap = $state({ x: 0, y: 0 });
 
 	const hexes = $derived.by(() => {
 		const out: { x: number; y: number }[] = [];
@@ -112,24 +123,18 @@
 		origin = { x: cx - g.left, y: cy - g.top };
 		if (!socialEl) return;
 		const n = socialEl.getBoundingClientRect();
-		const left = n.left - snap.x; // where the strip sits before snapping
+		const left = n.left - snap.x; // where the triangle sits before snapping
 		const top = n.top - snap.y;
-		const straight = !matchMedia('(max-width: 860px)').matches;
-		if (straight) {
-			// Same row as the button: an even column, centred on the button's centre line.
-			// Snap towards the centre, so the strip never pokes past the page margin.
-			const col0 = 2 * Math.floor((left + R - cx) / COL / 2);
-			snap = { x: cx + col0 * COL - R - left, y: cy - ROW / 2 - top, parity: 0, straight };
-		} else {
-			const col0 = Math.round((left + R - cx) / COL);
-			const row = Math.round((top + n.height / 2 - ROW / 4 - cy) / ROW);
-			snap = {
-				x: cx + col0 * COL - R - left,
-				y: cy + row * ROW - ROW / 2 - top,
-				parity: mod2(col0),
-				straight
-			};
-		}
+		// The anchor: the base cell under the apex, 2 columns in and 1.5 rows down.
+		const ax = left + 2 * COL + R;
+		const ay = top + 1.5 * ROW;
+		const wide = !matchMedia('(max-width: 1000px)').matches;
+		// Wide: snap towards the centre so it never pokes past the page margin, base on the
+		// button's row. Narrow: the nearest even column and row.
+		const half = (ax - cx) / COL / 2;
+		const col0 = 2 * (wide ? Math.floor(half) : Math.round(half));
+		const row = wide ? 0 : Math.round((ay - cy) / ROW);
+		snap = { x: cx + col0 * COL - ax, y: cy + row * ROW - ay };
 	}
 
 	$effect(() => {
@@ -151,7 +156,7 @@
 <svelte:head>
 	<meta
 		name="description"
-		content="Maia City is the world’s first civilizational brick builder game, where you own the future. One solarpunk city at a time: first in game, then for real."
+		content="Maia City is the world’s first civilization-scale builder game, where you own the future. One solarpunk city at a time: first in game, then for real."
 	/>
 	<meta name="theme-color" content="#0c1830" />
 </svelte:head>
@@ -191,7 +196,7 @@
 					One solarpunk city at a time.<br /><span>First in game, then for real.</span>
 				</p>
 				<p class="sub">
-					Maia City is the world’s first civilizational brick builder game, where you own the future
+					Maia City is the world’s first civilization-scale builder game, where you own the future
 					and get paid living in a food forest city.
 				</p>
 			</div>
@@ -225,9 +230,7 @@
 					class="socials"
 					aria-label="Social media"
 					bind:this={socialEl}
-					style="width: {socialLeft(shown.length - 1) + 2 * R}px; height: {snap.straight
-						? ROW
-						: ROW * 1.5}px; transform: translate({snap.x}px, {snap.y}px)"
+					style="width: {TRI_W}px; height: {TRI_H}px; transform: translate({snap.x}px, {snap.y}px)"
 				>
 					{#each shown as s, i (s.name)}
 						<a
@@ -595,7 +598,7 @@
 	}
 
 	/* Phones and narrow windows: the scene on top, the words below it, scrolling. */
-	@media (max-width: 860px) {
+	@media (max-width: 1000px) {
 		.landing {
 			height: auto;
 			min-height: 100svh;

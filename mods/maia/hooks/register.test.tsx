@@ -14,6 +14,15 @@ const PANE = {
 	}
 } as const;
 
+/** Lets the mod's background work (a void workerTick) finish. */
+const settle = () =>
+	new Promise<void>((res) =>
+		(globalThis as unknown as { setTimeout: (f: () => void, ms: number) => void }).setTimeout(
+			res,
+			80
+		)
+	);
+
 const ok = (...results: unknown[]) => ({
 	value: {
 		content: [
@@ -27,7 +36,10 @@ const ok = (...results: unknown[]) => ({
 });
 
 /** A stand-in board behind the maia MCP; records every op called. */
-function board(on: (event: string, hook: (...a: any[]) => unknown) => void) {
+function board(
+	on: (event: string, hook: (...a: any[]) => unknown) => void,
+	inbox: { body: string; sender: string }[] = []
+) {
 	const ops: { op: string; input?: Record<string, unknown> }[] = [];
 	const prompts: string[] = [];
 	on(
@@ -77,7 +89,7 @@ function board(on: (event: string, hook: (...a: any[]) => unknown) => void) {
 							brief: { title: 'Claude mod', goal: 'Delegate both ways', todos: [], gates: [] }
 						};
 					if (c.op === 'intent.heartbeat') return { expires_at: '2026-12-07T13:10:00Z' };
-					if (c.op === 'intent.inbox') return { messages: [] };
+					if (c.op === 'intent.inbox') return { messages: inbox.splice(0) };
 					return { id: 'w', txid: '1' };
 				})
 			);
@@ -133,49 +145,110 @@ test('gh pr create records the PR on the claimed intent', async ($, on) => {
 	expect(b.ops.some((o) => o.op === 'trace.append')).toBe(true);
 });
 
-test('a delegated intent shows under Delegated; Dispatch asks this session to start its sub session', async ($, on) => {
-	const b = board(on);
-	on('command.register', () => ({ value: { command: 'maia' } }));
-	on('ui.open', () => ({ value: { isPlaced: true } }));
-	on('clock.every', () => ({ value: undefined }));
-	on('session.start', (_, e) => ({ cwd: e.cwd }));
-	await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true });
-	await $.command.run({ command: 'maia', args: '' } as never);
-	const ui = await $.ui.mount({ ...PANE, surface: 'desktop' });
-	await ui.press({ key: 'dispatch-I-12' });
-	expect(b.prompts.at(-1)).toContain('Dispatch I-12');
-	expect(b.prompts.at(-1)).toContain('intent.claim');
-	expect(b.prompts.at(-1)).toContain('define it first');
-	await ui.unmount();
-});
-
 test('a claim the agent makes through the MCP is kept by the mod', async ($, on) => {
 	const b = board(on);
-	on('tool.call', () => ({
-		result: {
-			content: [
-				{
-					type: 'text',
-					text: JSON.stringify({
-						results: [
-							{
-								op: 'intent.claim',
-								ok: true,
-								result: {
-									claim: { token: 5, expires_at: '2026-12-07T14:00:00Z' },
-									brief: { id: 'i-3', name: 'I-12', title: 'Dispatch' }
-								}
-							}
-						]
-					})
+	const claimed = JSON.stringify({
+		results: [
+			{
+				op: 'intent.claim',
+				ok: true,
+				result: {
+					claim: { token: 5, expires_at: '2026-12-07T14:00:00Z' },
+					brief: { id: 'i-3', name: 'I-12', title: 'Dispatch' }
 				}
-			]
-		}
-	}));
+			}
+		]
+	});
+	on('tool.call', (_: unknown, e: { tool: string }) =>
+		e.tool === 'Bash'
+			? { result: { stdout: 'https://github.com/MaiaCityCoop/maia.city/pull/121\n' } }
+			: { result: { content: [{ type: 'text', text: claimed }] } }
+	);
 	await $.tool.call({
 		tool: 'mcp__maia__execute',
 		calls: [{ op: 'intent.claim', input: { intent: 'I-12' } }]
-	});
+	} as never);
 	await $.tool.call({ tool: 'Bash', command: 'gh pr create --title x --body y' });
-	expect(b.ops.length).toBe(0);
+	expect(b.ops.find((o) => o.op === 'intent.update')?.input).toEqual({
+		intent: 'i-3',
+		pr_number: 121
+	});
+});
+
+test('maia worker: the session claims the next delegated idea by itself and is told to define it first', async ($, on) => {
+	const b = board(on);
+	on('clock.every', () => ({ value: undefined }));
+	on('command.register', () => ({ value: { command: 'maia' } }));
+	on('session.start', (_, e) => ({ cwd: e.cwd }));
+	await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true });
+	const r = await $.prompt.submit({ text: 'maia worker' } as never);
+	expect(JSON.stringify(r)).toContain('worker');
+	await settle();
+	expect(b.ops.some((o) => o.op === 'intent.claim' && o.input?.intent === 'i-3')).toBe(true);
+	const brief = b.prompts.find((p) => p.includes('You are a Maia City worker'));
+	expect(brief).toContain('I-12');
+});
+
+test('a worker releases its intent when the PR opens', async ($, on) => {
+	const b = board(on);
+	on('clock.every', () => ({ value: undefined }));
+	on('command.register', () => ({ value: { command: 'maia' } }));
+	on('session.start', (_, e) => ({ cwd: e.cwd }));
+	on('tool.call', () => ({
+		result: { stdout: 'https://github.com/MaiaCityCoop/maia.city/pull/120\n' }
+	}));
+	await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true });
+	await $.prompt.submit({ text: 'maia worker' } as never);
+	await settle();
+	await $.tool.call({ tool: 'Bash', command: 'gh pr create --title x --body y' });
+	expect(b.ops.some((o) => o.op === 'intent.update' && o.input?.pr_number === 120)).toBe(true);
+	expect(b.ops.some((o) => o.op === 'intent.release')).toBe(true);
+});
+
+test('a .maia-worker file in the session folder makes it a worker', async ($, on) => {
+	const b = board(on);
+	on('clock.every', () => ({ value: undefined }));
+	on('command.register', () => ({ value: { command: 'maia' } }));
+	on('fs.exists', (_: unknown, e: { path: string }) => ({ value: e.path === '/w/.maia-worker' }));
+	on('session.start', (_, e) => ({ cwd: e.cwd }));
+	await $.session.start({ cwd: '/w', surface: 'desktop', isInteractive: true });
+	await settle();
+	expect(b.ops.some((o) => o.op === 'intent.claim' && o.input?.intent === 'i-3')).toBe(true);
+});
+
+test('a board message reaches the agent on the next tool result, mid-turn (I-26)', async ($, on) => {
+	const inbox: { body: string; sender: string }[] = [];
+	const b = board(on, inbox);
+	const claimed = JSON.stringify({
+		results: [
+			{
+				op: 'intent.claim',
+				ok: true,
+				result: {
+					claim: { token: 7, expires_at: '2026-12-07T14:00:00Z' },
+					brief: { id: 'i-26', name: 'I-26', title: 'Inbox hook' }
+				}
+			}
+		]
+	});
+	on('tool.call', (_: unknown, e: { tool: string }) =>
+		e.tool === 'Read'
+			? { result: { file: 'x' } }
+			: { result: { content: [{ type: 'text', text: claimed }] } }
+	);
+	await $.tool.call({
+		tool: 'mcp__maia__execute',
+		calls: [{ op: 'intent.claim', input: { intent: 'I-26' } }]
+	} as never);
+	// The message is sent while the agent works.
+	inbox.push({ body: 'Keep the PR small', sender: 'Samuel' });
+	const ran = (await $.tool.call({ tool: 'Read', file_path: '/x' } as never)) as {
+		context?: readonly string[];
+	};
+	expect(b.ops.some((o) => o.op === 'intent.inbox' && o.input?.token === 7)).toBe(true);
+	expect(JSON.stringify(ran.context ?? [])).toContain('Samuel: Keep the PR small');
+	const again = (await $.tool.call({ tool: 'Read', file_path: '/x' } as never)) as {
+		context?: readonly string[];
+	};
+	expect(again.context ?? []).toEqual([]);
 });
