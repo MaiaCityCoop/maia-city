@@ -150,7 +150,7 @@
 						<button class:on={view === 'resources'} onclick={() => go({ v: 'resources' })}>
 							Resources
 						</button>
-						<button class:on={view === 'gates'} onclick={() => go({ v: 'gates' })}>Gates</button>
+						<button class:on={view === 'gates'} onclick={() => go({ v: 'gates' })}>Skills</button>
 						<button class:on={view === 'members'} onclick={() => go({ v: 'members' })}>
 							Members
 						</button>

@@ -313,6 +313,7 @@
 		padding-top: 0.5rem;
 		background: var(--card);
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.35rem;
 		margin: 0 0.25rem 0.45rem;

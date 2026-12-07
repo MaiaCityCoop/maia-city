@@ -389,7 +389,7 @@ export const intentOps = [
 				),
 				ctx.db.query(
 					`SELECT g.id, 'G-' || g.seq AS name, g.title, g.description, g.runner, g.spec, g.rule,
-					        g.strength, g.scope, g.baseline,
+					        g.strength, g.scope, g.baseline, g.skill,
 					        EXISTS (SELECT 1 FROM ref r WHERE r.from_id = $1 AND r.rel = 'requires' AND r.to_id = g.id) AS required,
 					        (SELECT v.pass FROM verdict v WHERE v.gate_id = g.id ORDER BY v.at DESC LIMIT 1) AS pass
 					 FROM gate g
