@@ -1,4 +1,4 @@
-import{C as e,T as t,Y as n}from"../chunks/BcKjPUxi.js";import{t as r}from"../chunks/DaTc6QJk.js";var i=t(`<h2>1. An overview of data protection</h2> <h3>General information</h3> <p>The following information will provide you with an easy to navigate overview of what will happen
+import{E as e,Z as t,w as n}from"../chunks/CnR9aiR2.js";import{t as r}from"../chunks/CDFgG9_f.js";var i=e(`<h2>1. An overview of data protection</h2> <h3>General information</h3> <p>The following information will provide you with an easy to navigate overview of what will happen
 		with your personal data when you visit this website. The term “personal data” comprises all data
 		that can be used to personally identify you. For detailed information about the subject matter
 		of data protection, please consult our Data Protection Declaration, which we have included
@@ -134,4 +134,4 @@ import{C as e,T as t,Y as n}from"../chunks/BcKjPUxi.js";import{t as r}from"../ch
 		6(1)(a) GDPR) if it has been obtained; the consent can be revoked at any time.</p> <p>The data sent by you to us via contact requests remain with us until you request us to delete,
 		revoke your consent to the storage or the purpose for the data storage lapses (e.g. after
 		completion of your request). Mandatory statutory provisions - in particular statutory retention
-		periods - remain unaffected.</p>`,1);function a(t){r(t,{title:`Privacy Policy`,children:(t,r)=>{var a=i();n(120),e(t,a)},$$slots:{default:!0}})}export{a as component};
+		periods - remain unaffected.</p>`,1);function a(e){r(e,{title:`Privacy Policy`,children:(e,r)=>{var a=i();t(120),n(e,a)},$$slots:{default:!0}})}export{a as component};
