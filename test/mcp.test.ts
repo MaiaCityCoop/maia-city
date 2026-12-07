@@ -88,7 +88,7 @@ test('execute runs a plan in order and returns txids', async () => {
 	);
 
 	const moved = await call(admin, 'execute', {
-		calls: [{ op: 'intent.move', input: { intent: created.id, state: 'defined' } }]
+		calls: [{ op: 'intent.move', input: { intent: created.id, state: 'archived' } }]
 	});
 	expect(moved.isError).toBe(false);
 });

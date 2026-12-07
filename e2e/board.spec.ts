@@ -172,15 +172,32 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	const created = await liveOp(alice, 'intent.create', {
 		title: card,
 		description: 'A first piece of work',
-		goal: '## Goal\n\nShip **it**.'
+		goal: '## Goal\n\nShip **it**.',
+		research: 'Why and how.'
 	});
 	expect(created.status).toBe(200);
 	const id = created.body.id;
 	await expect(alice.locator('.card', { hasText: card })).toBeVisible();
+
+	// Defined needs research, goal, a gate and a todo: refused until all four exist.
+	const early = await liveOp(alice, 'intent.move', { intent: id, state: 'defined' });
+	expect([early.status, early.body.error]).toEqual([
+		400,
+		'not_defined: missing a referenced gate, a todo'
+	]);
+	await liveOp(alice, 'todo.add', { intent: id, title: 'Write the migration' });
+	const { body: gate } = await liveOp(alice, 'gate.define', {
+		title: 'Migration applies',
+		runner: 'test',
+		spec: { path: 'gates/migration.test.ts' },
+		rule: '== 1',
+		strength: 'tested',
+		source: { base64: Buffer.from('test').toString('base64') }
+	});
+	await liveOp(alice, 'intent.require', { intent: id, gate: gate.id });
 	await liveOp(alice, 'intent.move', { intent: id, state: 'defined' });
 	await expect(alice.locator('section[data-state=defined]').getByText(card)).toBeVisible();
 
-	await liveOp(alice, 'todo.add', { intent: id, title: 'Write the migration' });
 	await liveOp(alice, 'trace.append', {
 		intent: id,
 		kind: 'decided',

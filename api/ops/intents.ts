@@ -383,7 +383,7 @@ export const intentOps = [
 		kind: 'mutation',
 		role: 'admin',
 		description:
-			'Move an intent to another state (idea, defined, working, merged, testing, proposal, live, archived). Writes a "state" record to its trace; give why to say the reason.',
+			'Move an intent to another state (idea, defined, working, merged, testing, proposal, live, archived). Writes a "state" record to its trace; give why to say the reason. Leaving idea for anything but archived needs the intent defined: research, goal, at least one referenced gate (written as a failing test first) and at least one todo; otherwise it fails with not_defined naming what is missing.',
 		input: z.object({
 			intent: intentKey,
 			state,
@@ -392,11 +392,30 @@ export const intentOps = [
 		}),
 		run: async (ctx, i) => {
 			const id = await intentId(ctx, i.intent);
-			const [before] = await ctx.db.query<{ state: string }>(
-				'SELECT state FROM intent WHERE id = $1',
+			const [before] = await ctx.db.query<{
+				state: string;
+				research: string;
+				goal: string;
+				gates: number;
+				todos: number;
+			}>(
+				`SELECT i.state, i.research, i.goal,
+				        (SELECT count(*)::int FROM ref r WHERE r.from_id = i.id AND r.rel = 'requires') AS gates,
+				        (SELECT count(*)::int FROM ref r WHERE r.from_id = i.id AND r.rel = 'todo') AS todos
+				 FROM intent i WHERE i.id = $1`,
 				[id]
 			);
 			if (!before) throw new OpError(404, 'not_found');
+			// An idea becomes defined only with research, a goal, written gates and todos (G-10, G-11).
+			if (before.state === 'idea' && i.state !== 'idea' && i.state !== 'archived') {
+				const missing = [
+					!before.research.trim() && 'research',
+					!before.goal.trim() && 'goal',
+					before.gates === 0 && 'a referenced gate',
+					before.todos === 0 && 'a todo'
+				].filter(Boolean);
+				if (missing.length) throw new OpError(400, `not_defined: missing ${missing.join(', ')}`);
+			}
 			const w = one(
 				await ctx.db.query<Write>(
 					`UPDATE intent SET state = $2, position = coalesce($3, position), updated_at = now(),
