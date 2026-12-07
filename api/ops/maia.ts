@@ -3,12 +3,14 @@
 // asked, marked as agent avenMAIA. Her job is delegation: ideas, definitions, assignments.
 import * as z from 'zod';
 import { EXECUTE_DESCRIPTION, executeOps, SEARCH_DESCRIPTION, searchOps } from '../agent-tools';
-import { getAiGateway, type AiMessage, type ToolDef } from '../ai';
+import { getAiGateway, type AiGateway, type AiMessage, type ToolDef } from '../ai';
 import type { User } from '../identity';
 import { buildInstructions } from '../instructions';
-import { defineOp, OpError } from './registry';
+import { defineOp, OpError, type OpContext } from './registry';
 
 const MAX_ROUNDS = 8;
+/** Her context window (I-35): the newest turns that fit, oldest dropped first. */
+export const MAX_CONTEXT_TOKENS = 100_000;
 
 /**
  * What avenMAIA may run (I-12): she coordinates, she does not define. Reads, ideas, delegation,
@@ -103,6 +105,104 @@ async function runTool(user: User, name: string, args: string) {
 	return { ok: false, result: { error: `unknown tool ${name}` } };
 }
 
+type Step = { tool: string; input: string; ok: boolean };
+type Turn = { role: 'user' | 'assistant'; content: string; steps?: Step[] };
+
+/** A deliberately rough token estimate (about 4 characters a token), with no tokenizer. */
+export const estimateTokens = (text: string) => Math.ceil(text.length / 4) + 4;
+
+/**
+ * The newest turns whose estimate, with the system prompt, stays within the budget. Stops at the
+ * first turn that does not fit, so the window is always a contiguous recent stretch; the newest
+ * turn (the admin's new message) is always kept.
+ */
+export function fitWindow<T extends { content: string }>(
+	system: string,
+	turns: T[],
+	budget = MAX_CONTEXT_TOKENS
+) {
+	let left = budget - estimateTokens(system);
+	const kept: T[] = [];
+	for (let i = turns.length - 1; i >= 0; i--) {
+		left -= estimateTokens(turns[i].content);
+		if (left < 0 && kept.length) break;
+		kept.unshift(turns[i]);
+	}
+	return kept;
+}
+
+/** What the model sees of a past answer: its text and, briefly, the tools it used. */
+const asContext = (t: Turn): AiMessage => ({
+	role: t.role,
+	content: t.steps?.length
+		? `${t.content}\n\n[tools used: ${t.steps.map((s) => `${s.tool} ${s.ok ? 'ok' : 'failed'}`).join(', ')}]`
+		: t.content
+});
+
+const history = (ctx: OpContext) =>
+	ctx.db.query<Turn & { at: string }>(
+		`SELECT role, content, steps, at FROM maia_message WHERE user_id = $1 ORDER BY seq`,
+		[ctx.user.id]
+	);
+
+const remember = (ctx: OpContext, t: Turn) =>
+	ctx.db.query(
+		`INSERT INTO maia_message (id, user_id, role, content, steps) VALUES ($1, $2, $3, $4, $5)`,
+		[crypto.randomUUID(), ctx.user.id, t.role, t.content, JSON.stringify(t.steps ?? [])]
+	);
+
+/** One turn of the tool loop: tools run only on verified answers (I-29), events stream (I-33). */
+async function converse(ctx: OpContext, gateway: AiGateway, convo: AiMessage[]) {
+	const as: User = {
+		...ctx.user,
+		agent: true,
+		client: 'avenMAIA',
+		session: `avenmaia-${crypto.randomUUID()}`
+	};
+	const steps: Step[] = [];
+	const receipts: string[] = [];
+	const emit = ctx.emit ?? (() => {});
+	for (let round = 0; round < MAX_ROUNDS; round++) {
+		// Deltas are shown as unverified (I-33); nothing acts on them until verified.
+		let streamed = false;
+		const answer = await gateway.chat({
+			messages: convo,
+			tools: tools(as),
+			onDelta: (text) => ((streamed = true), emit('text-delta', { round, text }))
+		});
+		if (!answer.verified) {
+			emit('withdrawn', { round });
+			throw new OpError(400, 'unverified_answer');
+		}
+		emit('verified', { round });
+		if (!streamed && answer.message.content)
+			emit('text-delta', { round, text: answer.message.content });
+		if (answer.receiptId) receipts.push(answer.receiptId);
+		const calls = answer.message.tool_calls ?? [];
+		if (!calls.length) return { reply: answer.message.content ?? '', steps, receipts };
+		convo.push(answer.message);
+		for (const c of calls) {
+			const input = c.function.arguments.slice(0, 2000);
+			emit('step-started', { round, tool: c.function.name, input });
+			const r = await runTool(as, c.function.name, c.function.arguments);
+			steps.push({ tool: c.function.name, input, ok: r.ok });
+			emit('step-done', { round, tool: c.function.name, ok: r.ok });
+			convo.push({
+				role: 'tool',
+				tool_call_id: c.id,
+				content: JSON.stringify(r.result).slice(0, 50_000)
+			});
+		}
+	}
+	return {
+		reply: `I stopped after ${MAX_ROUNDS} rounds of tool calls; ask me to continue.`,
+		steps,
+		receipts
+	};
+}
+
+const text = z.string().trim().min(1).max(20_000);
+
 export const maiaOps = [
 	defineOp({
 		name: 'maia.chat',
@@ -110,66 +210,41 @@ export const maiaOps = [
 		role: 'admin',
 		mcp: false,
 		description:
-			"Talk to avenMAIA. She answers and acts through search and execute as you, marked as agent avenMAIA; every answer's receipt from the attested model is verified before any tool runs.",
-		input: z.object({
-			messages: z
-				.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(20_000) }))
-				.min(1)
-				.max(40)
-		}),
-		run: async (ctx, { messages }) => {
+			"Talk to avenMAIA: send the new message; your conversation with her is kept on live and she sees its newest turns within 100k tokens. She answers and acts through search and execute as you, marked as agent avenMAIA; every answer's receipt from the attested model is verified before any tool runs.",
+		input: z
+			.object({
+				message: text.optional(),
+				/** Older clients and agents: the last message is the new one; the rest is ignored. */
+				messages: z
+					.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(20_000) }))
+					.min(1)
+					.max(40)
+					.optional()
+			})
+			.refine((i) => i.message ?? i.messages, { message: 'message is required' }),
+		run: async (ctx, i) => {
 			const gateway = getAiGateway();
 			if (!gateway) throw new OpError(400, 'ai_unavailable');
-			const as: User = {
-				...ctx.user,
-				agent: true,
-				client: 'avenMAIA',
-				session: `avenmaia-${crypto.randomUUID()}`
-			};
-			const convo: AiMessage[] = [
-				{ role: 'system', content: `${ROLE}\n\n${await buildInstructions(ctx, ctx.user)}` },
-				...messages
-			];
-			const steps: { tool: string; input: string; ok: boolean }[] = [];
-			const receipts: string[] = [];
-			const emit = ctx.emit ?? (() => {});
-			for (let round = 0; round < MAX_ROUNDS; round++) {
-				// Deltas are shown as unverified (I-33); nothing acts on them until verified.
-				let streamed = false;
-				const answer = await gateway.chat({
-					messages: convo,
-					tools: tools(as),
-					onDelta: (text) => ((streamed = true), emit('text-delta', { round, text }))
-				});
-				if (!answer.verified) {
-					emit('withdrawn', { round });
-					throw new OpError(400, 'unverified_answer');
-				}
-				emit('verified', { round });
-				if (!streamed && answer.message.content)
-					emit('text-delta', { round, text: answer.message.content });
-				if (answer.receiptId) receipts.push(answer.receiptId);
-				const calls = answer.message.tool_calls ?? [];
-				if (!calls.length) return { reply: answer.message.content ?? '', steps, receipts };
-				convo.push(answer.message);
-				for (const c of calls) {
-					const input = c.function.arguments.slice(0, 2000);
-					emit('step-started', { round, tool: c.function.name, input });
-					const r = await runTool(as, c.function.name, c.function.arguments);
-					steps.push({ tool: c.function.name, input, ok: r.ok });
-					emit('step-done', { round, tool: c.function.name, ok: r.ok });
-					convo.push({
-						role: 'tool',
-						tool_call_id: c.id,
-						content: JSON.stringify(r.result).slice(0, 50_000)
-					});
-				}
-			}
-			return {
-				reply: `I stopped after ${MAX_ROUNDS} rounds of tool calls; ask me to continue.`,
-				steps,
-				receipts
-			};
+			const message = i.message ?? i.messages!.at(-1)!.content;
+			await remember(ctx, { role: 'user', content: message });
+			const system = `${ROLE}\n\n${await buildInstructions(ctx, ctx.user)}`;
+			const turns = fitWindow(system, await history(ctx));
+			const result = await converse(ctx, gateway, [
+				{ role: 'system', content: system },
+				...turns.map(asContext)
+			]);
+			await remember(ctx, { role: 'assistant', content: result.reply, steps: result.steps });
+			return result;
 		}
+	}),
+	defineOp({
+		name: 'maia.history',
+		kind: 'query',
+		role: 'admin',
+		mcp: false,
+		description:
+			'Your conversation with avenMAIA, oldest first: each message with her tool steps in summary.',
+		input: z.object({}),
+		run: async (ctx) => ({ messages: await history(ctx) })
 	})
 ];
