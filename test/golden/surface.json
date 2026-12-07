@@ -1146,6 +1146,7 @@
 							"file",
 							"code",
 							"video",
+							"image",
 							"intent",
 							"other"
 						]
@@ -1248,6 +1249,7 @@
 							"file",
 							"code",
 							"video",
+							"image",
 							"intent",
 							"other"
 						]
@@ -1311,6 +1313,7 @@
 							"file",
 							"code",
 							"video",
+							"image",
 							"intent",
 							"other"
 						]
@@ -1651,6 +1654,7 @@
 										"file",
 										"code",
 										"video",
+										"image",
 										"intent",
 										"other"
 									]
