@@ -21,7 +21,7 @@
 			.filter(([k]) => !keys || keys.includes(k))
 			.reduce((n, [, v]) => n + v, 0);
 	const inFlight = $derived(
-		sum(s?.intents, ['idea', 'defined', 'working', 'merged', 'testing', 'proposal'])
+		sum(s?.intents, ['idea', 'defined', 'working', 'merged', 'proposal', 'shipping'])
 	);
 	const resources = $derived(sum(s?.resources));
 

@@ -8,7 +8,7 @@ export type OwnerStep =
 	{ do: 'release'; why: string } | { do: 'work'; reason: string; prompt: string } | { do: 'wait' };
 
 /** States in which the work is merged (or dropped): the claim has nothing left to do. */
-const DONE = new Set(['merged', 'testing', 'proposal', 'live', 'archived']);
+const DONE = new Set(['merged', 'proposal', 'shipping', 'live', 'archived']);
 
 /** True when a `gh pr create` command names the intent in its title, body or branch (I-64, i-64). */
 export function namesIntent(command: string, name: string): boolean {
