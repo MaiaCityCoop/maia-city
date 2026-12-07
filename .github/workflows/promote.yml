@@ -1,0 +1,72 @@
+# I-56: the pipeline promotes itself up to Proposal. A green gate run of a main push merges that
+# tested commit into next. Live moves only when a person has signed the release (I-11): the
+# 'release-signed' dispatch names the signed next commit, and exactly that commit goes to live.
+# Runs main's own files with the App token (so its push triggers the deploy and gate runs) and
+# never installs or tests anything.
+name: Promote
+
+on:
+  workflow_run:
+    workflows: [Gates]
+    types: [completed]
+    branches: [main]
+  repository_dispatch:
+    types: [release-signed]
+
+permissions:
+  contents: read
+
+jobs:
+  next:
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency: promote-next
+    steps:
+      - name: Mint the App token
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.MAIA_BOT_APP_ID }}
+          private-key: ${{ secrets.MAIA_BOT_PRIVATE_KEY }}
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          repository: MaiaCityCoop/maia.city
+          ref: main
+          fetch-depth: 0
+          token: ${{ steps.app.outputs.token }}
+      - uses: oven-sh/setup-bun@v2
+      - name: Merge the tested main commit into next
+        run: bun scripts/promote-run.ts .
+        env:
+          FROM: main
+          TO: next
+          SHA: ${{ github.event.workflow_run.head_sha }}
+
+  live:
+    if: github.event_name == 'repository_dispatch' && github.event.action == 'release-signed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency: promote-live
+    steps:
+      - name: Mint the App token
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.MAIA_BOT_APP_ID }}
+          private-key: ${{ secrets.MAIA_BOT_PRIVATE_KEY }}
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          repository: MaiaCityCoop/maia.city
+          ref: main
+          fetch-depth: 0
+          token: ${{ steps.app.outputs.token }}
+      - uses: oven-sh/setup-bun@v2
+      - name: Merge the signed next commit into live
+        run: bun scripts/promote-run.ts .
+        env:
+          FROM: next
+          TO: live
+          SHA: ${{ github.event.client_payload.sha }}

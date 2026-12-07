@@ -2,21 +2,37 @@
 	// Read-only: agents write through the MCP, people read and decide here.
 	import { onDestroy, onMount } from 'svelte';
 	import Icon from './Icon.svelte';
-	import { Board, since } from './intents.svelte';
+	import { Board, op, since } from './intents.svelte';
 	import { COLUMN_HINT, COLUMN_LABEL, COLUMNS, columnOf, type Column } from './stages';
 
-	let { onOpen }: { onOpen: (name: string) => void } = $props();
+	let { onOpen, onGate }: { onOpen: (name: string) => void; onGate: (name: string) => void } =
+		$props();
+
+	/** I-56: what waits for a person, asked here instead of in a chat. */
+	type Decisions = {
+		gates: { gate_id: string; name: string; title: string; def_hash: string }[];
+		intents: { id: string; name: string; title: string; question: string }[];
+	};
+	let decisions = $state<Decisions>({ gates: [], intents: [] });
+	const loadDecisions = () =>
+		op<Decisions>('decision.list')
+			.then((d) => (decisions = d))
+			.catch(() => {});
 
 	const board = new Board();
 	let error = $state<string | null>(null);
 	let now = $state(Date.now());
-	const tick = setInterval(() => (now = Date.now()), 30_000);
+	const tick = setInterval(() => {
+		now = Date.now();
+		loadDecisions();
+	}, 30_000);
 
 	/** Cards per column (I-43, I-58): delegated ideas under Waiting, claimed ones under Define. */
 	const inColumn = (col: Column) =>
 		board.intents.filter((i) => columnOf(i, !!board.claimOf(i.id, now)) === col);
 
 	onMount(() => {
+		loadDecisions();
 		try {
 			board.start();
 		} catch (e) {
@@ -34,6 +50,27 @@
      The sync state stays readable as data-status, without a visible dot. -->
 <div class="intents">
 	{#if board.error || error}<p class="error" role="alert">{board.error ?? error}</p>{/if}
+
+	{#if decisions.gates.length || decisions.intents.length}
+		<section class="decisions" aria-label="Waiting for a person">
+			<h3 class="eyebrow">Waiting for a person</h3>
+			<ul>
+				{#each decisions.gates as d (d.def_hash)}
+					<li>
+						<button class="link" onclick={() => onGate(d.name)}>
+							{d.name}
+							{d.title}: a new test waits for approval
+						</button>
+					</li>
+				{/each}
+				{#each decisions.intents as d (d.id)}
+					<li>
+						<button class="link" onclick={() => onOpen(d.name)}>{d.name}: {d.question}</button>
+					</li>
+				{/each}
+			</ul>
+		</section>
+	{/if}
 
 	<ol class="pipeline" aria-label="Stages" data-status={board.status}>
 		{#each COLUMNS as s, n (s)}
@@ -96,6 +133,23 @@
 </div>
 
 <style>
+	.decisions {
+		border: 1px solid var(--red);
+		border-radius: 0.6rem;
+		padding: 0.6rem 0.9rem;
+		margin-bottom: 0.8rem;
+	}
+	.decisions ul {
+		margin: 0.3rem 0 0;
+		padding: 0;
+		list-style: none;
+	}
+	.decisions .link {
+		all: unset;
+		cursor: pointer;
+		font-size: 0.85rem;
+		color: var(--ink);
+	}
 	.decision {
 		display: flex;
 		gap: 0.3rem;

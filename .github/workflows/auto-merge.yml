@@ -1,0 +1,31 @@
+# I-56: green PRs merge themselves. When a PR from this repository opens or leaves draft, squash
+# auto-merge is turned on with the App token; it lands once its required checks pass. Runs main's
+# workflow (pull_request_target) and never checks out or runs the PR.
+name: Auto-merge
+
+on:
+  pull_request_target:
+    types: [opened, reopened, ready_for_review]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  auto-merge:
+    if: github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Mint the App token
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.MAIA_BOT_APP_ID }}
+          private-key: ${{ secrets.MAIA_BOT_PRIVATE_KEY }}
+      - name: Turn on auto-merge
+        run: gh pr merge "$PR" --auto --squash --repo "$REPO"
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}

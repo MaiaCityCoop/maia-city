@@ -132,12 +132,13 @@ async function waitServed(branch: 'next' | 'live') {
  * merge commits the push carries. Waiting first also means live already serves any state
  * op this push brings.
  */
-async function advanceBranch(branch: 'next' | 'live') {
+/** Advances what the push carries; returns the carried merge commits (I-56: next proposes them). */
+async function advanceBranch(branch: 'next' | 'live'): Promise<string[]> {
 	await waitServed(branch);
 	const c = await tolerant('state.candidates', () =>
 		call<{ candidates: { intent: string; merge_sha: string }[] }>(token, 'state.candidates', {})
 	);
-	if (!c) return;
+	if (!c) return [];
 	const contained = c.candidates.filter(
 		(x) =>
 			Bun.spawnSync(['git', 'merge-base', '--is-ancestor', x.merge_sha, 'HEAD'], { cwd: WS })
@@ -146,31 +147,13 @@ async function advanceBranch(branch: 'next' | 'live') {
 	console.log(
 		`${branch} serves ${SHA.slice(0, 7)}, carrying: ${contained.map((x) => x.intent).join(', ') || 'no new intents'}`
 	);
-	if (!contained.length) return;
+	if (!contained.length) return [];
+	const shas = contained.map((x) => x.merge_sha);
 	const r = await tolerant('state.advance', () =>
-		call<{ moved: string[] }>(token, 'state.advance', { shas: contained.map((x) => x.merge_sha) })
+		call<{ moved: string[] }>(token, 'state.advance', { shas })
 	);
 	if (r) console.log(`moved ${r.moved.join(', ') || 'nothing'}`);
-}
-
-const pushed = /^refs\/heads\/(next|live)$/.exec(REF)?.[1] as 'next' | 'live' | undefined;
-if (pushed === 'next') {
-	// I-24: next must pass its smoke check before its train moves on.
-	await waitServed('next');
-	const failed = await smoke(ENV_API.next, SHA, { attempts: 4, log: console.log });
-	if (!failed.length) {
-		console.log(`next passes its smoke check at ${SHA.slice(0, 7)}`);
-		await advanceBranch('next');
-		process.exit(0);
-	}
-	console.log(`::error::next is red at ${SHA.slice(0, 7)}: ${failed.join(', ')}`);
-	// Only a blamed intent is held back; without one the whole train waits.
-	if (await blameTrain(failed)) await advanceBranch('next');
-	process.exit(1);
-}
-if (pushed) {
-	await advanceBranch(pushed);
-	process.exit(0);
+	return shas;
 }
 
 type Plan = { commit: string; ref: string; intent: string | null; gates: Gate[] };
@@ -240,6 +223,13 @@ async function reportAll(gates: Gate[], get: (g: Gate) => Promise<Result | undef
 		);
 }
 
+/** Asks live for the plan, measures every gate and reports it, in this one job (pushes). */
+async function measureGates() {
+	const plan = await fetchPlan();
+	await reportAll(plan.gates, measured);
+	return results;
+}
+
 /** I-53: the judge posts the required check 'maia judge' for this run. */
 async function finishRun() {
 	const head = process.env.PR_HEAD_SHA;
@@ -253,6 +243,42 @@ async function finishRun() {
 		return null;
 	});
 	if (r) console.log(`Judge check: ${r.conclusion}${r.posted ? '' : ' (not posted here)'}`);
+}
+
+/** I-56: every gate green on next; the carried intents move to proposal for a person to sign. */
+async function propose(carried: string[]) {
+	if (!carried.length) return;
+	const r = await tolerant('state.propose', () =>
+		call<{ moved: string[] }>(token, 'state.propose', { shas: carried })
+	);
+	if (r) console.log(`proposed ${r.moved.join(', ') || 'nothing'}`);
+}
+
+const pushed = /^refs\/heads\/(next|live)$/.exec(REF)?.[1] as 'next' | 'live' | undefined;
+if (pushed === 'next') {
+	// I-24: next must pass its smoke check before its train moves on.
+	await waitServed('next');
+	const failed = await smoke(ENV_API.next, SHA, { attempts: 4, log: console.log });
+	if (!failed.length) {
+		console.log(`next passes its smoke check at ${SHA.slice(0, 7)}`);
+		const carried = await advanceBranch('next');
+		// I-56: next measures every gate; all green, the carried intents wait for a signature.
+		const measuredOnNext = await measureGates();
+		if (!measuredOnNext.every((r) => r.verdict?.pass)) {
+			console.log(`::error::gates red on next at ${SHA.slice(0, 7)}: nothing is proposed`);
+			process.exit(1);
+		}
+		await propose(carried);
+		process.exit(0);
+	}
+	console.log(`::error::next is red at ${SHA.slice(0, 7)}: ${failed.join(', ')}`);
+	// Only a blamed intent is held back; without one the whole train waits.
+	if (await blameTrain(failed)) await advanceBranch('next');
+	process.exit(1);
+}
+if (pushed) {
+	await advanceBranch(pushed);
+	process.exit(0);
 }
 
 if (MODE === 'plan') {
@@ -288,8 +314,7 @@ if (MODE === 'report') {
 	process.exit(results.every((r) => r.verdict?.pass) ? 0 : 1);
 }
 
-const plan = await fetchPlan();
-await reportAll(plan.gates, measured);
+await measureGates();
 // On main: the squash title names the PR that landed; its intent becomes merged (I-9).
 if (REF === 'refs/heads/main') {
 	const subject = Bun.spawnSync(['git', 'log', '-1', '--format=%s'], { cwd: WS })
