@@ -20,6 +20,8 @@ export type BoardState = {
 };
 
 export type WorkerState = { on: boolean };
+/** I-54: whether session files go on the claimed intent. */
+export type MediaState = { on: boolean };
 
 declare module 'claude-code' {
 	interface PluginState {
@@ -27,6 +29,7 @@ declare module 'claude-code' {
 			board: Shaped<BoardState>;
 			claim: Shaped<HeldClaim | null>;
 			worker: Shaped<WorkerState>;
+			media: Shaped<MediaState>;
 		};
 	}
 }

@@ -203,6 +203,7 @@ export const resourceKind = z.enum([
 	'file',
 	'code',
 	'video',
+	'image',
 	'intent',
 	'other'
 ]);
