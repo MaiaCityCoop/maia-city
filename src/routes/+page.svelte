@@ -156,8 +156,6 @@
 						</button>
 					</nav>
 				{/if}
-				<span class="who">{me.name} · <strong class={me.role}>{me.role}</strong></span>
-				<button onclick={signOut}>Sign out</button>
 			{/if}
 		</header>
 
@@ -211,11 +209,6 @@
 					onGate={(g) => go({ v: 'gates', g })}
 				/>
 			{/if}
-			<NavPill
-				name={me.name}
-				onHome={() => go({ v: 'home' })}
-				onMaia={() => (chatOpen = !chatOpen)}
-			/>
 			{#if chatOpen}
 				<MaiaChat
 					onClose={() => (chatOpen = false)}
@@ -225,6 +218,15 @@
 		{:else}
 			<!-- Our sign-in is drawn for the navy brand, so it keeps a navy card on the paper app. -->
 			<div class="account-card"><Auth onSignedIn={loadMe} /></div>
+		{/if}
+		<!-- I-71: everyone signed in has the pill: the account lives in its right wing. -->
+		{#if me && !handoffTo && !loading}
+			<NavPill
+				{me}
+				onHome={() => go({ v: 'home' })}
+				onMaia={isAdmin ? () => (chatOpen = !chatOpen) : undefined}
+				onSignOut={signOut}
+			/>
 		{/if}
 	</main>
 {/if}
@@ -355,15 +357,6 @@
 		background: var(--card-2);
 		border-color: var(--line);
 		box-shadow: 0 1px 2px rgb(22 41 74 / 8%);
-	}
-	.who {
-		color: var(--muted);
-	}
-	.admin {
-		color: #9a6a0b;
-	}
-	.traveler {
-		color: var(--navy);
 	}
 	.handoff {
 		background: var(--card);

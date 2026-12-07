@@ -22,6 +22,13 @@ async function newUser(context: BrowserContext): Promise<Page> {
 	return page;
 }
 
+/** I-71: the role shows in the account menu of the bottom pill. */
+async function roleIs(page: Page, role: 'admin' | 'traveler') {
+	await page.getByRole('button', { name: /^Account: / }).click();
+	await expect(page.getByRole('menu', { name: 'Account' }).locator(`strong.${role}`)).toBeVisible();
+	await page.keyboard.press('Escape');
+}
+
 async function signUp(page: Page, name: string) {
 	await page.goto(LIVE);
 	// Visitors land on the waitlist page; joining opens the sign-up.
@@ -29,7 +36,7 @@ async function signUp(page: Page, name: string) {
 	await page.getByRole('button', { name: 'Join the waitlist' }).click();
 	await page.getByPlaceholder('Your name').fill(name);
 	await page.getByRole('button', { name: 'Claim my place' }).click();
-	await expect(page.locator('.who', { hasText: name })).toBeVisible();
+	await expect(page.getByRole('button', { name: `Account: ${name}` })).toBeVisible();
 }
 
 /** Localhost has no passkeys: it borrows the live session through the hand-off. */
@@ -163,7 +170,7 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	// --- Accounts (live): first account is admin, the next a traveler
 	const alice = await newUser(await browser.newContext());
 	await signUp(alice, `Alice-${run}`);
-	await expect(alice.locator('strong.admin')).toBeVisible();
+	await roleIs(alice, 'admin');
 	// Admins land on the dashboard; its Intents card opens the board
 	await expect(alice.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
 	await alice.getByRole('button', { name: 'Open intents' }).click();
@@ -172,10 +179,12 @@ test('one account system, roles per environment, live board, storage', async ({ 
 
 	const bob = await newUser(await browser.newContext());
 	await signUp(bob, `Bob-${run}`);
-	await expect(bob.locator('strong.traveler')).toBeVisible();
+	await roleIs(bob, 'traveler');
 	// Travelers have no access yet: they see the wait list and nothing else
 	await expect(bob.getByRole('heading', { name: "You're on the wait list" })).toBeVisible();
-	await expect(bob.getByRole('navigation')).toHaveCount(0);
+	// No main navigation; the pill holds only home and the account (I-71).
+	await expect(bob.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
+	await expect(bob.getByRole('button', { name: 'Talk to avenMAIA' })).toHaveCount(0);
 	await expect(bob.getByText('Found Maia City')).toHaveCount(0);
 	// The UI is read-only: agents (and here the test) write through the ops.
 	await expect(alice.locator('input')).toHaveCount(0);
@@ -328,18 +337,18 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	// --- Localhost environment: same accounts via hand-off, roles mirror live
 	await handoff(alice);
 	await expect(alice.getByText('localhost', { exact: true })).toBeVisible();
-	await expect(alice.locator('strong.admin')).toBeVisible();
+	await roleIs(alice, 'admin');
 	await handoff(bob);
-	await expect(bob.locator('strong.traveler')).toBeVisible();
+	await roleIs(bob, 'traveler');
 
 	// Admin raises Bob to admin in this environment only
 	await alice.reload();
 	await alice.getByRole('button', { name: 'Members' }).click();
 	await alice.getByLabel(`Role for Bob-${run}`).selectOption('admin');
 	await bob.reload();
-	await expect(bob.locator('strong.admin')).toBeVisible();
+	await roleIs(bob, 'admin');
 	await bob.goto(LIVE);
-	await expect(bob.locator('strong.traveler')).toBeVisible(); // still traveler on live
+	await roleIs(bob, 'traveler'); // still traveler on live
 
 	// --- An agent signs in the way Claude does (OAuth + PKCE, approved with Alice's passkey
 	// session on the live app), then adds an intent through the localhost MCP; it shows up live.
@@ -389,8 +398,35 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await expect(alice.locator('.card', { hasText: card })).toBeVisible();
 	await liveOp(alice, 'intent.move', { intent: id, state: 'archived' });
 	await expect(alice.locator('.card', { hasText: card })).toHaveCount(0);
-	await alice.getByRole('button', { name: 'Sign out' }).click();
+	// I-71: the account lives in the pill: its menu shows who you are and signs you out; it
+	// stays on screen at desktop and phone widths, and Escape or a click outside closes it.
+	const account = alice.getByRole('button', { name: /^Account: / });
+	await expect(alice.locator('header .who')).toHaveCount(0);
+	await expect(alice.locator('header').getByRole('button', { name: 'Sign out' })).toHaveCount(0);
+	for (const size of [
+		{ width: 1280, height: 800 },
+		{ width: 360, height: 740 }
+	]) {
+		await alice.setViewportSize(size);
+		await account.click();
+		const menu = alice.getByRole('menu', { name: 'Account' });
+		await expect(menu.locator('strong.admin')).toBeVisible();
+		const box = (await menu.boundingBox())!;
+		const btn = (await account.boundingBox())!;
+		expect(box.x).toBeGreaterThanOrEqual(0);
+		expect(box.x + box.width).toBeLessThanOrEqual(size.width);
+		expect(box.y + box.height).toBeLessThanOrEqual(btn.y);
+		await alice.keyboard.press('Escape');
+		await expect(menu).toHaveCount(0);
+		await account.click();
+		await alice.mouse.click(5, 5);
+		await expect(menu).toHaveCount(0);
+	}
+	await alice.setViewportSize({ width: 1280, height: 800 });
+	await account.click();
+	await alice.getByRole('menuitem', { name: 'Sign out' }).click();
 	await alice.getByRole('button', { name: 'Sign in', exact: true }).click();
 	await alice.getByRole('button', { name: 'Sign in with this device' }).click();
-	await expect(alice.locator('strong.admin')).toBeVisible();
+	await account.click();
+	await expect(alice.getByRole('menu', { name: 'Account' }).locator('strong.admin')).toBeVisible();
 });
