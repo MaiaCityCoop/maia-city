@@ -50,6 +50,8 @@ jobs:
         env:
           FROM: main
           TO: next
+          # gh opens and merges the promotion PR with the App token (I-63).
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           SHA: ${{ github.event.workflow_run.head_sha }}
 
   live:
@@ -77,6 +79,8 @@ jobs:
         env:
           FROM: next
           TO: live
+          # gh opens and merges the promotion PR with the App token (I-63).
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           SHA: ${{ github.event.client_payload.sha }}
 
   # I-11: a signed release that live does not carry yet goes live through the dispatch above.
