@@ -106,6 +106,44 @@ test('roles hold for agents: a traveler can neither read nor write', async () =>
 	expect(plan.isError).toBe(false);
 });
 
+test('initialize issues a session id; later requests keep the one they send', async () => {
+	const init = await handleMcp(
+		new Request('http://localhost/mcp', {
+			method: 'POST',
+			headers: {
+				'content-type': 'application/json',
+				accept: 'application/json, text/event-stream'
+			},
+			body: JSON.stringify({
+				jsonrpc: '2.0',
+				id: 9,
+				method: 'initialize',
+				params: {
+					protocolVersion: '2025-06-18',
+					capabilities: {},
+					clientInfo: { name: 't', version: '1' }
+				}
+			})
+		}),
+		admin
+	);
+	expect(init.headers.get('mcp-session-id')).toMatch(/^[0-9a-f-]{36}$/);
+	const later = await handleMcp(
+		new Request('http://localhost/mcp', {
+			method: 'POST',
+			headers: {
+				'content-type': 'application/json',
+				accept: 'application/json, text/event-stream',
+				'mcp-session-id': 'kept-1'
+			},
+			body: JSON.stringify({ jsonrpc: '2.0', id: 10, method: 'tools/list' })
+		}),
+		admin
+	);
+	expect(later.status).toBe(200);
+	expect(later.headers.get('mcp-session-id')).toBeNull();
+});
+
 test('bad input and unknown ops are reported, not run', async () => {
 	expect(
 		(await call(admin, 'execute', { calls: [{ op: 'intent.create', input: {} }] })).data.results[0]

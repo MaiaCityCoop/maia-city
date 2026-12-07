@@ -128,8 +128,8 @@ export async function appendTrace(
 	const id = crypto.randomUUID();
 	const [row] = await ctx.db.query<Write>(
 		`WITH t AS (
-		   INSERT INTO trace (id, kind, title, description, summary, outcome, session, actor)
-		   VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id
+		   INSERT INTO trace (id, kind, title, description, summary, outcome, session, actor, agent)
+		   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10) RETURNING id
 		 ), r AS (
 		   INSERT INTO ref (from_id, rel, to_id) SELECT $1, 'about', unnest($9::uuid[]) RETURNING 1
 		 ) SELECT (SELECT id FROM t) AS id, ${TXID}`,
@@ -140,9 +140,11 @@ export async function appendTrace(
 			t.description ?? '',
 			t.summary ?? '',
 			t.outcome ?? 'ok',
-			t.session ?? null,
+			// Agents: the MCP session; a session the agent names itself still wins.
+			t.session ?? (ctx.user.agent ? (ctx.user.session ?? null) : null),
 			ctx.user.name,
-			t.about
+			t.about,
+			ctx.user.agent ? (ctx.user.client ?? null) : null
 		]
 	);
 	let txid = row.txid;
@@ -276,7 +278,7 @@ export const intentOps = [
 					[id]
 				),
 				ctx.db.query(
-					`SELECT t.id, t.kind, t.title, t.description, t.summary, t.outcome, t.session, t.actor, t.at,
+					`SELECT t.id, t.kind, t.title, t.description, t.summary, t.outcome, t.session, t.actor, t.agent, t.at,
 					        coalesce((SELECT json_agg(json_build_object('id', s.id, 'kind', s.kind, 'title', s.title,
 					                    'note', s.note, 'url', s.url, 'locator', s.locator, 'blob_hash', s.blob_hash,
 					                    'target_id', s.target_id) ORDER BY x.position)
