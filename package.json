@@ -27,6 +27,9 @@
 		"build:fn": "bun scripts/build-fn.mjs"
 	},
 	"devDependencies": {
+		"@fontsource-variable/bricolage-grotesque": "^5.3.1",
+		"@fontsource-variable/unbounded": "^5.3.1",
+		"@fontsource/ibm-plex-mono": "^5.3.2",
 		"@neon/config": "^1.14.17",
 		"@neon/env": "^2.1.20",
 		"@neon/functions": "^0.11.0",
