@@ -172,6 +172,26 @@ async function reportTurn($: Api, answer: string) {
 	]).catch(() => {});
 }
 
+/** The `{ results }` body of an execute call, wherever the tool result carries its text block. */
+function findResults(value: unknown, depth = 0): Result[] | null {
+	if (depth > 6 || value == null) return null;
+	if (typeof value === 'string') {
+		if (!value.includes('"results"')) return null;
+		try {
+			const body = JSON.parse(value) as { results?: Result[] };
+			return Array.isArray(body.results) ? body.results : null;
+		} catch {
+			return null;
+		}
+	}
+	if (typeof value !== 'object') return null;
+	for (const v of Object.values(value as Record<string, unknown>)) {
+		const found = findResults(v, depth + 1);
+		if (found) return found;
+	}
+	return null;
+}
+
 /** A claim the agent made itself through the MCP (a dispatched session) is kept like one from Take. */
 async function noteClaims($: Api, calls: Call[], ran: unknown) {
 	const results = findResults(ran);

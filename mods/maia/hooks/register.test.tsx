@@ -14,6 +14,15 @@ const PANE = {
 	}
 } as const;
 
+/** Lets the mod's background work (a void workerTick) finish. */
+const settle = () =>
+	new Promise<void>((res) =>
+		(globalThis as unknown as { setTimeout: (f: () => void, ms: number) => void }).setTimeout(
+			res,
+			80
+		)
+	);
+
 const ok = (...results: unknown[]) => ({
 	value: {
 		content: [
@@ -135,33 +144,32 @@ test('gh pr create records the PR on the claimed intent', async ($, on) => {
 
 test('a claim the agent makes through the MCP is kept by the mod', async ($, on) => {
 	const b = board(on);
-	on('tool.call', () => ({
-		result: {
-			content: [
-				{
-					type: 'text',
-					text: JSON.stringify({
-						results: [
-							{
-								op: 'intent.claim',
-								ok: true,
-								result: {
-									claim: { token: 5, expires_at: '2026-12-07T14:00:00Z' },
-									brief: { id: 'i-3', name: 'I-12', title: 'Dispatch' }
-								}
-							}
-						]
-					})
+	const claimed = JSON.stringify({
+		results: [
+			{
+				op: 'intent.claim',
+				ok: true,
+				result: {
+					claim: { token: 5, expires_at: '2026-12-07T14:00:00Z' },
+					brief: { id: 'i-3', name: 'I-12', title: 'Dispatch' }
 				}
-			]
-		}
-	}));
+			}
+		]
+	});
+	on('tool.call', (_: unknown, e: { tool: string }) =>
+		e.tool === 'Bash'
+			? { result: { stdout: 'https://github.com/MaiaCityCoop/maia.city/pull/121\n' } }
+			: { result: { content: [{ type: 'text', text: claimed }] } }
+	);
 	await $.tool.call({
 		tool: 'mcp__maia__execute',
 		calls: [{ op: 'intent.claim', input: { intent: 'I-12' } }]
-	});
+	} as never);
 	await $.tool.call({ tool: 'Bash', command: 'gh pr create --title x --body y' });
-	expect(b.ops.length).toBe(0);
+	expect(b.ops.find((o) => o.op === 'intent.update')?.input).toEqual({
+		intent: 'i-3',
+		pr_number: 121
+	});
 });
 
 test('maia worker: the session claims the next delegated idea by itself and is told to define it first', async ($, on) => {
@@ -172,7 +180,7 @@ test('maia worker: the session claims the next delegated idea by itself and is t
 	await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true });
 	const r = await $.prompt.submit({ text: 'maia worker' } as never);
 	expect(JSON.stringify(r)).toContain('worker');
-	await new Promise((res) => setTimeout(res, 50));
+	await settle();
 	expect(b.ops.some((o) => o.op === 'intent.claim' && o.input?.intent === 'i-3')).toBe(true);
 	const brief = b.prompts.find((p) => p.includes('You are a Maia City worker'));
 	expect(brief).toContain('I-12');
@@ -188,7 +196,7 @@ test('a worker releases its intent when the PR opens', async ($, on) => {
 	}));
 	await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true });
 	await $.prompt.submit({ text: 'maia worker' } as never);
-	await new Promise((res) => setTimeout(res, 50));
+	await settle();
 	await $.tool.call({ tool: 'Bash', command: 'gh pr create --title x --body y' });
 	expect(b.ops.some((o) => o.op === 'intent.update' && o.input?.pr_number === 120)).toBe(true);
 	expect(b.ops.some((o) => o.op === 'intent.release')).toBe(true);
