@@ -87,6 +87,18 @@ async function link(ctx: OpContext, from: string, rel: string, to: string) {
 	return now.txid;
 }
 
+/**
+ * I-91: a delivered intent's gates are measured by every run (plannedGates), so unlinking one
+ * would drop it outside the intent pipeline. Such a gate goes by a retirement merged on an intent.
+ */
+async function refuseDelivered(ctx: OpContext, intent: string) {
+	const [row] = await ctx.db.query(
+		`SELECT 1 FROM intent WHERE id = $1 AND state IN ('merged', 'proposal', 'shipping', 'live')`,
+		[intent]
+	);
+	if (row) throw new OpError(403, 'gate_pipeline: retire the gate on an intent instead');
+}
+
 /** A resource to create: exactly one target (url, blob_hash or target_id). */
 type ResourceIn = {
 	kind: string;
@@ -720,13 +732,15 @@ export const intentOps = [
 		name: 'ref.remove',
 		kind: 'mutation',
 		role: 'admin',
-		description: 'Remove a link between two entities. The entities themselves stay.',
+		description:
+			"Remove a link between two entities. The entities themselves stay. A delivered intent's requires (merged, proposal, shipping, live) are what main measures, so they are refused (gate_pipeline): retire the gate on an intent instead (I-91).",
 		input: z.object({
 			from: uuid,
 			rel: z.enum(['todo', 'resource', 'requires', 'about']),
 			to: uuid
 		}),
 		run: async (ctx, i) => {
+			if (i.rel === 'requires') await refuseDelivered(ctx, i.from);
 			const [row] = await ctx.db.query<{ txid: string }>(
 				`DELETE FROM ref WHERE from_id = $1 AND rel = $2 AND to_id = $3 RETURNING ${TXID}`,
 				[i.from, i.rel, i.to]
