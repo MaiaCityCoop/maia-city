@@ -68,7 +68,15 @@ export const config = {
 	/** This environment's MCP URL: the audience its agent tokens must carry. */
 	mcpUrl: `${self}/mcp`,
 	databaseUrl: required('DATABASE_URL'),
-	bucket: 'data'
+	bucket: 'data',
+	/** avenMAIA's model behind RedPill's attested gateway (I-29). The key is set on live only. */
+	ai: {
+		get apiKey() {
+			return process.env.REDPILL_API_KEY ?? '';
+		},
+		baseUrl: process.env.REDPILL_BASE_URL ?? 'https://tee.redpill.ai/v1',
+		model: process.env.AVENMAIA_MODEL ?? 'phala/qwen4-35b-a3b-uncensored'
+	}
 };
 
 export const isLocalOrigin = (origin: string) => LOCAL_ORIGIN.test(origin);
