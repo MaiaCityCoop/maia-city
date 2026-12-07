@@ -238,26 +238,22 @@ async function newest(ctx: OpContext, gates: Planned[], shas: string[], ref?: st
 }
 
 /**
- * I-66: a tree is measured once. The judge alone decides, from verdicts it recorded itself: when
- * a commit with the same git tree (asked of GitHub, never of the run) has, for every planned gate
- * at its active version, a newest verdict that still passes against today's baseline, those values
- * are judged again for this run's commit and ref and nothing needs measuring. A new or changed
- * gate, a failed or missing verdict, or a tighter baseline means measuring again.
+ * I-66: a tree is measured once. The judge alone decides, from verdicts it recorded itself: each
+ * planned gate whose newest verdict on a commit with the same git tree (asked of GitHub, never of
+ * the run), at its active version, still passes against today's baseline is judged again for this
+ * run's commit and ref. I-95: per gate, so one new or changed gate, a failed or missing verdict or a
+ * tighter baseline means measuring that gate only; `missing` names the gates left to measure.
  */
 export async function reuseVerdicts(ctx: OpContext, ci: CiClaims, gates: Planned[]) {
-	const no = (missing: string[]) => ({
-		reused: false,
-		from: [] as string[],
-		missing,
-		verdicts: []
-	});
-	if (!gates.length) return no([]);
+	const key = (g: { gate_id: string; def_hash: string }) => `${g.gate_id} ${g.def_hash}`;
+	// Gates this run's own commit and ref already passed need nothing more.
 	const own = await newest(ctx, gates, [ci.sha], ci.ref);
-	if (gates.every((g) => own.get(`${g.gate_id} ${g.def_hash}`)?.pass))
-		return { reused: true, from: [ci.sha], missing: [], verdicts: [] };
+	const todo = gates.filter((g) => !own.get(key(g))?.pass);
+	if (!todo.length) return { reused: true, from: [ci.sha], missing: [], verdicts: [] };
 	const shas = await sameTree(ctx, ci);
-	if (!shas.length) return no(gates.map((g) => g.name));
-	const earlier = await newest(ctx, gates, shas);
+	const earlier = shas.length
+		? await newest(ctx, todo, shas)
+		: new Map<string, Earlier & { pass: boolean }>();
 	const rules = await ctx.db.query<{
 		id: string;
 		rule: string;
@@ -267,33 +263,29 @@ export async function reuseVerdicts(ctx: OpContext, ci: CiClaims, gates: Planned
 		`SELECT g.id, g.rule, d.tolerance,
 		        (SELECT b.value FROM baseline b WHERE b.gate_id = g.id ORDER BY b.at DESC LIMIT 1) AS baseline
 		 FROM gate g JOIN gate_def d ON d.def_hash = g.def_hash WHERE g.id = ANY($1::uuid[])`,
-		[gates.map((g) => g.gate_id)]
+		[todo.map((g) => g.gate_id)]
 	);
 	const ruleOf = new Map(rules.map((r) => [r.id, r]));
 	const stillPasses = (g: Planned) => {
-		const v = earlier.get(`${g.gate_id} ${g.def_hash}`);
+		const v = earlier.get(key(g));
 		const r = ruleOf.get(g.gate_id);
 		if (!v || !v.pass || !r) return false;
 		const base = r.baseline == null ? null : Number(r.baseline);
 		return judgeValue(r.rule, Number(v.value), base, Number(r.tolerance ?? 0)).pass;
 	};
-	const missing = gates.filter((g) => !stillPasses(g)).map((g) => g.name);
-	if (missing.length) return no(missing);
 	const verdicts = [];
-	for (const g of gates) {
-		const v = earlier.get(`${g.gate_id} ${g.def_hash}`)!;
+	const from = new Set<string>();
+	for (const g of todo.filter(stillPasses)) {
+		const v = earlier.get(key(g))!;
+		from.add(v.commit_sha);
 		const log = `Reused: verdict ${v.id} on ${v.commit_sha}, the same tree (I-66).`;
 		verdicts.push({
 			gate_id: g.gate_id,
 			...(await judgeReport(ctx, ci, { ...g, value: Number(v.value), log, reusedFrom: v.id }))
 		});
 	}
-	return {
-		reused: true,
-		from: [...new Set([...earlier.values()].map((v) => v.commit_sha))],
-		missing,
-		verdicts
-	};
+	const missing = todo.filter((g) => !stillPasses(g)).map((g) => g.name);
+	return { reused: !missing.length, from: [...from], missing, verdicts };
 }
 
 /** The commit's git tree, asked of GitHub; never taken from the run. */

@@ -109,7 +109,8 @@ async function waitServed(branch: 'next' | 'live') {
 					`${branch} never served ${SHA.slice(0, 7)} (serves ${served ?? 'unknown'})`
 				);
 		},
-		{ attempts: Number.POSITIVE_INFINITY, baseMs: 5_000, maxMs: 30_000, deadlineMs: 15 * 60_000 }
+		// I-95: next serves a new commit within seconds; look every 2 s, not with a 30 s backoff.
+		{ attempts: Number.POSITIVE_INFINITY, baseMs: 2_000, maxMs: 2_000, deadlineMs: 15 * 60_000 }
 	);
 }
 
@@ -243,6 +244,28 @@ async function reuse(): Promise<Reuse | null> {
 }
 
 const results: { gate: Gate; verdict?: Verdict; error?: string }[] = [];
+
+/**
+ * I-95: the gates the judge still asks to measure. The others it reused (or this commit already
+ * passed), so they go into the results as the judge's verdicts and are not measured again.
+ */
+function afterReuse(gates: Gate[], r: Reuse | null): Gate[] {
+	if (!r) return gates;
+	const missing = new Set(r.missing);
+	const byId = new Map(r.verdicts.map((v) => [v.gate_id, v]));
+	for (const g of gates.filter((g) => !missing.has(g.name)))
+		results.push({
+			gate: g,
+			verdict: byId.get(g.gate_id) ?? {
+				gate: g.name,
+				value: 1,
+				limit: 1,
+				pass: true,
+				tightened: false
+			}
+		});
+	return gates.filter((g) => missing.has(g.name));
+}
 async function reportAll(gates: Gate[], get: (g: Gate) => Promise<Result | undefined>) {
 	for (const g of gates) {
 		try {
@@ -272,24 +295,9 @@ async function reportAll(gates: Gate[], get: (g: Gate) => Promise<Result | undef
 /** Asks live for the plan, measures every gate and reports it, in this one job (pushes). */
 async function measureGates() {
 	const plan = await fetchPlan();
-	const r = await reuse();
-	if (r?.reused) {
-		const byId = new Map(r.verdicts.map((v) => [v.gate_id, v]));
-		for (const g of plan.gates)
-			results.push({
-				gate: g,
-				verdict: byId.get(g.gate_id) ?? {
-					gate: g.name,
-					value: 1,
-					limit: 1,
-					pass: true,
-					tightened: false
-				}
-			});
-		return results;
-	}
-	const all = new Map((await measureAll(plan.gates)).map((m) => [m.gate_id, m]));
-	await reportAll(plan.gates, async (g) => all.get(g.gate_id));
+	const todo = afterReuse(plan.gates, await reuse());
+	const all = new Map((await measureAll(todo)).map((m) => [m.gate_id, m]));
+	await reportAll(todo, async (g) => all.get(g.gate_id));
 	return results;
 }
 
@@ -386,8 +394,9 @@ if (pushed) {
 if (MODE === 'plan') {
 	const dir = ARGS[0] ?? 'gate-plan';
 	const plan = await fetchPlan();
-	// I-66: an already judged tree leaves the measuring job nothing to do.
-	if ((await reuse())?.reused) plan.gates = [];
+	// I-66, I-95: the measuring job measures only what the judge did not reuse.
+	const r = await reuse();
+	if (r) plan.gates = plan.gates.filter((g) => r.missing.includes(g.name));
 	mkdirSync(join(dir, 'sources'), { recursive: true });
 	for (const g of plan.gates) {
 		const src = await call<{ base64: string }>(token, 'gate.source', { hash: g.source_hash });
@@ -410,14 +419,13 @@ if (MODE === 'measure') {
 if (MODE === 'report') {
 	// The plan comes fresh from the judge; the measuring job's file only supplies numbers.
 	const plan = await fetchPlan();
-	// I-66: the judge, not the plan job's file, says whether this tree is already judged.
-	if ((await reuse())?.reused) {
-		await finishRun();
-		process.exit(0);
-	}
-	const raw = JSON.parse(readFileSync(join(ARGS[0] ?? 'gate-results', 'results.json'), 'utf8'));
-	const kept = new Map(acceptResults(plan.gates, raw).map((r) => [r.gate_id, r]));
-	await reportAll(plan.gates, async (g) => kept.get(g.gate_id));
+	// I-66, I-95: the judge, not the plan job's file, says which gates it already judged.
+	const todo = afterReuse(plan.gates, await reuse());
+	const raw = todo.length
+		? JSON.parse(readFileSync(join(ARGS[0] ?? 'gate-results', 'results.json'), 'utf8'))
+		: [];
+	const kept = new Map(acceptResults(todo, raw).map((r) => [r.gate_id, r]));
+	await reportAll(todo, async (g) => kept.get(g.gate_id));
 	const red = results.filter((r) => !r.verdict?.pass).map((r) => r.gate.name);
 	if (QUEUED && red.length) await queue('dropped', red);
 	await finishRun();

@@ -33,9 +33,16 @@ runs:
     - name: Deploy services (neon.ts)
       shell: bash
       run: MAIA_COMMIT=${{ github.sha }} bunx neon@latest deploy --project-id "$NEON_PROJECT_ID" --branch "${{ inputs.neon-branch }}" --env .env.deploy --no-env-pull -y
+    # I-95: done only when /health serves this very commit, checked every 2 s (up to 2 minutes).
     - name: Health check
       shell: bash
-      run: for i in $(seq 1 30); do curl -fsS "${{ steps.env.outputs.api }}/health" && exit 0; sleep 4; done; exit 1
+      run: |
+        for i in $(seq 1 60); do
+          served=$(curl -fsS "${{ steps.env.outputs.api }}/health" | jq -r '.commit // empty' || true)
+          if [ "$served" = "${{ github.sha }}" ]; then echo "serves ${served:0:7} after $(( (i - 1) * 2 )) s"; exit 0; fi
+          sleep 2
+        done
+        echo "::error::/health never served ${{ github.sha }} (last: ${served:-none})"; exit 1
     - name: Build app
       shell: bash
       env:
