@@ -1,0 +1,196 @@
+// I-8: agents pull work. A session claims an intent under a lease and keeps it alive with
+// heartbeats; nobody else may take it meanwhile. The token rises with every new holder, so
+// a holder whose lease lapsed is fenced out once someone else has taken over.
+import * as z from 'zod';
+import { appendTrace, intentId, intentKey, intentOps } from './intents';
+import { defineOp, OpError, type OpContext } from './registry';
+
+const LEASE_S = 600;
+const token = z.number().int().positive();
+
+/** Who is claiming: an agent's MCP session, else the account. */
+const holderOf = (ctx: OpContext) => ctx.user.session ?? `user:${ctx.user.id}`;
+const who = (ctx: OpContext) =>
+	ctx.user.agent ? (ctx.user.client ?? ctx.user.name) : ctx.user.name;
+
+/** The brief is exactly what intent.get returns. */
+const brief = (ctx: OpContext, id: string) =>
+	(
+		intentOps.find((o) => o.name === 'intent.get')!.run as (
+			c: OpContext,
+			i: { intent: string }
+		) => Promise<unknown>
+	)(ctx, { intent: id });
+
+type Claim = { token: number; expires_at: string };
+
+/** The holder's claim, or not_holder: same session, current token, lease still running. */
+async function held(ctx: OpContext, id: string, t: number) {
+	const [c] = await ctx.db.query<{ token: number }>(
+		`SELECT token::int AS token FROM claim
+		 WHERE intent_id = $1 AND holder = $2 AND token = $3 AND expires_at > now()`,
+		[id, holderOf(ctx), t]
+	);
+	if (!c) throw new OpError(403, 'not_holder');
+}
+
+export const claimOps = [
+	defineOp({
+		name: 'intent.claim',
+		kind: 'mutation',
+		role: 'admin',
+		description:
+			"Claim a defined or working intent for this session and get its brief (as intent.get) plus { token, expires_at }. A defined intent moves to working. Refused with 'claimed' while another session's lease runs; claiming again in the same session renews it. Keep it with intent.heartbeat (default lease 10 minutes), free it with intent.release.",
+		input: z.object({ intent: intentKey, lease_s: z.number().int().min(60).max(3600).optional() }),
+		run: async (ctx, i) => {
+			const id = await intentId(ctx, i.intent);
+			const [intent] = await ctx.db.query<{ state: string }>(
+				'SELECT state FROM intent WHERE id = $1',
+				[id]
+			);
+			if (!intent) throw new OpError(404, 'not_found');
+			if (!['defined', 'working'].includes(intent.state))
+				throw new OpError(400, `not_claimable: ${intent.state}`);
+			const holder = holderOf(ctx);
+			const [before] = await ctx.db.query<{
+				holder: string | null;
+				agent: string | null;
+				actor: string | null;
+			}>('SELECT holder, agent, actor FROM claim WHERE intent_id = $1', [id]);
+			// One statement decides: free, released, lapsed, or ours to renew.
+			const [c] = await ctx.db.query<Claim>(
+				`INSERT INTO claim (intent_id, holder, agent, actor, user_id, expires_at)
+				 VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6))
+				 ON CONFLICT (intent_id) DO UPDATE SET
+				   token = CASE WHEN claim.holder = excluded.holder AND claim.expires_at > now()
+				                THEN claim.token ELSE claim.token + 1 END,
+				   claimed_at = CASE WHEN claim.holder = excluded.holder AND claim.expires_at > now()
+				                THEN claim.claimed_at ELSE now() END,
+				   holder = excluded.holder, agent = excluded.agent, actor = excluded.actor,
+				   user_id = excluded.user_id, expires_at = excluded.expires_at
+				 WHERE claim.holder IS NULL OR claim.expires_at <= now() OR claim.holder = excluded.holder
+				 RETURNING token::int AS token, expires_at`,
+				[
+					id,
+					holder,
+					ctx.user.agent ? (ctx.user.client ?? null) : null,
+					ctx.user.name,
+					ctx.user.id,
+					i.lease_s ?? LEASE_S
+				]
+			);
+			if (!c) throw new OpError(403, 'claimed');
+			const renewed = before?.holder === holder;
+			if (before?.holder && !renewed)
+				await appendTrace(ctx, {
+					about: [id],
+					kind: 'note',
+					title: `Lease of ${before.agent ?? before.actor} expired`,
+					description: 'Taken over by another session.',
+					outcome: 'fail'
+				});
+			if (!renewed)
+				await appendTrace(ctx, {
+					about: [id],
+					kind: 'note',
+					title: `Claimed by ${who(ctx)}`,
+					description: `Lease until ${new Date(c.expires_at).toISOString()}`
+				});
+			if (intent.state === 'defined') {
+				await ctx.db.query(
+					`UPDATE intent SET state = 'working', state_since = now(), updated_at = now() WHERE id = $1`,
+					[id]
+				);
+				await appendTrace(ctx, {
+					about: [id],
+					kind: 'state',
+					title: 'defined -> working',
+					description: 'Claimed'
+				});
+			}
+			return { claim: c, brief: await brief(ctx, id) };
+		}
+	}),
+	defineOp({
+		name: 'intent.heartbeat',
+		kind: 'mutation',
+		role: 'admin',
+		description:
+			"Extend this session's lease on an intent; refused with not_holder if the lease lapsed and someone else took it, or the token is stale.",
+		input: z.object({
+			intent: intentKey,
+			token,
+			lease_s: z.number().int().min(60).max(3600).optional()
+		}),
+		run: async (ctx, i) => {
+			const id = await intentId(ctx, i.intent);
+			// A lapsed lease nobody took over may still be renewed: the token proves nothing happened.
+			const [c] = await ctx.db.query<Claim>(
+				`UPDATE claim SET expires_at = now() + make_interval(secs => $4)
+				 WHERE intent_id = $1 AND holder = $2 AND token = $3
+				 RETURNING token::int AS token, expires_at`,
+				[id, holderOf(ctx), i.token, i.lease_s ?? LEASE_S]
+			);
+			if (!c) throw new OpError(403, 'not_holder');
+			return c;
+		}
+	}),
+	defineOp({
+		name: 'intent.release',
+		kind: 'mutation',
+		role: 'admin',
+		description: "Free this session's claim on an intent; writes a trace record with why.",
+		input: z.object({ intent: intentKey, token, why: z.string().trim().max(200).optional() }),
+		run: async (ctx, i) => {
+			const id = await intentId(ctx, i.intent);
+			await held(ctx, id, i.token);
+			await ctx.db.query(
+				`UPDATE claim SET holder = NULL, expires_at = now() WHERE intent_id = $1`,
+				[id]
+			);
+			return appendTrace(ctx, {
+				about: [id],
+				kind: 'note',
+				title: `Released by ${who(ctx)}`,
+				description: i.why
+			});
+		}
+	}),
+	defineOp({
+		name: 'intent.message',
+		kind: 'mutation',
+		role: 'admin',
+		description:
+			'Leave a message for whoever works on an intent; the holding session reads it once with intent.inbox.',
+		input: z.object({ intent: intentKey, body: z.string().trim().min(1).max(4000) }),
+		run: async (ctx, i) => {
+			const id = await intentId(ctx, i.intent);
+			const [w] = await ctx.db.query<{ id: string; txid: string }>(
+				`INSERT INTO inbox (id, intent_id, body, sender) VALUES ($1, $2, $3, $4)
+				 RETURNING id, pg_current_xact_id()::text AS txid`,
+				[crypto.randomUUID(), id, i.body, who(ctx)]
+			);
+			return w;
+		}
+	}),
+	defineOp({
+		name: 'intent.inbox',
+		kind: 'mutation',
+		role: 'admin',
+		description:
+			'Unread messages for the intent this session holds, oldest first; each is returned once.',
+		input: z.object({ intent: intentKey, token }),
+		run: async (ctx, i) => {
+			const id = await intentId(ctx, i.intent);
+			await held(ctx, id, i.token);
+			const messages = await ctx.db.query(
+				`UPDATE inbox SET read_at = now() WHERE id IN (
+				   SELECT id FROM inbox WHERE intent_id = $1 AND read_at IS NULL ORDER BY seq FOR UPDATE)
+				 RETURNING body, sender, at, seq`,
+				[id]
+			);
+			messages.sort((a, b) => Number(a.seq) - Number(b.seq));
+			return { messages: messages.map(({ body, sender, at }) => ({ body, sender, at })) };
+		}
+	})
+];
