@@ -35,9 +35,22 @@ jobs:
       # (I-23), unit + adapter contract + MCP tests (PGlite), and the API bundle on Node 24.
       - name: Checks, tests and builds in parallel lanes
         run: bun run ci:lanes
+      # I-79: no system packages at run time. The browser comes from a cache keyed on the
+      # Playwright version; the runner image already carries the libraries Chromium needs.
+      - name: Playwright version
+        id: pw
+        run: echo "version=$(bun -e "console.log(require('@playwright/test/package.json').version)")" >> "$GITHUB_OUTPUT"
+      - name: Browser cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - name: Chromium (from the cache, else Playwright's CDN; no apt)
+        timeout-minutes: 5
+        run: bunx playwright install chromium
       - name: End-to-end (PGlite, two environments, passkeys, MCP)
         timeout-minutes: 12
-        run: bunx playwright install --with-deps chromium && bun run test:e2e
+        run: bun run test:e2e
       # I-21: the e2e flake did not reproduce in 30 runs; when it fails, keep its trace.
       - name: Upload e2e evidence
         if: failure()

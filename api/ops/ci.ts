@@ -22,8 +22,16 @@ type Planned = { gate_id: string; name: string; def_hash: string };
 /** I-68: the only ops a token from ci.yml (not the gate runner) may call. */
 export const CI_WORKFLOW_OPS = new Set(['ci.passed']);
 
-/** The gates a run must measure (I-44); gate.plan hands it out, gate.finish holds the run to it. */
-async function planFor(ctx: OpContext, ci: CiClaims) {
+type Plan = {
+	commit: string;
+	ref: string;
+	pr: number | null;
+	intent: string | null;
+	gates: Planned[];
+};
+
+/** The gates a run must measure (I-44), computed from what is active now. */
+async function freshPlan(ctx: OpContext, ci: CiClaims): Promise<Plan> {
 	const [intent] =
 		ci.pr != null
 			? await ctx.db.query<{ id: string; seq: string }>(
@@ -40,6 +48,30 @@ async function planFor(ctx: OpContext, ci: CiClaims) {
 		intent: intent ? `I-${intent.seq}` : null,
 		gates
 	};
+}
+
+/**
+ * I-76: the run's plan, pinned. The first call of a run fixes it; every later call of the same
+ * run (the report job, reuse, finish) gets exactly that plan back, so a gate activated by a merge
+ * while the run measured is not demanded from it. A new run plans afresh.
+ */
+async function planFor(ctx: OpContext, ci: CiClaims): Promise<Plan> {
+	const pinned = async () =>
+		(
+			await ctx.db.query<{ plan: Plan }>(
+				'SELECT plan FROM run_plan WHERE run_id = $1 AND commit_sha = $2 AND ref = $3',
+				[ci.runId, ci.sha, ci.ref]
+			)
+		)[0]?.plan;
+	const found = await pinned();
+	if (found) return found;
+	await ctx.db.query(
+		`INSERT INTO run_plan (run_id, commit_sha, ref, plan) VALUES ($1, $2, $3, $4)
+		 ON CONFLICT (run_id) DO NOTHING`,
+		[ci.runId, ci.sha, ci.ref, JSON.stringify(await freshPlan(ctx, ci))]
+	);
+	// Two jobs racing to plan get the one that was stored first.
+	return (await pinned()) ?? freshPlan(ctx, ci);
 }
 
 /**
@@ -64,10 +96,18 @@ async function finish(ctx: OpContext, ci: CiClaims, headSha: string) {
 		conclusion === 'success'
 			? `${gates.length} gates passed`
 			: `${failing.length} failed, ${missing.length} not reported`;
+	// I-76: gates that went active after this run was planned are measured on main after merge.
+	const planned = new Set(gates.map((g) => `${g.gate_id} ${g.def_hash}`));
+	const later = (await freshPlan(ctx, ci)).gates
+		.filter((g) => !planned.has(`${g.gate_id} ${g.def_hash}`))
+		.map((g) => g.name);
 	const summary = [
 		`${gates.length} gates planned for ${ci.ref} at ${ci.sha.slice(0, 7)}.`,
 		failing.length ? `Failed: ${failing.join(', ')}` : '',
-		missing.length ? `Not reported: ${missing.join(', ')}` : ''
+		missing.length ? `Not reported: ${missing.join(', ')}` : '',
+		later.length
+			? `Activated since this run was planned, measured on main after the merge: ${later.join(', ')}`
+			: ''
 	]
 		.filter(Boolean)
 		.join('\n\n');
@@ -116,11 +156,11 @@ export const ciOps = [
 	}),
 	defineOp({
 		name: 'gate.plan',
-		kind: 'query',
+		kind: 'mutation',
 		role: 'ci',
 		mcp: false,
 		description:
-			"The gates to run for the token's run: the active global gates and the gates of delivered intents (merged, testing, proposal, live) everywhere, plus, on a PR, its own intent's gates. A PR so measures everything main will after it merges (I-44). Gates of other intents still being built are written first and fail until they ship, so no other run measures them.",
+			"The gates to run for the token's run: the active global gates and the gates of delivered intents (merged, testing, proposal, live) everywhere, plus, on a PR, its own intent's gates. A PR so measures everything main will after it merges (I-44). Gates of other intents still being built are written first and fail until they ship, so no other run measures them. I-76: the plan is pinned to the run; asking again in the same run returns the same plan.",
 		input: z.object({}),
 		run: (ctx) => planFor(ctx, ctx.ci!)
 	}),
@@ -226,6 +266,36 @@ async function handBack(ctx: OpContext, i: { id: string; state: string }, pr: nu
 
 // I-9: merged, testing and live follow git. Only the pinned runner reports, per push.
 export const stateOps = [
+	// I-67: a stage's wall time, judged against the stage's duration gates.
+	defineOp({
+		name: 'stage.report',
+		kind: 'mutation',
+		role: 'ci',
+		mcp: false,
+		description:
+			"How long this push's stage took, in seconds (main: measure and report; next: deploy, smoke check and gates; live: deploy and advance). The stage comes from the token. Each active duration gate of the stage judges the median of its last five times.",
+		input: z.object({
+			seconds: z
+				.number()
+				.positive()
+				.max(24 * 3600)
+		}),
+		run: async (ctx, { seconds }) => {
+			const stage = pushedBranch(ctx.ci);
+			if (!stage) throw new OpError(400, 'push_only');
+			const gates = await ctx.db.query<{ gate_id: string; def_hash: string }>(
+				`SELECT g.id AS gate_id, g.def_hash FROM gate g JOIN gate_def d ON d.def_hash = g.def_hash
+				 WHERE g.state = 'active' AND d.runner = 'duration' AND d.spec->>'path' = $1 ORDER BY g.seq`,
+				[`stage/${stage}`]
+			);
+			const verdicts = [];
+			for (const g of gates)
+				verdicts.push(
+					await judgeReport(ctx, ctx.ci!, { ...g, value: seconds, log: `${stage}: ${seconds} s` })
+				);
+			return { stage, verdicts };
+		}
+	}),
 	defineOp({
 		name: 'state.merged',
 		kind: 'mutation',
