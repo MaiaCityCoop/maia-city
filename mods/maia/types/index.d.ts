@@ -19,8 +19,14 @@ export type BoardState = {
 	checkedAt: string | null;
 };
 
+export type WorkerState = { on: boolean };
+
 declare module 'claude-code' {
 	interface PluginState {
-		maia: { board: Shaped<BoardState>; claim: Shaped<HeldClaim | null> };
+		maia: {
+			board: Shaped<BoardState>;
+			claim: Shaped<HeldClaim | null>;
+			worker: Shaped<WorkerState>;
+		};
 	}
 }
