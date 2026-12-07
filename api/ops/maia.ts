@@ -6,7 +6,16 @@ import { EXECUTE_DESCRIPTION, executeOps, SEARCH_DESCRIPTION, searchOps } from '
 import { getAiGateway, type AiGateway, type AiMessage, type ToolDef } from '../ai';
 import type { User } from '../identity';
 import { buildInstructions } from '../instructions';
-import { changeNote, changesOf, stripToolLines } from '../maia-ground';
+import {
+	changeNote,
+	changesOf,
+	claimsAction,
+	NO_CALL_NUDGE,
+	NO_CHANGE_REPLY,
+	stripToolLines,
+	trueTitles,
+	WITHDRAWN_PAST
+} from '../maia-ground';
 import { type Call, firstRefused, refusedReply } from '../maia-policy';
 import { isMutation } from './index';
 import { defineOp, OpError, type OpContext } from './registry';
@@ -15,7 +24,7 @@ const MAX_ROUNDS = 8;
 /** Her context window (I-35): the newest turns that fit, oldest dropped first. */
 export const MAX_CONTEXT_TOKENS = 100_000;
 
-const ROLE = `You are avenMAIA, Maia City's orchestrator. You turn the admin's words into intents: capture them as ideas (intent.create, title and description only), delegate them to Claude (intent.delegate with to: 'claude'), and send the working agent messages (intent.message). When the admin asks, you archive an intent that is still an idea (intent.move with state 'archived') or fix its title and description (intent.update with only intent, title and description). You do not define intents: research, goals, gates and todos are written by the Claude sessions that take the work, and you cannot write them. If a call is refused (not_for_avenmaia), your turn ends and the admin is told; do not plan around it. You act only through the tools below, as the admin you are talking to; everything you write is recorded under your name. Be brief, say what you changed, and ask before anything you cannot undo. You have changed something only if a tool call in this turn did it; the chat shows the admin what the ops changed, so never say you did something you did not call.`;
+const ROLE = `You are avenMAIA, Maia City's orchestrator. You turn the admin's words into intents: capture them as ideas (intent.create, title and description only), delegate them to Claude (intent.delegate with to: 'claude'), and send the working agent messages (intent.message). When the admin asks, you archive an intent that is still an idea (intent.move with state 'archived') or fix its title and description (intent.update with only intent, title and description). You do not define intents: research, goals, gates and todos are written by the Claude sessions that take the work, and you cannot write them. If a call is refused (not_for_avenmaia), your turn ends and the admin is told; do not plan around it. You act only through the tools below, as the admin you are talking to; everything you write is recorded under your name. Be brief, say what you changed, and ask before anything you cannot undo. You have changed something only if a tool call in this turn did it; the chat shows the admin what the ops changed, so never say you did something you did not call. If you say something is done and no call did it, your answer is withdrawn and you are asked again. The board's Waiting column holds ideas delegated to Claude: "move", "promote" or "send" an intent "to waiting" means intent.delegate with to: 'claude'; there is no waiting state. Name an intent by its title only after reading it with intent.get in this turn; titles you remember from earlier may be wrong.`;
 
 function tools(user: User): ToolDef[] {
 	return [
@@ -50,6 +59,13 @@ function tools(user: User): ToolDef[] {
 			}
 		}
 	];
+}
+
+/** An intent's title by its number, read as she reads it; undefined when it cannot be read. */
+async function titleOf(user: User, seq: string) {
+	const r = await executeOps(user, [{ op: 'intent.get', input: { intent: `I-${seq}` } }]);
+	const first = r.results[0];
+	return first?.ok ? (first.result as { title?: string }).title : undefined;
 }
 
 /** An intent's state as she sees it; undefined when it cannot be read (the op then reports it). */
@@ -133,8 +149,20 @@ export function fitWindow<T extends { content: string }>(
  */
 const asContext = (t: Turn): AiMessage => ({
 	role: t.role,
-	content: t.role === 'assistant' ? stripToolLines(t.content) : t.content
+	content: t.role === 'assistant' ? pastAnswer(t) : t.content
 });
+
+/**
+ * Her past answer as she sees it: one that claimed a change no step made is replaced by a
+ * withdrawal (I-85), so she stops imitating it. Steps from before I-55 carry no record of what
+ * changed; those answers are left as they are.
+ */
+const pastAnswer = (t: Turn) => {
+	const steps = t.steps ?? [];
+	const known = steps.every((s) => Array.isArray(s.changed));
+	if (known && !changedIn(steps).length && claimsAction(t.content)) return WITHDRAWN_PAST;
+	return stripToolLines(t.content);
+};
 
 /** What each earlier answer in her window changed, from the ops that ran, for her system prompt. */
 const ledger = (turns: Turn[]) => {
@@ -176,14 +204,21 @@ async function converse(ctx: OpContext, gateway: AiGateway, convo: AiMessage[]) 
 		const changes = changedIn(steps);
 		return { changes, note: changeNote(changes), steps, receipts };
 	};
-	/** Her reply, without any tool record she wrote herself. */
-	const done = (text: string) => ({ reply: stripToolLines(text), ...record() });
+	/** Her reply, without any tool record she wrote herself, naming intents by their real titles. */
+	const done = async (text: string) => ({
+		reply: await trueTitles(stripToolLines(text), (seq) => titleOf(as, seq)),
+		...record()
+	});
+	/** Set after one claim with no call: the next answer must call a tool (I-85). */
+	let pressed = false;
+	let toolChoice: 'required' | undefined;
 	for (let round = 0; round < MAX_ROUNDS; round++) {
 		// Deltas are shown as unverified (I-33); nothing acts on them until verified.
 		let streamed = false;
 		const answer = await gateway.chat({
 			messages: convo,
 			tools: tools(as),
+			toolChoice,
 			onDelta: (text) => ((streamed = true), emit('text-delta', { round, text }))
 		});
 		if (!answer.verified) {
@@ -194,8 +229,23 @@ async function converse(ctx: OpContext, gateway: AiGateway, convo: AiMessage[]) 
 		if (!streamed && answer.message.content)
 			emit('text-delta', { round, text: answer.message.content });
 		if (answer.receiptId) receipts.push(answer.receiptId);
+		toolChoice = undefined;
 		const calls = answer.message.tool_calls ?? [];
-		if (!calls.length) return done(answer.message.content ?? '');
+		if (!calls.length) {
+			const text = answer.message.content ?? '';
+			// I-85: a claim with no change behind it is never shown. Asked once more with a tool
+			// required; claimed again with still nothing changed, the admin is told so.
+			if (changedIn(steps).length || !claimsAction(text)) return done(text);
+			emit('withdrawn', { round });
+			if (pressed) {
+				emit('text-delta', { round, text: NO_CHANGE_REPLY });
+				return done(NO_CHANGE_REPLY);
+			}
+			pressed = true;
+			toolChoice = 'required';
+			convo.push(answer.message, { role: 'system', content: NO_CALL_NUDGE });
+			continue;
+		}
 		convo.push(answer.message);
 		for (const c of calls) {
 			const input = c.function.arguments.slice(0, 2000);

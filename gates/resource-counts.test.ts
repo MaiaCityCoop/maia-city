@@ -6,6 +6,7 @@
 // keeps a run log only for a failing verdict (Samuel, 2026-12-07); the gate page opens it.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import { activeGate } from '../test/helpers/active-gate';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let run: (name: string, input?: object) => Promise<any>;
@@ -91,7 +92,7 @@ test('no commits, PRs, paths group is left on the dashboard or the Resources pag
 });
 
 test('the judge keeps a log only for a failing verdict, and the gate page opens it', async () => {
-	const g = await run('gate.define', {
+	const g = await activeGate(admin, {
 		title: 'counts logs',
 		runner: 'test',
 		spec: { path: 'gates/logs.test.ts' },
@@ -99,7 +100,6 @@ test('the judge keeps a log only for a failing verdict, and the gate page opens 
 		strength: 'tested',
 		source: { base64: b64('// logs gate') }
 	});
-	await run('gate.activate', { id: g.id, def_hash: g.def_hash });
 	const report = (value: number, log: string) =>
 		ci('gate.report', { gate_id: g.id, def_hash: g.def_hash, value, log });
 	await report(1, 'all 3 tests passed');

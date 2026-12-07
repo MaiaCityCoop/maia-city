@@ -44,7 +44,11 @@ async function chat(message: string, turns: unknown[]) {
 
 test('a claim with no call reads as nothing changed, without her fake tool record', async () => {
 	const idea = await runOp('intent.create', { title: 'Not delegated' }, admin);
-	const { out } = await chat('delegate it', [{ role: 'assistant', content: CLAIM }]);
+	// I-85: a claim with no call is asked again once; she claims again, and nothing changed.
+	const { out } = await chat('delegate it', [
+		{ role: 'assistant', content: CLAIM },
+		{ role: 'assistant', content: CLAIM }
+	]);
 	expect(out.changes).toEqual([]);
 	expect(out.note).toBe('Nothing was changed.');
 	expect(out.reply).not.toMatch(/tools used/i);
