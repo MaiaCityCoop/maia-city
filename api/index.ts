@@ -5,8 +5,9 @@ import { getAdapters } from './adapters';
 import { verifyCiToken } from './ci';
 import { config } from './config';
 import { relayRequest, relayResponse } from './cookie-relay';
-import { requireUser, resolveAgent, type AppEnv } from './identity';
-import { OpError, runCiOp } from './ops';
+import { requireUser, resolveAgent, type AppEnv, type User } from './identity';
+import { contextFor, OpError, runCiOp } from './ops';
+import { releaseStatus } from './ops/release';
 import { voiceRoutes } from './routes/voice';
 import { members } from './routes/members';
 import { storage } from './routes/storage';
@@ -78,6 +79,23 @@ if (accounts) {
 }
 
 // PGlite only: live-query streams and signed file downloads (capability URLs, no JWT).
+// I-11: whether a signed release covers a next commit; public, the deploy and the promotion read it.
+const releaseReader = (): User => ({
+	id: 'release',
+	name: 'release',
+	role: 'traveler',
+	liveRole: 'traveler',
+	agent: true
+});
+app.get('/release/signed', async (c) =>
+	c.json(await releaseStatus(contextFor(releaseReader()), null))
+);
+app.get('/release/:sha', async (c) => {
+	const sha = c.req.param('sha');
+	if (!/^[0-9a-f]{40}$/.test(sha)) return c.json({ error: 'bad_sha' }, 400);
+	return c.json(await releaseStatus(contextFor(releaseReader()), sha));
+});
+
 app.get('/live/:id', (c) => {
 	const live = getAdapters().live as { stream?: (id: string) => Response | null };
 	return live.stream?.(c.req.param('id')) ?? c.json({ error: 'not_found' }, 404);

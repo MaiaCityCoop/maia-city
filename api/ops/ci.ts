@@ -6,6 +6,7 @@ import { CHECK_NAME, getForge } from '../forge';
 import { judgeReport } from '../judge';
 import { plannedGates } from './gates';
 import { appendTrace, moveIntent } from './intents';
+import { openRelease } from './release';
 import { defineOp, OpError, type OpContext } from './registry';
 
 type Planned = { gate_id: string; name: string; def_hash: string };
@@ -176,7 +177,10 @@ export const stateOps = [
 				[pr]
 			);
 			if (!i || !['defined', 'working'].includes(i.state)) return { moved: [] };
-			await ctx.db.query('UPDATE intent SET merge_sha = $2 WHERE id = $1', [i.id, ctx.ci!.sha]);
+			await ctx.db.query('UPDATE intent SET merge_sha = $2, queued_at = NULL WHERE id = $1', [
+				i.id,
+				ctx.ci!.sha
+			]);
 			await moveIntent(
 				ctx,
 				i.id,
@@ -232,6 +236,39 @@ export const stateOps = [
 			return { moved: rows.map((r) => `I-${r.seq}`) };
 		}
 	}),
+	// I-59: the merge queue is testing this PR; the board says so, and a drop says why.
+	defineOp({
+		name: 'state.queue',
+		kind: 'mutation',
+		role: 'ci',
+		mcp: false,
+		description:
+			"A merge-queue run of the token's PR: 'queued' marks its intent as waiting in the queue; 'dropped' clears the mark and writes why (the failing gates) to its trace.",
+		input: z.object({
+			status: z.enum(['queued', 'dropped']),
+			gates: z.array(z.string().max(20)).max(50).optional()
+		}),
+		run: async (ctx, { status, gates }) => {
+			const ci = ctx.ci;
+			if (!ci || ci.event !== 'merge_group' || ci.pr == null)
+				throw new OpError(400, 'merge_queue_only');
+			const [i] = await ctx.db.query<{ id: string; seq: string }>(
+				`UPDATE intent SET queued_at = CASE WHEN $2 = 'queued' THEN now() ELSE NULL END
+				 WHERE pr_number = $1 RETURNING id, seq`,
+				[ci.pr, status]
+			);
+			if (!i) return { intent: null };
+			if (status === 'dropped')
+				await appendTrace(ctx, {
+					about: [i.id],
+					kind: 'blocked',
+					title: `Dropped from the merge queue: ${gates?.length ? gates.join(', ') : 'the run failed'}`,
+					description: `PR #${ci.pr} failed on top of main at ${ci.sha.slice(0, 7)}; the rest of the queue moves on.`,
+					outcome: 'fail'
+				});
+			return { intent: `I-${i.seq}` };
+		}
+	}),
 	// I-56: next measured every gate green; the intents it carries wait for a person's signature.
 	defineOp({
 		name: 'state.propose',
@@ -239,7 +276,7 @@ export const stateOps = [
 		role: 'ci',
 		mcp: false,
 		description:
-			'next measured every planned gate green at this push: intents in testing whose merge commits it carries move to proposal, where a person signs the release (I-11).',
+			'next measured every planned gate green at this push: intents in testing whose merge commits it carries move to proposal, and one release opens for this commit, where a person signs it with a passkey (I-11).',
 		input: z.object({ shas: z.array(z.string().regex(/^[0-9a-f]{40}$/)).max(200) }),
 		run: async (ctx, { shas }) => {
 			if (pushedBranch(ctx.ci) !== 'next') throw new OpError(400, 'next_only');
@@ -255,7 +292,8 @@ export const stateOps = [
 					'proposal',
 					`Every gate green on next at ${ctx.ci!.sha.slice(0, 7)}`
 				);
-			return { moved: rows.map((r) => `I-${r.seq}`) };
+			// I-11: one release for this next commit, waiting for a person's passkey signature.
+			return { moved: rows.map((r) => `I-${r.seq}`), release: await openRelease(ctx, ctx.ci!.sha) };
 		}
 	}),
 	// I-10: a red main finds its guilty intent and hands it back.

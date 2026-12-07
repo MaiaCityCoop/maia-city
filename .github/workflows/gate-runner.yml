@@ -14,7 +14,8 @@ jobs:
   # I-53: on a PR, PR code never shares a job with the token. plan and report check out only main's
   # runner and hold id-token; measure installs and tests the PR without it.
   plan:
-    if: github.event_name == 'pull_request'
+    # PRs and merge-queue runs (I-59) both run PR code: they use the token-free measuring job.
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -38,7 +39,7 @@ jobs:
           path: gate-plan
 
   measure:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -75,7 +76,7 @@ jobs:
     # Named gates: until the ruleset requires 'maia judge', the required check 'gates / gates' is
     # this job on a PR, so it still fails when a gate fails.
     name: gates
-    if: always() && github.event_name == 'pull_request' && needs.plan.result == 'success'
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.plan.result == 'success'
     needs: [plan, measure]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -103,7 +104,7 @@ jobs:
           [ -f gate-results/results.json ] || echo '[]' > gate-results/results.json
           bun runner/scripts/gate-runner.ts --report gate-results
         env:
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
 
   # Pushes to main, next and live run merged code only: one job measures and reports.
   gates:

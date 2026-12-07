@@ -254,6 +254,14 @@ async function propose(carried: string[]) {
 	if (r) console.log(`proposed ${r.moved.join(', ') || 'nothing'}`);
 }
 
+// I-59: in GitHub's merge queue the board shows the PR as queued while it is tested on top of main.
+const QUEUED = process.env.GITHUB_EVENT_NAME === 'merge_group';
+
+/** Tells live where the queued PR stands; an older live without the op only warns. */
+async function queue(status: 'queued' | 'dropped', gates: string[]) {
+	await tolerant('state.queue', () => call(token, 'state.queue', { status, gates }));
+}
+
 const pushed = /^refs\/heads\/(next|live)$/.exec(REF)?.[1] as 'next' | 'live' | undefined;
 if (pushed === 'next') {
 	// I-24: next must pass its smoke check before its train moves on.
@@ -290,6 +298,7 @@ if (MODE === 'plan') {
 		writeFileSync(join(dir, 'sources', g.source_hash), Buffer.from(src.base64, 'base64'));
 	}
 	writeFileSync(join(dir, 'plan.json'), JSON.stringify(plan));
+	if (QUEUED) await queue('queued', []);
 	process.exit(0);
 }
 if (MODE === 'measure') {
@@ -310,6 +319,8 @@ if (MODE === 'report') {
 	const raw = JSON.parse(readFileSync(join(ARGS[0] ?? 'gate-results', 'results.json'), 'utf8'));
 	const kept = new Map(acceptResults(plan.gates, raw).map((r) => [r.gate_id, r]));
 	await reportAll(plan.gates, async (g) => kept.get(g.gate_id));
+	const red = results.filter((r) => !r.verdict?.pass).map((r) => r.gate.name);
+	if (QUEUED && red.length) await queue('dropped', red);
 	await finishRun();
 	process.exit(results.every((r) => r.verdict?.pass) ? 0 : 1);
 }
