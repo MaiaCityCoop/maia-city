@@ -141,13 +141,13 @@ export const gateOps = [
 		kind: 'mutation',
 		role: 'admin',
 		description:
-			'Define a gate, or a new version of one (give id). runner: test or metric (v0 runs these); spec: { path, name? } where path is where the source is written in the workspace and name filters a test; rule like "== 1" or "<= 180000"; tolerance is the ratchet slack (0.05 = 5%); source is the test or measure script as base64 (or the hash of a stored blob). The version is a draft until gate.activate. With intent, it is proposed on that intent instead (also how an active or global gate changes): measured on its PR only and activated by the judge when the PR merges. Measures must be deterministic: no network, clock or unseeded randomness.',
+			'Define a gate, or a new version of one (give id). runner: test or metric (CI runs these), or duration (I-67: the wall time of a stage in seconds, reported by the push job; spec.path stage/main, stage/next or stage/live; judged by the median of the last five); spec: { path, name? } where path is where the source is written in the workspace and name filters a test; rule like "== 1" or "<= 180000"; tolerance is the ratchet slack (0.05 = 5%); source is the test or measure script as base64 (or the hash of a stored blob). The version is a draft until gate.activate. With intent, it is proposed on that intent instead (also how an active or global gate changes): measured on its PR only and activated by the judge when the PR merges. Measures must be deterministic: no network, clock or unseeded randomness.',
 		input: z.object({
 			id: gateKey.optional(),
 			intent: intentKey.optional(),
 			title: z.string().trim().min(1).max(120),
 			description: z.string().max(4000).optional(),
-			runner: z.enum(['test', 'proof', 'metric', 'review', 'manual']),
+			runner: z.enum(['test', 'proof', 'metric', 'review', 'manual', 'duration']),
 			spec: z.object({
 				path: z.string().regex(/^[\w./-]+$/),
 				name: z.string().max(200).optional()
@@ -162,6 +162,14 @@ export const gateOps = [
 			])
 		}),
 		run: async (ctx, g) => {
+			// I-67: a duration gate names its stage and only bounds time from above.
+			if (g.runner === 'duration' && !/^stage\/(main|next|live)$/.test(g.spec.path))
+				throw new OpError(
+					400,
+					'bad_input: a duration gate is spec.path stage/main, stage/next or stage/live'
+				);
+			if (g.runner === 'duration' && !/^<=? /.test(g.rule))
+				throw new OpError(400, 'bad_input: a duration gate bounds seconds from above (<= or <)');
 			let source_hash: string;
 			if ('hash' in g.source) {
 				const [b] = await ctx.db.query('SELECT 1 FROM blob WHERE hash = $1', [g.source.hash]);

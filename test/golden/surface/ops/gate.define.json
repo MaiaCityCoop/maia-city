@@ -49,7 +49,7 @@
 			},
 			"runner": {
 				"type": "string",
-				"enum": ["test", "proof", "metric", "review", "manual"]
+				"enum": ["test", "proof", "metric", "review", "manual", "duration"]
 			},
 			"spec": {
 				"type": "object",

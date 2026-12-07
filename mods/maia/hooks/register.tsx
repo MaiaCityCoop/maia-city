@@ -2,7 +2,7 @@
 // intents ready to build, takes one for this session (intent.claim: a lease with a fencing
 // token), keeps the lease alive every turn, delivers board messages (intent.inbox) after
 // every tool call as context (I-26) and between turns as prompts, records the PR on the intent
-// when `gh pr create` runs, and puts the session's images, sent files and published artifacts on
+// its title or branch names when `gh pr create` runs, keeps a worker on it until merged (I-64), and puts the session's images, sent files and published artifacts on
 // the held intent as resources (I-54). Everything goes through the session's own `maia` MCP
 // connection, so it needs no token of its own, and no bytes pass through the model.
 import { atom, read, update } from 'claude-code';
@@ -11,6 +11,7 @@ import type { Register } from 'claude-code';
 import type { BoardState, HeldClaim, MediaState, ReadyIntent, WorkerState } from '../types';
 import { boardOf, type ListedIntent } from './board';
 import { deliverInbox, type InboxStep } from './inbox';
+import { namesIntent, ownerStep, type PrFacts } from './own';
 import {
 	MAX_MEDIA,
 	artifactLinks,
@@ -136,7 +137,7 @@ function workBrief(name: string, brief: Record<string, unknown>) {
 			? `It is still an idea: define it first through the maia MCP. Read it with intent.get ${name}, write the research and the goal (intent.update; the goal needs a non-empty ## First principles section: what it cuts, unifies and rebuilds from verified ground, and a ## Touches section listing the files it will touch; read intent.overlaps and name any intent it overlaps), write its gates as real tests or metrics that fail on main today (gate.define, gate.activate, intent.require), add todos (todo.add), and move it to defined (intent.move).`
 			: `It is defined: read it with intent.get ${name} (goal, gates, todos).`,
 		`Then build it: a branch from origin/main in this worktree, the code until its gates pass locally, lint, typecheck and tests, set the intent's pr_number, and open one PR into main with gh. Write trace records at checkpoints and tick todos as you go.`,
-		`When the PR is open you are done with ${name}: the maia mod records the PR, releases the claim and gives you the next intent.`
+		`Name ${name} in the PR title, e.g. "... (${name})": the maia mod records the PR on the intent it names. You own ${name} until its PR is merged: the mod hands a merge conflict or a red check back to you as work, and once it is merged it releases the claim and gives you the next intent. Never merge it yourself.`
 	].join('\n\n');
 }
 
@@ -148,7 +149,9 @@ async function workerTick($: Api) {
 		if (marked) await update($, worker, () => ({ on: true }));
 	}
 	const w = await read($, worker);
-	if (!w.on || (await read($, claim))) return;
+	if (!w.on) return;
+	const held = await read($, claim);
+	if (held) return ownTick($, held);
 	await refresh($);
 	for (const i of (await read($, board)).delegated) {
 		try {
@@ -169,6 +172,35 @@ async function workerTick($: Api) {
 			// Another worker took it first: try the next one.
 		}
 	}
+}
+
+/** The reason the held intent's PR was last handed back, so each new reason is sent once. */
+let handedBack: string | null = null;
+
+/** I-64: the worker owns its intent until the PR is merged; conflicts and red checks come back as work. */
+async function ownTick($: Api, held: HeldClaim) {
+	const [list, status] = (await execute($, [
+		{ op: 'intent.list' },
+		{ op: 'intent.pr_status' }
+	]).catch(() => [null, null])) as [ListedIntent[] | null, Record<string, PrFacts> | null];
+	if (!list) return;
+	const intent = list.find((i) => i.id === held.intent);
+	const step = intent
+		? ownerStep(
+				held,
+				{ state: intent.state, pr_number: intent.pr_number ?? null },
+				status?.[held.intent],
+				handedBack
+			)
+		: ({ do: 'release', why: `${held.name} is gone` } as const);
+	if (step.do === 'wait') return;
+	if (step.do === 'release') {
+		handedBack = null;
+		await release($, step.why);
+		return workerTick($);
+	}
+	handedBack = step.reason;
+	await $.prompt.submit({ text: step.prompt });
 }
 
 /** Progress for the board (and avenMAIA): one trace record per finished turn on the claimed intent. */
@@ -428,7 +460,7 @@ export const register: Register = (on) => {
 		if (!/\bgh\s+pr\s+create\b/.test(e.command)) return ran;
 		const held = await read($, claim);
 		const pr = /github\.com\/[\w.-]+\/[\w.-]+\/pull\/(\d+)/.exec(JSON.stringify(ran))?.[1];
-		if (!held || !pr) return ran;
+		if (!held || !pr || !namesIntent(e.command, held.name)) return ran;
 		await execute($, [
 			{ op: 'intent.update', input: { intent: held.intent, pr_number: Number(pr) } },
 			{
@@ -440,8 +472,8 @@ export const register: Register = (on) => {
 				}
 			}
 		]).catch((err: Error) => $.ui.toast(`maia: could not record PR #${pr}: ${err.message}`));
-		// A worker is done with the intent once its PR is open: free it for the next one.
-		if ((await read($, worker)).on) await release($, `PR #${pr} opened`);
+		// I-64: the claim stays until the PR is merged (ownTick); a new PR starts with a clean slate.
+		handedBack = null;
 		return ran;
 	});
 
