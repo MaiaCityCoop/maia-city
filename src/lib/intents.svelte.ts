@@ -163,10 +163,6 @@ export class Board {
 		for (const s of this.#subs) s.close();
 	}
 
-	gatesOf(id: string) {
-		return this.requires.filter((r) => r.from_id === id).length;
-	}
-
 	/** The claim on an intent while its lease runs (now: the caller's clock tick). */
 	claimOf(id: string, now = Date.now()) {
 		return this.claims.find((c) => c.intent_id === id && new Date(c.expires_at).getTime() > now);

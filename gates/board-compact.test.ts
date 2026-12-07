@@ -1,6 +1,6 @@
-// I-70: a compact board. Cards are tighter, a title takes at most two lines (and the description
-// one), and the Live column collapses to a narrow strip with its name and count set vertically.
-// Live starts collapsed; a click on its strip opens it, a click on its header closes it, and the
+// I-70: a compact board. Cards are tighter, a title takes at most two lines (I-87: cards show no
+// description line at all), and the Live column collapses to a narrow strip with its name and
+// count set vertically. Live starts collapsed; a click on its strip opens it, a click on its header closes it, and the
 // choice is kept in the browser. Read from the sources, like I-48 (G-67) and I-57 (G-77).
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
@@ -19,12 +19,11 @@ const decl = (body: string, prop: string) =>
 	body.match(new RegExp(`(?:^|\\s)${prop}:\\s*([^;]+);`))?.[1].trim();
 const rem = (v: string | undefined) => Number(/^([\d.]+)rem$/.exec(v ?? '')?.[1] ?? NaN);
 
-test('a title takes at most two lines, a description one', () => {
+test('a title takes at most two lines', () => {
 	const title = rule('.title');
 	expect(decl(title, '-webkit-line-clamp')).toBe('2');
 	expect(decl(title, 'line-clamp')).toBe('2');
 	expect(decl(title, 'overflow')).toBe('hidden');
-	expect(decl(rule('.desc'), '-webkit-line-clamp')).toBe('1');
 });
 
 test('cards are compact: little padding and space between them', () => {
