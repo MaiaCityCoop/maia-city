@@ -948,6 +948,24 @@
 			}
 		},
 		{
+			"name": "members.remove",
+			"kind": "mutation",
+			"role": "admin",
+			"mcp": false,
+			"input": {
+				"$schema": "https://json-schema.org/draft/2020-12/schema",
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string",
+						"minLength": 1
+					}
+				},
+				"required": ["id"],
+				"additionalProperties": false
+			}
+		},
+		{
 			"name": "members.set_role",
 			"kind": "mutation",
 			"role": "admin",
@@ -1611,6 +1629,7 @@
 		"ALL /*",
 		"ALL /api/*",
 		"ALL /mcp",
+		"DELETE /api/members/:id",
 		"GET /.well-known/oauth-protected-resource",
 		"GET /.well-known/oauth-protected-resource/mcp",
 		"GET /api/me",

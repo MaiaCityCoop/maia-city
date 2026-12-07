@@ -3,10 +3,15 @@ import pg from 'pg';
 import { createRealtime, rawSql } from '@neon/realtime/server';
 import { S3Client, PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { accountsAdapter } from './accounts';
 import type { Adapters } from './types';
 import { pgDatabase } from './pg';
 
-export function neonAdapters(databaseUrl: string, bucket: string): Adapters {
+export function neonAdapters(
+	databaseUrl: string,
+	bucket: string,
+	isAccountSystem: boolean
+): Adapters {
 	const secret = process.env.NEON_REALTIME_SECRET;
 	if (!secret) throw new Error('Missing required env var NEON_REALTIME_SECRET');
 	const realtime = createRealtime({
@@ -15,8 +20,10 @@ export function neonAdapters(databaseUrl: string, bucket: string): Adapters {
 	});
 	const s3 = new S3Client({ forcePathStyle: true });
 
+	const db = pgDatabase(new pg.Pool({ connectionString: databaseUrl, max: 5 }));
 	return {
-		db: pgDatabase(new pg.Pool({ connectionString: databaseUrl, max: 5 })),
+		db,
+		accounts: accountsAdapter(db, isAccountSystem),
 		live: {
 			expose: async ({ sql, params }) => ({
 				kind: 'neon',

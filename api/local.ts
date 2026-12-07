@@ -26,6 +26,7 @@ export async function startLocal(opts: {
 	process.env.API_URL ??= opts.apiUrl;
 	process.env.DATABASE_URL = `postgresql://postgres:postgres@${socket.getServerConn()}/postgres?sslmode=disable`;
 
+	const { config } = await import('./config');
 	const { setAdapters, getAdapters } = await import('./adapters');
 	const { pgliteAdapters } = await import('./adapters/pglite');
 	setAdapters(
@@ -33,10 +34,10 @@ export async function startLocal(opts: {
 			pglite,
 			databaseUrl: process.env.DATABASE_URL,
 			apiUrl: process.env.API_URL,
-			filesDir: opts.filesDir
+			filesDir: opts.filesDir,
+			accounts: config.isAccountSystem
 		})
 	);
-	const { config } = await import('./config');
 	const { migrate } = await import('./migrations');
 	await migrate(getAdapters().db.pool, {
 		accounts: config.isAccountSystem,

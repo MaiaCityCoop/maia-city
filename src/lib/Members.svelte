@@ -37,6 +37,22 @@
 		}
 	}
 
+	/** I-41: on live this deletes the account; elsewhere only its entry here. */
+	async function remove(m: Member) {
+		if (!data) return;
+		const what = data.isAccountSystem
+			? `Delete the account "${m.name}"? Its sessions and passkeys go with it; this cannot be undone.`
+			: `Remove "${m.name}" from ${data.env}? They come back here if they use ${data.env} again.`;
+		if (!confirm(what)) return;
+		error = null;
+		try {
+			await apiJson(`/api/members/${m.id}`, { method: 'DELETE' });
+			await load();
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+		}
+	}
+
 	onMount(load);
 </script>
 
@@ -52,7 +68,7 @@
 	</p>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	<table>
-		<thead><tr><th>Name</th><th>Live role</th><th>Role here</th></tr></thead>
+		<thead><tr><th>Name</th><th>Live role</th><th>Role here</th><th></th></tr></thead>
 		<tbody>
 			{#each data.members as m (m.id)}
 				<tr>
@@ -74,6 +90,13 @@
 							<option value="admin">admin</option>
 							<option value="traveler">traveler</option>
 						</select>
+					</td>
+					<td>
+						{#if m.id !== me.id}
+							<button class="remove" onclick={() => remove(m)}>
+								{data.isAccountSystem ? 'Delete account' : 'Remove'}
+							</button>
+						{/if}
 					</td>
 				</tr>
 			{/each}
@@ -101,6 +124,9 @@
 		text-align: left;
 		padding: 0.5rem;
 		border-bottom: 1px solid var(--line);
+	}
+	.remove {
+		color: var(--red);
 	}
 	select {
 		background: var(--card-2);

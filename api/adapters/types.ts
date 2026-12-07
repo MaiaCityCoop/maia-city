@@ -6,6 +6,7 @@
  *  Database    Neon Postgres via pg              PGlite via its Postgres socket
  *  LiveQueries Neon Realtime (sealed queries)    PGlite live queries over SSE
  *  FileStore   Neon Object Storage (S3)          a folder on disk
+ *  Accounts    Better Auth's tables on live       none (unless run as the account system)
  */
 import type pg from 'pg';
 
@@ -37,4 +38,10 @@ export interface FileStore {
 	downloadUrl(key: string, expiresInSeconds: number): Promise<string>;
 }
 
-export type Adapters = { db: Database; live: LiveQueries; files: FileStore };
+/** Accounts (I-41): only the account system (live) has them. */
+export interface Accounts {
+	/** Deletes the account and everything that hangs off it; false where there is none. */
+	remove(id: string): Promise<boolean>;
+}
+
+export type Adapters = { db: Database; live: LiveQueries; files: FileStore; accounts: Accounts };

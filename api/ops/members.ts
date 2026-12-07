@@ -40,5 +40,25 @@ export const memberOps = [
 			}
 			return { ok: true };
 		}
+	}),
+	defineOp({
+		name: 'members.remove',
+		kind: 'mutation',
+		role: 'admin',
+		// Deleting an account is a person's click on the Members page, never an agent's call.
+		mcp: false,
+		description:
+			'Remove someone from Members. Elsewhere: their entry in this environment. On live: the account itself (sessions, passkeys and role go with it); it cannot sign in again. Not yourself.',
+		input: z.object({ id: z.string().min(1) }),
+		run: async (ctx, { id }) => {
+			if (id === ctx.user.id) throw new OpError(400, 'cannot_remove_self');
+			const gone = await ctx.db.query('DELETE FROM member WHERE user_id = $1 RETURNING user_id', [
+				id
+			]);
+			// On live the account goes too (its sessions, passkeys and role cascade); elsewhere none.
+			const account = await ctx.accounts.remove(id);
+			if (!gone.length && !account) throw new OpError(404, 'not_found');
+			return { ok: true, account };
+		}
 	})
 ];

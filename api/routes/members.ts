@@ -7,4 +7,7 @@ export const members = new Hono<AppEnv>()
 	.patch('/:id', async (c) => {
 		const { role } = (await c.req.json().catch(() => ({}))) as { role?: unknown };
 		return c.json(await runOp('members.set_role', { id: c.req.param('id'), role }, c.get('user')));
-	});
+	})
+	.delete('/:id', async (c) =>
+		c.json(await runOp('members.remove', { id: c.req.param('id') }, c.get('user')))
+	);

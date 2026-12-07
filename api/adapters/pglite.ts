@@ -6,7 +6,8 @@ import { dirname, join, normalize } from 'node:path';
 import pg from 'pg';
 import type { PGlite } from '@electric-sql/pglite';
 import type { LiveNamespace } from '@electric-sql/pglite/live';
-import type { Adapters, FileStore, LiveQueries, LiveQuery } from './types';
+import { accountsAdapter } from './accounts';
+import type { Adapters, Database, FileStore, LiveQueries, LiveQuery } from './types';
 import { pgDatabase } from './pg';
 
 type LivePGlite = PGlite & { live: LiveNamespace };
@@ -127,15 +128,19 @@ export function pgliteAdapters(opts: {
 	databaseUrl: string;
 	apiUrl: string;
 	filesDir: string;
+	/** Run as the account system (a local live): accounts can be deleted. */
+	accounts?: boolean;
 }): Adapters {
 	const { pool } = pgDatabase(new pg.Pool({ connectionString: opts.databaseUrl, max: 4 }));
+	// Ops query the instance directly so its live queries see every write;
+	// the socket pool serves Better Auth and the migrator.
+	const db: Database = {
+		pool,
+		query: async (sql, params) => (await opts.pglite.query(sql, params as never[])).rows as never
+	};
 	return {
-		// Ops query the instance directly so its live queries see every write;
-		// the socket pool serves Better Auth and the migrator.
-		db: {
-			pool,
-			query: async (sql, params) => (await opts.pglite.query(sql, params as never[])).rows as never
-		},
+		db,
+		accounts: accountsAdapter(db, opts.accounts ?? false),
 		live: pgliteLive(opts.pglite, opts.apiUrl),
 		files: diskFiles(opts.filesDir, opts.apiUrl)
 	};

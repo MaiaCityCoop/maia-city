@@ -13,7 +13,7 @@ export function setAdapters(adapters: Adapters) {
 export function getAdapters(): Adapters {
 	if (!current) {
 		// Deployed on Neon (live, next).
-		current = neonAdapters(config.databaseUrl, config.bucket);
+		current = neonAdapters(config.databaseUrl, config.bucket, config.isAccountSystem);
 	}
 	return current;
 }
