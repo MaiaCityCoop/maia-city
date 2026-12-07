@@ -6,6 +6,7 @@ import type { User } from '../identity';
 import { bootOps } from './boot';
 import { ciOps, stateOps } from './ci';
 import { gateOps } from './gates';
+import { claimOps } from './claims';
 import { intentOps } from './intents';
 import { libraryOps } from './library';
 import { memberOps } from './members';
@@ -16,6 +17,7 @@ import { storageOps } from './storage';
 export const ops: Op[] = [
 	...bootOps,
 	...intentOps,
+	...claimOps,
 	...gateOps,
 	...libraryOps,
 	...memberOps,
