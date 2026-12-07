@@ -30,6 +30,8 @@ beforeAll(async () => {
 	});
 	stop = local.stop;
 	({ runOp, runCiOp } = await import('../api/ops'));
+	// Test files share one process: no forge left over from another file.
+	(await import('../api/forge')).setForge(null);
 	const { CI_AUDIENCE, CI_ISSUER, CI_RUNNER_WORKFLOW, useCiKeys } = await import('../api/ci');
 	const app = (await import('../api/index')).default;
 	api = Bun.serve({ port: 0, fetch: (req) => app.fetch(req) });
