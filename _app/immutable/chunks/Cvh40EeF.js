@@ -1,1 +1,0 @@
-import{B as e}from"./BLy4w0uo.js";var t=e({footer:!0});export{t};
