@@ -1,5 +1,7 @@
 import { apiJson } from './api';
 import { subscribeLive, type LiveHandle, type LiveStatus, type LiveSubscription } from './live';
+import { seedKey, seeded } from './live/seed';
+import { SCHEMA, seedStore, takeHandle, userKey } from './session';
 
 export const STATES = [
 	'idea',
@@ -130,15 +132,23 @@ export class Board {
 	#subs: LiveSubscription<unknown>[] = [];
 	#main?: LiveSubscription<IntentCard>;
 
-	async start() {
-		this.#main = await subscribeLive<IntentCard>(() => op<LiveHandle>('intent.live'));
+	/** Paints from the stored rows at once, then follows the live queries (I-18). */
+	start() {
+		const user = userKey();
+		this.#main = seeded<IntentCard>(
+			() => subscribeLive<IntentCard>(firstFromBoot('intent.live')),
+			seedStore,
+			seedKey(user, 'intent.live', SCHEMA)
+		);
 		this.#main.onChange(({ rows, status, error }) => {
 			this.intents = rows;
 			this.status = status;
 			this.error = error;
 		});
-		const gates = await subscribeLive<{ from_id: string; to_id: string }>(() =>
-			op<LiveHandle>('intent.live_gates')
+		const gates = seeded<{ from_id: string; to_id: string }>(
+			() => subscribeLive(firstFromBoot('intent.live_gates')),
+			seedStore,
+			seedKey(user, 'intent.live_gates', SCHEMA)
 		);
 		gates.onChange(({ rows }) => (this.requires = rows));
 		this.#subs = [this.#main, gates] as LiveSubscription<unknown>[];
@@ -151,6 +161,16 @@ export class Board {
 	gatesOf(id: string) {
 		return this.requires.filter((r) => r.from_id === id).length;
 	}
+}
+
+/** The boot call's handle the first time, a freshly sealed one for every renewal. */
+function firstFromBoot(name: string) {
+	let first = takeHandle(name);
+	return () => {
+		const h = first;
+		first = undefined;
+		return h ? Promise.resolve(h) : op<LiveHandle>(name);
+	};
 }
 
 /** "3h", "2d": how long ago, compact. */

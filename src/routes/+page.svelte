@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import {
-		apiJson,
 		authClient,
 		clearSession,
 		completeHandoff,
@@ -10,6 +9,7 @@
 		type Me
 	} from '#lib/api.ts';
 	import Auth from '#lib/Auth.svelte';
+	import { boot, forget, rememberedMe } from '#lib/session.ts';
 	import Icon from '#lib/Icon.svelte';
 	import Dashboard from '#lib/Dashboard.svelte';
 	import IntentBoard from '#lib/IntentBoard.svelte';
@@ -55,11 +55,16 @@
 	/** Set on the live site when localhost asked to borrow a session. */
 	const handoffTo = new URLSearchParams(location.search).get('handoff');
 
+	/** One boot call (I-18); a remembered profile paints the page before it answers. */
 	async function loadMe() {
 		try {
-			me = await apiJson<Me>('/api/me');
-		} catch {
-			me = null;
+			me = await boot();
+		} catch (e) {
+			// Signed out (401/403): forget everything. Unreachable: keep the remembered page.
+			if (/→ 40[13]$/.test(e instanceof Error ? e.message : '')) {
+				me = null;
+				await forget();
+			} else if (!me) me = null;
 		} finally {
 			loading = false;
 		}
@@ -67,6 +72,7 @@
 
 	async function signOut() {
 		await authClient.signOut().catch(() => {});
+		await forget();
 		clearSession();
 		location.reload();
 	}
@@ -81,6 +87,11 @@
 
 	onMount(async () => {
 		addEventListener('popstate', () => (route = readRoute()));
+		const remembered = handoffTo ? null : rememberedMe();
+		if (remembered) {
+			me = remembered;
+			loading = false;
+		}
 		await redeemHandoff();
 		await loadMe();
 	});
