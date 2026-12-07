@@ -42,7 +42,7 @@
 						<Icon name="link" size={11} />{t.resources.length}
 					</span>{/if}
 				<span title={when}>{since(t.at, now)}</span>
-				<span>{t.actor}</span>
+				<span>{t.agent ? `${t.agent} · ${t.actor}` : t.actor}</span>
 				<span class="chev" class:open class:hidden={!hasMore}>
 					<Icon name="chevron" size={11} />
 				</span>
@@ -58,7 +58,8 @@
 				</div>
 			{/if}
 			<p class="by">
-				{when} · {t.actor}{#if t.session}
+				{when} · {#if t.agent}{t.agent} for
+				{/if}{t.actor}{#if t.session}
 					· {t.session}{/if}
 			</p>
 		</div>
