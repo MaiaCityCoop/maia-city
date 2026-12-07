@@ -22,7 +22,6 @@
 		{ key: 'all', label: 'All' },
 		{ key: 'file', label: 'Files' },
 		{ key: 'link', label: 'Links' },
-		{ key: 'git', label: 'Commits, PRs, paths' },
 		{ key: 'intent', label: 'Intents' }
 	];
 	const KIND_ICON: Record<string, IconName> = {
@@ -171,9 +170,6 @@
 		background: var(--navy);
 		border-color: var(--navy);
 		color: var(--amber);
-	}
-	.card[data-group='git'] .tile {
-		color: var(--green);
 	}
 	.type {
 		max-width: 3rem;

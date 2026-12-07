@@ -101,13 +101,14 @@
 				<iframe src={blobUrl} title={r.title}></iframe>
 			{:else if text != null}
 				{#if isMarkdown}<Markdown {text} />{:else}<pre>{text}</pre>{/if}
-			{:else if group === 'link'}
+			{:else if group === 'link' && r.url}
 				<div class="linkcard">
 					<span class="site">{site}</span>
 					<span class="url">{r.url}</span>
 					<span class="hint">Links open on their own site; nothing is fetched from here.</span>
 				</div>
-			{:else if group === 'git'}
+			{:else if r.locator}
+				<!-- A commit, PR, branch or path saved before I-50. -->
 				<div class="linkcard">
 					<span class="site">
 						<Icon
