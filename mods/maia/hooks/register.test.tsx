@@ -201,3 +201,14 @@ test('a worker releases its intent when the PR opens', async ($, on) => {
 	expect(b.ops.some((o) => o.op === 'intent.update' && o.input?.pr_number === 120)).toBe(true);
 	expect(b.ops.some((o) => o.op === 'intent.release')).toBe(true);
 });
+
+test('a .maia-worker file in the session folder makes it a worker', async ($, on) => {
+	const b = board(on);
+	on('clock.every', () => ({ value: undefined }));
+	on('command.register', () => ({ value: { command: 'maia' } }));
+	on('fs.exists', (_: unknown, e: { path: string }) => ({ value: e.path === '/w/.maia-worker' }));
+	on('session.start', (_, e) => ({ cwd: e.cwd }));
+	await $.session.start({ cwd: '/w', surface: 'desktop', isInteractive: true });
+	await settle();
+	expect(b.ops.some((o) => o.op === 'intent.claim' && o.input?.intent === 'i-3')).toBe(true);
+});

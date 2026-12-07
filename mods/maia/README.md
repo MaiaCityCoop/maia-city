@@ -17,3 +17,10 @@ Install:
     /plugin install maia@maia-city
 
 Develop: `claude plugin validate mods/maia` and `claude plugin test mods/maia`.
+
+## Workers
+
+A session becomes a worker when its folder holds a `.maia-worker` file (or its first message is
+`maia worker`). A worker takes the next intent delegated to Claude by itself, defines it if it
+is an idea, builds it, opens the PR, writes progress to the intent's trace, and takes the next
+one. Claim leases keep two workers off the same intent.
