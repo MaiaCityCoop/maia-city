@@ -9,7 +9,11 @@
 	import TraceItem from './TraceItem.svelte';
 	import { op, since, STATE_HINT, STATE_LABEL, STATES, type IntentDetail } from './intents.svelte';
 
-	let { name, onClose }: { name: string; onClose: () => void } = $props();
+	let {
+		name,
+		onClose,
+		onGate = () => {}
+	}: { name: string; onClose: () => void; onGate?: (name: string) => void } = $props();
 
 	let intent = $state<IntentDetail | null>(null);
 	let error = $state<string | null>(null);
@@ -167,7 +171,7 @@
 						<li>
 							<span class="state" class:pass={g.pass} class:fail={g.pass === false}></span>
 							<div>
-								<p>{g.title}</p>
+								<button class="gate" onclick={() => onGate(g.name)}>{g.title}</button>
 								<p class="sub">{g.name} · {g.runner} · {g.strength} · {g.rule}</p>
 							</div>
 						</li>
@@ -182,7 +186,7 @@
 							<li>
 								<span class="state guide"></span>
 								<div>
-									<p>{g.title}</p>
+									<button class="gate" onclick={() => onGate(g.name)}>{g.title}</button>
 									<p class="sub">{g.name} · {g.strength}</p>
 								</div>
 							</li>
@@ -468,6 +472,14 @@
 	}
 	.state.guide {
 		border-style: dashed;
+	}
+	.gate {
+		all: unset;
+		cursor: pointer;
+		color: var(--ink);
+	}
+	.gate:hover {
+		text-decoration: underline;
 	}
 	.sub {
 		font-size: 0.72rem;

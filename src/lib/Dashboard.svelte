@@ -4,7 +4,7 @@
 	import Icon from './Icon.svelte';
 	import { op, STATE_LABEL, STATES } from './intents.svelte';
 
-	let { onGo }: { onGo: (view: 'intents' | 'resources') => void } = $props();
+	let { onGo }: { onGo: (view: 'intents' | 'resources' | 'gates') => void } = $props();
 
 	type Summary = {
 		intents: Record<string, number>;
@@ -76,6 +76,18 @@
 		</span>
 		<span class="foot">
 			<span class="big">{resources}</span><span class="unit">resources</span>
+			<span class="go"><Icon name="arrow" size={18} /></span>
+		</span>
+	</button>
+
+	<button class="card gates" onclick={() => onGo('gates')} aria-label="Open gates">
+		<span class="eyebrow">Law</span>
+		<span class="title">Gates</span>
+		<span class="line">
+			What must be true before work counts as done: tests, metrics and guidelines, judged on live.
+		</span>
+		<span class="foot">
+			<span class="big">{s?.gates ?? 0}</span><span class="unit">gates</span>
 			<span class="go"><Icon name="arrow" size={18} /></span>
 		</span>
 	</button>
@@ -209,6 +221,10 @@
 	}
 	.resources {
 		background: var(--navy);
+	}
+	.card.gates {
+		grid-column: 1 / -1;
+		min-height: 11rem;
 	}
 	.resources .eyebrow,
 	.resources .line,

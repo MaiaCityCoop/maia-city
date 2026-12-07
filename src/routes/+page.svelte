@@ -12,6 +12,8 @@
 	import { boot, forget, rememberedMe } from '#lib/session.ts';
 	import Icon from '#lib/Icon.svelte';
 	import Dashboard from '#lib/Dashboard.svelte';
+	import GateLibrary from '#lib/GateLibrary.svelte';
+	import GateView from '#lib/GateView.svelte';
 	import IntentBoard from '#lib/IntentBoard.svelte';
 	import IntentDetail from '#lib/IntentDetail.svelte';
 	import Members from '#lib/Members.svelte';
@@ -22,30 +24,33 @@
 	let me = $state<Me | null>(null);
 	let loading = $state(true);
 	/** Where we are, kept in the URL so every view can be linked and reloaded:
-	 *  ?v=home|intents|resources|members, ?i=I-12 (an intent), ?r=<uuid> (a resource). */
-	type View = 'home' | 'intents' | 'resources' | 'members';
-	type Route = { v: View; i: string | null; r: string | null };
-	const VIEWS: View[] = ['home', 'intents', 'resources', 'members'];
+	 *  ?v=home|intents|resources|gates|members, ?i=I-12, ?r=<uuid> (a resource), ?g=G-3. */
+	type View = 'home' | 'intents' | 'resources' | 'gates' | 'members';
+	type Route = { v: View; i: string | null; r: string | null; g: string | null };
+	const VIEWS: View[] = ['home', 'intents', 'resources', 'gates', 'members'];
 	function readRoute(): Route {
 		const p = new URLSearchParams(location.search);
 		const i = p.get('i');
 		const r = p.get('r');
+		const g = p.get('g');
 		const v = p.get('v') as View | null;
 		return {
-			v: v && VIEWS.includes(v) ? v : i ? 'intents' : r ? 'resources' : 'home',
+			v: v && VIEWS.includes(v) ? v : i ? 'intents' : r ? 'resources' : g ? 'gates' : 'home',
 			i,
-			r
+			r,
+			g
 		};
 	}
 	let route = $state<Route>(readRoute());
 
 	function go(next: Partial<Route>) {
-		route = { v: 'home', i: null, r: null, ...next };
+		route = { v: 'home', i: null, r: null, g: null, ...next };
 		const url = new URL(location.href);
-		for (const k of ['v', 'i', 'r']) url.searchParams.delete(k);
+		for (const k of ['v', 'i', 'r', 'g']) url.searchParams.delete(k);
 		if (route.v !== 'home') url.searchParams.set('v', route.v);
 		if (route.i) url.searchParams.set('i', route.i);
 		if (route.r) url.searchParams.set('r', route.r);
+		if (route.g) url.searchParams.set('g', route.g);
 		history.pushState(null, '', url);
 		scrollTo(0, 0);
 	}
@@ -113,6 +118,7 @@
 					<button class:on={view === 'resources'} onclick={() => go({ v: 'resources' })}>
 						Resources
 					</button>
+					<button class:on={view === 'gates'} onclick={() => go({ v: 'gates' })}>Gates</button>
 					<button class:on={view === 'members'} onclick={() => go({ v: 'members' })}>
 						Members
 					</button>
@@ -139,6 +145,16 @@
 			<Members {me} />
 		{:else if view === 'home'}
 			<Dashboard onGo={(v) => go({ v })} />
+		{:else if view === 'gates' && route.g}
+			{#key route.g}
+				<GateView
+					name={route.g}
+					onClose={() => go({ v: 'gates' })}
+					onIntent={(i) => go({ v: 'intents', i })}
+				/>
+			{/key}
+		{:else if view === 'gates'}
+			<GateLibrary onOpen={(g) => go({ v: 'gates', g })} />
 		{:else if view === 'resources' && route.r}
 			{#key route.r}
 				<ResourceView
@@ -151,7 +167,11 @@
 			<ResourceLibrary onOpen={(r) => go({ v: 'resources', r })} />
 		{:else if route.i}
 			{#key route.i}
-				<IntentDetail name={route.i} onClose={() => go({ v: 'intents' })} />
+				<IntentDetail
+					name={route.i}
+					onClose={() => go({ v: 'intents' })}
+					onGate={(g) => go({ v: 'gates', g })}
+				/>
 			{/key}
 		{:else}
 			<IntentBoard onOpen={(i) => go({ v: 'intents', i })} />

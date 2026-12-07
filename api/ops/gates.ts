@@ -183,6 +183,25 @@ export const gateOps = [
 		}
 	}),
 	defineOp({
+		name: 'gate.library',
+		kind: 'query',
+		role: 'admin',
+		description:
+			'Every gate for the gate viewer, global ones first: rule, strength, state, baseline, active def_hash, its latest verdict (pass, value, commit) and how many intents require it.',
+		input: z.object({}),
+		run: (ctx) =>
+			ctx.db.query(
+				`SELECT g.id, 'G-' || g.seq AS name, g.title, g.description, g.runner, g.rule, g.strength,
+				        g.scope, g.state, g.baseline, g.def_hash, g.updated_at,
+				        (SELECT json_build_object('pass', v.pass, 'value', v.value, 'limit', v.limit_value,
+				                  'commit_sha', v.commit_sha, 'pr_number', v.pr_number, 'at', v.at)
+				           FROM verdict v WHERE v.gate_id = g.id ORDER BY v.at DESC LIMIT 1) AS latest,
+				        (SELECT count(*)::int FROM ref r WHERE r.to_id = g.id AND r.rel = 'requires') AS required_by
+				 FROM gate g
+				 ORDER BY (g.scope = 'global') DESC, g.seq`
+			)
+	}),
+	defineOp({
 		name: 'gate.get',
 		kind: 'query',
 		role: 'admin',

@@ -258,6 +258,15 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await alice.getByRole('button', { name: new RegExp(card) }).click();
 	await expect(alice.getByRole('heading', { name: card })).toBeVisible();
 
+	// --- Gate viewer (I-17): the library lists gates; a gate shows its source and who needs it
+	await alice.getByRole('button', { name: 'Dashboard' }).click();
+	await alice.getByRole('button', { name: 'Open gates' }).click();
+	await alice.locator('.list .row', { hasText: 'Migration applies' }).click();
+	await expect(alice.getByRole('heading', { name: 'Migration applies' })).toBeVisible();
+	await expect(alice.locator('pre', { hasText: 'test' })).toBeVisible();
+	await expect(alice.getByRole('button', { name: new RegExp(card) })).toBeVisible();
+	await expect(alice.locator('input, textarea, select')).toHaveCount(0);
+
 	// --- Storage test upload: admins only, on the Members page
 	await alice.getByRole('button', { name: 'Members' }).click();
 	await alice.locator('.test-upload input[type=file]').setInputFiles({
