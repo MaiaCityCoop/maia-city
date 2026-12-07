@@ -133,7 +133,7 @@ function workBrief(name: string, brief: Record<string, unknown>) {
 	return [
 		`You are a Maia City worker and have claimed ${name}: ${brief.title}. Do it now, without asking.`,
 		brief.state === 'idea'
-			? `It is still an idea: define it first through the maia MCP. Read it with intent.get ${name}, write the research and the goal (intent.update; the goal needs a non-empty ## First principles section: what it cuts, unifies and rebuilds from verified ground), write its gates as real tests or metrics that fail on main today (gate.define, gate.activate, intent.require), add todos (todo.add), and move it to defined (intent.move).`
+			? `It is still an idea: define it first through the maia MCP. Read it with intent.get ${name}, write the research and the goal (intent.update; the goal needs a non-empty ## First principles section: what it cuts, unifies and rebuilds from verified ground, and a ## Touches section listing the files it will touch; read intent.overlaps and name any intent it overlaps), write its gates as real tests or metrics that fail on main today (gate.define, gate.activate, intent.require), add todos (todo.add), and move it to defined (intent.move).`
 			: `It is defined: read it with intent.get ${name} (goal, gates, todos).`,
 		`Then build it: a branch from origin/main in this worktree, the code until its gates pass locally, lint, typecheck and tests, set the intent's pr_number, and open one PR into main with gh. Write trace records at checkpoints and tick todos as you go.`,
 		`When the PR is open you are done with ${name}: the maia mod records the PR, releases the claim and gives you the next intent.`
