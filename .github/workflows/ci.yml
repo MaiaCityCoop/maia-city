@@ -6,6 +6,8 @@ on:
     branches: [main, next, live]
   push:
     branches: [main]
+  # I-59: GitHub's merge queue tests each PR on top of main before it lands.
+  merge_group:
 
 permissions:
   contents: read
@@ -13,6 +15,8 @@ permissions:
 jobs:
   ci:
     runs-on: ubuntu-latest
+    # A hung run must not hold the merge queue (I-59).
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -39,6 +43,7 @@ jobs:
       - name: Deployed bundle loads on Node 24 (live + next)
         run: bun run test:bundle
       - name: End-to-end (PGlite, two environments, passkeys, MCP)
+        timeout-minutes: 12
         run: bunx playwright install --with-deps chromium && bun run test:e2e
       # I-21: the e2e flake did not reproduce in 30 runs; when it fails, keep its trace.
       - name: Upload e2e evidence

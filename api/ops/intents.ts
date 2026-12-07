@@ -39,7 +39,7 @@ export interface Intent {
 }
 
 export const BOARD_SQL = `SELECT id, seq, title, description, state, position, branch, pr_number, updated_at, state_since, delegate_to,
-	needs_decision
+	needs_decision, queued_at
 	FROM intent WHERE state <> 'archived' ORDER BY position, seq`;
 export const REQUIRES_SQL = `SELECT from_id, to_id FROM ref WHERE rel = 'requires' ORDER BY from_id, to_id`;
 /** I-8: held claims for the board. No now() in a live query: the client compares expires_at. */
@@ -273,7 +273,7 @@ export const intentOps = [
 		run: (ctx, { archived }) =>
 			ctx.db.query(
 				`SELECT i.id, 'I-' || i.seq AS name, i.title, i.description, i.state, i.position, i.branch,
-				        i.pr_number, i.state_since, i.delegate_to, i.delegated_at, i.needs_decision,
+				        i.pr_number, i.state_since, i.delegate_to, i.delegated_at, i.needs_decision, i.queued_at,
 				        (SELECT count(*)::int FROM ref r WHERE r.from_id = i.id AND r.rel = 'requires') AS gates,
 				        c.agent AS claim_agent, c.actor AS claim_actor, c.claimed_at, c.expires_at AS claim_expires_at
 				 FROM intent i
