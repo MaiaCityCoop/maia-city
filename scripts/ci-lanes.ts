@@ -5,7 +5,7 @@
 import { inParallel } from './pool';
 
 /** The app build's public settings for CI; only the build sees them, not the tests. */
-const BUILD_ENV = {
+export const BUILD_ENV = {
 	PUBLIC_ENV_NAME: 'ci',
 	PUBLIC_API_URL: 'http://localhost:8787',
 	PUBLIC_AUTH_URL: 'http://localhost:8788',
