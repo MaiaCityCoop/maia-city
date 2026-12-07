@@ -8,15 +8,13 @@
 	import { COLUMN_HINT, COLUMN_LABEL, COLUMNS, columnOf, type Column } from './stages';
 	import { waitingReason, type PrFacts } from './waiting';
 
-	let { onOpen, onGate }: { onOpen: (name: string) => void; onGate: (name: string) => void } =
-		$props();
+	let { onOpen }: { onOpen: (name: string) => void } = $props();
 
 	/** I-56: what waits for a person, asked here instead of in a chat. */
 	type Decisions = {
-		gates: { gate_id: string; name: string; title: string; def_hash: string }[];
 		intents: { id: string; name: string; title: string; question: string }[];
 	};
-	let decisions = $state<Decisions>({ gates: [], intents: [] });
+	let decisions = $state<Decisions>({ intents: [] });
 	const loadDecisions = () =>
 		op<Decisions>('decision.list')
 			.then((d) => (decisions = d))
@@ -73,18 +71,10 @@
 <div class="intents">
 	{#if board.error || error}<p class="error" role="alert">{board.error ?? error}</p>{/if}
 
-	{#if decisions.gates.length || decisions.intents.length}
+	{#if decisions.intents.length}
 		<section class="decisions" aria-label="Waiting for a person">
 			<h3 class="eyebrow">Waiting for a person</h3>
 			<ul>
-				{#each decisions.gates as d (d.def_hash)}
-					<li>
-						<button class="link" onclick={() => onGate(d.name)}>
-							{d.name}
-							{d.title}: a new test waits for approval
-						</button>
-					</li>
-				{/each}
 				{#each decisions.intents as d (d.id)}
 					<li>
 						<button class="link" onclick={() => onOpen(d.name)}>{d.name}: {d.question}</button>

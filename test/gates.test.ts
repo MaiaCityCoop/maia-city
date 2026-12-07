@@ -1,6 +1,7 @@
 // The gate library: versions by def_hash, activation that never loosens, retiring, reading.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { User } from '../api/identity';
+import { activeGate, retiredGate } from './helpers/active-gate';
 
 let runOp: (name: string, input: unknown, user: User) => Promise<unknown>;
 let stop = async () => {};
@@ -23,7 +24,7 @@ afterAll(() => stop());
 const run = (name: string, input: object = {}, user = admin) => runOp(name, input, user) as any;
 const src = (s: string) => ({ base64: Buffer.from(s).toString('base64') });
 
-test('a gate is versioned by def_hash and activated without loosening', async () => {
+test('a gate is versioned by def_hash and changed by merged intents, never looser', async () => {
 	const v1 = await run('gate.define', {
 		title: 'Board stays light',
 		runner: 'metric',
@@ -36,7 +37,16 @@ test('a gate is versioned by def_hash and activated without loosening', async ()
 	expect(v1.def_hash).toMatch(/^[0-9a-f]{64}$/);
 	expect((await run('gate.get', { id: v1.id })).state).toBe('draft');
 
-	await run('gate.activate', { id: v1.id, def_hash: v1.def_hash });
+	const v1def = {
+		title: 'Board stays light',
+		runner: 'metric',
+		spec: { path: 'gates/board-cost.ts' },
+		rule: '<= 180000',
+		tolerance: 0.05,
+		strength: 'measured',
+		source: src('console.log(1)')
+	};
+	expect((await activeGate(admin, { ...v1def, id: v1.id })).def_hash).toBe(v1.def_hash);
 	const active = await run('gate.get', { id: v1.id });
 	expect([active.state, active.def_hash, active.rule]).toEqual([
 		'active',
@@ -46,8 +56,10 @@ test('a gate is versioned by def_hash and activated without loosening', async ()
 	expect(active.name).toMatch(/^G-\d+$/);
 
 	// The same definition again is the same version.
+	const i = await run('intent.create', { title: 'Changes the board gate' });
 	const again = await run('gate.define', {
 		id: v1.id,
+		intent: i.id,
 		title: 'Board stays light',
 		runner: 'metric',
 		spec: { path: 'gates/board-cost.ts' },
@@ -58,32 +70,13 @@ test('a gate is versioned by def_hash and activated without loosening', async ()
 	});
 	expect(again.def_hash).toBe(v1.def_hash);
 
-	const looser = await run('gate.define', {
-		id: active.name,
-		title: 'Board stays light',
-		runner: 'metric',
-		spec: { path: 'gates/board-cost.ts' },
-		rule: '<= 200000',
-		strength: 'measured',
-		source: src('console.log(1)')
-	});
-	await expect(run('gate.activate', { id: v1.id, def_hash: looser.def_hash })).rejects.toThrow(
-		'looser_rule'
-	);
-	const wider = await run('gate.define', {
-		id: v1.id,
-		title: 'Board stays light',
-		runner: 'metric',
-		spec: { path: 'gates/board-cost.ts' },
-		rule: '<= 180000',
-		tolerance: 0.2,
-		strength: 'measured',
-		source: src('console.log(1)')
-	});
-	await expect(run('gate.activate', { id: v1.id, def_hash: wider.def_hash })).rejects.toThrow(
-		'looser_rule'
-	);
-	const stricter = await run('gate.define', {
+	await expect(
+		run('gate.define', { ...v1def, id: active.name, intent: i.id, rule: '<= 200000' })
+	).rejects.toThrow('looser_rule');
+	await expect(
+		run('gate.define', { ...v1def, id: v1.id, intent: i.id, tolerance: 0.2 })
+	).rejects.toThrow('looser_rule');
+	const stricter = await activeGate(admin, {
 		id: v1.id,
 		title: 'Board stays light',
 		runner: 'metric',
@@ -93,12 +86,11 @@ test('a gate is versioned by def_hash and activated without loosening', async ()
 		strength: 'measured',
 		source: src('console.log(2)')
 	});
-	await run('gate.activate', { id: v1.id, def_hash: stricter.def_hash });
 	const g = await run('gate.get', { id: v1.id });
-	expect(g.rule).toBe('<= 170000');
-	expect(g.defs).toHaveLength(4);
+	expect([g.rule, g.def_hash]).toEqual(['<= 170000', stricter.def_hash]);
+	expect(g.defs).toHaveLength(2);
 
-	await run('gate.retire', { id: v1.id });
+	await retiredGate(admin, v1.id);
 	expect((await run('gate.get', { id: v1.id })).state).toBe('retired');
 });
 
@@ -117,7 +109,16 @@ test('only active global gates reach an intent; one PR serves one intent', async
 	expect(
 		(await run('intent.get', { intent: a.id })).gates.map((g: { id: string }) => g.id)
 	).not.toContain(draft.id);
-	await run('gate.activate', { id: draft.id, def_hash: draft.def_hash });
+	await activeGate(admin, {
+		id: draft.id,
+		title: 'Draft global',
+		runner: 'test',
+		spec: { path: 'gates/x.test.ts' },
+		rule: '== 1',
+		strength: 'tested',
+		scope: 'global',
+		source: src('test')
+	});
 	expect(
 		(await run('intent.get', { intent: a.id })).gates.map((g: { id: string }) => g.id)
 	).toContain(draft.id);

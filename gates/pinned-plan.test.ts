@@ -6,6 +6,7 @@
 // the new gates, and the check says which gates main measures in addition after the merge.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { CiClaims } from '../api/ci';
+import { activeGate } from '../test/helpers/active-gate';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let run: (name: string, input?: object) => Promise<any>;
@@ -43,7 +44,7 @@ const pr = (runId: string, n = 41): CiClaims => ({
 });
 
 async function gate(title: string) {
-	const g = await run('gate.define', {
+	const g = await activeGate(admin, {
 		title,
 		runner: 'test',
 		spec: { path: `gates/${title}.test.ts` },
@@ -52,7 +53,6 @@ async function gate(title: string) {
 		scope: 'global',
 		source: { base64: Buffer.from(`// ${title}`).toString('base64') }
 	});
-	await run('gate.activate', { id: g.id, def_hash: g.def_hash });
 	return g as { id: string; def_hash: string };
 }
 type Planned = { gate_id: string; def_hash: string; name: string };

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose';
 import type { User } from '../api/identity';
+import { activeGate, retiredGate } from './helpers/active-gate';
 
 let runOp: (name: string, input: unknown, user: User) => Promise<unknown>;
 let stop = async () => {};
@@ -95,7 +96,7 @@ async function runner(ws: string, env: Record<string, string> = {}) {
 test('the runner judges a PR with the locked sources, not the workspace copies', async () => {
 	const intent = await run('intent.create', { title: 'Runner' });
 	await run('intent.update', { intent: intent.id, pr_number: 90 });
-	const t = await run('gate.define', {
+	const t = await activeGate(admin, {
 		title: 'Truth holds',
 		runner: 'test',
 		spec: { path: 'gates/truth.test.ts' },
@@ -104,8 +105,7 @@ test('the runner judges a PR with the locked sources, not the workspace copies',
 		scope: 'global',
 		source: b64(`import { test, expect } from 'bun:test';\ntest('t', () => expect(1).toBe(1));\n`)
 	});
-	await run('gate.activate', { id: t.id, def_hash: t.def_hash });
-	const m = await run('gate.define', {
+	const m = await activeGate(admin, {
 		title: 'Small number',
 		runner: 'metric',
 		spec: { path: 'gates/size.ts' },
@@ -113,7 +113,6 @@ test('the runner judges a PR with the locked sources, not the workspace copies',
 		strength: 'measured',
 		source: b64('console.log(42)\n')
 	});
-	await run('gate.activate', { id: m.id, def_hash: m.def_hash });
 	await run('intent.require', { intent: intent.id, gate: m.id });
 
 	// The PR tries to weaken both gates in its workspace: the runner must ignore that.
@@ -137,7 +136,7 @@ test('the runner judges a PR with the locked sources, not the workspace copies',
 	expect(g.verdicts[0].commit_sha).toBe('b'.repeat(40));
 
 	// A stricter version that 42 does not meet: the runner exits 1.
-	const strict = await run('gate.define', {
+	const strict = await activeGate(admin, {
 		id: m.id,
 		title: 'Small number',
 		runner: 'metric',
@@ -146,7 +145,6 @@ test('the runner judges a PR with the locked sources, not the workspace copies',
 		strength: 'measured',
 		source: b64('console.log(42)\n')
 	});
-	await run('gate.activate', { id: m.id, def_hash: strict.def_hash });
 	const r2 = await runner(ws);
 	expect(r2.out).toContain('FAIL  G-');
 	expect(r2.code).toBe(1);
@@ -169,8 +167,8 @@ const git = (dir: string, ...args: string[]) =>
 
 test('a red main blames the PR that broke it and hands its intent back (I-10)', async () => {
 	// Earlier tests' gates stay active; retire them so only this gate decides.
-	for (const g of await run('gate.list')) await run('gate.retire', { id: g.id });
-	const g = await run('gate.define', {
+	for (const g of await run('gate.list')) await retiredGate(admin, g.id);
+	const g = await activeGate(admin, {
 		title: 'Nothing broken',
 		runner: 'metric',
 		scope: 'global',
@@ -181,7 +179,6 @@ test('a red main blames the PR that broke it and hands its intent back (I-10)', 
 			"import { existsSync } from 'node:fs';\nconsole.log(existsSync('broken') ? 1 : 0);\n"
 		)
 	});
-	await run('gate.activate', { id: g.id, def_hash: g.def_hash });
 
 	// main: a green start, then PRs #201..#204, where #202 breaks the gate.
 	const ws = mkdtempSync(join(tmpdir(), 'maia-red-'));
