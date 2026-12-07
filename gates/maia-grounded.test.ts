@@ -83,12 +83,11 @@ test('past turns reach the model without a tool record in her own text', async (
 	const hers = sent.filter((m) => m.role === 'assistant').map((m) => m.content ?? '');
 	expect(hers.length).toBeGreaterThan(0);
 	expect(hers.join('\n')).not.toMatch(/tools used/i);
-	const records = sent.filter(
-		(m) => m.role === 'system' && /from the ops that ran/.test(m.content!)
-	);
-	expect(records.map((m) => m.content)).toContain(
-		'Record of that turn, from the ops that ran: Nothing was changed.'
-	);
+	// What the ops changed reaches her in the system prompt, not as words of her own.
+	expect(sent[0].role).toBe('system');
+	expect(sent[0].content).toMatch(/from the ops that ran/);
+	expect(sent[0].content).toMatch(/1\. Nothing was changed\./);
+	expect(sent[0].content).toMatch(/\d+\. Changed: intent\.delegate /);
 });
 
 test('the chat shows what changed from the steps, not from her words', () => {

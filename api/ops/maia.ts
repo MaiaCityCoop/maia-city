@@ -128,19 +128,22 @@ export function fitWindow<T extends { content: string }>(
 
 /**
  * What the model sees of a past turn (I-55): her words as she said them, without any tool
- * record she wrote, and after them, as a system note she cannot have written, what the ops
- * changed. A summary inside her own text taught her to write it instead of calling tools.
+ * record she wrote. A summary inside her own text taught her to write it instead of calling
+ * tools; what the ops changed reaches her in the system prompt instead (ledger).
  */
-const asContext = (t: Turn): AiMessage[] =>
-	t.role === 'user'
-		? [{ role: 'user', content: t.content }]
-		: [
-				{ role: 'assistant', content: stripToolLines(t.content) },
-				{
-					role: 'system',
-					content: `Record of that turn, from the ops that ran: ${changeNote(changedIn(t.steps))}`
-				}
-			];
+const asContext = (t: Turn): AiMessage => ({
+	role: t.role,
+	content: t.role === 'assistant' ? stripToolLines(t.content) : t.content
+});
+
+/** What each earlier answer in her window changed, from the ops that ran, for her system prompt. */
+const ledger = (turns: Turn[]) => {
+	const notes = turns
+		.filter((t) => t.role === 'assistant')
+		.map((t, n) => `${n + 1}. ${changeNote(changedIn(t.steps))}`);
+	if (!notes.length) return '';
+	return `\n\nWhat your earlier answers below changed, from the ops that ran, oldest first (your words are not a record of it):\n${notes.join('\n')}`;
+};
 
 /** Everything a turn's steps changed. */
 const changedIn = (steps: Step[] = []) => steps.flatMap((s) => s.changed ?? []);
@@ -243,8 +246,8 @@ export const maiaOps = [
 			const system = `${ROLE}\n\n${await buildInstructions(ctx, ctx.user)}`;
 			const turns = fitWindow(system, await history(ctx));
 			const result = await converse(ctx, gateway, [
-				{ role: 'system', content: system },
-				...turns.flatMap(asContext)
+				{ role: 'system', content: system + ledger(turns) },
+				...turns.map(asContext)
 			]);
 			await remember(ctx, { role: 'assistant', content: result.reply, steps: result.steps });
 			return result;
