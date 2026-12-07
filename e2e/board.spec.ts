@@ -362,6 +362,18 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	const bobToken = await agentToken(bob, 'http://localhost:8788/mcp');
 	expect((await fetch('http://localhost:8788/mcp', mcpInit(bobToken, {}))).status).toBe(403);
 
+	// --- I-30: the nav pill's star opens the avenMAIA chat (admins); without a model key
+	// (everything but live) she says so instead of answering.
+	await alice.goto(`${LIVE}/`);
+	await alice.getByRole('button', { name: 'Talk to avenMAIA' }).click();
+	const chat = alice.getByRole('dialog', { name: 'avenMAIA' });
+	await expect(chat).toBeVisible();
+	await chat.getByRole('textbox', { name: 'Message avenMAIA' }).fill('Which intents are ready?');
+	await chat.getByRole('button', { name: 'Send' }).click();
+	await expect(chat.getByRole('alert')).toContainText('not connected in this environment');
+	await chat.getByRole('button', { name: 'Close' }).click();
+	await expect(chat).toHaveCount(0);
+
 	// --- Archive, sign out, sign back in with the stored passkey (live)
 	await alice.goto(`${LIVE}/?v=intents`);
 	await expect(alice.locator('.card', { hasText: card })).toBeVisible();
