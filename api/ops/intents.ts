@@ -41,13 +41,16 @@ export interface Intent {
 export const BOARD_SQL = `SELECT id, seq, title, description, state, position, branch, pr_number, updated_at, state_since
 	FROM intent WHERE state <> 'archived' ORDER BY position, seq`;
 export const REQUIRES_SQL = `SELECT from_id, to_id FROM ref WHERE rel = 'requires' ORDER BY from_id, to_id`;
+/** I-8: held claims for the board. No now() in a live query: the client compares expires_at. */
+export const CLAIMS_SQL = `SELECT intent_id, agent, actor, claimed_at, expires_at FROM claim
+	WHERE holder IS NOT NULL ORDER BY intent_id`;
 const MAX_BLOB = 5 * 1024 * 1024;
 
 const state = z.enum(STATES);
 const title = (max: number) => z.string().trim().min(1).max(max);
 const markdown = z.string().max(200_000);
 /** An intent by its id, or by its short name ("I-12", "12"). */
-const intentKey = z.union([z.uuid(), z.string().regex(/^(I-)?\d+$/i), z.number().int()]);
+export const intentKey = z.union([z.uuid(), z.string().regex(/^(I-)?\d+$/i), z.number().int()]);
 const uuid = z.uuid();
 
 const one = (rows: Write[]) => {
@@ -55,7 +58,7 @@ const one = (rows: Write[]) => {
 	return rows[0];
 };
 
-async function intentId(ctx: OpContext, key: z.infer<typeof intentKey>): Promise<string> {
+export async function intentId(ctx: OpContext, key: z.infer<typeof intentKey>): Promise<string> {
 	const s = String(key);
 	if (z.uuid().safeParse(s).success) return s;
 	const [row] = await ctx.db.query<{ id: string }>('SELECT id FROM intent WHERE seq = $1', [
@@ -224,14 +227,17 @@ export const intentOps = [
 		kind: 'query',
 		role: 'admin',
 		description:
-			'All intents that are not archived, ordered by position, with how many gates each references. Pass archived: true for the archived ones instead.',
+			'All intents that are not archived, ordered by position, with how many gates each references and who holds its claim (claim_agent, claim_actor, claimed_at, claim_expires_at). Pass archived: true for the archived ones instead.',
 		input: z.object({ archived: z.boolean().optional() }),
 		run: (ctx, { archived }) =>
 			ctx.db.query(
 				`SELECT i.id, 'I-' || i.seq AS name, i.title, i.description, i.state, i.position, i.branch,
 				        i.pr_number, i.state_since,
-				        (SELECT count(*)::int FROM ref r WHERE r.from_id = i.id AND r.rel = 'requires') AS gates
-				 FROM intent i WHERE (i.state = 'archived') = $1 ORDER BY i.position, i.seq`,
+				        (SELECT count(*)::int FROM ref r WHERE r.from_id = i.id AND r.rel = 'requires') AS gates,
+				        c.agent AS claim_agent, c.actor AS claim_actor, c.claimed_at, c.expires_at AS claim_expires_at
+				 FROM intent i
+				 LEFT JOIN claim c ON c.intent_id = i.id AND c.holder IS NOT NULL AND c.expires_at > now()
+				 WHERE (i.state = 'archived') = $1 ORDER BY i.position, i.seq`,
 				[archived ?? false]
 			)
 	}),
@@ -254,6 +260,15 @@ export const intentOps = [
 		run: (ctx) => ctx.live.expose({ sql: REQUIRES_SQL, params: [] })
 	}),
 	defineOp({
+		name: 'intent.live_claims',
+		kind: 'query',
+		role: 'admin',
+		mcp: false,
+		description: 'A live subscription to who holds which intent, for the board.',
+		input: z.object({}),
+		run: (ctx) => ctx.live.expose({ sql: CLAIMS_SQL, params: [] })
+	}),
+	defineOp({
 		name: 'intent.get',
 		kind: 'query',
 		role: 'admin',
@@ -264,7 +279,7 @@ export const intentOps = [
 			const id = await intentId(ctx, input.intent);
 			const [intent] = await ctx.db.query<Intent>('SELECT * FROM intent WHERE id = $1', [id]);
 			if (!intent) throw new OpError(404, 'not_found');
-			const [todos, resources, trace, gates] = await Promise.all([
+			const [todos, resources, trace, gates, [claim]] = await Promise.all([
 				ctx.db.query(
 					`SELECT t.id, t.title, t.done FROM ref r JOIN todo t ON t.id = r.to_id
 					 WHERE r.from_id = $1 AND r.rel = 'todo' ORDER BY r.position`,
@@ -298,9 +313,23 @@ export const intentOps = [
 					    OR g.id IN (SELECT to_id FROM ref WHERE from_id = $1 AND rel = 'requires')
 					 ORDER BY g.scope DESC, g.seq`,
 					[id]
+				),
+				// I-8: who holds the intent now (a lapsed lease holds nothing).
+				ctx.db.query(
+					`SELECT holder AS session, agent, actor, token::int AS token, claimed_at, expires_at
+					 FROM claim WHERE intent_id = $1 AND holder IS NOT NULL AND expires_at > now()`,
+					[id]
 				)
 			]);
-			return { ...intent, name: `I-${intent.seq}`, todos, resources, trace, gates };
+			return {
+				...intent,
+				name: `I-${intent.seq}`,
+				claim: claim ?? null,
+				todos,
+				resources,
+				trace,
+				gates
+			};
 		}
 	}),
 

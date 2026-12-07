@@ -27,6 +27,8 @@ export default defineConfig({
 	testDir: 'e2e',
 	timeout: 120_000,
 	workers: 1,
+	// I-21: a failed run keeps its evidence (CI uploads test-results/ on failure).
+	use: { trace: 'retain-on-failure', screenshot: 'only-on-failure' },
 	webServer: [
 		api(8788, {
 			AUTH_MODE: 'provider',

@@ -63,6 +63,7 @@
 				<span class="n">{inState(s).length}</span>
 			</header>
 			{#each inState(s) as i (i.id)}
+				{@const c = board.claimOf(i.id, now)}
 				<button
 					class="card"
 					aria-label={`Open I-${i.seq} ${i.title}`}
@@ -71,6 +72,14 @@
 					<span class="eyebrow">I-{i.seq} · {since(i.state_since, now)}</span>
 					<span class="title">{i.title}</span>
 					{#if i.description}<span class="desc">{i.description}</span>{/if}
+					{#if c}
+						<span
+							class="claim"
+							title={`Lease until ${new Date(c.expires_at).toLocaleTimeString()}`}
+						>
+							{c.agent ?? c.actor} · {since(c.claimed_at, now)}
+						</span>
+					{/if}
 					<span class="foot">
 						<span class="meta">
 							{board.gatesOf(i.id)}
@@ -85,6 +94,10 @@
 </div>
 
 <style>
+	.claim {
+		font-size: 0.78rem;
+		color: var(--amber-ink);
+	}
 	.hero {
 		display: flex;
 		flex-wrap: wrap;
