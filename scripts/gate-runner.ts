@@ -14,7 +14,15 @@ import { availableParallelism } from 'node:os';
 import { dirname, join, normalize } from 'node:path';
 import { judgeValue } from '../api/gates/rule';
 import { findGuilty, type Guilty } from './bisect';
-import { acceptResults, GATE_TIMEOUT_MS, testCommand, type Result } from './gate-results';
+import {
+	acceptResults,
+	GATE_TIMEOUT_MS,
+	readReport,
+	testCommand,
+	testFiles,
+	testValue,
+	type Result
+} from './gate-results';
 import { call, LIVE, oidcToken } from './live-call';
 import { inParallel } from './pool';
 import { retry } from './retry';
@@ -75,8 +83,9 @@ async function run(cmd: string[]) {
 
 async function measure(g: Gate) {
 	if (g.runner === 'test') {
-		const r = await run(testCommand(g.spec));
-		return { value: r.code === 0 ? 1 : 0, ms: r.ms, log: r.log };
+		const files = testFiles();
+		const r = await run(testCommand(g.spec, files));
+		return { value: testValue(r.code, readReport(files), g.spec), ms: r.ms, log: r.log };
 	}
 	const r = await run(['bun', g.spec.path]);
 	const last = r.out.trim().split('\n').at(-1)?.trim() ?? '';
