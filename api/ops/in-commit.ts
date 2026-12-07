@@ -81,8 +81,8 @@ export async function heldByCommit<T extends Planned>(
 		if (version === g.def_hash) out.push(g);
 		if (!version || version === g.def_hash) continue;
 		const [def] = await ctx.db.query<object>(
-			'SELECT def_hash, runner, spec, rule, source_hash FROM gate_def WHERE def_hash = $1',
-			[version]
+			'SELECT def_hash, runner, spec, rule, source_hash FROM gate_def WHERE gate_id = $1 AND def_hash = $2',
+			[g.gate_id, version]
 		);
 		out.push({ ...g, ...def });
 	}
