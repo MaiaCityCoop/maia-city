@@ -1,22 +1,50 @@
 <script lang="ts">
-	// Read-only: agents write through the MCP, people read and decide here.
+	// Read-only but for one button: agents write through the MCP; people read, and sign the
+	// Proposal column for live (I-11).
 	import { onDestroy, onMount } from 'svelte';
 	import Icon from './Icon.svelte';
-	import { Board, since } from './intents.svelte';
+	import SignRelease from './SignRelease.svelte';
+	import { Board, op, since } from './intents.svelte';
 	import { COLUMN_HINT, COLUMN_LABEL, COLUMNS, columnOf, type Column } from './stages';
+	import { waitingReason, type PrFacts } from './waiting';
 
-	let { onOpen }: { onOpen: (name: string) => void } = $props();
+	let { onOpen, onGate }: { onOpen: (name: string) => void; onGate: (name: string) => void } =
+		$props();
+
+	/** I-56: what waits for a person, asked here instead of in a chat. */
+	type Decisions = {
+		gates: { gate_id: string; name: string; title: string; def_hash: string }[];
+		intents: { id: string; name: string; title: string; question: string }[];
+	};
+	let decisions = $state<Decisions>({ gates: [], intents: [] });
+	const loadDecisions = () =>
+		op<Decisions>('decision.list')
+			.then((d) => (decisions = d))
+			.catch(() => {});
+
+	/** I-61: what each open PR waits on, asked with the same tick. */
+	let prs = $state<Record<string, PrFacts>>({});
+	const loadPrs = () =>
+		op<Record<string, PrFacts>>('intent.pr_status')
+			.then((p) => (prs = p))
+			.catch(() => {});
 
 	const board = new Board();
 	let error = $state<string | null>(null);
 	let now = $state(Date.now());
-	const tick = setInterval(() => (now = Date.now()), 30_000);
+	const tick = setInterval(() => {
+		now = Date.now();
+		loadDecisions();
+		loadPrs();
+	}, 30_000);
 
-	/** Cards per column (I-43): delegated or claimed ideas under Delegated. */
+	/** Cards per column (I-43, I-58): delegated ideas under Waiting, claimed ones under Define. */
 	const inColumn = (col: Column) =>
 		board.intents.filter((i) => columnOf(i, !!board.claimOf(i.id, now)) === col);
 
 	onMount(() => {
+		loadDecisions();
+		loadPrs();
 		try {
 			board.start();
 		} catch (e) {
@@ -35,6 +63,27 @@
 <div class="intents">
 	{#if board.error || error}<p class="error" role="alert">{board.error ?? error}</p>{/if}
 
+	{#if decisions.gates.length || decisions.intents.length}
+		<section class="decisions" aria-label="Waiting for a person">
+			<h3 class="eyebrow">Waiting for a person</h3>
+			<ul>
+				{#each decisions.gates as d (d.def_hash)}
+					<li>
+						<button class="link" onclick={() => onGate(d.name)}>
+							{d.name}
+							{d.title}: a new test waits for approval
+						</button>
+					</li>
+				{/each}
+				{#each decisions.intents as d (d.id)}
+					<li>
+						<button class="link" onclick={() => onOpen(d.name)}>{d.name}: {d.question}</button>
+					</li>
+				{/each}
+			</ul>
+		</section>
+	{/if}
+
 	<ol class="pipeline" aria-label="Stages" data-status={board.status}>
 		{#each COLUMNS as s, n (s)}
 			<li data-state={s}>
@@ -52,6 +101,7 @@
 					<span class="icon"><Icon name={s} size={15} /></span>
 					<h3 class="eyebrow">{COLUMN_LABEL[s]}</h3>
 					<span class="n">{inColumn(s).length}</span>
+					{#if s === 'proposal'}<SignRelease />{/if}
 				</header>
 				{#each inColumn(s) as i (i.id)}
 					{@const c = board.claimOf(i.id, now)}
@@ -63,10 +113,18 @@
 						<span class="eyebrow">I-{i.seq} · {since(i.state_since, now)}</span>
 						<span class="title">{i.title}</span>
 						{#if i.description}<span class="desc">{i.description}</span>{/if}
+						{#if i.queued_at}
+							<span class="claim" title="GitHub's merge queue is testing its PR on top of main">
+								queued to merge · {since(i.queued_at, now)}
+							</span>
+						{/if}
 						{#if i.needs_decision}
 							<span class="decision" title="Waits for a person's decision (intent.decide)">
 								<Icon name="stop" size={12} /> Needs a decision: {i.needs_decision}
 							</span>
+						{/if}
+						{#if i.pr_number && (i.state === 'defined' || i.state === 'working')}
+							<span class="claim">{waitingReason(prs[i.id], i.needs_decision)}</span>
 						{/if}
 						{#if i.delegate_to && !c}
 							<span class="claim">
@@ -96,6 +154,23 @@
 </div>
 
 <style>
+	.decisions {
+		border: 1px solid var(--red);
+		border-radius: 0.6rem;
+		padding: 0.6rem 0.9rem;
+		margin-bottom: 0.8rem;
+	}
+	.decisions ul {
+		margin: 0.3rem 0 0;
+		padding: 0;
+		list-style: none;
+	}
+	.decisions .link {
+		all: unset;
+		cursor: pointer;
+		font-size: 0.85rem;
+		color: var(--ink);
+	}
 	.decision {
 		display: flex;
 		gap: 0.3rem;

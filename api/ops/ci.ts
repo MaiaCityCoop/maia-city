@@ -2,10 +2,67 @@
 // GitHub OIDC token): which gates to run, their sources by hash, and reports to the judge.
 import * as z from 'zod';
 import type { CiClaims } from '../ci';
+import { CHECK_NAME, getForge } from '../forge';
 import { judgeReport } from '../judge';
 import { plannedGates } from './gates';
-import { appendTrace } from './intents';
+import { appendTrace, moveIntent } from './intents';
+import { openRelease } from './release';
 import { defineOp, OpError, type OpContext } from './registry';
+
+type Planned = { gate_id: string; name: string; def_hash: string };
+
+/** The gates a run must measure (I-44); gate.plan hands it out, gate.finish holds the run to it. */
+async function planFor(ctx: OpContext, ci: CiClaims) {
+	const [intent] =
+		ci.pr != null
+			? await ctx.db.query<{ id: string; seq: string }>(
+					'SELECT id, seq FROM intent WHERE pr_number = $1',
+					[ci.pr]
+				)
+			: [];
+	const gates = (await plannedGates(ctx, intent?.id ?? null)) as Planned[];
+	return {
+		commit: ci.sha,
+		ref: ci.ref,
+		pr: ci.pr,
+		intent: intent ? `I-${intent.seq}` : null,
+		gates
+	};
+}
+
+/**
+ * I-53: the run's verdict as one check. Every planned gate needs a verdict for this commit and
+ * ref under its active version, and the newest must pass.
+ */
+async function finish(ctx: OpContext, ci: CiClaims, headSha: string) {
+	const { gates } = await planFor(ctx, ci);
+	const verdicts = await ctx.db.query<{ gate_id: string; def_hash: string; pass: boolean }>(
+		`SELECT DISTINCT ON (gate_id, def_hash) gate_id, def_hash, pass FROM verdict
+		 WHERE commit_sha = $1 AND ref = $2 ORDER BY gate_id, def_hash, at DESC, xmin::text::bigint DESC`,
+		[ci.sha, ci.ref]
+	);
+	const passOf = new Map(verdicts.map((v) => [`${v.gate_id} ${v.def_hash}`, v.pass]));
+	const missing = gates.filter((g) => !passOf.has(`${g.gate_id} ${g.def_hash}`)).map((g) => g.name);
+	const failing = gates
+		.filter((g) => passOf.get(`${g.gate_id} ${g.def_hash}`) === false)
+		.map((g) => g.name);
+	const conclusion: 'success' | 'failure' =
+		missing.length || failing.length ? 'failure' : 'success';
+	const title =
+		conclusion === 'success'
+			? `${gates.length} gates passed`
+			: `${failing.length} failed, ${missing.length} not reported`;
+	const summary = [
+		`${gates.length} gates planned for ${ci.ref} at ${ci.sha.slice(0, 7)}.`,
+		failing.length ? `Failed: ${failing.join(', ')}` : '',
+		missing.length ? `Not reported: ${missing.join(', ')}` : ''
+	]
+		.filter(Boolean)
+		.join('\n\n');
+	const forge = getForge();
+	if (forge) await forge.check({ sha: headSha, name: CHECK_NAME, conclusion, title, summary });
+	return { conclusion, missing, failing, posted: !!forge };
+}
 
 export const ciOps = [
 	defineOp({
@@ -16,24 +73,7 @@ export const ciOps = [
 		description:
 			"The gates to run for the token's run: the active global gates and the gates of delivered intents (merged, testing, proposal, live) everywhere, plus, on a PR, its own intent's gates. A PR so measures everything main will after it merges (I-44). Gates of other intents still being built are written first and fail until they ship, so no other run measures them.",
 		input: z.object({}),
-		run: async (ctx) => {
-			const ci = ctx.ci!;
-			const [intent] =
-				ci.pr != null
-					? await ctx.db.query<{ id: string; seq: string }>(
-							'SELECT id, seq FROM intent WHERE pr_number = $1',
-							[ci.pr]
-						)
-					: [];
-			const gates = await plannedGates(ctx, intent?.id ?? null);
-			return {
-				commit: ci.sha,
-				ref: ci.ref,
-				pr: ci.pr,
-				intent: intent ? `I-${intent.seq}` : null,
-				gates
-			};
-		}
+		run: (ctx) => planFor(ctx, ctx.ci!)
 	}),
 	defineOp({
 		name: 'gate.source',
@@ -65,6 +105,26 @@ export const ciOps = [
 			log: z.string().max(2_000_000).optional()
 		}),
 		run: (ctx, r) => judgeReport(ctx, ctx.ci!, r)
+	}),
+	defineOp({
+		name: 'gate.finish',
+		kind: 'mutation',
+		role: 'ci',
+		mcp: false,
+		description:
+			"End the token's run (I-53): the judge posts the required check 'maia judge' on the head commit (head_sha, required on a PR), success only when every planned gate was reported for this commit and passed.",
+		input: z.object({
+			head_sha: z
+				.string()
+				.regex(/^[0-9a-f]{40}$/)
+				.optional()
+		}),
+		run: (ctx, { head_sha }) => {
+			const ci = ctx.ci!;
+			if (ci.pr != null && !head_sha)
+				throw new OpError(400, 'bad_input: head_sha is required on a PR');
+			return finish(ctx, ci, head_sha ?? ci.sha);
+		}
 	})
 ];
 
@@ -79,19 +139,6 @@ const ADVANCE: Record<'next' | 'live', { from: string[]; to: string }> = {
 	next: { from: ['merged'], to: 'testing' },
 	live: { from: ['merged', 'testing', 'proposal'], to: 'live' }
 };
-
-async function moveIntent(ctx: OpContext, id: string, from: string, to: string, why: string) {
-	await ctx.db.query(
-		`UPDATE intent SET state = $2, state_since = now(), updated_at = now() WHERE id = $1`,
-		[id, to]
-	);
-	await appendTrace(ctx, {
-		about: [id],
-		kind: 'state',
-		title: `${from} -> ${to}`,
-		description: why
-	});
-}
 
 /**
  * I-49: a blamed intent goes back to a worker. Its PR is cleared (the worker board skips intents
@@ -130,7 +177,10 @@ export const stateOps = [
 				[pr]
 			);
 			if (!i || !['defined', 'working'].includes(i.state)) return { moved: [] };
-			await ctx.db.query('UPDATE intent SET merge_sha = $2 WHERE id = $1', [i.id, ctx.ci!.sha]);
+			await ctx.db.query('UPDATE intent SET merge_sha = $2, queued_at = NULL WHERE id = $1', [
+				i.id,
+				ctx.ci!.sha
+			]);
 			await moveIntent(
 				ctx,
 				i.id,
@@ -153,7 +203,8 @@ export const stateOps = [
 			if (branch !== 'next' && branch !== 'live') throw new OpError(400, 'next_or_live_only');
 			const rows = await ctx.db.query<{ seq: string; merge_sha: string }>(
 				`SELECT seq, merge_sha FROM intent WHERE merge_sha IS NOT NULL AND state = ANY($1::text[]) ORDER BY seq`,
-				[ADVANCE[branch].from]
+				// I-56: on next, intents already in testing are candidates too, so a later green run proposes them.
+				[branch === 'next' ? [...ADVANCE.next.from, 'testing'] : ADVANCE[branch].from]
 			);
 			return { candidates: rows.map((r) => ({ intent: `I-${r.seq}`, merge_sha: r.merge_sha })) };
 		}
@@ -183,6 +234,66 @@ export const stateOps = [
 					`On ${branch} at ${ctx.ci!.sha.slice(0, 7)}, served by ${branch}`
 				);
 			return { moved: rows.map((r) => `I-${r.seq}`) };
+		}
+	}),
+	// I-59: the merge queue is testing this PR; the board says so, and a drop says why.
+	defineOp({
+		name: 'state.queue',
+		kind: 'mutation',
+		role: 'ci',
+		mcp: false,
+		description:
+			"A merge-queue run of the token's PR: 'queued' marks its intent as waiting in the queue; 'dropped' clears the mark and writes why (the failing gates) to its trace.",
+		input: z.object({
+			status: z.enum(['queued', 'dropped']),
+			gates: z.array(z.string().max(20)).max(50).optional()
+		}),
+		run: async (ctx, { status, gates }) => {
+			const ci = ctx.ci;
+			if (!ci || ci.event !== 'merge_group' || ci.pr == null)
+				throw new OpError(400, 'merge_queue_only');
+			const [i] = await ctx.db.query<{ id: string; seq: string }>(
+				`UPDATE intent SET queued_at = CASE WHEN $2 = 'queued' THEN now() ELSE NULL END
+				 WHERE pr_number = $1 RETURNING id, seq`,
+				[ci.pr, status]
+			);
+			if (!i) return { intent: null };
+			if (status === 'dropped')
+				await appendTrace(ctx, {
+					about: [i.id],
+					kind: 'blocked',
+					title: `Dropped from the merge queue: ${gates?.length ? gates.join(', ') : 'the run failed'}`,
+					description: `PR #${ci.pr} failed on top of main at ${ci.sha.slice(0, 7)}; the rest of the queue moves on.`,
+					outcome: 'fail'
+				});
+			return { intent: `I-${i.seq}` };
+		}
+	}),
+	// I-56: next measured every gate green; the intents it carries wait for a person's signature.
+	defineOp({
+		name: 'state.propose',
+		kind: 'mutation',
+		role: 'ci',
+		mcp: false,
+		description:
+			'next measured every planned gate green at this push: intents in testing whose merge commits it carries move to proposal, and one release opens for this commit, where a person signs it with a passkey (I-11).',
+		input: z.object({ shas: z.array(z.string().regex(/^[0-9a-f]{40}$/)).max(200) }),
+		run: async (ctx, { shas }) => {
+			if (pushedBranch(ctx.ci) !== 'next') throw new OpError(400, 'next_only');
+			const rows = await ctx.db.query<{ id: string; seq: string }>(
+				`SELECT id, seq FROM intent WHERE merge_sha = ANY($1::text[]) AND state = 'testing'`,
+				[shas]
+			);
+			for (const r of rows)
+				await moveIntent(
+					ctx,
+					r.id,
+					'testing',
+					'proposal',
+					`Every gate green on next at ${ctx.ci!.sha.slice(0, 7)}`
+				);
+			// I-11: one release for this next commit, waiting for a person's passkey signature.
+			return { moved: rows.map((r) => `I-${r.seq}`), release: await openRelease(ctx, ctx.ci!.sha) };
 		}
 	}),
 	// I-10: a red main finds its guilty intent and hands it back.

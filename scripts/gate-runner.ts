@@ -2,12 +2,18 @@
 // hash-locked source over the workspace copy, runs it with a clean environment and a 60 s
 // limit, and reports one number per gate. Live's judge decides; this job only fails if it
 // says so. Run from main's checkout: bun runner/scripts/gate-runner.ts <workspace>
+//
+// On a PR it runs in three jobs (I-53), so PR code never shares a job with the token:
+//   --plan <dir>                 with the token, main's checkout only: the plan and its sources
+//   --measure <ws> <dir> <out>   without the token: measures the PR, writes <out>/results.json
+//   --report <out>               with the token, main's checkout only: reports, then gate.finish
 import { blake3 } from '@noble/hashes/blake3.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
-import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, normalize } from 'node:path';
 import { judgeValue } from '../api/gates/rule';
 import { findGuilty, type Guilty } from './bisect';
+import { acceptResults, type Result } from './gate-results';
 import { retry } from './retry';
 import { smoke } from './smoke';
 import { trainRange } from './train';
@@ -16,7 +22,9 @@ import { OpCallError, tolerant } from './state-sync';
 const LIVE =
 	process.env.MAIA_GATE_API ??
 	'https://br-silent-hall-bh3dqkli-api.compute.c-10.eu-central-1.aws.neon.tech';
-const WS = process.argv[2] ?? '.';
+const MODE = /^--(plan|measure|report)$/.exec(process.argv[2] ?? '')?.[1] ?? null;
+const ARGS = MODE ? process.argv.slice(3) : process.argv.slice(2);
+const WS = MODE === 'measure' ? ARGS[0] : MODE ? '.' : (ARGS[0] ?? '.');
 const TIMEOUT_MS = 60_000;
 const MAX_LOG = 1024 * 1024;
 
@@ -90,7 +98,8 @@ function measure(g: Gate) {
 	return { value, ms: r.ms, log: r.log };
 }
 
-const token = await oidcToken();
+// The measuring job has no token, and must not need one.
+const token = MODE === 'measure' ? '' : await oidcToken();
 const REF = process.env.GITHUB_REF ?? '';
 const SHA = process.env.GITHUB_SHA ?? '';
 /** Where each environment's API answers /health with the commit it serves (I-9). */
@@ -123,12 +132,13 @@ async function waitServed(branch: 'next' | 'live') {
  * merge commits the push carries. Waiting first also means live already serves any state
  * op this push brings.
  */
-async function advanceBranch(branch: 'next' | 'live') {
+/** Advances what the push carries; returns the carried merge commits (I-56: next proposes them). */
+async function advanceBranch(branch: 'next' | 'live'): Promise<string[]> {
 	await waitServed(branch);
 	const c = await tolerant('state.candidates', () =>
 		call<{ candidates: { intent: string; merge_sha: string }[] }>(token, 'state.candidates', {})
 	);
-	if (!c) return;
+	if (!c) return [];
 	const contained = c.candidates.filter(
 		(x) =>
 			Bun.spawnSync(['git', 'merge-base', '--is-ancestor', x.merge_sha, 'HEAD'], { cwd: WS })
@@ -137,41 +147,23 @@ async function advanceBranch(branch: 'next' | 'live') {
 	console.log(
 		`${branch} serves ${SHA.slice(0, 7)}, carrying: ${contained.map((x) => x.intent).join(', ') || 'no new intents'}`
 	);
-	if (!contained.length) return;
+	if (!contained.length) return [];
+	const shas = contained.map((x) => x.merge_sha);
 	const r = await tolerant('state.advance', () =>
-		call<{ moved: string[] }>(token, 'state.advance', { shas: contained.map((x) => x.merge_sha) })
+		call<{ moved: string[] }>(token, 'state.advance', { shas })
 	);
 	if (r) console.log(`moved ${r.moved.join(', ') || 'nothing'}`);
+	return shas;
 }
 
-const pushed = /^refs\/heads\/(next|live)$/.exec(REF)?.[1] as 'next' | 'live' | undefined;
-if (pushed === 'next') {
-	// I-24: next must pass its smoke check before its train moves on.
-	await waitServed('next');
-	const failed = await smoke(ENV_API.next, SHA, { attempts: 4, log: console.log });
-	if (!failed.length) {
-		console.log(`next passes its smoke check at ${SHA.slice(0, 7)}`);
-		await advanceBranch('next');
-		process.exit(0);
-	}
-	console.log(`::error::next is red at ${SHA.slice(0, 7)}: ${failed.join(', ')}`);
-	// Only a blamed intent is held back; without one the whole train waits.
-	if (await blameTrain(failed)) await advanceBranch('next');
-	process.exit(1);
-}
-if (pushed) {
-	await advanceBranch(pushed);
-	process.exit(0);
-}
-
-const plan = await call<{ commit: string; ref: string; intent: string | null; gates: Gate[] }>(
-	token,
-	'gate.plan',
-	{}
-);
-console.log(
-	`Gates for ${plan.ref} @ ${plan.commit.slice(0, 7)}${plan.intent ? ` (${plan.intent})` : ''}: ${plan.gates.length}`
-);
+type Plan = { commit: string; ref: string; intent: string | null; gates: Gate[] };
+const fetchPlan = async () => {
+	const p = await call<Plan>(token, 'gate.plan', {});
+	console.log(
+		`Gates for ${p.ref} @ ${p.commit.slice(0, 7)}${p.intent ? ` (${p.intent})` : ''}: ${p.gates.length}`
+	);
+	return p;
+};
 
 /** Each gate's hash-locked source, fetched once. */
 const sources = new Map<string, Uint8Array>();
@@ -191,32 +183,149 @@ async function placeSource(g: Gate) {
 	writeFileSync(path, bytes);
 }
 
-const results: { gate: Gate; verdict?: Verdict; error?: string }[] = [];
-for (const g of plan.gates) {
-	try {
-		await placeSource(g);
-		const m = measure(g);
-		// A failed run reports 0 so the judge records it; NaN means no number was printed.
-		const value = Number.isFinite(m.value) ? m.value : 0;
-		const verdict = await call<Verdict>(token, 'gate.report', {
-			gate_id: g.gate_id,
-			def_hash: g.def_hash,
-			value,
-			ms: m.ms,
-			log: Number.isFinite(m.value) ? m.log : `no number printed\n${m.log}`
-		});
-		results.push({ gate: g, verdict });
-	} catch (e) {
-		results.push({ gate: g, error: e instanceof Error ? e.message : String(e) });
-	}
+/** One gate measured: a failed run is 0 so the judge records it; NaN means no number was printed. */
+async function measured(g: Gate): Promise<Result> {
+	await placeSource(g);
+	const m = measure(g);
+	return {
+		gate_id: g.gate_id,
+		def_hash: g.def_hash,
+		value: Number.isFinite(m.value) ? m.value : 0,
+		ms: m.ms,
+		log: Number.isFinite(m.value) ? m.log : `no number printed\n${m.log}`
+	};
 }
 
-for (const { gate, verdict, error } of results)
-	console.log(
-		error
-			? `ERROR ${gate.name} ${gate.title}: ${error}`
-			: `${verdict!.pass ? 'PASS ' : 'FAIL '} ${gate.name} ${gate.title}: ${verdict!.value} (${gate.rule.split(' ')[0]} ${verdict!.limit})${verdict!.tightened ? ' baseline tightened' : ''}`
+const results: { gate: Gate; verdict?: Verdict; error?: string }[] = [];
+async function reportAll(gates: Gate[], get: (g: Gate) => Promise<Result | undefined>) {
+	for (const g of gates) {
+		try {
+			const r = await get(g);
+			if (!r) throw new Error('not measured');
+			const { gate_id, def_hash, value, ms, log } = r;
+			const verdict = await call<Verdict>(token, 'gate.report', {
+				gate_id,
+				def_hash,
+				value,
+				ms,
+				log
+			});
+			results.push({ gate: g, verdict });
+		} catch (e) {
+			results.push({ gate: g, error: e instanceof Error ? e.message : String(e) });
+		}
+	}
+	for (const { gate, verdict, error } of results)
+		console.log(
+			error
+				? `ERROR ${gate.name} ${gate.title}: ${error}`
+				: `${verdict!.pass ? 'PASS ' : 'FAIL '} ${gate.name} ${gate.title}: ${verdict!.value} (${gate.rule.split(' ')[0]} ${verdict!.limit})${verdict!.tightened ? ' baseline tightened' : ''}`
+		);
+}
+
+/** Asks live for the plan, measures every gate and reports it, in this one job (pushes). */
+async function measureGates() {
+	const plan = await fetchPlan();
+	await reportAll(plan.gates, measured);
+	return results;
+}
+
+/** I-53: the judge posts the required check 'maia judge' for this run. */
+async function finishRun() {
+	const head = process.env.PR_HEAD_SHA;
+	const r = await call<{
+		conclusion: string;
+		missing: string[];
+		failing: string[];
+		posted: boolean;
+	}>(token, 'gate.finish', head ? { head_sha: head } : {}).catch((e: Error) => {
+		console.log(`::warning::gate.finish failed: ${e.message}`);
+		return null;
+	});
+	if (r) console.log(`Judge check: ${r.conclusion}${r.posted ? '' : ' (not posted here)'}`);
+}
+
+/** I-56: every gate green on next; the carried intents move to proposal for a person to sign. */
+async function propose(carried: string[]) {
+	if (!carried.length) return;
+	const r = await tolerant('state.propose', () =>
+		call<{ moved: string[] }>(token, 'state.propose', { shas: carried })
 	);
+	if (r) console.log(`proposed ${r.moved.join(', ') || 'nothing'}`);
+}
+
+// I-59: in GitHub's merge queue the board shows the PR as queued while it is tested on top of main.
+const QUEUED = process.env.GITHUB_EVENT_NAME === 'merge_group';
+
+/** Tells live where the queued PR stands; an older live without the op only warns. */
+async function queue(status: 'queued' | 'dropped', gates: string[]) {
+	await tolerant('state.queue', () => call(token, 'state.queue', { status, gates }));
+}
+
+const pushed = /^refs\/heads\/(next|live)$/.exec(REF)?.[1] as 'next' | 'live' | undefined;
+if (pushed === 'next') {
+	// I-24: next must pass its smoke check before its train moves on.
+	await waitServed('next');
+	const failed = await smoke(ENV_API.next, SHA, { attempts: 4, log: console.log });
+	if (!failed.length) {
+		console.log(`next passes its smoke check at ${SHA.slice(0, 7)}`);
+		const carried = await advanceBranch('next');
+		// I-56: next measures every gate; all green, the carried intents wait for a signature.
+		const measuredOnNext = await measureGates();
+		if (!measuredOnNext.every((r) => r.verdict?.pass)) {
+			console.log(`::error::gates red on next at ${SHA.slice(0, 7)}: nothing is proposed`);
+			process.exit(1);
+		}
+		await propose(carried);
+		process.exit(0);
+	}
+	console.log(`::error::next is red at ${SHA.slice(0, 7)}: ${failed.join(', ')}`);
+	// Only a blamed intent is held back; without one the whole train waits.
+	if (await blameTrain(failed)) await advanceBranch('next');
+	process.exit(1);
+}
+if (pushed) {
+	await advanceBranch(pushed);
+	process.exit(0);
+}
+
+if (MODE === 'plan') {
+	const dir = ARGS[0] ?? 'gate-plan';
+	const plan = await fetchPlan();
+	mkdirSync(join(dir, 'sources'), { recursive: true });
+	for (const g of plan.gates) {
+		const src = await call<{ base64: string }>(token, 'gate.source', { hash: g.source_hash });
+		writeFileSync(join(dir, 'sources', g.source_hash), Buffer.from(src.base64, 'base64'));
+	}
+	writeFileSync(join(dir, 'plan.json'), JSON.stringify(plan));
+	if (QUEUED) await queue('queued', []);
+	process.exit(0);
+}
+if (MODE === 'measure') {
+	const [, dir = 'gate-plan', out = 'gate-results'] = ARGS;
+	const plan = JSON.parse(readFileSync(join(dir, 'plan.json'), 'utf8')) as Plan;
+	for (const g of plan.gates)
+		sources.set(g.source_hash, new Uint8Array(readFileSync(join(dir, 'sources', g.source_hash))));
+	const measuredAll: Result[] = [];
+	for (const g of plan.gates)
+		measuredAll.push(await measured(g).catch(() => ({ ...g, value: 0, ms: 0, log: 'error' })));
+	mkdirSync(out, { recursive: true });
+	writeFileSync(join(out, 'results.json'), JSON.stringify(measuredAll));
+	process.exit(0);
+}
+if (MODE === 'report') {
+	// The plan comes fresh from the judge; the measuring job's file only supplies numbers.
+	const plan = await fetchPlan();
+	const raw = JSON.parse(readFileSync(join(ARGS[0] ?? 'gate-results', 'results.json'), 'utf8'));
+	const kept = new Map(acceptResults(plan.gates, raw).map((r) => [r.gate_id, r]));
+	await reportAll(plan.gates, async (g) => kept.get(g.gate_id));
+	const red = results.filter((r) => !r.verdict?.pass).map((r) => r.gate.name);
+	if (QUEUED && red.length) await queue('dropped', red);
+	await finishRun();
+	process.exit(results.every((r) => r.verdict?.pass) ? 0 : 1);
+}
+
+await measureGates();
 // On main: the squash title names the PR that landed; its intent becomes merged (I-9).
 if (REF === 'refs/heads/main') {
 	const subject = Bun.spawnSync(['git', 'log', '-1', '--format=%s'], { cwd: WS })
@@ -364,4 +473,5 @@ async function blame(red: { gate: Gate; limit: number }[]) {
 	writeGuilty(guilty, r?.moved[0], names);
 }
 
+await finishRun();
 process.exit(results.every((r) => r.verdict?.pass) ? 0 : 1);

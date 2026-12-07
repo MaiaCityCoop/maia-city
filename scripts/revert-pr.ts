@@ -1,45 +1,18 @@
 // I-22: the revert job's entry point. Runs on main's checkout after the gates job blamed a
 // commit, with the GitHub App's token (GH_TOKEN), so its PR triggers the required checks.
 // No package imports: this job never runs `bun install`.
+import { tools } from './gh';
 import { openRevert, type Forge } from './revert';
 
 const DIR = process.argv[2] ?? '.';
 const env = (k: string) => process.env[k] ?? '';
 
-function sh(cmd: string[]) {
-	const p = Bun.spawnSync(cmd, { cwd: DIR });
-	return { code: p.exitCode, out: p.stdout.toString().trim(), err: p.stderr.toString().trim() };
-}
-function must(cmd: string[]) {
-	const r = sh(cmd);
-	if (r.code !== 0) throw new Error(`${cmd.slice(0, 3).join(' ')}: ${r.err}`);
-	return r.out;
-}
-
+const gh = tools(DIR);
 const forge: Forge = {
-	// ls-remote exits 2 when no such branch exists.
-	branchExists: async (b) =>
-		sh(['git', 'ls-remote', '--exit-code', '--heads', 'origin', b]).code === 0,
-	push: async (b) => void must(['git', 'push', 'origin', b]),
-	openPr: async (o) => {
-		const url = must([
-			'gh',
-			'pr',
-			'create',
-			'--base',
-			o.base,
-			'--head',
-			o.branch,
-			'--title',
-			o.title,
-			'--body',
-			o.body
-		]);
-		const n = /\/pull\/(\d+)/.exec(url)?.[1];
-		if (!n) throw new Error(`no PR number in "${url}"`);
-		return Number(n);
-	},
-	autoMerge: async (pr) => void must(['gh', 'pr', 'merge', String(pr), '--auto', '--squash'])
+	branchExists: gh.branchExists,
+	push: async (b) => void gh.must(['git', 'push', 'origin', b]),
+	openPr: (o) => gh.openPr({ ...o, head: o.branch }),
+	autoMerge: async (pr) => void gh.must(['gh', 'pr', 'merge', String(pr), '--auto', '--squash'])
 };
 
 const pr = Number(env('GUILTY_PR'));

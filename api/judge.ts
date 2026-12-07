@@ -99,9 +99,15 @@ export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
 		]
 	);
 
-	// The ratchet: only main moves it, only when the value passes and is strictly better.
+	// The ratchet: only main moves it, only when the value passes and is strictly better. next
+	// reports too (I-56) but never moves a baseline.
 	let tightened = false;
-	if (ci.event === 'push' && pass && improves(gate.rule, r.value, baseline)) {
+	if (
+		ci.event === 'push' &&
+		ci.ref === 'refs/heads/main' &&
+		pass &&
+		improves(gate.rule, r.value, baseline)
+	) {
 		await ctx.db.query(
 			'INSERT INTO baseline (id, gate_id, value, commit_sha) VALUES ($1, $2, $3, $4)',
 			[crypto.randomUUID(), gate.id, r.value, ci.sha]

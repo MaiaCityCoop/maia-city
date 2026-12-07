@@ -18,7 +18,8 @@ let claims: Record<string, string> = {
 	ref: 'refs/pull/90/merge',
 	sha: 'b'.repeat(40)
 };
-const admin: User = { id: 'u-admin', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
+// A person: retiring gates and swapping their tests is a person's decision (I-53).
+const admin: User = { id: 'u-admin', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
 
 beforeAll(async () => {
 	const { startLocal } = await import('../api/local');
@@ -29,6 +30,8 @@ beforeAll(async () => {
 	});
 	stop = local.stop;
 	({ runOp, runCiOp } = await import('../api/ops'));
+	// Test files share one process: no forge left over from another file.
+	(await import('../api/forge')).setForge(null);
 	const { CI_AUDIENCE, CI_ISSUER, CI_RUNNER_WORKFLOW, useCiKeys } = await import('../api/ci');
 	const app = (await import('../api/index')).default;
 	api = Bun.serve({ port: 0, fetch: (req) => app.fetch(req) });

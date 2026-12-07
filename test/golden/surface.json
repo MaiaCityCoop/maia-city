@@ -83,6 +83,18 @@
 			}
 		},
 		{
+			"name": "decision.list",
+			"kind": "query",
+			"role": "admin",
+			"mcp": true,
+			"input": {
+				"$schema": "https://json-schema.org/draft/2020-12/schema",
+				"type": "object",
+				"properties": {},
+				"additionalProperties": false
+			}
+		},
+		{
 			"name": "gate.activate",
 			"kind": "mutation",
 			"role": "admin",
@@ -224,6 +236,23 @@
 					}
 				},
 				"required": ["title", "runner", "spec", "rule", "strength", "source"],
+				"additionalProperties": false
+			}
+		},
+		{
+			"name": "gate.finish",
+			"kind": "mutation",
+			"role": "ci",
+			"mcp": false,
+			"input": {
+				"$schema": "https://json-schema.org/draft/2020-12/schema",
+				"type": "object",
+				"properties": {
+					"head_sha": {
+						"type": "string",
+						"pattern": "^[0-9a-f]{40}$"
+					}
+				},
 				"additionalProperties": false
 			}
 		},
@@ -835,6 +864,50 @@
 			}
 		},
 		{
+			"name": "intent.overlaps",
+			"kind": "query",
+			"role": "admin",
+			"mcp": true,
+			"input": {
+				"$schema": "https://json-schema.org/draft/2020-12/schema",
+				"type": "object",
+				"properties": {
+					"intent": {
+						"anyOf": [
+							{
+								"type": "string",
+								"format": "uuid",
+								"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+							},
+							{
+								"type": "string",
+								"pattern": "^(I-)?\\d+$"
+							},
+							{
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							}
+						]
+					}
+				},
+				"required": ["intent"],
+				"additionalProperties": false
+			}
+		},
+		{
+			"name": "intent.pr_status",
+			"kind": "query",
+			"role": "admin",
+			"mcp": true,
+			"input": {
+				"$schema": "https://json-schema.org/draft/2020-12/schema",
+				"type": "object",
+				"properties": {},
+				"additionalProperties": false
+			}
+		},
+		{
 			"name": "intent.release",
 			"kind": "mutation",
 			"role": "admin",
@@ -1135,6 +1208,63 @@
 			}
 		},
 		{
+			"name": "release.challenge",
+			"kind": "mutation",
+			"role": "admin",
+			"mcp": false,
+			"input": {
+				"$schema": "https://json-schema.org/draft/2020-12/schema",
+				"type": "object",
+				"properties": {
+					"release": {
+						"type": "string",
+						"format": "uuid",
+						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+					}
+				},
+				"required": ["release"],
+				"additionalProperties": false
+			}
+		},
+		{
+			"name": "release.pending",
+			"kind": "query",
+			"role": "admin",
+			"mcp": true,
+			"input": {
+				"$schema": "https://json-schema.org/draft/2020-12/schema",
+				"type": "object",
+				"properties": {},
+				"additionalProperties": false
+			}
+		},
+		{
+			"name": "release.sign",
+			"kind": "mutation",
+			"role": "admin",
+			"mcp": false,
+			"input": {
+				"$schema": "https://json-schema.org/draft/2020-12/schema",
+				"type": "object",
+				"properties": {
+					"release": {
+						"type": "string",
+						"format": "uuid",
+						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+					},
+					"response": {
+						"type": "object",
+						"propertyNames": {
+							"type": "string"
+						},
+						"additionalProperties": {}
+					}
+				},
+				"required": ["release", "response"],
+				"additionalProperties": false
+			}
+		},
+		{
 			"name": "resource.add",
 			"kind": "mutation",
 			"role": "admin",
@@ -1384,6 +1514,54 @@
 					}
 				},
 				"required": ["pr"],
+				"additionalProperties": false
+			}
+		},
+		{
+			"name": "state.propose",
+			"kind": "mutation",
+			"role": "ci",
+			"mcp": false,
+			"input": {
+				"$schema": "https://json-schema.org/draft/2020-12/schema",
+				"type": "object",
+				"properties": {
+					"shas": {
+						"maxItems": 200,
+						"type": "array",
+						"items": {
+							"type": "string",
+							"pattern": "^[0-9a-f]{40}$"
+						}
+					}
+				},
+				"required": ["shas"],
+				"additionalProperties": false
+			}
+		},
+		{
+			"name": "state.queue",
+			"kind": "mutation",
+			"role": "ci",
+			"mcp": false,
+			"input": {
+				"$schema": "https://json-schema.org/draft/2020-12/schema",
+				"type": "object",
+				"properties": {
+					"status": {
+						"type": "string",
+						"enum": ["queued", "dropped"]
+					},
+					"gates": {
+						"maxItems": 50,
+						"type": "array",
+						"items": {
+							"type": "string",
+							"maxLength": 20
+						}
+					}
+				},
+				"required": ["status"],
 				"additionalProperties": false
 			}
 		},
@@ -1702,6 +1880,8 @@
 		"GET /files/*",
 		"GET /health",
 		"GET /live/:id",
+		"GET /release/:sha",
+		"GET /release/signed",
 		"PATCH /api/members/:id",
 		"POST /api/op/:name",
 		"POST /api/storage/test-upload",

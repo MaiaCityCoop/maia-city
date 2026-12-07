@@ -26,11 +26,21 @@ jobs:
     name: ${{ github.ref_name }}
     if: github.ref_name == 'next' || github.ref_name == 'live'
     runs-on: ubuntu-latest
+    # A hung deploy ends by itself; the reconcile pass starts it again (I-60).
+    timeout-minutes: 30
     environment:
       name: ${{ github.ref_name }}
       url: ${{ github.ref_name == 'live' && 'https://maia.city/' || 'https://next.maia.city/' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      # I-11: live deploys only a commit a passkey-signed release covers.
+      - if: github.ref_name == 'live'
+        uses: oven-sh/setup-bun@v2
+      - name: Signed release
+        if: github.ref_name == 'live'
+        run: bun scripts/check-release.ts
       - uses: ./.github/actions/deploy-env
         with:
           neon-branch: ${{ github.ref_name }}

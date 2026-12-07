@@ -2,6 +2,7 @@
 // main's tip and open a PR with auto-merge, so the revert lands when its required checks pass.
 // The forge (GitHub) is injected: scripts/revert-pr.ts gives the real one, the gate a stand-in.
 import type { Guilty } from './bisect';
+import { git } from './bot-git';
 
 export type Forge = {
 	branchExists(branch: string): Promise<boolean>;
@@ -13,18 +14,6 @@ export type Forge = {
 export type RevertResult =
 	| { pr: number }
 	| { skipped: 'revert_of_revert' | 'branch_exists' | 'already_reverted' | 'conflict' };
-
-const BOT = [
-	'-c',
-	'user.name=avenmaia-agent[bot]',
-	'-c',
-	'user.email=avenmaia-agent[bot]@users.noreply.github.com'
-];
-
-function git(dir: string, ...args: string[]) {
-	const p = Bun.spawnSync(['git', ...BOT, ...args], { cwd: dir });
-	return { ok: p.exitCode === 0, out: p.stdout.toString().trim(), err: p.stderr.toString().trim() };
-}
 
 function must(dir: string, ...args: string[]): string {
 	const r = git(dir, ...args);
