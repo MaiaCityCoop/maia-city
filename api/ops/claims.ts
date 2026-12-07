@@ -192,6 +192,26 @@ export const claimOps = [
 			});
 		}
 	}),
+	// I-49: work that waits for a person says so on its card, and workers leave it alone.
+	defineOp({
+		name: 'intent.ask',
+		kind: 'mutation',
+		role: 'admin',
+		description:
+			"Say an intent waits for a person's decision (for example loosening an approved gate). The question shows on its card and workers are not offered it until intent.decide answers it.",
+		input: z.object({ intent: intentKey, question: z.string().trim().min(1).max(280) }),
+		run: (ctx, i) =>
+			setDecision(ctx, i.intent, i.question, 'blocked', `Needs a decision: ${i.question}`)
+	}),
+	defineOp({
+		name: 'intent.decide',
+		kind: 'mutation',
+		role: 'admin',
+		description:
+			'Answer the question an intent waits on (intent.ask): clears it from the card and offers the intent to workers again.',
+		input: z.object({ intent: intentKey, decision: z.string().trim().min(1).max(280) }),
+		run: (ctx, i) => setDecision(ctx, i.intent, null, 'decided', `Decided: ${i.decision}`)
+	}),
 	defineOp({
 		name: 'intent.message',
 		kind: 'mutation',
@@ -230,3 +250,24 @@ export const claimOps = [
 		}
 	})
 ];
+
+/** Sets or clears the question an intent waits on, with its trace record (I-49). */
+async function setDecision(
+	ctx: OpContext,
+	key: z.infer<typeof intentKey>,
+	question: string | null,
+	kind: 'blocked' | 'decided',
+	title: string
+) {
+	const id = await intentId(ctx, key);
+	await ctx.db.query('UPDATE intent SET needs_decision = $2, updated_at = now() WHERE id = $1', [
+		id,
+		question
+	]);
+	return appendTrace(ctx, {
+		about: [id],
+		kind,
+		title: title.slice(0, 200),
+		outcome: question ? 'open' : 'ok'
+	});
+}
