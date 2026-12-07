@@ -9,6 +9,7 @@ import { gateOps } from './gates';
 import { claimOps } from './claims';
 import { intentOps } from './intents';
 import { libraryOps } from './library';
+import { maiaOps } from './maia';
 import { memberOps } from './members';
 import { OpError, type Op, type OpContext } from './registry';
 import { storageOps } from './storage';
@@ -20,6 +21,7 @@ export const ops: Op[] = [
 	...claimOps,
 	...gateOps,
 	...libraryOps,
+	...maiaOps,
 	...memberOps,
 	...storageOps,
 	...ciOps,
