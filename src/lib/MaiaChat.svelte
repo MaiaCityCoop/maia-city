@@ -6,6 +6,7 @@
 	import { ApiError, opStream } from './api.ts';
 	import { op } from './intents.svelte.ts';
 	import { describeCall } from './maia-calls.ts';
+	import VoiceInput from './VoiceInput.svelte';
 
 	/** ok is undefined while the step runs. */
 	type Step = { tool: string; input: string; ok?: boolean };
@@ -194,6 +195,8 @@
 			placeholder="Message avenMAIA"
 			aria-label="Message avenMAIA"></textarea>
 		<button type="submit" disabled={busy || !draft.trim()}>Send</button>
+		<!-- I-39: speech becomes the prompt, sent the same way as typed text. -->
+		<VoiceInput disabled={busy} onTranscript={(text) => ((draft = text), send())} />
 	</form>
 </div>
 
@@ -341,6 +344,7 @@
 	}
 	form {
 		display: flex;
+		flex-wrap: wrap;
 		gap: 0.5rem;
 		padding: 0.8rem 1rem 1rem;
 	}

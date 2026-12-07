@@ -1638,6 +1638,7 @@
 		"POST /api/op/:name",
 		"POST /api/storage/test-upload",
 		"POST /api/stream/:name",
+		"POST /api/voice/transcribe",
 		"POST /ci/:name"
 	]
 }
