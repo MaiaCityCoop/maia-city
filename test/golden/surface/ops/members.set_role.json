@@ -1,0 +1,29 @@
+{
+	"name": "members.set_role",
+	"kind": "mutation",
+	"role": "admin",
+	"mcp": true,
+	"input": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"id": {
+				"type": "string",
+				"minLength": 1
+			},
+			"role": {
+				"anyOf": [
+					{
+						"type": "string",
+						"enum": ["admin", "traveler"]
+					},
+					{
+						"type": "null"
+					}
+				]
+			}
+		},
+		"required": ["id", "role"],
+		"additionalProperties": false
+	}
+}

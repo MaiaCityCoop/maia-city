@@ -15,6 +15,5 @@
 	"env/0012_needs_decision.sql": "ba1d334c56bf574ecd0833c83675ac51c6607480f3e2f3888a8af853c5a91d7d",
 	"env/0013_image_resource.sql": "5702ffbe8cf9497dcdf35049b47dcaf47df0039d11cdbc605fc62162d20dceb0",
 	"env/0014_release.sql": "1b0fe44d82ec9ed7d896e5973c78c908931e05bc1f41eba21c7785b114228523",
-	"env/0015_merge_queue.sql": "80e14706388b1c0c84436c4de093ca6fa1b070ef16b1839176056e7082f7ed7d",
-	"env/0016_duration_runner.sql": "66260b8faa259c5b13aff07d82f78a672d96821f7edd82ee72d82cccdfe7ae15"
+	"env/0015_merge_queue.sql": "80e14706388b1c0c84436c4de093ca6fa1b070ef16b1839176056e7082f7ed7d"
 }
