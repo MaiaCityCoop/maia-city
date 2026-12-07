@@ -1,1 +1,0 @@
-import{z as e}from"./Cx9fb68V.js";var t=e({footer:!0});export{t};
