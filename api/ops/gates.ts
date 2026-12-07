@@ -3,7 +3,8 @@
 import * as z from 'zod';
 import { defHash } from '../gates/def-hash';
 import { isLooser, parseRule } from '../gates/rule';
-import { storeBlob, type Write } from './intents';
+import { propose } from './gate-changes';
+import { intentId, intentKey, storeBlob, type Write } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
 
 const TXID = 'pg_current_xact_id()::text AS txid';
@@ -35,7 +36,7 @@ async function gateId(ctx: OpContext, key: string): Promise<string> {
 }
 
 /** v0 runs these runners in CI; review, proof and manual gates are judged elsewhere. */
-const RUNNABLE = ['test', 'metric'];
+export const RUNNABLE = ['test', 'metric'];
 
 /**
  * The gates a CI run measures: active global gates, gates of delivered intents, and those of
@@ -106,13 +107,31 @@ async function personForNewTest(ctx: OpContext, id: string, next: Def) {
 		);
 }
 
+/** A new version may never loosen the active rule, however it is activated (I-6). */
+async function refuseLooser(ctx: OpContext, id: string, next: Def) {
+	const [cur] = await ctx.db.query<Def>(
+		`SELECT d.* FROM gate g JOIN gate_def d ON d.def_hash = g.def_hash
+		 WHERE g.id = $1 AND g.state = 'active'`,
+		[id]
+	);
+	if (
+		cur &&
+		cur.def_hash !== next.def_hash &&
+		(cur.runner !== next.runner ||
+			isLooser(next.rule, cur.rule) ||
+			Number(next.tolerance) > Number(cur.tolerance))
+	)
+		throw new OpError(400, 'looser_rule');
+}
+
 /** New tests or specs for gates that are active: each waits for a person (I-53, I-56). */
 export const PENDING_GATES = `SELECT g.id AS gate_id, 'G-' || g.seq AS name, g.title, d.def_hash, d.created_by, d.created_at
 	FROM gate g
 	JOIN gate_def a ON a.def_hash = g.def_hash AND a.gate_id = g.id
 	JOIN gate_def d ON d.gate_id = g.id AND d.created_at > a.created_at
 	WHERE g.activated_at IS NOT NULL AND g.state = 'active'
-	  AND (d.source_hash <> a.source_hash OR d.spec::text <> a.spec::text)`;
+	  AND (d.source_hash <> a.source_hash OR d.spec::text <> a.spec::text)
+	  AND NOT EXISTS (SELECT 1 FROM gate_change c WHERE c.gate_id = g.id AND c.def_hash = d.def_hash)`;
 
 export const gateOps = [
 	defineOp({
@@ -120,9 +139,10 @@ export const gateOps = [
 		kind: 'mutation',
 		role: 'admin',
 		description:
-			'Define a gate, or a new version of one (give id). runner: test or metric (v0 runs these); spec: { path, name? } where path is where the source is written in the workspace and name filters a test; rule like "== 1" or "<= 180000"; tolerance is the ratchet slack (0.05 = 5%); source is the test or measure script as base64 (or the hash of a stored blob). The version is a draft until gate.activate. Measures must be deterministic: no network, clock or unseeded randomness.',
+			'Define a gate, or a new version of one (give id). runner: test or metric (v0 runs these); spec: { path, name? } where path is where the source is written in the workspace and name filters a test; rule like "== 1" or "<= 180000"; tolerance is the ratchet slack (0.05 = 5%); source is the test or measure script as base64 (or the hash of a stored blob). The version is a draft until gate.activate. With intent, it is proposed on that intent instead (also how an active or global gate changes): measured on its PR only and activated by the judge when the PR merges. Measures must be deterministic: no network, clock or unseeded randomness.',
 		input: z.object({
 			id: gateKey.optional(),
+			intent: intentKey.optional(),
 			title: z.string().trim().min(1).max(120),
 			description: z.string().max(4000).optional(),
 			runner: z.enum(['test', 'proof', 'metric', 'review', 'manual']),
@@ -157,16 +177,17 @@ export const gateOps = [
 				source_hash
 			};
 			const def_hash = defHash(def);
-			let id: string;
-			if (g.id) {
-				id = await gateId(ctx, g.id);
+			const intent = g.intent === undefined ? null : await intentId(ctx, g.intent);
+			const id = g.id ? await gateId(ctx, g.id) : crypto.randomUUID();
+			// A proposal leaves an existing gate as it is until its PR merges.
+			if (g.id && intent) await refuseLooser(ctx, id, { ...def, def_hash });
+			else if (g.id) {
 				await ctx.db.query(
 					`UPDATE gate SET title = $2, description = coalesce($3, description), strength = $4,
 					   scope = coalesce($5, scope), updated_at = now() WHERE id = $1`,
 					[id, g.title, g.description ?? null, g.strength, g.scope ?? null]
 				);
 			} else {
-				id = crypto.randomUUID();
 				await ctx.db.query(
 					`INSERT INTO gate (id, title, description, runner, spec, rule, strength, scope, owner, state)
 					 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'draft')`,
@@ -199,7 +220,14 @@ export const gateOps = [
 					ctx.user.name
 				]
 			);
-			return { id, def_hash, txid: w.txid };
+			if (intent) {
+				await ctx.db.query(
+					`INSERT INTO ref (from_id, rel, to_id) VALUES ($1, 'requires', $2) ON CONFLICT DO NOTHING`,
+					[intent, id]
+				);
+				return { id: id, def_hash, txid: await propose(ctx, intent, id, def_hash) };
+			}
+			return { id: id, def_hash, txid: w.txid };
 		}
 	}),
 	defineOp({
@@ -217,19 +245,7 @@ export const gateOps = [
 			);
 			if (!next) throw new OpError(404, 'not_found');
 			await personForNewTest(ctx, id, next);
-			const [cur] = await ctx.db.query<Def & { state: string }>(
-				`SELECT d.*, g.state FROM gate g JOIN gate_def d ON d.def_hash = g.def_hash
-				 WHERE g.id = $1 AND g.state = 'active'`,
-				[id]
-			);
-			if (
-				cur &&
-				cur.def_hash !== next.def_hash &&
-				(cur.runner !== next.runner ||
-					isLooser(next.rule, cur.rule) ||
-					Number(next.tolerance) > Number(cur.tolerance))
-			)
-				throw new OpError(400, 'looser_rule');
+			await refuseLooser(ctx, id, next);
 			const [w] = await ctx.db.query<Write>(
 				`UPDATE gate SET def_hash = $2, runner = $3, spec = $4, rule = $5, state = 'active',
 				   activated_by = $6, activated_at = now(), updated_at = now()
@@ -244,9 +260,13 @@ export const gateOps = [
 		kind: 'mutation',
 		role: 'admin',
 		description:
-			"Retire a gate: no longer measured; its history stays. A person's decision: agent sessions are refused (needs_person, I-53).",
-		input: z.object({ id: gateKey }),
+			"Retire a gate: no longer measured; its history stays. With intent, the retirement is proposed on that intent and takes effect when its PR merges. Without, it is a person's decision: agent sessions are refused (needs_person, I-53).",
+		input: z.object({ id: gateKey, intent: intentKey.optional() }),
 		run: async (ctx, i) => {
+			if (i.intent !== undefined) {
+				const id = await gateId(ctx, i.id);
+				return { id, txid: await propose(ctx, await intentId(ctx, i.intent), id, null) };
+			}
 			if (ctx.user.agent)
 				throw new OpError(403, "needs_person: retiring a gate is a person's decision");
 			const id = await gateId(ctx, i.id);
