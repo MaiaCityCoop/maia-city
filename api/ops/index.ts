@@ -4,7 +4,7 @@ import { getAdapters } from '../adapters';
 import type { CiClaims } from '../ci';
 import type { User } from '../identity';
 import { bootOps } from './boot';
-import { ciOps, stateOps } from './ci';
+import { CI_WORKFLOW_OPS, ciOps, stateOps } from './ci';
 import { gateOps } from './gates';
 import { harnessOps } from './harness';
 import { claimOps } from './claims';
@@ -69,6 +69,8 @@ const CI_USER: User = { id: 'ci', name: 'CI', role: 'traveler', liveRole: 'trave
 export async function runCiOp(name: string, rawInput: unknown, ci: CiClaims): Promise<unknown> {
 	const op = byName.get(name);
 	if (!op || op.role !== 'ci') throw new OpError(404, 'unknown_op');
+	// I-68: CI's own token reports only its pass; the gate runner's never claims one.
+	if ((ci.runner === 'ci') !== CI_WORKFLOW_OPS.has(name)) throw new OpError(403, 'forbidden');
 	return op.run({ ...contextFor(CI_USER), ci }, parse(op, rawInput));
 }
 
