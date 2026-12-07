@@ -450,6 +450,53 @@
 			}
 		},
 		{
+			"name": "intent.delegate",
+			"kind": "mutation",
+			"role": "admin",
+			"mcp": true,
+			"input": {
+				"$schema": "https://json-schema.org/draft/2020-12/schema",
+				"type": "object",
+				"properties": {
+					"intent": {
+						"anyOf": [
+							{
+								"type": "string",
+								"format": "uuid",
+								"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+							},
+							{
+								"type": "string",
+								"pattern": "^(I-)?\\d+$"
+							},
+							{
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							}
+						]
+					},
+					"to": {
+						"anyOf": [
+							{
+								"type": "string",
+								"enum": ["claude"]
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"note": {
+						"type": "string",
+						"maxLength": 280
+					}
+				},
+				"required": ["intent", "to"],
+				"additionalProperties": false
+			}
+		},
+		{
 			"name": "intent.get",
 			"kind": "query",
 			"role": "admin",

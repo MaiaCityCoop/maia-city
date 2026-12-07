@@ -15,8 +15,8 @@ const HEARTBEAT_MS = 4 * 60_000;
 
 const board = atom(
 	{ plugin: 'maia', key: 'board' } as const,
-	{ ready: [], error: null, checkedAt: null } as BoardState,
-	{ shape: 'board-1' }
+	{ ready: [], delegated: [], error: null, checkedAt: null } as BoardState,
+	{ shape: 'board-2' }
 );
 const claim = atom({ plugin: 'maia', key: 'claim' } as const, null as HeldClaim | null, {
 	shape: 'claim-1'
@@ -41,10 +41,17 @@ async function execute($: Api, calls: Call[]): Promise<unknown[]> {
 async function refresh($: Api) {
 	try {
 		const [list] = (await execute($, [{ op: 'intent.list' }])) as [
-			Array<ReadyIntent & { claim_agent: string | null }>
+			Array<ReadyIntent & { claim_agent: string | null; delegate_to?: string | null }>
 		];
-		const ready = list.filter((i) => i.state === 'defined' && !i.claim_agent);
-		await update($, board, () => ({ ready, error: null, checkedAt: new Date().toISOString() }));
+		const free = list.filter((i) => ['defined', 'working'].includes(i.state) && !i.claim_agent);
+		const delegated = free.filter((i) => i.delegate_to === 'claude');
+		const ready = free.filter((i) => i.state === 'defined' && i.delegate_to !== 'claude');
+		await update($, board, () => ({
+			ready,
+			delegated,
+			error: null,
+			checkedAt: new Date().toISOString()
+		}));
 	} catch (e) {
 		await update($, board, (b) => ({ ...b, error: e instanceof Error ? e.message : String(e) }));
 	}
@@ -102,6 +109,65 @@ async function release($: Api, why: string) {
 	await refresh($);
 }
 
+/**
+ * Master session (I-12): asks Claude in this session to start a sub session for a delegated
+ * intent. The sub session claims it through the maia MCP; its own maia mod then keeps it.
+ */
+async function dispatch($: Api, intent: ReadyIntent) {
+	await $.prompt.submit({
+		text: [
+			`Dispatch ${intent.name} (${intent.title}): start a new Claude Code session for it in this project, in its own worktree, with this brief:`,
+			`"Claim ${intent.name} with intent.claim through the maia MCP, read its brief, and build it: one branch, one PR into main, trace records at checkpoints, todos ticked. The maia mod keeps the claim alive and records the PR."`,
+			`Name the session after ${intent.name}. Tell me when it has started.`
+		].join('\n\n')
+	});
+}
+
+/** The `{ results }` body of an execute call, wherever the tool result carries its text block. */
+function findResults(value: unknown, depth = 0): Result[] | null {
+	if (depth > 6 || value == null) return null;
+	if (typeof value === 'string') {
+		if (!value.includes('"results"')) return null;
+		try {
+			const body = JSON.parse(value) as { results?: Result[] };
+			return Array.isArray(body.results) ? body.results : null;
+		} catch {
+			return null;
+		}
+	}
+	if (typeof value !== 'object') return null;
+	for (const v of Object.values(value as Record<string, unknown>)) {
+		const found = findResults(v, depth + 1);
+		if (found) return found;
+	}
+	return null;
+}
+
+/** A claim the agent made itself through the MCP (a dispatched session) is kept like one from Take. */
+async function noteClaims($: Api, calls: Call[], ran: unknown) {
+	const results = findResults(ran);
+	if (!results) return;
+	for (const [i, r] of results.entries()) {
+		const call = calls[i];
+		if (!r.ok || !call) continue;
+		if (call.op === 'intent.claim') {
+			const got = r.result as {
+				claim: { token: number; expires_at: string };
+				brief: { id: string; name: string; title: string };
+			};
+			await update($, claim, () => ({
+				intent: got.brief.id,
+				name: got.brief.name,
+				title: got.brief.title,
+				token: got.claim.token,
+				expiresAt: got.claim.expires_at
+			}));
+			$.ui.status(`maia: ${got.brief.name} claimed`);
+		}
+		if (call.op === 'intent.release') await update($, claim, () => null);
+	}
+}
+
 /** Extends the lease and turns unread board messages into a prompt. Losing the lease drops the claim. */
 async function keepAlive($: Api) {
 	const held = await read($, claim);
@@ -146,6 +212,14 @@ export const register: Register = (on) => {
 		return done;
 	});
 
+	on('tool.call', { tool: 'mcp__maia__execute' }, async ($, e, next) => {
+		const ran = await next(e);
+		const calls = ((e as unknown as { calls?: Call[] }).calls ?? []) as Call[];
+		if (calls.some((c) => c.op === 'intent.claim' || c.op === 'intent.release'))
+			await noteClaims($, calls, ran);
+		return ran;
+	});
+
 	// The PR an agent opens for the claimed intent goes onto the intent.
 	on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
 		const ran = await next(e);
@@ -186,6 +260,18 @@ export const register: Register = (on) => {
 				) : (
 					<Text dimColor>No intent claimed in this session.</Text>
 				)}
+				<Text bold>Delegated to Claude</Text>
+				{b.delegated.length === 0 && <Text dimColor>Nothing delegated.</Text>}
+				{b.delegated.map((i) => (
+					<Box flexDirection="column">
+						<Text>
+							{i.name} {i.title}
+						</Text>
+						<Button key={`dispatch-${i.name}`} onPress={() => dispatch($, i)}>
+							{`Dispatch ${i.name}`}
+						</Button>
+					</Box>
+				))}
 				<Text bold>Ready to build</Text>
 				{b.error && <Text color="red">{b.error}</Text>}
 				{!b.error && b.ready.length === 0 && <Text dimColor>Nothing defined and unclaimed.</Text>}
