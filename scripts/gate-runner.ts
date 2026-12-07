@@ -21,6 +21,7 @@ import { retry } from './retry';
 import { smoke } from './smoke';
 import { trainRange } from './train';
 import { OpCallError, tolerant } from './state-sync';
+import { branchReport } from './branch-intents';
 
 const MODE = /^--(plan|measure|report)$/.exec(process.argv[2] ?? '')?.[1] ?? null;
 const ARGS = MODE ? process.argv.slice(3) : process.argv.slice(2);
@@ -139,6 +140,31 @@ async function advanceBranch(branch: 'next' | 'live'): Promise<string[]> {
 	);
 	if (r) console.log(`moved ${r.moved.join(', ') || 'nothing'}`);
 	return shas;
+}
+
+/**
+ * I-83: after a green push, every intent's state is set to what the branches hold: main's head,
+ * and the commits next and live serve. Skipped when either environment does not say.
+ */
+async function syncStates() {
+	const served = (env: 'next' | 'live') =>
+		fetch(`${ENV_API[env]}/health`)
+			.then((r) => r.json() as Promise<{ commit?: string }>)
+			.then((h) => h.commit)
+			.catch(() => undefined);
+	const [next, live] = await Promise.all([served('next'), served('live')]);
+	if (!next || !live) return console.log('::warning::next or live names no commit: no state sync');
+	Bun.spawnSync(['git', 'fetch', '-q', 'origin'], { cwd: WS });
+	try {
+		const report = branchReport(WS, { main: 'origin/main', next, live });
+		const r = await tolerant('state.sync', () =>
+			call<{ moved: string[] }>(token, 'state.sync', report)
+		);
+		if (r) console.log(`git says: moved ${r.moved.join(', ') || 'nothing'}`);
+	} catch (e) {
+		// Bookkeeping, not a gate: the next green push tries again.
+		console.log(`::warning::state sync failed: ${e instanceof Error ? e.message : String(e)}`);
+	}
 }
 
 type Plan = { commit: string; ref: string; intent: string | null; gates: Gate[] };
@@ -343,6 +369,7 @@ if (pushed === 'next') {
 			await exitStage(1);
 		}
 		await propose(carried);
+		await syncStates();
 		await exitStage(0);
 	}
 	console.log(`::error::next is red at ${SHA.slice(0, 7)}: ${failed.join(', ')}`);
@@ -352,6 +379,7 @@ if (pushed === 'next') {
 }
 if (pushed) {
 	await advanceBranch(pushed);
+	await syncStates();
 	await exitStage(0);
 }
 
@@ -417,6 +445,7 @@ if (REF === 'refs/heads/main') {
 	} else console.log(`No PR number in "${subject}"; no intent moved.`);
 	const red = results.filter((r) => r.verdict && !r.verdict.pass);
 	if (red.length) await blame(red.map((r) => ({ gate: r.gate, limit: r.verdict!.limit })));
+	else await syncStates();
 }
 
 /** Hands the blamed commit to the revert job (I-22), on main and on next. */
