@@ -228,7 +228,7 @@ export const gateOps = [
 		kind: 'query',
 		role: 'admin',
 		description:
-			'Every gate for the gate viewer, global ones first: rule, strength, state, baseline, active def_hash, its latest verdict (pass, value, commit) and how many intents require it.',
+			'Every gate for the gate viewer, global ones first: rule, strength, state, baseline, active def_hash, its latest verdict (pass, value, limit, commit), its trend (the values of its last 20 verdicts on main, oldest first) and how many intents require it.',
 		input: z.object({}),
 		run: (ctx) =>
 			ctx.db.query(
@@ -237,6 +237,10 @@ export const gateOps = [
 				        (SELECT json_build_object('pass', v.pass, 'value', v.value, 'limit', v.limit_value,
 				                  'commit_sha', v.commit_sha, 'pr_number', v.pr_number, 'at', v.at)
 				           FROM verdict v WHERE v.gate_id = g.id ORDER BY v.at DESC LIMIT 1) AS latest,
+				        (SELECT coalesce(json_agg(t.value ORDER BY t.at, t.tx), '[]'::json) FROM (
+				           SELECT v.value, v.at, v.xmin::text::bigint AS tx FROM verdict v
+				            WHERE v.gate_id = g.id AND v.pr_number IS NULL
+				            ORDER BY v.at DESC, tx DESC LIMIT 20) t) AS trend,
 				        (SELECT count(*)::int FROM ref r WHERE r.to_id = g.id AND r.rel = 'requires') AS required_by
 				 FROM gate g
 				 ORDER BY (g.scope = 'global') DESC, g.seq`
