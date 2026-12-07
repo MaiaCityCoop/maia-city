@@ -6,38 +6,14 @@ import { EXECUTE_DESCRIPTION, executeOps, SEARCH_DESCRIPTION, searchOps } from '
 import { getAiGateway, type AiGateway, type AiMessage, type ToolDef } from '../ai';
 import type { User } from '../identity';
 import { buildInstructions } from '../instructions';
+import { type Call, firstRefused, refusedReply } from '../maia-policy';
 import { defineOp, OpError, type OpContext } from './registry';
 
 const MAX_ROUNDS = 8;
 /** Her context window (I-35): the newest turns that fit, oldest dropped first. */
 export const MAX_CONTEXT_TOKENS = 100_000;
 
-/**
- * What avenMAIA may run (I-12): she coordinates, she does not define. Reads, ideas, delegation,
- * messages and trace; goals, research, todos, gates and moves past idea are written by the
- * Claude sessions and external agents that take the work.
- */
-const MAIA_OPS = new Set([
-	'intent.list',
-	'intent.get',
-	'intent.create',
-	'intent.delegate',
-	'intent.message',
-	'trace.append',
-	'gate.list',
-	'gate.get',
-	'gate.library',
-	'resource.list',
-	'resource.get',
-	'resource.library',
-	'dashboard.summary'
-]);
-const allowed = (c: { op: string; input?: Record<string, unknown> }) =>
-	MAIA_OPS.has(c.op) &&
-	!(c.op === 'intent.create' && c.input?.state !== undefined && c.input.state !== 'idea') &&
-	!(c.op === 'intent.create' && (c.input?.goal || c.input?.research));
-
-const ROLE = `You are avenMAIA, Maia City's orchestrator. You turn the admin's words into intents: capture them as ideas (intent.create, title and description only), delegate them to Claude (intent.delegate with to: 'claude'), and send the working agent messages (intent.message). You do not define intents: research, goals, gates and todos are written by the Claude sessions that take the work, and you cannot write them. You act only through the tools below, as the admin you are talking to; everything you write is recorded under your name. Be brief, say what you changed, and ask before anything you cannot undo.`;
+const ROLE = `You are avenMAIA, Maia City's orchestrator. You turn the admin's words into intents: capture them as ideas (intent.create, title and description only), delegate them to Claude (intent.delegate with to: 'claude'), and send the working agent messages (intent.message). When the admin asks, you archive an intent that is still an idea (intent.move with state 'archived'). You do not define intents: research, goals, gates and todos are written by the Claude sessions that take the work, and you cannot write them. If a call is refused (not_for_avenmaia), your turn ends and the admin is told; do not plan around it. You act only through the tools below, as the admin you are talking to; everything you write is recorded under your name. Be brief, say what you changed, and ask before anything you cannot undo.`;
 
 function tools(user: User): ToolDef[] {
 	return [
@@ -74,8 +50,22 @@ function tools(user: User): ToolDef[] {
 	];
 }
 
-/** Runs one tool call; a malformed call is reported back to the model, not thrown. */
-async function runTool(user: User, name: string, args: string) {
+/** An intent's state as she sees it; undefined when it cannot be read (the op then reports it). */
+async function stateOf(user: User, intent: unknown) {
+	const r = await executeOps(user, [{ op: 'intent.get', input: { intent } }]);
+	const first = r.results[0];
+	return first?.ok ? (first.result as { state?: string }).state : undefined;
+}
+
+/**
+ * Runs one tool call; a malformed call is reported back to the model, not thrown. A call she
+ * may not run comes back with refused set, which ends her turn (I-42).
+ */
+async function runTool(
+	user: User,
+	name: string,
+	args: string
+): Promise<{ ok: boolean; refused?: string; result: unknown }> {
 	const input = (() => {
 		try {
 			return JSON.parse(args || '{}') as {
@@ -89,15 +79,15 @@ async function runTool(user: User, name: string, args: string) {
 	if (!input) return { ok: false, result: { error: 'arguments are not JSON' } };
 	if (name === 'search') return { ok: true, result: searchOps(user, input.query) };
 	if (name === 'execute' && Array.isArray(input.calls)) {
-		const calls = input.calls.slice(0, 20);
-		const refused = calls.findIndex((c) => !allowed(c));
+		const calls: Call[] = input.calls.slice(0, 20);
+		const refused = await firstRefused(calls, (intent) => stateOf(user, intent));
 		if (refused >= 0) {
 			const ran = await executeOps(user, calls.slice(0, refused));
 			const results = [
 				...ran.results,
 				{ op: calls[refused].op, ok: false as const, error: 'not_for_avenmaia' }
 			];
-			return { ok: false, result: { results, stoppedAt: refused } };
+			return { ok: false, refused: calls[refused].op, result: { results, stoppedAt: refused } };
 		}
 		const r = await executeOps(user, calls);
 		return { ok: !('stoppedAt' in r), result: r };
@@ -192,6 +182,10 @@ async function converse(ctx: OpContext, gateway: AiGateway, convo: AiMessage[]) 
 				tool_call_id: c.id,
 				content: JSON.stringify(r.result).slice(0, 50_000)
 			});
+			// A refusal ends the turn: asking the model again only retried it (I-42).
+			if (!r.refused) continue;
+			emit('text-delta', { round, text: refusedReply(r.refused) });
+			return { reply: refusedReply(r.refused), steps, receipts };
 		}
 	}
 	return {
