@@ -896,6 +896,18 @@
 			}
 		},
 		{
+			"name": "intent.pr_status",
+			"kind": "query",
+			"role": "admin",
+			"mcp": true,
+			"input": {
+				"$schema": "https://json-schema.org/draft/2020-12/schema",
+				"type": "object",
+				"properties": {},
+				"additionalProperties": false
+			}
+		},
+		{
 			"name": "intent.release",
 			"kind": "mutation",
 			"role": "admin",
