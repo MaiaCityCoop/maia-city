@@ -16,7 +16,7 @@ export const ciOps = [
 		role: 'ci',
 		mcp: false,
 		description:
-			"The gates to run for the token's run: on a PR, its intent's required gates plus the active global ones; on main, the global gates plus the gates of delivered intents (merged, testing, proposal, live). Gates of intents still being built are written first and fail until they ship, so main does not run them.",
+			"The gates to run for the token's run: the active global gates and the gates of delivered intents (merged, testing, proposal, live) everywhere, plus, on a PR, its own intent's gates. A PR so measures everything main will after it merges (I-44). Gates of other intents still being built are written first and fail until they ship, so no other run measures them.",
 		input: z.object({}),
 		run: async (ctx) => {
 			const ci = ctx.ci!;
@@ -30,14 +30,14 @@ export const ciOps = [
 			const gates = await ctx.db.query(
 				`SELECT g.id AS gate_id, 'G-' || g.seq AS name, g.title, g.def_hash, d.runner, d.spec, d.rule, d.source_hash
 				 FROM gate g JOIN gate_def d ON d.def_hash = g.def_hash
-				 WHERE g.state = 'active' AND d.runner = ANY($3::text[])
+				 WHERE g.state = 'active' AND d.runner = ANY($2::text[])
 				   AND (g.scope = 'global'
-				        OR g.id IN (SELECT to_id FROM ref WHERE from_id = $2 AND rel = 'requires')
-				        OR ($1 AND g.id IN (
+				        OR g.id IN (SELECT to_id FROM ref WHERE from_id = $1 AND rel = 'requires')
+				        OR g.id IN (
 				              SELECT r.to_id FROM ref r JOIN intent i ON i.id = r.from_id
-				              WHERE r.rel = 'requires' AND i.state IN ('merged', 'testing', 'proposal', 'live'))))
+				              WHERE r.rel = 'requires' AND i.state IN ('merged', 'testing', 'proposal', 'live')))
 				 ORDER BY g.seq`,
-				[ci.event === 'push', intent?.id ?? null, RUNNABLE]
+				[intent?.id ?? null, RUNNABLE]
 			);
 			return {
 				commit: ci.sha,

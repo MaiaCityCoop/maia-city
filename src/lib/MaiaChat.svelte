@@ -6,6 +6,7 @@
 	import { ApiError, opStream } from './api.ts';
 	import { op } from './intents.svelte.ts';
 	import { describeCall } from './maia-calls.ts';
+	import { streamText, tidy } from './maia-stream.ts';
 	import VoiceInput from './VoiceInput.svelte';
 
 	/** ok is undefined while the step runs. */
@@ -34,7 +35,7 @@
 	/** The answer being written: its text per model round, and which rounds are verified. */
 	let rounds = $state<{ text: string; verified: boolean }[]>([]);
 	let liveSteps = $state<Step[]>([]);
-	const liveText = $derived(rounds.map((r) => r.text).join('\n\n'));
+	const liveText = $derived(streamText(rounds));
 	const unverified = $derived(rounds.some((r) => r.text && !r.verified));
 	let log: HTMLElement | undefined = $state();
 	/** Seconds since the question was sent, while avenMAIA works. */
@@ -151,7 +152,7 @@
 			</p>
 		{/if}
 		{#each messages as m, i (i)}
-			<p class="msg {m.role}">{m.content}</p>
+			<p class="msg {m.role}">{tidy(m.content)}</p>
 			{#if m.steps?.length}
 				{@render chips(m.steps)}
 			{/if}
@@ -160,10 +161,8 @@
 			{@render chips(liveSteps)}
 		{/if}
 		{#if busy && liveText}
-			<p class="msg assistant streaming" class:unverified>
-				{liveText}
-				{#if unverified}<small class="badge">unverified, checking the receipt</small>{/if}
-			</p>
+			<!-- prettier-ignore -->
+			<p class="msg assistant streaming" class:unverified>{liveText}{#if unverified}<small class="badge">unverified, checking the receipt</small>{/if}</p>
 		{/if}
 		{#if busy}
 			<div class="msg assistant thinking" role="status" aria-live="polite">
