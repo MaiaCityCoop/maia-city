@@ -7,8 +7,8 @@ export const STATES = [
 	'defined',
 	'working',
 	'merged',
-	'testing',
 	'proposal',
+	'shipping',
 	'live'
 ] as const;
 export type State = (typeof STATES)[number] | 'archived';
@@ -18,8 +18,8 @@ export const STATE_LABEL: Record<State, string> = {
 	defined: 'Define',
 	working: 'Working',
 	merged: 'Merged',
-	testing: 'Testing',
 	proposal: 'Proposal',
+	shipping: 'Shipping',
 	live: 'Live',
 	archived: 'Archived'
 };
@@ -29,9 +29,9 @@ export const STATE_HINT: Record<State, string> = {
 	idea: 'Captured, not yet defined.',
 	defined: 'Being defined by the agent that claimed it, or defined and waiting for one.',
 	working: 'Being built, on its own branch; every intent with an open PR.',
-	merged: 'Integrated into main.',
-	testing: 'On next, tested with real data.',
-	proposal: 'Tested, waiting for a passkey signature.',
+	merged: 'Integrated into main; on next while next checks it.',
+	proposal: 'On next and every check passed: waiting for your passkey signature.',
+	shipping: 'Signed; the release to live is running.',
 	live: 'Released to everyone.',
 	archived: 'Dropped, kept for the record.'
 };

@@ -143,6 +143,11 @@
 							<span class="eyebrow">I-{i.seq} · {since(i.state_since, now)}</span>
 							<span class="title">{i.title}</span>
 							{#if i.description}<span class="desc">{i.description}</span>{/if}
+							{#if i.state === 'merged' && i.next_at}
+								<span class="claim" title="On next; it moves to Proposal once next's checks pass">
+									being checked on next · {since(i.next_at, now)}
+								</span>
+							{/if}
 							{#if i.queued_at}
 								<span class="claim" title="GitHub's merge queue is testing its PR on top of main">
 									queued to merge · {since(i.queued_at, now)}

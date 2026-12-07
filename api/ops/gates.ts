@@ -52,7 +52,7 @@ export function plannedGates(ctx: OpContext, intent: string | null) {
 		        OR g.id IN (SELECT to_id FROM ref WHERE from_id = $1 AND rel = 'requires')
 		        OR g.id IN (
 		              SELECT r.to_id FROM ref r JOIN intent i ON i.id = r.from_id
-		              WHERE r.rel = 'requires' AND i.state IN ('merged', 'testing', 'proposal', 'live')))
+		              WHERE r.rel = 'requires' AND i.state IN ('merged', 'proposal', 'shipping', 'live')))
 		 ORDER BY g.seq`,
 		[intent, RUNNABLE]
 	);

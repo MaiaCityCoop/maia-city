@@ -1,0 +1,90 @@
+// I-78: the stages after main are Merged, Proposal and Shipping, the same names everywhere.
+// Samuel, 2026-12-07: Proposal is on next and waits for the one passkey signature; a card appears
+// there only once next's checks passed (until then it stays in Merged, marked as being checked on
+// next), so everything in Proposal can be signed. Shipping is signed: the release to live is
+// running. Testing is gone, as a column and as a stored state.
+import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { readdirSync, readFileSync } from 'node:fs';
+
+import type { CiClaims } from '../api/ci';
+import type { User } from '../api/identity';
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let run: (name: string, input?: object) => Promise<any>;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
+let stop = async () => {};
+const admin: User = { id: 'u-ship', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
+
+beforeAll(async () => {
+	const { startLocal } = await import('../api/local');
+	const local = await startLocal({
+		dataDir: 'memory://',
+		apiUrl: 'http://localhost:0',
+		filesDir: `/tmp/maia-ship-${process.pid}`
+	});
+	stop = local.stop;
+	const ops = await import('../api/ops');
+	run = (name, input = {}) => ops.runOp(name, input, admin);
+	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
+});
+afterAll(() => stop());
+
+const push = (branch: string, sha: string): CiClaims => ({
+	sha,
+	ref: `refs/heads/${branch}`,
+	pr: null,
+	event: 'push',
+	branch: branch as 'main',
+	runId: `r-${branch}-${sha.slice(0, 3)}`
+});
+
+test('the stages and columns are Merged, Proposal, Shipping, Live; Testing is gone', async () => {
+	const { STATES, COLUMNS, COLUMN_LABEL, STATE_HINT } = await import('../src/lib/stages.ts');
+	expect([...STATES].slice(3)).toEqual(['merged', 'proposal', 'shipping', 'live']);
+	expect(COLUMNS).not.toContain('testing');
+	expect([COLUMN_LABEL.proposal, COLUMN_LABEL.shipping]).toEqual(['Proposal', 'Shipping']);
+	expect(STATE_HINT.proposal).toMatch(/signature/i);
+	expect(STATE_HINT.shipping).toMatch(/signed/i);
+});
+
+test('on next an intent stays merged, being checked; green moves it to proposal', async () => {
+	const i = await run('intent.create', { title: 'Through next', state: 'working' });
+	await run('intent.update', { intent: i.id, pr_number: 7801 });
+	const merge = '7'.repeat(40);
+	await ci('state.merged', { pr: 7801 }, push('main', merge));
+	await ci('state.advance', { shas: [merge] }, push('next', '8'.repeat(40)));
+	const onNext = (await run('intent.list')).find((x: { id: string }) => x.id === i.id);
+	expect([onNext.state, Boolean(onNext.next_at)]).toEqual(['merged', true]);
+	await ci('state.propose', { shas: [merge] }, push('next', '8'.repeat(40)));
+	expect((await run('intent.get', { intent: i.id })).state).toBe('proposal');
+	// Everything in Proposal is in the release waiting for the signature.
+	const pending = await run('release.pending');
+	expect(pending.intents.map((x: { id: string }) => x.id)).toContain(i.id);
+});
+
+test('the MCP speaks the same names: shipping is a state, testing is not', async () => {
+	const s = await run('intent.create', { title: 'Shipping by hand', state: 'working' });
+	await run('intent.move', { intent: s.id, state: 'shipping' });
+	expect((await run('intent.get', { intent: s.id })).state).toBe('shipping');
+	await expect(run('intent.move', { intent: s.id, state: 'testing' })).rejects.toThrow();
+	const { catalog } = (await import('../api/ops')) as unknown as {
+		catalog: () => { name: string; description: string }[];
+	};
+	const move = catalog().find((o) => o.name === 'intent.move')!;
+	expect(move.description).toMatch(/shipping/);
+	expect(move.description).not.toMatch(/testing/);
+});
+
+test('signing moves the release to Shipping; the card says when next is checking', () => {
+	expect(readFileSync('api/ops/release.ts', 'utf8')).toMatch(/'proposal',\s*'shipping'/);
+	const board = readFileSync('src/lib/IntentBoard.svelte', 'utf8');
+	expect(board).toMatch(/being checked on next/);
+	expect(board).toMatch(/s === 'proposal'/);
+	const migration = readdirSync('db/migrations/env').find((f) =>
+		f.endsWith('_proposal_shipping.sql')
+	);
+	const sql = readFileSync(`db/migrations/env/${migration}`, 'utf8');
+	expect(sql).toMatch(/SET state = 'merged' WHERE state = 'testing'/);
+	expect(sql).toMatch(/SET state = 'shipping'/);
+});
