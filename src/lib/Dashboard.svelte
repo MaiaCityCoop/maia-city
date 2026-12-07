@@ -79,11 +79,12 @@
 		</span>
 	</button>
 
-	<button class="card gates" onclick={() => onGo('gates')} aria-label="Open gates">
+	<button class="card gates" onclick={() => onGo('gates')} aria-label="Open skills">
 		<span class="eyebrow">Law</span>
-		<span class="title">Gates</span>
+		<span class="title">Skills</span>
 		<span class="line">
-			What must be true before work counts as done: tests, metrics and guidelines, judged on live.
+			What must be true before work counts as done, by Skill: tests, metrics and guidelines, judged
+			on live.
 		</span>
 		<span class="foot">
 			<span class="big">{s?.gates ?? 0}</span><span class="unit">gates</span>

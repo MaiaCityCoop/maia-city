@@ -89,6 +89,8 @@ export type Gate = {
 	baseline: number | null;
 	required: boolean;
 	pass: boolean | null;
+	/** I-69: the one Skill it belongs to; null until set. */
+	skill?: string | null;
 };
 export type IntentDetail = IntentCard & {
 	merge_sha?: string | null;
