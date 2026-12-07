@@ -22,8 +22,12 @@ async function newUser(context: BrowserContext): Promise<Page> {
 	return page;
 }
 
-/** I-71: the role shows in the account menu of the bottom pill. */
+/** I-71: admins see their role in the pill's account menu; travelers on the waitlist page. */
 async function roleIs(page: Page, role: 'admin' | 'traveler') {
+	if (role === 'traveler') {
+		await expect(page.locator('.leave strong.traveler')).toBeVisible();
+		return;
+	}
 	await page.getByRole('button', { name: /^Account: / }).click();
 	await expect(page.getByRole('menu', { name: 'Account' }).locator(`strong.${role}`)).toBeVisible();
 	await page.keyboard.press('Escape');
@@ -36,7 +40,11 @@ async function signUp(page: Page, name: string) {
 	await page.getByRole('button', { name: 'Join the waitlist' }).click();
 	await page.getByPlaceholder('Your name').fill(name);
 	await page.getByRole('button', { name: 'Claim my place' }).click();
-	await expect(page.getByRole('button', { name: `Account: ${name}` })).toBeVisible();
+	await expect(
+		page
+			.getByRole('button', { name: `Account: ${name}` })
+			.or(page.locator('.leave', { hasText: `Signed in as ${name}` }))
+	).toBeVisible();
 }
 
 /** Localhost has no passkeys: it borrows the live session through the hand-off. */
@@ -182,9 +190,7 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await roleIs(bob, 'traveler');
 	// Travelers have no access yet: they see the wait list and nothing else
 	await expect(bob.getByRole('heading', { name: "You're on the wait list" })).toBeVisible();
-	// No main navigation; the pill holds only home and the account (I-71).
-	await expect(bob.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
-	await expect(bob.getByRole('button', { name: 'Talk to avenMAIA' })).toHaveCount(0);
+	await expect(bob.getByRole('navigation')).toHaveCount(0);
 	await expect(bob.getByText('Found Maia City')).toHaveCount(0);
 	// The UI is read-only: agents (and here the test) write through the ops.
 	await expect(alice.locator('input')).toHaveCount(0);

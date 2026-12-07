@@ -2,8 +2,8 @@
 // 'Samuel · admin' and Sign out while the pill's right wing showed initials that did nothing.
 // Now the top bar holds neither; the pill's right wing is a button with the signed-in person's
 // initial that opens a small menu above it (name, role, Sign out), closed by Escape or a click
-// outside and kept inside the screen; and every signed-in person has the pill, so non-admins
-// can still sign out. The star (avenMAIA) stays for admins only.
+// outside and kept inside the screen. v2: the pill stays the admins' (G-47), so travelers on the
+// waitlist sign out from that page, never from the top bar.
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 
@@ -35,12 +35,12 @@ test('the menu shows name and role, signs out, closes on Escape or outside, stay
 	expect(pill).toMatch(/b\.left \+ b\.width \/ 2 - w \/ 2/);
 });
 
-test('every signed-in person has the pill; only admins get the star', () => {
+test('admins have the account in the pill (G-47); travelers sign out on the waitlist page', () => {
+	const admin = page.indexOf('{:else if me}');
 	const at = page.indexOf('<NavPill');
-	expect(at).toBeGreaterThan(-1);
-	const before = page.slice(0, at);
-	expect(before.slice(before.lastIndexOf('{#if')).trim()).toMatch(/^\{#if me && !handoffTo/);
-	expect(page.slice(at, page.indexOf('/>', at))).toMatch(/onMaia=\{isAdmin \?/);
+	expect(at).toBeGreaterThan(admin);
 	expect(page.slice(at, page.indexOf('/>', at))).toMatch(/onSignOut=\{signOut\}/);
-	expect(pill).toMatch(/\{#if onMaia\}/);
+	const waitlist = page.slice(page.indexOf('<Waitlist'), admin);
+	expect(waitlist).toMatch(/class="leave"/);
+	expect(waitlist).toMatch(/onclick=\{signOut\}>Sign out</);
 });
