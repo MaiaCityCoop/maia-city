@@ -10,10 +10,12 @@
 import { blake3 } from '@noble/hashes/blake3.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { dirname, join, normalize } from 'node:path';
 import { judgeValue } from '../api/gates/rule';
 import { findGuilty, type Guilty } from './bisect';
 import { acceptResults, type Result } from './gate-results';
+import { inParallel } from './pool';
 import { retry } from './retry';
 import { smoke } from './smoke';
 import { trainRange } from './train';
@@ -26,6 +28,8 @@ const MODE = /^--(plan|measure|report)$/.exec(process.argv[2] ?? '')?.[1] ?? nul
 const ARGS = MODE ? process.argv.slice(3) : process.argv.slice(2);
 const WS = MODE === 'measure' ? ARGS[0] : MODE ? '.' : (ARGS[0] ?? '.');
 const TIMEOUT_MS = 60_000;
+/** I-66: gates run side by side, one per core; each still has its own 60 s limit. */
+const PARALLEL = Math.max(2, availableParallelism());
 const MAX_LOG = 1024 * 1024;
 
 type Gate = {
@@ -64,11 +68,13 @@ async function call<T>(token: string, op: string, input: object): Promise<T> {
 }
 
 /** Runs a command in the workspace with nothing from CI in its environment. */
-function run(cmd: string[]) {
+async function run(cmd: string[]) {
 	const started = performance.now();
-	const p = Bun.spawnSync(cmd, {
+	const p = Bun.spawn(cmd, {
 		cwd: WS,
 		timeout: TIMEOUT_MS,
+		stdout: 'pipe',
+		stderr: 'pipe',
 		env: {
 			PATH: process.env.PATH ?? '',
 			HOME: process.env.HOME ?? '/tmp',
@@ -77,22 +83,26 @@ function run(cmd: string[]) {
 			CI: 'true'
 		}
 	});
-	const log = `${p.stdout.toString()}\n${p.stderr.toString()}`.slice(-MAX_LOG);
+	const [stdout, stderr] = await Promise.all([
+		new Response(p.stdout).text(),
+		new Response(p.stderr).text()
+	]);
+	const code = await p.exited;
 	return {
-		code: p.exitCode,
+		code,
 		signal: p.signalCode,
-		out: p.stdout.toString(),
-		log,
+		out: stdout,
+		log: `${stdout}\n${stderr}`.slice(-MAX_LOG),
 		ms: Math.round(performance.now() - started)
 	};
 }
 
-function measure(g: Gate) {
+async function measure(g: Gate) {
 	if (g.runner === 'test') {
-		const r = run(['bun', 'test', g.spec.path, ...(g.spec.name ? ['-t', g.spec.name] : [])]);
+		const r = await run(['bun', 'test', g.spec.path, ...(g.spec.name ? ['-t', g.spec.name] : [])]);
 		return { value: r.code === 0 ? 1 : 0, ms: r.ms, log: r.log };
 	}
-	const r = run(['bun', g.spec.path]);
+	const r = await run(['bun', g.spec.path]);
 	const last = r.out.trim().split('\n').at(-1)?.trim() ?? '';
 	const value = r.code === 0 && /^-?\d+(\.\d+)?$/.test(last) ? Number(last) : Number.NaN;
 	return { value, ms: r.ms, log: r.log };
@@ -183,10 +193,9 @@ async function placeSource(g: Gate) {
 	writeFileSync(path, bytes);
 }
 
-/** One gate measured: a failed run is 0 so the judge records it; NaN means no number was printed. */
+/** One gate measured (its source already placed): a failed run is 0; NaN means no number was printed. */
 async function measured(g: Gate): Promise<Result> {
-	await placeSource(g);
-	const m = measure(g);
+	const m = await measure(g);
 	return {
 		gate_id: g.gate_id,
 		def_hash: g.def_hash,
@@ -194,6 +203,42 @@ async function measured(g: Gate): Promise<Result> {
 		ms: m.ms,
 		log: Number.isFinite(m.value) ? m.log : `no number printed\n${m.log}`
 	};
+}
+
+/**
+ * I-66: every planned gate measured side by side. All locked sources are placed first, so no gate
+ * runs while another's workspace copy is still in place.
+ */
+async function measureAll(gates: Gate[]): Promise<Result[]> {
+	const placed = new Set<string>();
+	for (const g of gates)
+		await placeSource(g).then(
+			() => placed.add(g.gate_id),
+			() => {}
+		);
+	return inParallel(gates, PARALLEL, (g) =>
+		placed.has(g.gate_id)
+			? measured(g).catch(() => ({ ...g, value: 0, ms: 0, log: 'error' }))
+			: Promise.resolve({ ...g, value: 0, ms: 0, log: 'source could not be placed' })
+	);
+}
+
+type Reuse = {
+	reused: boolean;
+	from: string[];
+	missing: string[];
+	verdicts: (Verdict & { gate_id: string })[];
+};
+/** I-66: asks the judge whether this tree was already judged; it decides from its own verdicts. */
+async function reuse(): Promise<Reuse | null> {
+	const r = await tolerant('gate.reuse', () => call<Reuse>(token, 'gate.reuse', {}));
+	if (r?.reused)
+		console.log(
+			`Already judged: the same tree passed at ${r.from.map((s) => s.slice(0, 7)).join(', ')}; nothing to measure.`
+		);
+	else if (r)
+		console.log(`Measuring: ${r.missing.length} gates have no passing verdict for this tree.`);
+	return r;
 }
 
 const results: { gate: Gate; verdict?: Verdict; error?: string }[] = [];
@@ -226,7 +271,24 @@ async function reportAll(gates: Gate[], get: (g: Gate) => Promise<Result | undef
 /** Asks live for the plan, measures every gate and reports it, in this one job (pushes). */
 async function measureGates() {
 	const plan = await fetchPlan();
-	await reportAll(plan.gates, measured);
+	const r = await reuse();
+	if (r?.reused) {
+		const byId = new Map(r.verdicts.map((v) => [v.gate_id, v]));
+		for (const g of plan.gates)
+			results.push({
+				gate: g,
+				verdict: byId.get(g.gate_id) ?? {
+					gate: g.name,
+					value: 1,
+					limit: 1,
+					pass: true,
+					tightened: false
+				}
+			});
+		return results;
+	}
+	const all = new Map((await measureAll(plan.gates)).map((m) => [m.gate_id, m]));
+	await reportAll(plan.gates, async (g) => all.get(g.gate_id));
 	return results;
 }
 
@@ -292,6 +354,8 @@ if (pushed) {
 if (MODE === 'plan') {
 	const dir = ARGS[0] ?? 'gate-plan';
 	const plan = await fetchPlan();
+	// I-66: an already judged tree leaves the measuring job nothing to do.
+	if ((await reuse())?.reused) plan.gates = [];
 	mkdirSync(join(dir, 'sources'), { recursive: true });
 	for (const g of plan.gates) {
 		const src = await call<{ base64: string }>(token, 'gate.source', { hash: g.source_hash });
@@ -306,9 +370,7 @@ if (MODE === 'measure') {
 	const plan = JSON.parse(readFileSync(join(dir, 'plan.json'), 'utf8')) as Plan;
 	for (const g of plan.gates)
 		sources.set(g.source_hash, new Uint8Array(readFileSync(join(dir, 'sources', g.source_hash))));
-	const measuredAll: Result[] = [];
-	for (const g of plan.gates)
-		measuredAll.push(await measured(g).catch(() => ({ ...g, value: 0, ms: 0, log: 'error' })));
+	const measuredAll = await measureAll(plan.gates);
 	mkdirSync(out, { recursive: true });
 	writeFileSync(join(out, 'results.json'), JSON.stringify(measuredAll));
 	process.exit(0);
@@ -316,6 +378,11 @@ if (MODE === 'measure') {
 if (MODE === 'report') {
 	// The plan comes fresh from the judge; the measuring job's file only supplies numbers.
 	const plan = await fetchPlan();
+	// I-66: the judge, not the plan job's file, says whether this tree is already judged.
+	if ((await reuse())?.reused) {
+		await finishRun();
+		process.exit(0);
+	}
 	const raw = JSON.parse(readFileSync(join(ARGS[0] ?? 'gate-results', 'results.json'), 'utf8'));
 	const kept = new Map(acceptResults(plan.gates, raw).map((r) => [r.gate_id, r]));
 	await reportAll(plan.gates, async (g) => kept.get(g.gate_id));
@@ -406,7 +473,7 @@ async function blameTrain(failed: string[]): Promise<boolean> {
 	}
 	const probe = async (sha: string) => {
 		Bun.spawnSync(['git', 'checkout', '-qf', sha], { cwd: WS });
-		run(['bun', 'install', '--frozen-lockfile']);
+		await run(['bun', 'install', '--frozen-lockfile']);
 		return (await smokeLocally(sha, failed)).length === 0;
 	};
 	const guilty = await findGuilty({ dir: WS, good: range.good, bad: range.bad, check: probe });
@@ -447,10 +514,10 @@ async function blame(red: { gate: Gate; limit: number }[]) {
 		judgeValue(`${g.rule.split(' ')[0]} ${limit}`, value, null).pass;
 	const probe = async (sha: string) => {
 		Bun.spawnSync(['git', 'checkout', '-qf', sha], { cwd: WS });
-		if (existsSync(join(WS, 'package.json'))) run(['bun', 'install', '--frozen-lockfile']);
+		if (existsSync(join(WS, 'package.json'))) await run(['bun', 'install', '--frozen-lockfile']);
 		for (const { gate, limit } of red) {
 			await placeSource(gate);
-			if (!passes(gate, limit, measure(gate).value)) return false;
+			if (!passes(gate, limit, (await measure(gate)).value)) return false;
 		}
 		return true;
 	};

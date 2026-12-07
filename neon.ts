@@ -26,6 +26,13 @@ export default defineConfig({
 				NEON_REALTIME_SECRET: { value: process.env.NEON_REALTIME_SECRET, required: true },
 				// avenMAIA's attested model (I-29): live only.
 				REDPILL_API_KEY: { value: process.env.REDPILL_API_KEY, required: 'default-branch' },
+				// I-53: the judge posts 'maia judge' through the GitHub App; live only. The PEM goes on
+				// as one line with escaped newlines, so it survives a .env file; api/forge.ts restores it.
+				MAIA_BOT_APP_ID: { value: process.env.MAIA_BOT_APP_ID, required: 'default-branch' },
+				MAIA_BOT_PRIVATE_KEY: {
+					value: process.env.MAIA_BOT_PRIVATE_KEY?.replace(/\r?\n/g, '\\n'),
+					required: 'default-branch'
+				},
 				// The deployed commit, reported by /health (I-9).
 				MAIA_COMMIT: { value: process.env.MAIA_COMMIT, required: true }
 			}
