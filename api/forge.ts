@@ -1,0 +1,139 @@
+// The judge's voice on GitHub (I-53): it posts the required check 'maia judge' itself, through
+// the GitHub App, so a PR cannot fake it by renaming a job in its own workflow. Behind one seam:
+// on live the App's key signs a JWT for an installation token; tests install a recorder.
+import { createPrivateKey } from 'node:crypto';
+import { SignJWT } from 'jose';
+import type { PrCheck, PrFacts } from '../src/lib/waiting';
+import { config } from './config';
+
+export const CHECK_NAME = 'maia judge';
+
+export type Check = {
+	sha: string;
+	name: string;
+	conclusion: 'success' | 'failure';
+	title: string;
+	summary: string;
+};
+export type Forge = {
+	check(c: Check): Promise<void>;
+	/** I-61: what these PRs wait on, by number. */
+	pulls(numbers: number[]): Promise<Record<number, PrFacts>>;
+};
+
+let installed: Forge | null = null;
+
+/** Tests (and only tests) swap the forge. */
+export function setForge(f: Forge | null) {
+	installed = f;
+}
+
+/** The forge, or null where no App key is set (everywhere but live). */
+export function getForge(): Forge | null {
+	if (installed) return installed;
+	if (!config.github.appId || !config.github.privateKey) return null;
+	installed = appForge(config.github.appId, config.github.privateKey, config.github.repository);
+	return installed;
+}
+
+const API = 'https://api.github.com';
+
+async function gh<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
+	const res = await fetch(`${API}${path}`, {
+		...init,
+		headers: {
+			accept: 'application/vnd.github+json',
+			authorization: `Bearer ${token}`,
+			'x-github-api-version': '2022-11-28',
+			'content-type': 'application/json'
+		}
+	});
+	if (!res.ok) throw new Error(`github ${path}: ${res.status}`);
+	return (await res.json()) as T;
+}
+
+type Context =
+	{ name: string; status: string; conclusion: string | null } | { context: string; state: string };
+type Pull = {
+	mergeable: string;
+	reviewDecision: string | null;
+	isInMergeQueue: boolean;
+	commits: {
+		nodes: { commit: { statusCheckRollup: { contexts: { nodes: Context[] } } | null } }[];
+	};
+};
+
+const PULL = `mergeable reviewDecision isInMergeQueue commits(last: 1) { nodes { commit { statusCheckRollup {
+	contexts(first: 100) { nodes { ... on CheckRun { name status conclusion } ... on StatusContext { context state } } } } } } }`;
+
+function checkState(c: Context): PrCheck {
+	if ('context' in c) {
+		const state = c.state === 'SUCCESS' ? 'passed' : c.state === 'PENDING' ? 'running' : 'failed';
+		return { name: c.context, state };
+	}
+	if (c.status !== 'COMPLETED') return { name: c.name, state: 'running' };
+	const ok = ['SUCCESS', 'SKIPPED', 'NEUTRAL'].includes(c.conclusion ?? '');
+	return { name: c.name, state: ok ? 'passed' : 'failed' };
+}
+
+function facts(p: Pull): PrFacts {
+	const contexts = p.commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? [];
+	return {
+		conflict: p.mergeable === 'CONFLICTING',
+		review: p.reviewDecision === 'REVIEW_REQUIRED' || p.reviewDecision === 'CHANGES_REQUESTED',
+		queued: p.isInMergeQueue,
+		checks: contexts.map(checkState)
+	};
+}
+
+function appForge(appId: string, pem: string, repo: string): Forge {
+	// App keys come as PKCS#1; node:crypto reads both PKCS#1 and PKCS#8.
+	const key = createPrivateKey(pem.replace(/\\n/g, '\n'));
+	const appJwt = () => {
+		const now = Math.floor(Date.now() / 1000);
+		return new SignJWT({})
+			.setProtectedHeader({ alg: 'RS256' })
+			.setIssuer(appId)
+			.setIssuedAt(now - 60)
+			.setExpirationTime(now + 540)
+			.sign(key);
+	};
+	const installationToken = async () => {
+		const jwt = await appJwt();
+		const inst = await gh<{ id: number }>(`/repos/${repo}/installation`, jwt);
+		const t = await gh<{ token: string }>(`/app/installations/${inst.id}/access_tokens`, jwt, {
+			method: 'POST'
+		});
+		return t.token;
+	};
+	return {
+		async pulls(numbers) {
+			const [owner, name] = repo.split('/');
+			const fields = numbers.map((n) => `p${n}: pullRequest(number: ${n}) { ${PULL} }`).join(' ');
+			const query = `query { repository(owner: "${owner}", name: "${name}") { ${fields} } }`;
+			const res = await gh<{ data?: { repository: Record<string, Pull | null> } }>(
+				'/graphql',
+				await installationToken(),
+				{ method: 'POST', body: JSON.stringify({ query }) }
+			);
+			const found: Record<number, PrFacts> = {};
+			for (const n of numbers) {
+				const p = res.data?.repository[`p${n}`];
+				if (p) found[n] = facts(p);
+			}
+			return found;
+		},
+		async check(c) {
+			await gh(`/repos/${repo}/check-runs`, await installationToken(), {
+				method: 'POST',
+				body: JSON.stringify({
+					name: c.name,
+					head_sha: c.sha,
+					status: 'completed',
+					conclusion: c.conclusion,
+					output: { title: c.title, summary: c.summary.slice(0, 60_000) }
+				})
+			});
+		}
+	};
+}

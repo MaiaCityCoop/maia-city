@@ -11,7 +11,9 @@ import { intentOps } from './intents';
 import { libraryOps } from './library';
 import { maiaOps } from './maia';
 import { memberOps } from './members';
+import { prOps } from './prs';
 import { OpError, type Emit, type Op, type OpContext } from './registry';
+import { releaseOps } from './release';
 import { storageOps } from './storage';
 
 /** Every query and mutation the app and agents can run. */
@@ -25,7 +27,9 @@ export const ops: Op[] = [
 	...memberOps,
 	...storageOps,
 	...ciOps,
-	...stateOps
+	...stateOps,
+	...releaseOps,
+	...prOps
 ] as Op[];
 const byName = new Map(ops.map((op) => [op.name, op]));
 /** True for an op that writes: what avenMAIA's replies report as changed (I-55). */

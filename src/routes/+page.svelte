@@ -206,7 +206,10 @@
 					/>
 				{/key}
 			{:else}
-				<IntentBoard onOpen={(i) => go({ v: 'intents', i })} />
+				<IntentBoard
+					onOpen={(i) => go({ v: 'intents', i })}
+					onGate={(g) => go({ v: 'gates', g })}
+				/>
 			{/if}
 			<NavPill
 				name={me.name}

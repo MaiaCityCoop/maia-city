@@ -7,6 +7,13 @@ on:
   push:
     # On next and live the runner moves intents to testing and live (I-9).
     branches: [main, next, live]
+  # I-59: the merge queue measures each PR on top of main; the runner marks it queued on the board.
+  merge_group:
+  # I-60: a lost push is made good by starting the run again (reconcile.yml dispatches it on
+  # main, next or live), and a daily run keeps main measured. The judge trusts these like the push.
+  workflow_dispatch:
+  schedule:
+    - cron: '37 4 * * *'
 
 permissions:
   contents: read
