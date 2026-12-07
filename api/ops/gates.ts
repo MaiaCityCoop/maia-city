@@ -141,7 +141,7 @@ export const gateOps = [
 		kind: 'mutation',
 		role: 'admin',
 		description:
-			'Define a gate, or a new version of one (give id). runner: test or metric (CI runs these), or duration (I-67: the wall time of a stage in seconds, reported by the push job; spec.path stage/main, stage/next or stage/live; judged by the median of the last five); spec: { path, name? } where path is where the source is written in the workspace and name filters a test; rule like "== 1" or "<= 180000"; tolerance is the ratchet slack (0.05 = 5%); source is the test or measure script as base64 (or the hash of a stored blob). The version is a draft until gate.activate. With intent, it is proposed on that intent instead (also how an active or global gate changes): measured on its PR only and activated by the judge when the PR merges. Measures must be deterministic: no network, clock or unseeded randomness.',
+			'Define a gate, or a new version of one (give id). runner: test or metric (CI runs these), or duration (I-67: the wall time of a stage in seconds, reported by the push job; spec.path stage/main, stage/next or stage/live; judged by the median of the last five); spec: { path, name? } where path is where the source is written in the workspace and name filters a test; rule like "== 1" or "<= 180000"; tolerance is the ratchet slack (0.05 = 5%); source is the test or measure script as base64 (or the hash of a stored blob). skill puts it in one of the six Skills (I-84). The version is a draft until gate.activate. With intent, it is proposed on that intent instead (also how an active or global gate changes): measured on its PR only and activated by the judge when the PR merges. Measures must be deterministic: no network, clock or unseeded randomness.',
 		input: z.object({
 			id: gateKey.optional(),
 			intent: intentKey.optional(),
@@ -156,6 +156,8 @@ export const gateOps = [
 			tolerance: z.number().min(0).lt(1).optional(),
 			strength: z.enum(['proved', 'tested', 'measured', 'reviewed', 'guideline']),
 			scope: z.enum(['global', 'referenced']).optional(),
+			/** I-84: the one Skill it belongs to (I-69), so a new gate never lands in 'No skill yet'. */
+			skill: z.enum(SKILLS).optional(),
 			source: z.union([
 				z.object({ base64: z.string().min(1), contentType: z.string().max(100).optional() }),
 				z.object({ hash })
@@ -194,13 +196,13 @@ export const gateOps = [
 			else if (g.id) {
 				await ctx.db.query(
 					`UPDATE gate SET title = $2, description = coalesce($3, description), strength = $4,
-					   scope = coalesce($5, scope), updated_at = now() WHERE id = $1`,
-					[id, g.title, g.description ?? null, g.strength, g.scope ?? null]
+					   scope = coalesce($5, scope), skill = coalesce($6, skill), updated_at = now() WHERE id = $1`,
+					[id, g.title, g.description ?? null, g.strength, g.scope ?? null, g.skill ?? null]
 				);
 			} else {
 				await ctx.db.query(
-					`INSERT INTO gate (id, title, description, runner, spec, rule, strength, scope, owner, state)
-					 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'draft')`,
+					`INSERT INTO gate (id, title, description, runner, spec, rule, strength, scope, owner, skill, state)
+					 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'draft')`,
 					[
 						id,
 						g.title,
@@ -210,7 +212,8 @@ export const gateOps = [
 						g.rule,
 						g.strength,
 						g.scope ?? 'referenced',
-						ctx.user.name
+						ctx.user.name,
+						g.skill ?? null
 					]
 				);
 			}
