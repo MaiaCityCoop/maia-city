@@ -4,7 +4,7 @@ import * as z from 'zod';
 import type { CiClaims } from '../ci';
 import { judgeReport } from '../judge';
 import { plannedGates } from './gates';
-import { appendTrace } from './intents';
+import { appendTrace, moveIntent } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
 
 export const ciOps = [
@@ -79,19 +79,6 @@ const ADVANCE: Record<'next' | 'live', { from: string[]; to: string }> = {
 	next: { from: ['merged'], to: 'testing' },
 	live: { from: ['merged', 'testing', 'proposal'], to: 'live' }
 };
-
-async function moveIntent(ctx: OpContext, id: string, from: string, to: string, why: string) {
-	await ctx.db.query(
-		`UPDATE intent SET state = $2, state_since = now(), updated_at = now() WHERE id = $1`,
-		[id, to]
-	);
-	await appendTrace(ctx, {
-		about: [id],
-		kind: 'state',
-		title: `${from} -> ${to}`,
-		description: why
-	});
-}
 
 /**
  * I-49: a blamed intent goes back to a worker. Its PR is cleared (the worker board skips intents

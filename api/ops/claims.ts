@@ -2,14 +2,12 @@
 // heartbeats; nobody else may take it meanwhile. The token rises with every new holder, so
 // a holder whose lease lapsed is fenced out once someone else has taken over.
 import * as z from 'zod';
-import { appendTrace, intentId, intentKey, intentOps } from './intents';
+import { appendTrace, holderOf, intentId, intentKey, intentOps, moveIntent } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
 
 const LEASE_S = 600;
 const token = z.number().int().positive();
 
-/** Who is claiming: an agent's MCP session, else the account. */
-const holderOf = (ctx: OpContext) => ctx.user.session ?? `user:${ctx.user.id}`;
 const who = (ctx: OpContext) =>
 	ctx.user.agent ? (ctx.user.client ?? ctx.user.name) : ctx.user.name;
 
@@ -99,18 +97,7 @@ export const claimOps = [
 					title: `Claimed by ${who(ctx)}`,
 					description: `Lease until ${new Date(c.expires_at).toISOString()}`
 				});
-			if (intent.state === 'defined') {
-				await ctx.db.query(
-					`UPDATE intent SET state = 'working', state_since = now(), updated_at = now() WHERE id = $1`,
-					[id]
-				);
-				await appendTrace(ctx, {
-					about: [id],
-					kind: 'state',
-					title: 'defined -> working',
-					description: 'Claimed'
-				});
-			}
+			if (intent.state === 'defined') await moveIntent(ctx, id, 'defined', 'working', 'Claimed');
 			return { claim: c, brief: await brief(ctx, id) };
 		}
 	}),
