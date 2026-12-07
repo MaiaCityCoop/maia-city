@@ -1,6 +1,8 @@
 // I-24: next's red signal. A few checks against a deployed (or locally started) API that need
 // no account: it is healthy and serves the expected commit, the MCP challenges for live's
 // OAuth sign-in, and ops refuse a request without a token. Returns the names that failed.
+import { retry } from './retry';
+
 /** Each check returns true, or why it failed. */
 type Check = { name: string; run: (url: string, sha: string) => Promise<true | string> };
 
@@ -43,7 +45,8 @@ const CHECKS: Check[] = [
 /**
  * The names of the checks that failed. A deployed environment may still be settling (an
  * instance starting, or one still serving the old commit), so `attempts` > 1 re-runs a failed
- * check after `waitMs` and counts it failed only if it never passes. Reasons go to `log`.
+ * check with backoff and jitter (first wait up to `waitMs`) and counts it failed only if it never
+ * passes. Reasons go to `log`.
  */
 export async function smoke(
 	url: string,
@@ -53,16 +56,16 @@ export async function smoke(
 	const { attempts = 1, waitMs = 10_000, log = () => {} } = opts;
 	const failed: string[] = [];
 	for (const c of CHECKS) {
-		for (let n = 1; ; n++) {
-			const r = await c.run(url, sha).catch((e: Error) => e.message || String(e));
-			if (r === true) break;
-			log(`smoke ${c.name} failed (attempt ${n}/${attempts}): ${r}`);
-			if (n >= attempts) {
-				failed.push(c.name);
-				break;
-			}
-			await Bun.sleep(waitMs);
-		}
+		const passed = await retry(
+			async (n) => {
+				const r = await c.run(url, sha).catch((e: Error) => e.message || String(e));
+				if (r === true) return true;
+				log(`smoke ${c.name} failed (attempt ${n}/${attempts}): ${r}`);
+				throw new Error(r);
+			},
+			{ attempts, baseMs: waitMs, maxMs: 4 * waitMs }
+		).catch(() => false);
+		if (!passed) failed.push(c.name);
 	}
 	return failed;
 }
