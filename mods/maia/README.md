@@ -7,8 +7,9 @@ keeps the lease alive after every turn, turns messages from the board (`intent.i
 prompts, and when Claude runs `gh pr create` it records the PR number and a trace record on the
 intent. **Release** frees the claim.
 
-It talks to Maia City only through this session's `maia` MCP server, with that server's own
-sign-in, so it stores no token. Connect the MCP first (see the repository README).
+It brings its own `maia` MCP server (live's MCP, in `.mcp.json`): installing the mod is the
+whole setup. The first call asks you to sign in with your Maia City passkey; the mod stores no
+token of its own.
 
 Install:
 
