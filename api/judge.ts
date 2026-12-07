@@ -40,6 +40,17 @@ async function recentValues(ctx: OpContext, gateId: string) {
 	return rows.map((x) => Number(x.value));
 }
 
+/** Whether the judge handed this version to this run (run_plan, I-76). */
+async function inRunPlan(ctx: OpContext, ci: CiClaims, gate: string, def_hash: string) {
+	const [row] = await ctx.db.query(
+		`SELECT 1 FROM run_plan p, jsonb_array_elements(p.plan->'gates') g
+		 WHERE p.run_id = $1 AND p.commit_sha = $2 AND p.ref = $3
+		   AND g->>'gate_id' = $4 AND g->>'def_hash' = $5`,
+		[ci.runId, ci.sha, ci.ref, gate, def_hash]
+	);
+	return !!row;
+}
+
 export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
 	const [gate] = await ctx.db.query<{
 		id: string;
@@ -88,15 +99,19 @@ export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
 		(await proposedChanges(ctx, ci)).some(
 			(c) => c.gate_id === gate.id && c.def_hash === r.def_hash
 		);
-	if (!proposed && gate.state !== 'active') return reject('inactive');
-	if (!proposed && gate.def_hash !== r.def_hash) return reject('stale_def');
+	// I-94: or the version pinned into its plan, which a merge may have replaced meanwhile, or
+	// which is the one its commit's code goes with.
+	const pinned = proposed || (await inRunPlan(ctx, ci, gate.id, r.def_hash));
+	if (!pinned && gate.state !== 'active') return reject('inactive');
+	if (!pinned && gate.def_hash !== r.def_hash) return reject('stale_def');
+	const current = gate.def_hash === r.def_hash;
 	if (!Number.isFinite(r.value)) return reject('bad_value');
 
 	const [def] = await ctx.db.query<{ tolerance: number; rule: string; runner: string }>(
 		'SELECT tolerance, rule, runner FROM gate_def WHERE def_hash = $1',
 		[r.def_hash]
 	);
-	if (proposed) gate.rule = def.rule;
+	if (pinned) gate.rule = def.rule;
 	// I-67: a stage's time is noisy; its gate holds the median of the last WINDOW times.
 	const duration = def?.runner === 'duration';
 	const judged = duration ? median([r.value, ...(await recentValues(ctx, gate.id))]) : r.value;
@@ -140,6 +155,7 @@ export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
 	if (
 		ci.event === 'push' &&
 		(ci.ref === 'refs/heads/main' || duration) &&
+		current &&
 		pass &&
 		improves(gate.rule, judged, baseline)
 	) {
@@ -357,9 +373,9 @@ export async function applyGateChanges(ctx: OpContext, pr: number) {
 	for (const c of changes) {
 		await setVersion(ctx, c.gate_id, c.def_hash, c.def_hash ? 'active' : 'retired');
 		await ctx.db.query(
-			`UPDATE gate_change SET applied_at = now(), prev_def_hash = $3, prev_state = $4
-			 WHERE intent_id = $1 AND gate_id = $2`,
-			[c.intent_id, c.gate_id, c.prev_def_hash, c.prev_state]
+			`UPDATE gate_change SET applied_at = now(), prev_def_hash = $3, prev_state = $4,
+			   applied_sha = $5 WHERE intent_id = $1 AND gate_id = $2`,
+			[c.intent_id, c.gate_id, c.prev_def_hash, c.prev_state, ctx.ci?.sha ?? null]
 		);
 		await appendTrace(ctx, {
 			about: [c.intent_id, c.gate_id],
