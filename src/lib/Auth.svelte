@@ -101,6 +101,8 @@
 	}
 	h2 {
 		margin: -8px 0 4px;
+		font-family: 'Bricolage Grotesque Variable', system-ui, sans-serif;
+		color: var(--cream);
 		font-weight: 800;
 		font-size: 34px;
 		line-height: 1.02;

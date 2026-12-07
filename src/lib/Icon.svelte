@@ -1,0 +1,113 @@
+<script lang="ts" module>
+	// Drawn line icons, one per stage, plus a few for the UI. No emoji, no icon font.
+	export type IconName =
+		| 'idea'
+		| 'defined'
+		| 'working'
+		| 'merged'
+		| 'testing'
+		| 'proposal'
+		| 'live'
+		| 'archived'
+		| 'arrow'
+		| 'back'
+		| 'link'
+		| 'file'
+		| 'check'
+		| 'x'
+		| 'stop'
+		| 'gauge'
+		| 'commit'
+		| 'branch'
+		| 'pr'
+		| 'path'
+		| 'note'
+		| 'chevron';
+</script>
+
+<script lang="ts">
+	let { name, size = 20 }: { name: IconName; size?: number } = $props();
+</script>
+
+<svg
+	width={size}
+	height={size}
+	viewBox="0 0 24 24"
+	fill="none"
+	stroke="currentColor"
+	stroke-width="1.7"
+	stroke-linecap="round"
+	stroke-linejoin="round"
+	aria-hidden="true"
+>
+	{#if name === 'idea'}
+		<path d="M12 3v2M5.6 5.6l1.4 1.4M3 12h2M19 12h2M17 7l1.4-1.4" />
+		<path d="M8.5 15a5 5 0 1 1 7 0c-.8.7-1.2 1.4-1.3 2.3h-4.4c-.1-.9-.5-1.6-1.3-2.3Z" />
+		<path d="M10 20h4" />
+	{:else if name === 'defined'}
+		<circle cx="12" cy="12" r="8.5" />
+		<circle cx="12" cy="12" r="5" />
+		<circle cx="12" cy="12" r="1.5" fill="currentColor" />
+	{:else if name === 'working'}
+		<path d="M20 12a8 8 0 1 1-2.3-5.6" />
+		<path d="M20 4v4.5h-4.5" />
+		<path d="M12 8v4l2.5 2" />
+	{:else if name === 'merged'}
+		<circle cx="6" cy="5" r="2" />
+		<circle cx="6" cy="19" r="2" />
+		<circle cx="18" cy="12" r="2" />
+		<path d="M6 7v10M6 9c0 3 4 3 10 3" />
+	{:else if name === 'testing'}
+		<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3" />
+		<path d="M7.5 15h9" />
+	{:else if name === 'proposal'}
+		<path
+			d="M12 3l2.4 2.1 3.1-.4.6 3.1 2.6 1.8-1.4 2.8 1.4 2.8-2.6 1.8-.6 3.1-3.1-.4L12 21l-2.4-2.1-3.1.4-.6-3.1-2.6-1.8 1.4-2.8L3.3 9.6l2.6-1.8.6-3.1 3.1.4Z"
+		/>
+		<path d="M9 12l2 2 4-4" />
+	{:else if name === 'live'}
+		<path d="M12 2l1.6 8.4L22 12l-8.4 1.6L12 22l-1.6-8.4L2 12l8.4-1.6Z" />
+	{:else if name === 'archived'}
+		<rect x="3" y="4" width="18" height="5" rx="1.5" />
+		<path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4" />
+	{:else if name === 'arrow'}
+		<path d="M5 12h14M13 6l6 6-6 6" />
+	{:else if name === 'back'}
+		<path d="M19 12H5M11 6l-6 6 6 6" />
+	{:else if name === 'link'}
+		<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" />
+		<path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
+	{:else if name === 'file'}
+		<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" />
+		<path d="M14 3v5h5" />
+	{:else if name === 'x'}
+		<path d="M6 6l12 12M18 6L6 18" />
+	{:else if name === 'stop'}
+		<circle cx="12" cy="12" r="8.5" />
+		<path d="M6 6l12 12" />
+	{:else if name === 'gauge'}
+		<path d="M4 16a8 8 0 1 1 16 0" />
+		<path d="M12 16l4-5" />
+	{:else if name === 'commit'}
+		<circle cx="12" cy="12" r="3.5" />
+		<path d="M3 12h5.5M15.5 12H21" />
+	{:else if name === 'branch'}
+		<circle cx="6" cy="5" r="2" />
+		<circle cx="6" cy="19" r="2" />
+		<circle cx="18" cy="7" r="2" />
+		<path d="M6 7v10M18 9c0 5-12 3-12 8" />
+	{:else if name === 'pr'}
+		<circle cx="6" cy="5" r="2" />
+		<circle cx="6" cy="19" r="2" />
+		<circle cx="18" cy="19" r="2" />
+		<path d="M6 7v10M18 17V9a3 3 0 0 0-3-3h-4M13 4l-2 2 2 2" />
+	{:else if name === 'path'}
+		<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+	{:else if name === 'note'}
+		<path d="M5 5h14M5 10h14M5 15h9" />
+	{:else if name === 'chevron'}
+		<path d="M9 6l6 6-6 6" />
+	{:else if name === 'check'}
+		<path d="M5 12.5l4.5 4.5L19 7.5" />
+	{/if}
+</svg>

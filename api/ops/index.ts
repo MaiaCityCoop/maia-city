@@ -1,14 +1,32 @@
 import * as z from 'zod';
 import { config } from '../config';
 import { getAdapters } from '../adapters';
+import type { CiClaims } from '../ci';
 import type { User } from '../identity';
+import { bootOps } from './boot';
+import { ciOps, stateOps } from './ci';
+import { gateOps } from './gates';
+import { claimOps } from './claims';
+import { intentOps } from './intents';
+import { libraryOps } from './library';
+import { maiaOps } from './maia';
 import { memberOps } from './members';
 import { OpError, type Op, type OpContext } from './registry';
 import { storageOps } from './storage';
-import { todoOps } from './todos';
 
 /** Every query and mutation the app and agents can run. */
-export const ops: Op[] = [...todoOps, ...memberOps, ...storageOps] as Op[];
+export const ops: Op[] = [
+	...bootOps,
+	...intentOps,
+	...claimOps,
+	...gateOps,
+	...libraryOps,
+	...maiaOps,
+	...memberOps,
+	...storageOps,
+	...ciOps,
+	...stateOps
+] as Op[];
 const byName = new Map(ops.map((op) => [op.name, op]));
 
 export { OpError };
@@ -22,17 +40,33 @@ export function contextFor(user: User): OpContext {
 export async function runOp(name: string, rawInput: unknown, user: User): Promise<unknown> {
 	const op = byName.get(name);
 	if (!op) throw new OpError(404, 'unknown_op');
+	// CI ops are only reachable through runCiOp, with a verified GitHub OIDC token.
+	if (op.role === 'ci') throw new OpError(403, 'forbidden');
 	if (op.role === 'admin' && user.role !== 'admin') throw new OpError(403, 'forbidden');
+	return op.run(contextFor(user), parse(op, rawInput));
+}
+
+/** The gate runner's identity: no account, only what its verified token says. */
+const CI_USER: User = { id: 'ci', name: 'CI', role: 'traveler', liveRole: 'traveler', agent: true };
+
+/** Runs a CI op for a verified GitHub OIDC token (see api/ci.ts). Nothing else may call CI ops. */
+export async function runCiOp(name: string, rawInput: unknown, ci: CiClaims): Promise<unknown> {
+	const op = byName.get(name);
+	if (!op || op.role !== 'ci') throw new OpError(404, 'unknown_op');
+	return op.run({ ...contextFor(CI_USER), ci }, parse(op, rawInput));
+}
+
+function parse(op: Op, rawInput: unknown) {
 	const parsed = op.input.safeParse(rawInput ?? {});
 	if (!parsed.success) throw new OpError(400, `bad_input: ${z.prettifyError(parsed.error)}`);
-	return op.run(contextFor(user), parsed.data);
+	return parsed.data;
 }
 
 /** The catalog agents search: names, kinds, roles, descriptions and input JSON schemas. */
 export function catalog(filter?: string) {
 	const f = filter?.toLowerCase();
 	return ops
-		.filter((op) => op.mcp !== false)
+		.filter((op) => op.mcp !== false && op.role !== 'ci')
 		.filter((op) => !f || `${op.name} ${op.description}`.toLowerCase().includes(f))
 		.map((op) => ({
 			name: op.name,

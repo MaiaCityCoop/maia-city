@@ -1,0 +1,14 @@
+{
+	"accounts/0001_account_role.sql": "27fa1ffe724ca917ce40c2a5d1717a48716dced1c63021a9cf0904ed2c567145",
+	"accounts/0002_drop_apikey.sql": "dd2075df9d5d0985b021aae551537c6f8ec380625ec2cd37eb1a9605eeb762e2",
+	"env/0001_init.sql": "b2effbd2437ec97451c323b35754791aae2f54e7fd81338098ba14ec964d08f7",
+	"env/0002_intents.sql": "9159e7c4827c8efb7bebbfa1c846a824eb529fbbe95ea150c6475eef7363c685",
+	"env/0003_trace_detail.sql": "403e0e503a6b65b9847e88f9475e85de0d92c16aaf25ae58a68accff6e324263",
+	"env/0004_trace_shape.sql": "c43a9e22f277b4aa0000347473ab74e8eca3ac69400121b176ae19d36c2846da",
+	"env/0005_gate_kernel.sql": "14f493756937e52a59d8d86f3c73a2401c554c814d5ac43bc0b2600652d4af55",
+	"env/0006_trace_agent.sql": "ae7631fada91a162a379cb4aae13de97e108aeda2f6fb4bd2ec62c5d7a49af45",
+	"env/0007_intent_merge_sha.sql": "90b454096fffc0cf9ed86f76c28e699ee056e1d9f3b6df43570c838e64b1b196",
+	"env/0008_trace_seq.sql": "01e8b866d32b440711b40ea4e323cf23c227e7ff3b8232fa6423ba962c6f2d42",
+	"env/0009_claims.sql": "13d192fa0616d3f2b402789d8c6cb34e6179d28a48cb5e8eeade3a255089e7a3",
+	"env/0010_delegate.sql": "d416b9baa94db21f0d09f4713dae04a7dadca708310ca5bb65f7fad39a552ed9"
+}

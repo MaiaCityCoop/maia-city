@@ -392,6 +392,8 @@
 		margin: 0;
 		align-self: center;
 		text-align: right;
+		font-family: inherit;
+		color: var(--cream);
 		font-weight: 800;
 		font-size: 46px;
 		line-height: 0.95;

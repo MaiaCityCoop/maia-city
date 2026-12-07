@@ -1,4 +1,6 @@
 <script lang="ts">
+	import '@fontsource/dm-serif-display/400.css';
+	import '@fontsource-variable/dm-sans/index.css';
 	import favicon from '#lib/assets/favicon.svg';
 	import { resolve } from '$app/paths';
 	import { chrome } from '#lib/chrome.svelte.ts';
@@ -23,14 +25,57 @@
 </div>
 
 <style>
+	/* Design tokens: warm cream paper, navy ink, amber actions. */
+	:global(:root) {
+		--bg: #f4eee2;
+		--card: #fbf7ef;
+		--card-2: #fffdf8;
+		--ink: #16294a;
+		--text: #2b3448;
+		--muted: #6f7482;
+		--line: #e6dece;
+		--navy: #17345f;
+		--navy-ink: #f4eee2;
+		--amber: #f2b33d;
+		--amber-ink: #16294a;
+		--amber-dark: #9a6a0b;
+		--green: #3e8a3a;
+		--red: #b8432f;
+		--serif: 'DM Serif Display', Georgia, serif;
+		--sans: 'DM Sans Variable', system-ui, sans-serif;
+		--radius: 20px;
+		--radius-sm: 12px;
+		--shadow: 0 1px 2px rgb(22 41 74 / 4%), 0 8px 24px rgb(22 41 74 / 6%);
+	}
 	:global(body) {
 		margin: 0;
-		font-family: system-ui, sans-serif;
-		background: #0f1115;
-		color: #e8e8ea;
+		font-size: 15px;
+		font-family: var(--sans);
+		background: var(--bg);
+		color: var(--text);
+		-webkit-font-smoothing: antialiased;
 	}
-	:global(button, input) {
+	:global(h1, h2) {
+		font-family: var(--serif);
+		font-weight: 400;
+		color: var(--ink);
+		letter-spacing: -0.01em;
+	}
+	:global(h3, h4) {
+		color: var(--ink);
+	}
+	:global(.eyebrow) {
+		font-size: 0.72rem;
+		font-weight: 500;
+		letter-spacing: 0.16em;
+		text-transform: uppercase;
+		color: var(--muted);
+	}
+	:global(button, input, select, textarea) {
 		font: inherit;
+	}
+	:global(a) {
+		color: var(--navy);
 	}
 	.page {
 		min-height: 100vh;
@@ -46,40 +91,64 @@
 		display: flex;
 		justify-content: flex-end;
 		gap: 2rem;
-		max-width: 1100px;
+		max-width: 1400px;
 		width: 100%;
 		box-sizing: border-box;
 		margin: 2rem auto 0;
 		padding: 1.2rem 1.5rem;
-		border-top: 1px solid #262a33;
+		border-top: 1px solid var(--line);
 	}
 	footer a {
-		color: #8a8f9a;
-		font-size: 0.8rem;
-		letter-spacing: 0.08em;
+		color: var(--muted);
+		font-size: 0.75rem;
+		letter-spacing: 0.14em;
 		text-transform: uppercase;
 		text-decoration: none;
 	}
 	footer a:hover {
-		color: #e8e8ea;
+		color: var(--ink);
 	}
 	:global(button) {
 		cursor: pointer;
-		border: 1px solid #3a3f4b;
-		background: #1b1e25;
-		color: inherit;
-		border-radius: 6px;
-		padding: 0.35rem 0.7rem;
+		border: 1px solid var(--line);
+		background: var(--card-2);
+		color: var(--ink);
+		border-radius: 999px;
+		padding: 0.3rem 0.8rem;
+		font-weight: 500;
+	}
+	:global(button:hover:not(:disabled)) {
+		border-color: var(--ink);
+	}
+	:global(button[type='submit'], button.primary) {
+		background: var(--amber);
+		border-color: var(--amber);
+		color: var(--amber-ink);
+	}
+	:global(button.round) {
+		width: 2rem;
+		height: 2rem;
+		padding: 0;
+		display: inline-grid;
+		place-items: center;
+		background: var(--amber);
+		border-color: var(--amber);
+		color: var(--amber-ink);
+		font-size: 1rem;
 	}
 	:global(button:disabled) {
-		opacity: 0.5;
+		opacity: 0.4;
 		cursor: default;
 	}
-	:global(input) {
-		border: 1px solid #3a3f4b;
-		background: #15171d;
-		color: inherit;
-		border-radius: 6px;
-		padding: 0.4rem 0.6rem;
+	:global(input, select, textarea) {
+		border: 1px solid var(--line);
+		background: var(--card-2);
+		color: var(--text);
+		border-radius: 14px;
+		padding: 0.5rem 0.8rem;
+	}
+	:global(input:focus, select:focus, textarea:focus, button:focus-visible) {
+		outline: 2px solid var(--amber);
+		outline-offset: 1px;
 	}
 </style>

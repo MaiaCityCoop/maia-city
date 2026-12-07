@@ -1,0 +1,19 @@
+# Runs the gates on every PR into main and on main itself, through the runner on main.
+name: Gates
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    # On next and live the runner moves intents to testing and live (I-9).
+    branches: [main, next, live]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  gates:
+    uses: MaiaCityCoop/maia.city/.github/workflows/gate-runner.yml@main
+    # The GitHub App secrets, used only by the runner's revert job on main (I-22).
+    secrets: inherit

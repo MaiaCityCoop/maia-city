@@ -1,0 +1,372 @@
+<script lang="ts">
+	// One gate: what it demands, its source, the ratchet, its verdicts and who requires it (I-17).
+	import { onMount } from 'svelte';
+	import Icon from './Icon.svelte';
+	import Markdown from './Markdown.svelte';
+	import { op, REPO, since } from './intents.svelte';
+
+	let {
+		name,
+		onClose,
+		onIntent
+	}: { name: string; onClose: () => void; onIntent: (name: string) => void } = $props();
+
+	type Gate = {
+		id: string;
+		name: string;
+		title: string;
+		description: string;
+		runner: string;
+		rule: string;
+		strength: string;
+		scope: string;
+		state: string;
+		baseline: number | null;
+		def_hash: string | null;
+		activated_by: string | null;
+		activated_at: string | null;
+		defs: {
+			def_hash: string;
+			rule: string;
+			tolerance: number;
+			spec: { path: string; name?: string };
+			source_hash: string;
+			created_at: string;
+		}[];
+		baselines: { value: number; commit_sha: string; at: string }[];
+		verdicts: {
+			id: string;
+			commit_sha: string;
+			ref: string;
+			pr_number: number | null;
+			value: number;
+			limit_value: number;
+			pass: boolean;
+			judge: string;
+			at: string;
+		}[];
+		required_by: { id: string; name: string; title: string; state: string }[];
+	};
+
+	let g = $state<Gate | null>(null);
+	let source = $state<string | null>(null);
+	let error = $state<string | null>(null);
+	const active = $derived(g?.defs.find((d) => d.def_hash === g?.def_hash) ?? g?.defs[0]);
+	const isGuide = $derived(g?.runner === 'review' || g?.runner === 'manual');
+
+	/** The ratchet as a step line: every baseline in order (it only moves one way). */
+	const steps = $derived.by(() => {
+		const b = g?.baselines.map((x) => Number(x.value)) ?? [];
+		if (b.length < 2) return null;
+		const min = Math.min(...b);
+		const max = Math.max(...b);
+		const span = max - min || 1;
+		const w = 300;
+		const h = 60;
+		const pts = b.flatMap((v, i) => {
+			const x = (i / (b.length - 1)) * w;
+			const y = h - ((v - min) / span) * h;
+			return i === 0 ? [`${x},${y}`] : [`${x},${h - ((b[i - 1] - min) / span) * h}`, `${x},${y}`];
+		});
+		return { w, h, pts: pts.join(' ') };
+	});
+
+	onMount(async () => {
+		try {
+			g = await op<Gate>('gate.get', { id: name });
+			const hash =
+				g.defs.find((d) => d.def_hash === g!.def_hash)?.source_hash ?? g.defs[0]?.source_hash;
+			if (hash)
+				source =
+					(await op<{ text: string }>('blob.text', { hash }).catch(() => null))?.text ?? null;
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+		}
+	});
+</script>
+
+<button class="back" onclick={onClose}><Icon name="back" size={16} /> Gates</button>
+{#if error}<p class="error" role="alert">{error}</p>{/if}
+
+{#if g}
+	<section class="head">
+		<p class="eyebrow">{g.name} · {g.scope} · {g.runner} · {g.strength} · {g.state}</p>
+		<h2>{g.title}</h2>
+		{#if g.description}<p class="desc">{g.description}</p>{/if}
+		<div class="facts">
+			{#if !isGuide}
+				<span><strong>Rule</strong> value {g.rule}</span>
+				{#if active?.tolerance}<span>
+						<strong>Slack</strong>
+						{Number(active.tolerance) * 100}%
+					</span>{/if}
+				<span><strong>Baseline</strong> {g.baseline ?? 'none yet'}</span>
+			{/if}
+			{#if active}<span><strong>Source</strong> {active.spec.path}</span>{/if}
+			{#if g.def_hash}<span class="hash">
+					<strong>Version</strong> b3:{g.def_hash.slice(0, 12)}
+				</span>{/if}
+		</div>
+	</section>
+
+	<div class="grid">
+		<div>
+			<section class="card">
+				<h3 class="eyebrow">{isGuide ? 'Guideline' : 'Source'}</h3>
+				{#if source == null}
+					<p class="empty">Source not available.</p>
+				{:else if isGuide}
+					<Markdown text={source} />
+				{:else}
+					<pre>{source}</pre>
+				{/if}
+			</section>
+
+			{#if !isGuide}
+				<section class="card">
+					<h3 class="eyebrow">Verdicts</h3>
+					<ul class="verdicts">
+						{#each g.verdicts as v (v.id)}
+							<li data-pass={v.pass}>
+								<span class="dot"></span>
+								<span class="v">{v.value} <small>limit {v.limit_value}</small></span>
+								<a
+									href={`${REPO}/commit/${v.commit_sha}`}
+									target="_blank"
+									rel="noopener noreferrer"
+								>
+									{v.commit_sha.slice(0, 7)}
+								</a>
+								<span class="where">{v.pr_number ? `PR #${v.pr_number}` : 'main'}</span>
+								<span class="when">{since(v.at)} · {v.judge}</span>
+							</li>
+						{:else}
+							<li class="empty">Not measured yet.</li>
+						{/each}
+					</ul>
+				</section>
+			{/if}
+		</div>
+
+		<aside>
+			{#if !isGuide}
+				<section class="card">
+					<h3 class="eyebrow">Ratchet</h3>
+					{#if steps}
+						<svg
+							viewBox={`-4 -4 ${steps.w + 8} ${steps.h + 8}`}
+							class="ratchet"
+							aria-label="Baseline history"
+						>
+							<polyline points={steps.pts} />
+						</svg>
+					{/if}
+					<ul class="baselines">
+						{#each g.baselines as b (b.at)}
+							<li>{b.value} <small>{b.commit_sha.slice(0, 7)} · {since(b.at)}</small></li>
+						{:else}
+							<li class="empty">No baseline yet: it is set by the first passing run on main.</li>
+						{/each}
+					</ul>
+				</section>
+			{/if}
+
+			<section class="card">
+				<h3 class="eyebrow">Required by</h3>
+				<ul class="intents">
+					{#each g.required_by as i (i.id)}
+						<li>
+							<button class="link" onclick={() => onIntent(i.name)}>
+								<span class="tag">{i.name}</span>{i.title}
+							</button>
+						</li>
+					{:else}
+						<li class="empty">
+							{g.scope === 'global' ? 'Every intent (global).' : 'No intent yet.'}
+						</li>
+					{/each}
+				</ul>
+			</section>
+
+			<section class="card">
+				<h3 class="eyebrow">Versions</h3>
+				<ul class="defs">
+					{#each g.defs as d (d.def_hash)}
+						<li class:on={d.def_hash === g.def_hash}>
+							b3:{d.def_hash.slice(0, 10)} <small>{d.rule} · {since(d.created_at)}</small>
+						</li>
+					{/each}
+				</ul>
+			</section>
+		</aside>
+	</div>
+{:else if !error}
+	<p class="empty">Loading...</p>
+{/if}
+
+<style>
+	.back {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
+		margin-bottom: 0.8rem;
+	}
+	.error {
+		color: var(--red);
+	}
+	.empty {
+		color: var(--muted);
+		margin: 0;
+	}
+	.head {
+		padding: 1.3rem 1.6rem;
+		margin-bottom: 0.8rem;
+		border-radius: var(--radius);
+		background: var(--card);
+		box-shadow: var(--shadow);
+	}
+	.head .eyebrow {
+		margin: 0;
+	}
+	h2 {
+		margin: 0.3rem 0;
+		font-size: clamp(1.6rem, 3vw, 2.4rem);
+		line-height: 1.05;
+	}
+	.desc {
+		margin: 0;
+		max-width: 52rem;
+		color: var(--text);
+	}
+	.facts {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.4rem 1.2rem;
+		margin-top: 0.8rem;
+		font-size: 0.85rem;
+		color: var(--text);
+	}
+	.facts strong {
+		font-size: 0.62rem;
+		letter-spacing: 0.14em;
+		text-transform: uppercase;
+		color: var(--muted);
+		font-weight: 500;
+		margin-right: 0.3rem;
+	}
+	.hash {
+		font-family: ui-monospace, monospace;
+	}
+	.grid {
+		display: grid;
+		grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+		gap: 0.8rem;
+	}
+	.card {
+		padding: 1rem 1.2rem;
+		margin-bottom: 0.8rem;
+		border-radius: var(--radius);
+		background: var(--card);
+		box-shadow: var(--shadow);
+	}
+	.card h3 {
+		margin: 0 0 0.6rem;
+	}
+	pre {
+		margin: 0;
+		max-height: 60vh;
+		overflow: auto;
+		padding: 0.8rem;
+		border-radius: var(--radius-sm);
+		background: var(--card-2);
+		font-size: 0.78rem;
+	}
+	ul {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+	.verdicts li {
+		display: grid;
+		grid-template-columns: 0.8rem 7rem 4.5rem 4.5rem 1fr;
+		gap: 0.6rem;
+		align-items: center;
+		padding: 0.35rem 0;
+		font-size: 0.85rem;
+		border-bottom: 1px solid var(--line);
+	}
+	.verdicts li:last-child {
+		border-bottom: none;
+	}
+	.dot {
+		width: 0.65rem;
+		height: 0.65rem;
+		border-radius: 50%;
+		background: var(--red);
+	}
+	[data-pass='true'] .dot {
+		background: var(--green);
+	}
+	.v {
+		color: var(--ink);
+	}
+	small {
+		color: var(--muted);
+		font-size: 0.72rem;
+	}
+	.where,
+	.when {
+		font-size: 0.75rem;
+		color: var(--muted);
+	}
+	a {
+		font-family: ui-monospace, monospace;
+		font-size: 0.78rem;
+	}
+	.ratchet {
+		width: 100%;
+		height: 5rem;
+		margin-bottom: 0.5rem;
+	}
+	.ratchet polyline {
+		fill: none;
+		stroke: var(--navy);
+		stroke-width: 2;
+	}
+	.baselines li,
+	.defs li {
+		padding: 0.25rem 0;
+		font-size: 0.85rem;
+		color: var(--ink);
+	}
+	.defs li {
+		font-family: ui-monospace, monospace;
+		font-size: 0.78rem;
+		color: var(--muted);
+	}
+	.defs li.on {
+		color: var(--ink);
+	}
+	.link {
+		all: unset;
+		cursor: pointer;
+		display: block;
+		padding: 0.3rem 0;
+		font-size: 0.88rem;
+		color: var(--ink);
+	}
+	.link:hover {
+		text-decoration: underline;
+	}
+	.tag {
+		font-size: 0.62rem;
+		letter-spacing: 0.12em;
+		color: var(--muted);
+		margin-right: 0.45rem;
+	}
+	@media (max-width: 900px) {
+		.grid {
+			grid-template-columns: 1fr;
+		}
+	}
+</style>

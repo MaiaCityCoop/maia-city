@@ -2,13 +2,14 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { secureHeaders } from 'hono/secure-headers';
 import { getAdapters } from './adapters';
+import { verifyCiToken } from './ci';
 import { config } from './config';
 import { relayRequest, relayResponse } from './cookie-relay';
 import { requireUser, resolveAgent, type AppEnv } from './identity';
-import { OpError } from './ops';
+import { OpError, runCiOp } from './ops';
 import { members } from './routes/members';
 import { storage } from './routes/storage';
-import { todos } from './routes/todos';
+import { opRoutes } from './routes/ops';
 
 const app = new Hono<AppEnv>();
 
@@ -32,6 +33,8 @@ app.get('/health', (c) =>
 		{
 			ok: !accountSystemError,
 			env: config.env,
+			// The deployed commit (I-9): an intent is live only once live serves its commit.
+			commit: process.env.MAIA_COMMIT ?? null,
 			accountSystem: config.isAccountSystem,
 			authUrl: config.authUrl,
 			...(accountSystemError ? { accountSystemError } : {})
@@ -107,6 +110,12 @@ app.all('/mcp', async (c) => {
 	return handleMcp(c.req.raw, user);
 });
 
+// The gate runner: GitHub Actions OIDC tokens only (see api/ci.ts), never a browser or an agent.
+app.post('/ci/:name', async (c) => {
+	const ci = await verifyCiToken(c.req.header('authorization'));
+	return c.json(await runCiOp(c.req.param('name'), await c.req.json().catch(() => ({})), ci));
+});
+
 // Everything else is locked: a valid live-account JWT is required, and a browser
 // request must come from an origin allowed for this path (CORS only covers reads).
 app.use('/api/*', async (c, next) => {
@@ -118,7 +127,7 @@ app.use('/api/*', async (c, next) => {
 app.use('/api/*', requireUser);
 app.get('/api/me', (c) => c.json({ ...c.get('user'), env: config.env }));
 app.route('/api/members', members);
-app.route('/api/todos', todos);
+app.route('/api/op', opRoutes);
 app.route('/api/storage', storage);
 
 app.notFound((c) => c.json({ error: 'not_found' }, 404));

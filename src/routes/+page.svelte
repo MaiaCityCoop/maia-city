@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import {
-		apiJson,
 		authClient,
 		clearSession,
 		completeHandoff,
@@ -10,25 +9,75 @@
 		type Me
 	} from '#lib/api.ts';
 	import Auth from '#lib/Auth.svelte';
-	import KanbanBoard from '#lib/KanbanBoard.svelte';
+	import { boot, forget, rememberedMe } from '#lib/session.ts';
+	import Icon from '#lib/Icon.svelte';
+	import Dashboard from '#lib/Dashboard.svelte';
+	import GateLibrary from '#lib/GateLibrary.svelte';
+	import GateView from '#lib/GateView.svelte';
+	import IntentBoard from '#lib/IntentBoard.svelte';
+	import IntentDetail from '#lib/IntentDetail.svelte';
 	import Landing from '#lib/Landing.svelte';
+	import MaiaChat from '#lib/MaiaChat.svelte';
+	import NavPill from '#lib/NavPill.svelte';
 	import Members from '#lib/Members.svelte';
+	import ResourceLibrary from '#lib/ResourceLibrary.svelte';
+	import ResourceView from '#lib/ResourceView.svelte';
+	import Waitlist from '#lib/Waitlist.svelte';
 
 	let me = $state<Me | null>(null);
 	let loading = $state(true);
-	let view = $state<'board' | 'members'>('board');
+	/** Where we are, kept in the URL so every view can be linked and reloaded:
+	 *  ?v=home|intents|resources|gates|members, ?i=I-12, ?r=<uuid> (a resource), ?g=G-3. */
+	type View = 'home' | 'intents' | 'resources' | 'gates' | 'members';
+	type Route = { v: View; i: string | null; r: string | null; g: string | null };
+	const VIEWS: View[] = ['home', 'intents', 'resources', 'gates', 'members'];
+	function readRoute(): Route {
+		const p = new URLSearchParams(location.search);
+		const i = p.get('i');
+		const r = p.get('r');
+		const g = p.get('g');
+		const v = p.get('v') as View | null;
+		return {
+			v: v && VIEWS.includes(v) ? v : i ? 'intents' : r ? 'resources' : g ? 'gates' : 'home',
+			i,
+			r,
+			g
+		};
+	}
+	let route = $state<Route>(readRoute());
+
+	function go(next: Partial<Route>) {
+		route = { v: 'home', i: null, r: null, g: null, ...next };
+		const url = new URL(location.href);
+		for (const k of ['v', 'i', 'r', 'g']) url.searchParams.delete(k);
+		if (route.v !== 'home') url.searchParams.set('v', route.v);
+		if (route.i) url.searchParams.set('i', route.i);
+		if (route.r) url.searchParams.set('r', route.r);
+		if (route.g) url.searchParams.set('g', route.g);
+		history.pushState(null, '', url);
+		scrollTo(0, 0);
+	}
+	const isAdmin = $derived(me?.role === 'admin');
+	const view = $derived<View>(route.v);
 	let error = $state<string | null>(null);
-	/** Sign-up and sign-in open over the landing page. */
+	/** I-30: the avenMAIA chat, opened from the nav pill's star. */
+	let chatOpen = $state(false);
+	/** Visitors: joining the waitlist and signing in open over the landing page. */
 	let dialog = $state<HTMLDialogElement>();
 	let authMode = $state<'join' | 'signin'>('join');
 	/** Set on the live site when localhost asked to borrow a session. */
 	const handoffTo = new URLSearchParams(location.search).get('handoff');
 
+	/** One boot call (I-18); a remembered profile paints the page before it answers. */
 	async function loadMe() {
 		try {
-			me = await apiJson<Me>('/api/me');
-		} catch {
-			me = null;
+			me = await boot();
+		} catch (e) {
+			// Signed out (401/403): forget everything. Unreachable: keep the remembered page.
+			if (/→ 40[13]$/.test(e instanceof Error ? e.message : '')) {
+				me = null;
+				await forget();
+			} else if (!me) me = null;
 		} finally {
 			loading = false;
 		}
@@ -46,6 +95,7 @@
 
 	async function signOut() {
 		await authClient.signOut().catch(() => {});
+		await forget();
 		clearSession();
 		location.reload();
 	}
@@ -59,6 +109,12 @@
 	}
 
 	onMount(async () => {
+		addEventListener('popstate', () => (route = readRoute()));
+		const remembered = handoffTo ? null : rememberedMe();
+		if (remembered) {
+			me = remembered;
+			loading = false;
+		}
 		await redeemHandoff();
 		await loadMe();
 	});
@@ -80,13 +136,27 @@
 {:else}
 	<main>
 		<header>
-			<h1>Maia City <span class="env" data-env={ENV_NAME}>{ENV_NAME}</span></h1>
+			<h1>
+				<span class="mark"><Icon name="live" size={22} /></span>
+				Maia City <span class="env eyebrow" data-env={ENV_NAME}>{ENV_NAME}</span>
+			</h1>
 			{#if me}
-				<span class="who">{me.name} · <strong class={me.role}>{me.role}</strong></span>
-				{#if view !== 'board'}<button onclick={() => (view = 'board')}>Board</button>{/if}
-				{#if me.role === 'admin' && view !== 'members'}
-					<button onclick={() => (view = 'members')}>Members</button>
+				{#if isAdmin}
+					<nav aria-label="Main">
+						<button class:on={view === 'home'} onclick={() => go({ v: 'home' })}>Dashboard</button>
+						<button class:on={view === 'intents'} onclick={() => go({ v: 'intents' })}>
+							Intents
+						</button>
+						<button class:on={view === 'resources'} onclick={() => go({ v: 'resources' })}>
+							Resources
+						</button>
+						<button class:on={view === 'gates'} onclick={() => go({ v: 'gates' })}>Gates</button>
+						<button class:on={view === 'members'} onclick={() => go({ v: 'members' })}>
+							Members
+						</button>
+					</nav>
 				{/if}
+				<span class="who">{me.name} · <strong class={me.role}>{me.role}</strong></span>
 				<button onclick={signOut}>Sign out</button>
 			{/if}
 		</header>
@@ -100,14 +170,58 @@
 				<p>Sign <strong>{handoffTo}</strong> in as <strong>{me.name}</strong>?</p>
 				<button onclick={continueHandoff}>Continue to {handoffTo}</button>
 			</section>
+		{:else if me && !isAdmin}
+			<Waitlist {me} />
 		{:else if me}
 			{#if view === 'members'}
 				<Members {me} />
+			{:else if view === 'home'}
+				<Dashboard onGo={(v) => go({ v })} />
+			{:else if view === 'gates' && route.g}
+				{#key route.g}
+					<GateView
+						name={route.g}
+						onClose={() => go({ v: 'gates' })}
+						onIntent={(i) => go({ v: 'intents', i })}
+					/>
+				{/key}
+			{:else if view === 'gates'}
+				<GateLibrary onOpen={(g) => go({ v: 'gates', g })} />
+			{:else if view === 'resources' && route.r}
+				{#key route.r}
+					<ResourceView
+						id={route.r}
+						onClose={() => go({ v: 'resources' })}
+						onIntent={(i) => go({ v: 'intents', i })}
+					/>
+				{/key}
+			{:else if view === 'resources'}
+				<ResourceLibrary onOpen={(r) => go({ v: 'resources', r })} />
+			{:else if route.i}
+				{#key route.i}
+					<IntentDetail
+						name={route.i}
+						onClose={() => go({ v: 'intents' })}
+						onGate={(g) => go({ v: 'gates', g })}
+					/>
+				{/key}
 			{:else}
-				<KanbanBoard {me} />
+				<IntentBoard onOpen={(i) => go({ v: 'intents', i })} />
+			{/if}
+			<NavPill
+				name={me.name}
+				onHome={() => go({ v: 'home' })}
+				onMaia={() => (chatOpen = !chatOpen)}
+			/>
+			{#if chatOpen}
+				<MaiaChat
+					onClose={() => (chatOpen = false)}
+					onIntent={(i) => ((chatOpen = false), go({ v: 'intents', i }))}
+				/>
 			{/if}
 		{:else}
-			<Auth onSignedIn={loadMe} />
+			<!-- Our sign-in is drawn for the navy brand, so it keeps a navy card on the paper app. -->
+			<div class="account-card"><Auth onSignedIn={loadMe} /></div>
 		{/if}
 	</main>
 {/if}
@@ -133,6 +247,13 @@
 			opacity: 0;
 			transform: translateY(12px) scale(0.98);
 		}
+	}
+	.account-card {
+		max-width: 560px;
+		margin: 3rem auto;
+		padding: 40px;
+		border-radius: 28px;
+		background: linear-gradient(180deg, #121c40, #0c1830);
 	}
 	.account::backdrop {
 		background: rgba(6, 10, 28, 0.62);
@@ -161,50 +282,81 @@
 		}
 	}
 	main {
-		max-width: 1100px;
+		max-width: 1400px;
 		margin: 0 auto;
-		padding: 1.5rem;
+		padding: 1rem 1.25rem 7rem;
 	}
 	header {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		gap: 1rem;
-		margin-bottom: 1.5rem;
+		gap: 0.8rem;
+		margin-bottom: 1rem;
+		padding: 0.55rem 0.9rem;
+		background: var(--card);
+		border-radius: var(--radius);
+		box-shadow: var(--shadow);
 	}
 	h1 {
 		margin: 0;
-		font-size: 1.3rem;
+		font-size: 1.45rem;
 		flex: 1;
+		display: flex;
+		align-items: center;
+		gap: 0.8rem;
+	}
+	.mark {
+		width: 2rem;
+		height: 2rem;
+		border-radius: 50%;
+		display: grid;
+		place-items: center;
+		background: var(--navy);
+		color: var(--amber);
+		box-shadow: 0 0 0 3px var(--amber);
 	}
 	.env {
-		font-size: 0.75rem;
-		font-weight: 500;
-		padding: 0.1rem 0.5rem;
+		font-family: var(--sans);
+		padding: 0.25rem 0.7rem;
 		border-radius: 999px;
-		background: #2a2f3a;
-		color: #c9cdd6;
-		vertical-align: middle;
+		background: var(--bg);
 	}
 	.env[data-env='live'] {
-		background: #1f4d33;
-		color: #8ff0b5;
+		background: #e2eedb;
+		color: var(--green);
+	}
+	nav {
+		display: flex;
+		gap: 0.3rem;
+		padding: 0.2rem;
+		border-radius: 999px;
+		background: var(--bg);
+	}
+	nav button {
+		border-color: transparent;
+		background: transparent;
+	}
+	nav button.on {
+		background: var(--card-2);
+		border-color: var(--line);
+		box-shadow: 0 1px 2px rgb(22 41 74 / 8%);
 	}
 	.who {
-		color: #a0a4ae;
+		color: var(--muted);
 	}
 	.admin {
-		color: #f5b94a;
+		color: #9a6a0b;
 	}
 	.traveler {
-		color: #6cc4ff;
+		color: var(--navy);
 	}
 	.handoff {
-		background: #171a21;
-		border: 1px solid #262a33;
-		border-radius: 10px;
-		padding: 1.2rem;
+		background: var(--card);
+		border-radius: var(--radius);
+		box-shadow: var(--shadow);
+		padding: 1.4rem;
 	}
 	.error {
-		color: #ff7a7a;
+		color: var(--red);
 	}
 </style>

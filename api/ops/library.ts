@@ -1,0 +1,133 @@
+// The admin dashboard and the resource library: every resource, whether a blob we
+// store or a link elsewhere, read the same way.
+import * as z from 'zod';
+import { resourceKind, type Write } from './intents';
+import { defineOp, OpError } from './registry';
+
+const TXID = 'pg_current_xact_id()::text AS txid';
+const MAX_TEXT = 256 * 1024;
+const uuid = z.uuid();
+
+/** Blob content types whose bytes are shown as text. */
+const isText = (type: string) =>
+	/^text\//.test(type) || /json|markdown|xml|yaml|toml|javascript|typescript|svg/.test(type);
+
+const RESOURCE_COLUMNS = `s.id, s.kind, s.title, s.note, s.url, s.locator, s.blob_hash, s.target_id, s.created_at,
+	b.size::int AS blob_size, b.content_type AS blob_type,
+	(SELECT count(*)::int FROM ref r WHERE r.to_id = s.id AND r.rel = 'resource') AS refs,
+	(SELECT 'I-' || i.seq FROM intent i WHERE i.id = s.target_id) AS target_name`;
+
+export const libraryOps = [
+	defineOp({
+		name: 'dashboard.summary',
+		kind: 'query',
+		role: 'admin',
+		description:
+			'Counts for the admin dashboard: intents per state, resources per kind, trace records and gates.',
+		input: z.object({}),
+		run: async (ctx) => {
+			const [intents, resources, [totals]] = await Promise.all([
+				ctx.db.query<{ state: string; n: number }>(
+					'SELECT state, count(*)::int AS n FROM intent GROUP BY state'
+				),
+				ctx.db.query<{ kind: string; n: number }>(
+					'SELECT kind, count(*)::int AS n FROM resource GROUP BY kind'
+				),
+				ctx.db.query<{ trace: number; gates: number; blobs: number }>(
+					`SELECT (SELECT count(*)::int FROM trace) AS trace, (SELECT count(*)::int FROM gate) AS gates,
+					        (SELECT count(*)::int FROM blob) AS blobs`
+				)
+			]);
+			return {
+				intents: Object.fromEntries(intents.map((r) => [r.state, r.n])),
+				resources: Object.fromEntries(resources.map((r) => [r.kind, r.n])),
+				...totals
+			};
+		}
+	}),
+	defineOp({
+		name: 'resource.library',
+		kind: 'query',
+		role: 'admin',
+		description:
+			'Every resource, newest first, with its blob size and type and how many things reference it. Filter by kind.',
+		input: z.object({ kind: resourceKind.optional() }),
+		run: (ctx, { kind }) =>
+			ctx.db.query(
+				`SELECT ${RESOURCE_COLUMNS} FROM resource s LEFT JOIN blob b ON b.hash = s.blob_hash
+				 WHERE $1::text IS NULL OR s.kind = $1 ORDER BY s.created_at DESC LIMIT 1000`,
+				[kind ?? null]
+			)
+	}),
+	defineOp({
+		name: 'resource.get',
+		kind: 'query',
+		role: 'admin',
+		description:
+			'One resource with what references it: intents that list it, and trace records that rest on it (with their intents).',
+		input: z.object({ id: uuid }),
+		run: async (ctx, { id }) => {
+			const [resource] = await ctx.db.query(
+				`SELECT ${RESOURCE_COLUMNS} FROM resource s LEFT JOIN blob b ON b.hash = s.blob_hash WHERE s.id = $1`,
+				[id]
+			);
+			if (!resource) throw new OpError(404, 'not_found');
+			const [intents, trace] = await Promise.all([
+				ctx.db.query(
+					`SELECT i.id, 'I-' || i.seq AS name, i.title, i.state FROM ref r JOIN intent i ON i.id = r.from_id
+					 WHERE r.to_id = $1 AND r.rel = 'resource' ORDER BY i.seq`,
+					[id]
+				),
+				ctx.db.query(
+					`SELECT t.id, t.kind, t.title, t.at,
+					        (SELECT 'I-' || i.seq FROM ref a JOIN intent i ON i.id = a.to_id
+					          WHERE a.from_id = t.id AND a.rel = 'about' LIMIT 1) AS intent
+					 FROM ref r JOIN trace t ON t.id = r.from_id
+					 WHERE r.to_id = $1 AND r.rel = 'resource' ORDER BY t.at DESC, t.seq DESC`,
+					[id]
+				)
+			]);
+			return { ...resource, referenced_by: { intents, trace } };
+		}
+	}),
+	defineOp({
+		name: 'resource.update',
+		kind: 'mutation',
+		role: 'admin',
+		description:
+			"Correct a resource's title, note or kind. Its target (url, locator, blob, intent) never changes: add a new resource instead.",
+		input: z.object({
+			id: uuid,
+			title: z.string().trim().min(1).max(200).optional(),
+			note: z.string().max(1000).optional(),
+			kind: resourceKind.optional()
+		}),
+		run: async (ctx, i) => {
+			const [w] = await ctx.db.query<Write>(
+				`UPDATE resource SET title = coalesce($2, title), note = coalesce($3, note), kind = coalesce($4, kind)
+				 WHERE id = $1 RETURNING id, ${TXID}`,
+				[i.id, i.title ?? null, i.note ?? null, i.kind ?? null]
+			);
+			if (!w) throw new OpError(404, 'not_found');
+			return w;
+		}
+	}),
+	defineOp({
+		name: 'blob.text',
+		kind: 'query',
+		role: 'admin',
+		description: 'The contents of a text blob (Markdown, text, JSON, code; up to 256 KB), by hash.',
+		input: z.object({ hash: z.string().regex(/^[0-9a-f]{64}$/) }),
+		run: async (ctx, { hash }) => {
+			const [b] = await ctx.db.query<{ size: string; content_type: string }>(
+				'SELECT size, content_type FROM blob WHERE hash = $1',
+				[hash]
+			);
+			if (!b) throw new OpError(404, 'not_found');
+			if (!isText(b.content_type) || Number(b.size) > MAX_TEXT) throw new OpError(400, 'not_text');
+			const bytes = await ctx.files.get(`blobs/${hash}`);
+			if (!bytes) throw new OpError(404, 'not_found');
+			return { hash, content_type: b.content_type, text: new TextDecoder().decode(bytes) };
+		}
+	})
+];

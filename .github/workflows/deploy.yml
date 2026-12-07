@@ -15,6 +15,8 @@ env:
   NEON_PROJECT_ID: summer-wind-84184820
   NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
   BETTER_AUTH_SECRET: ${{ github.ref_name == 'live' && secrets.BETTER_AUTH_SECRET || '' }}
+  # avenMAIA's model key (I-29): only live talks to the gateway.
+  REDPILL_API_KEY: ${{ github.ref_name == 'live' && secrets.REDPILL_API_KEY || '' }}
   LIVE_API_URL: https://br-silent-hall-bh3dqkli-api.compute.c-10.eu-central-1.aws.neon.tech
 
 concurrency: deploy-${{ github.ref_name }}

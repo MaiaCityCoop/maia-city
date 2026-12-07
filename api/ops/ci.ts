@@ -1,0 +1,263 @@
+// What the gate runner may call (role 'ci', reached only through runCiOp with a verified
+// GitHub OIDC token): which gates to run, their sources by hash, and reports to the judge.
+import * as z from 'zod';
+import type { CiClaims } from '../ci';
+import { judgeReport } from '../judge';
+import { appendTrace } from './intents';
+import { defineOp, OpError, type OpContext } from './registry';
+
+/** v0 runs these runners in CI; review, proof and manual gates are judged elsewhere. */
+const RUNNABLE = ['test', 'metric'];
+
+export const ciOps = [
+	defineOp({
+		name: 'gate.plan',
+		kind: 'query',
+		role: 'ci',
+		mcp: false,
+		description:
+			"The gates to run for the token's run: on a PR, its intent's required gates plus the active global ones; on main, the global gates plus the gates of delivered intents (merged, testing, proposal, live). Gates of intents still being built are written first and fail until they ship, so main does not run them.",
+		input: z.object({}),
+		run: async (ctx) => {
+			const ci = ctx.ci!;
+			const [intent] =
+				ci.pr != null
+					? await ctx.db.query<{ id: string; seq: string }>(
+							'SELECT id, seq FROM intent WHERE pr_number = $1',
+							[ci.pr]
+						)
+					: [];
+			const gates = await ctx.db.query(
+				`SELECT g.id AS gate_id, 'G-' || g.seq AS name, g.title, g.def_hash, d.runner, d.spec, d.rule, d.source_hash
+				 FROM gate g JOIN gate_def d ON d.def_hash = g.def_hash
+				 WHERE g.state = 'active' AND d.runner = ANY($3::text[])
+				   AND (g.scope = 'global'
+				        OR g.id IN (SELECT to_id FROM ref WHERE from_id = $2 AND rel = 'requires')
+				        OR ($1 AND g.id IN (
+				              SELECT r.to_id FROM ref r JOIN intent i ON i.id = r.from_id
+				              WHERE r.rel = 'requires' AND i.state IN ('merged', 'testing', 'proposal', 'live'))))
+				 ORDER BY g.seq`,
+				[ci.event === 'push', intent?.id ?? null, RUNNABLE]
+			);
+			return {
+				commit: ci.sha,
+				ref: ci.ref,
+				pr: ci.pr,
+				intent: intent ? `I-${intent.seq}` : null,
+				gates
+			};
+		}
+	}),
+	defineOp({
+		name: 'gate.source',
+		kind: 'query',
+		role: 'ci',
+		mcp: false,
+		description: "A gate version's source, by its hash, as base64.",
+		input: z.object({ hash: z.string().regex(/^[0-9a-f]{64}$/) }),
+		run: async (ctx, { hash }) => {
+			const [known] = await ctx.db.query('SELECT 1 FROM gate_def WHERE source_hash = $1', [hash]);
+			if (!known) throw new OpError(404, 'not_found');
+			const bytes = await ctx.files.get(`blobs/${hash}`);
+			if (!bytes) throw new OpError(404, 'not_found');
+			return { hash, base64: Buffer.from(bytes).toString('base64') };
+		}
+	}),
+	defineOp({
+		name: 'gate.report',
+		kind: 'mutation',
+		role: 'ci',
+		mcp: false,
+		description:
+			"Report one gate's measurement for the token's commit; the judge returns the verdict.",
+		input: z.object({
+			gate_id: z.uuid(),
+			def_hash: z.string().regex(/^[0-9a-f]{64}$/),
+			value: z.number(),
+			ms: z.number().int().min(0).optional(),
+			log: z.string().max(2_000_000).optional()
+		}),
+		run: (ctx, r) => judgeReport(ctx, ctx.ci!, r)
+	})
+];
+
+/** Which branch a push token is for; state ops accept only pushes. */
+function pushedBranch(ci: CiClaims | undefined) {
+	if (!ci || ci.event !== 'push') throw new OpError(400, 'push_only');
+	return /^refs\/heads\/(main|next|live)$/.exec(ci.ref)?.[1] ?? null;
+}
+
+/** States each branch moves intents from, and to. */
+const ADVANCE: Record<'next' | 'live', { from: string[]; to: string }> = {
+	next: { from: ['merged'], to: 'testing' },
+	live: { from: ['merged', 'testing', 'proposal'], to: 'live' }
+};
+
+async function moveIntent(ctx: OpContext, id: string, from: string, to: string, why: string) {
+	await ctx.db.query(
+		`UPDATE intent SET state = $2, state_since = now(), updated_at = now() WHERE id = $1`,
+		[id, to]
+	);
+	await appendTrace(ctx, {
+		about: [id],
+		kind: 'state',
+		title: `${from} -> ${to}`,
+		description: why
+	});
+}
+
+// I-9: merged, testing and live follow git. Only the pinned runner reports, per push.
+export const stateOps = [
+	defineOp({
+		name: 'state.merged',
+		kind: 'mutation',
+		role: 'ci',
+		mcp: false,
+		description:
+			"A push to main landed this PR: its intent becomes merged, with the token's commit.",
+		input: z.object({ pr: z.number().int().positive() }),
+		run: async (ctx, { pr }) => {
+			if (pushedBranch(ctx.ci) !== 'main') throw new OpError(400, 'main_only');
+			const [i] = await ctx.db.query<{ id: string; seq: string; state: string }>(
+				'SELECT id, seq, state FROM intent WHERE pr_number = $1',
+				[pr]
+			);
+			if (!i || !['defined', 'working'].includes(i.state)) return { moved: [] };
+			await ctx.db.query('UPDATE intent SET merge_sha = $2 WHERE id = $1', [i.id, ctx.ci!.sha]);
+			await moveIntent(
+				ctx,
+				i.id,
+				i.state,
+				'merged',
+				`PR #${pr} landed on main as ${ctx.ci!.sha.slice(0, 7)}`
+			);
+			return { moved: [`I-${i.seq}`] };
+		}
+	}),
+	defineOp({
+		name: 'state.candidates',
+		kind: 'query',
+		role: 'ci',
+		mcp: false,
+		description: 'Intents whose merge commit may now be on the pushed branch (next or live).',
+		input: z.object({}),
+		run: async (ctx) => {
+			const branch = pushedBranch(ctx.ci);
+			if (branch !== 'next' && branch !== 'live') throw new OpError(400, 'next_or_live_only');
+			const rows = await ctx.db.query<{ seq: string; merge_sha: string }>(
+				`SELECT seq, merge_sha FROM intent WHERE merge_sha IS NOT NULL AND state = ANY($1::text[]) ORDER BY seq`,
+				[ADVANCE[branch].from]
+			);
+			return { candidates: rows.map((r) => ({ intent: `I-${r.seq}`, merge_sha: r.merge_sha })) };
+		}
+	}),
+	defineOp({
+		name: 'state.advance',
+		kind: 'mutation',
+		role: 'ci',
+		mcp: false,
+		description:
+			'These merge commits are on the pushed branch and its environment serves them: next moves their intents to testing, live to live.',
+		input: z.object({ shas: z.array(z.string().regex(/^[0-9a-f]{40}$/)).max(200) }),
+		run: async (ctx, { shas }) => {
+			const branch = pushedBranch(ctx.ci);
+			if (branch !== 'next' && branch !== 'live') throw new OpError(400, 'next_or_live_only');
+			const { from, to } = ADVANCE[branch];
+			const rows = await ctx.db.query<{ id: string; seq: string; state: string }>(
+				`SELECT id, seq, state FROM intent WHERE merge_sha = ANY($1::text[]) AND state = ANY($2::text[])`,
+				[shas, from]
+			);
+			for (const r of rows)
+				await moveIntent(
+					ctx,
+					r.id,
+					r.state,
+					to,
+					`On ${branch} at ${ctx.ci!.sha.slice(0, 7)}, served by ${branch}`
+				);
+			return { moved: rows.map((r) => `I-${r.seq}`) };
+		}
+	}),
+	// I-10: a red main finds its guilty intent and hands it back.
+	defineOp({
+		name: 'state.last_green',
+		kind: 'query',
+		role: 'ci',
+		mcp: false,
+		description:
+			"main's newest commit whose verdicts all passed: the lower bound when a red main is bisected.",
+		input: z.object({}),
+		run: async (ctx) => {
+			if (pushedBranch(ctx.ci) !== 'main') throw new OpError(400, 'main_only');
+			const [row] = await ctx.db.query<{ commit_sha: string }>(
+				`SELECT commit_sha FROM verdict WHERE ref = 'refs/heads/main'
+				 GROUP BY commit_sha HAVING bool_and(pass)
+				 ORDER BY max(at) DESC, max(xmin::text::bigint) DESC LIMIT 1`
+			);
+			return { sha: row?.commit_sha ?? null };
+		}
+	}),
+	defineOp({
+		name: 'state.red',
+		kind: 'mutation',
+		role: 'ci',
+		mcp: false,
+		description:
+			"Bisect on main blamed this PR's commit: its intent goes back to working with the failing gates and the revert recipe.",
+		input: z.object({
+			pr: z.number().int().positive(),
+			sha: z.string().regex(/^[0-9a-f]{40}$/),
+			gates: z.array(z.string().max(20)).min(1).max(50)
+		}),
+		run: async (ctx, { pr, sha, gates }) => {
+			if (pushedBranch(ctx.ci) !== 'main') throw new OpError(400, 'main_only');
+			const [i] = await ctx.db.query<{ id: string; seq: string; state: string }>(
+				'SELECT id, seq, state FROM intent WHERE pr_number = $1',
+				[pr]
+			);
+			if (!i || !['merged', 'testing', 'proposal'].includes(i.state)) return { moved: [] };
+			await appendTrace(ctx, {
+				about: [i.id],
+				kind: 'blocked',
+				title: `Red on main: ${gates.join(', ')}`,
+				description: `Bisect blamed ${sha.slice(0, 7)} (PR #${pr}) at main ${ctx.ci!.sha.slice(0, 7)}`,
+				summary: `The commit of PR #${pr} turned these gates red on main: ${gates.join(', ')}. Revert it on a branch and open a PR:\n\n\`\`\`\ngit revert ${sha}\n\`\`\`\n\nThen fix the change and ship it again as a new PR.`
+			});
+			await ctx.db.query('UPDATE intent SET merge_sha = NULL WHERE id = $1', [i.id]);
+			await moveIntent(ctx, i.id, i.state, 'working', `Red on main at ${ctx.ci!.sha.slice(0, 7)}`);
+			return { moved: [`I-${i.seq}`] };
+		}
+	}),
+	// I-24: a red train on next holds back only its guilty intent; the rest ride on.
+	defineOp({
+		name: 'state.red_train',
+		kind: 'mutation',
+		role: 'ci',
+		mcp: false,
+		description:
+			"next's smoke check failed after a promotion and the train bisect blamed this PR's commit on main: its intent goes back to working; the train's other intents are untouched.",
+		input: z.object({
+			pr: z.number().int().positive(),
+			sha: z.string().regex(/^[0-9a-f]{40}$/),
+			checks: z.array(z.string().max(40)).min(1).max(20)
+		}),
+		run: async (ctx, { pr, sha, checks }) => {
+			if (pushedBranch(ctx.ci) !== 'next') throw new OpError(400, 'next_only');
+			const [i] = await ctx.db.query<{ id: string; seq: string; state: string }>(
+				'SELECT id, seq, state FROM intent WHERE pr_number = $1',
+				[pr]
+			);
+			if (!i || !['merged', 'testing'].includes(i.state)) return { moved: [] };
+			await appendTrace(ctx, {
+				about: [i.id],
+				kind: 'blocked',
+				title: `Red on next: ${checks.join(', ')}`,
+				description: `Train bisect blamed ${sha.slice(0, 7)} (PR #${pr}) at next ${ctx.ci!.sha.slice(0, 7)}`,
+				summary: `After the promotion, next's smoke check failed (${checks.join(', ')}) and a local run of each train commit blamed PR #${pr}. The rest of the train moves on. A revert PR into main opens by itself (I-22); by hand:\n\n\`\`\`\ngit revert ${sha}\n\`\`\`\n\nThen fix the change and ship it again as a new PR.`
+			});
+			await ctx.db.query('UPDATE intent SET merge_sha = NULL WHERE id = $1', [i.id]);
+			await moveIntent(ctx, i.id, i.state, 'working', `Red on next at ${ctx.ci!.sha.slice(0, 7)}`);
+			return { moved: [`I-${i.seq}`] };
+		}
+	})
+];

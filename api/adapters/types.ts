@@ -31,6 +31,8 @@ export interface LiveQueries {
 
 export interface FileStore {
 	put(key: string, body: Uint8Array, contentType: string): Promise<void>;
+	/** The stored bytes, or null if there are none under this key. */
+	get(key: string): Promise<Uint8Array | null>;
 	/** A URL anyone holding it can download from until it expires. */
 	downloadUrl(key: string, expiresInSeconds: number): Promise<string>;
 }
