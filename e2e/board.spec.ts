@@ -227,7 +227,13 @@ test('one account system, roles per environment, live board, storage', async ({ 
 		title: 'Gates stand alone',
 		description: 'Many intents share them',
 		summary: 'Most rules are **global**.',
-		resources: [{ kind: 'commit', title: 'Add ref table', locator: '2b13989' }]
+		resources: [
+			{
+				kind: 'code',
+				title: 'Add ref table',
+				url: 'https://github.com/MaiaCityCoop/maia.city/commit/2b13989'
+			}
+		]
 	});
 	const { body: blob } = await liveOp(alice, 'blob.put', {
 		base64: Buffer.from(`hello from ${run}`).toString('base64'),

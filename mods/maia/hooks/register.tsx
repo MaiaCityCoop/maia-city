@@ -317,8 +317,7 @@ export const register: Register = (on) => {
 				input: {
 					intent: held.intent,
 					kind: 'tried',
-					title: `PR #${pr} opened`,
-					resources: [{ kind: 'pr', title: `PR #${pr}`, locator: pr }]
+					title: `PR #${pr} opened`
 				}
 			}
 		]).catch((err: Error) => $.ui.toast(`maia: could not record PR #${pr}: ${err.message}`));
