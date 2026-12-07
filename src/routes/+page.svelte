@@ -234,13 +234,18 @@
 					/>
 				{/key}
 			{:else if view === 'resources'}
-				<ResourceLibrary onOpen={(r) => go({ v: 'resources', r })} />
+				<ResourceLibrary
+					onOpen={(r) => go({ v: 'resources', r })}
+					onRecord={(n) =>
+						n.startsWith('G-') ? go({ v: 'gates', g: n }) : go({ v: 'intents', i: n })}
+				/>
 			{:else if route.i}
 				{#key route.i}
 					<IntentDetail
 						name={route.i}
 						onClose={() => go({ v: 'intents' })}
 						onGate={(g) => go({ v: 'gates', g })}
+						onIntent={(i) => go({ v: 'intents', i })}
 					/>
 				{/key}
 			{:else}

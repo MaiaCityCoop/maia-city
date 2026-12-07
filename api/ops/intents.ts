@@ -97,13 +97,45 @@ type ResourceIn = {
 	target_id?: string;
 };
 
-async function createResource(ctx: OpContext, r: ResourceIn): Promise<Write> {
+/**
+ * I-88: things that already are records (an intent, a gate) are never copied into resources;
+ * a reference points at the record's own UUID.
+ */
+export const RECORDS = `SELECT id, 'intent' AS kind, 'I-' || seq AS name, 'I-' || seq || ' ' || title AS title,
+	created_at FROM intent
+	UNION ALL SELECT id, 'gate' AS kind, 'G-' || seq AS name, 'G-' || seq || ' ' || title AS title,
+	created_at FROM gate`;
+
+/** The rows a resource reference shows: stored resources and the records it points at. */
+const REFERENCED = (
+	from: string
+) => `SELECT s.id, s.kind, s.title, s.note, s.url, s.locator, s.blob_hash,
+	        s.target_id, x.position FROM ref x JOIN resource s ON s.id = x.to_id
+	 WHERE x.from_id = ${from} AND x.rel = 'resource'
+	 UNION ALL
+	 SELECT k.id, k.kind, k.title, '' AS note, NULL AS url, NULL AS locator, NULL AS blob_hash,
+	        k.id AS target_id, x.position FROM ref x JOIN (${RECORDS}) k ON k.id = x.to_id
+	 WHERE x.from_id = ${from} AND x.rel = 'resource'`;
+
+/** Attaches what a reference names to `owner`: a record by its UUID, else a new resource row. */
+async function attach(ctx: OpContext, owner: string | null, r: ResourceIn): Promise<Write> {
 	const targets = [r.url, r.blob_hash, r.target_id].filter((v) => v !== undefined);
 	if (targets.length !== 1)
 		throw new OpError(400, 'bad_input: give exactly one of url, blob_hash, target_id');
+	if (r.target_id) {
+		const [record] = await ctx.db.query(`SELECT 1 FROM (${RECORDS}) k WHERE k.id = $1`, [
+			r.target_id
+		]);
+		if (!record) throw new OpError(404, 'not_found: target_id names no intent or gate');
+		if (!owner)
+			throw new OpError(400, 'bad_input: a record is referenced from an intent or entity');
+		return { id: r.target_id, txid: await link(ctx, owner, 'resource', r.target_id) };
+	}
+	if (r.kind === 'intent')
+		throw new OpError(400, 'bad_input: an intent is referenced by target_id');
 	const [w] = await ctx.db.query<Write>(
-		`INSERT INTO resource (id, kind, title, note, url, blob_hash, target_id, created_by)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, ${TXID}`,
+		`INSERT INTO resource (id, kind, title, note, url, blob_hash, created_by)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, ${TXID}`,
 		[
 			crypto.randomUUID(),
 			r.kind,
@@ -111,11 +143,11 @@ async function createResource(ctx: OpContext, r: ResourceIn): Promise<Write> {
 			r.note ?? '',
 			r.url ?? null,
 			r.blob_hash ?? null,
-			r.target_id ?? null,
 			ctx.user.id
 		]
 	);
-	return w;
+	if (!owner) return w;
+	return { id: w.id, txid: await link(ctx, owner, 'resource', w.id) };
 }
 
 /** Who holds a claim (I-8): an agent's MCP session, else the account. */
@@ -229,10 +261,7 @@ export async function appendTrace(
 		]
 	);
 	let txid = row.txid;
-	for (const r of t.resources ?? []) {
-		const res = await createResource(ctx, r);
-		txid = await link(ctx, id, 'resource', res.id);
-	}
+	for (const r of t.resources ?? []) txid = (await attach(ctx, id, r)).txid;
 	return { id, txid };
 }
 
@@ -363,7 +392,7 @@ export const intentOps = [
 			const id = await intentId(ctx, input.intent);
 			const [intent] = await ctx.db.query<Intent>('SELECT * FROM intent WHERE id = $1', [id]);
 			if (!intent) throw new OpError(404, 'not_found');
-			const [todos, resources, trace, gates, [claim]] = await Promise.all([
+			const [todos, resources, trace, gates, [claim], referenced_by] = await Promise.all([
 				ctx.db.query(
 					`SELECT t.id, t.title, t.done FROM ref r JOIN todo t ON t.id = r.to_id
 					 WHERE r.from_id = $1 AND r.rel = 'todo' ORDER BY r.position`,
@@ -372,17 +401,15 @@ export const intentOps = [
 				ctx.db.query(
 					`SELECT s.id, s.kind, s.title, s.note, s.url, s.locator, s.blob_hash, s.target_id,
 					        b.size::int AS blob_size, b.content_type AS blob_type
-					 FROM ref r JOIN resource s ON s.id = r.to_id LEFT JOIN blob b ON b.hash = s.blob_hash
-					 WHERE r.from_id = $1 AND r.rel = 'resource' ORDER BY r.position`,
+					 FROM (${REFERENCED('$1')}) s LEFT JOIN blob b ON b.hash = s.blob_hash ORDER BY s.position`,
 					[id]
 				),
 				ctx.db.query(
 					`SELECT t.id, t.kind, t.title, t.description, t.summary, t.outcome, t.session, t.actor, t.agent, t.at,
 					        coalesce((SELECT json_agg(json_build_object('id', s.id, 'kind', s.kind, 'title', s.title,
 					                    'note', s.note, 'url', s.url, 'locator', s.locator, 'blob_hash', s.blob_hash,
-					                    'target_id', s.target_id) ORDER BY x.position)
-					                  FROM ref x JOIN resource s ON s.id = x.to_id
-					                  WHERE x.from_id = t.id AND x.rel = 'resource'), '[]') AS resources
+					                    'target_id', s.target_id) ORDER BY s.position)
+					                  FROM (${REFERENCED('t.id')}) s), '[]') AS resources
 					 FROM ref r JOIN trace t ON t.id = r.from_id
 					 WHERE r.to_id = $1 AND r.rel = 'about' ORDER BY t.at DESC, t.seq DESC LIMIT 500`,
 					[id]
@@ -403,6 +430,15 @@ export const intentOps = [
 					`SELECT holder AS session, agent, actor, token::int AS token, claimed_at, expires_at
 					 FROM claim WHERE intent_id = $1 AND holder IS NOT NULL AND expires_at > now()`,
 					[id]
+				),
+				// I-88: the other side of a reference: intents that name this one, directly or in
+				// one of their trace records.
+				ctx.db.query(
+					`SELECT DISTINCT i.id, 'I-' || i.seq AS name, i.title, i.seq FROM ref r
+					 JOIN intent i ON i.id = r.from_id
+					   OR i.id IN (SELECT a.to_id FROM ref a WHERE a.from_id = r.from_id AND a.rel = 'about')
+					 WHERE r.to_id = $1 AND r.rel = 'resource' AND i.id <> $1 ORDER BY i.seq`,
+					[id]
 				)
 			]);
 			return {
@@ -412,7 +448,8 @@ export const intentOps = [
 				todos,
 				resources,
 				trace,
-				gates
+				gates,
+				referenced_by
 			};
 		}
 	}),
@@ -681,9 +718,7 @@ export const intentOps = [
 		input: resourceIn.extend({ intent: intentKey.optional(), about: uuid.optional() }),
 		run: async (ctx, { intent, about, ...r }) => {
 			const owner = about ?? (intent !== undefined ? await intentId(ctx, intent) : null);
-			const w = await createResource(ctx, r);
-			if (!owner) return w;
-			return { id: w.id, txid: await link(ctx, owner, 'resource', w.id) };
+			return attach(ctx, owner, r);
 		}
 	}),
 	defineOp({
