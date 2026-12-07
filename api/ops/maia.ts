@@ -6,7 +6,7 @@ import { EXECUTE_DESCRIPTION, executeOps, SEARCH_DESCRIPTION, searchOps } from '
 import { getAiGateway, type AiMessage, type ToolDef } from '../ai';
 import type { User } from '../identity';
 import { buildInstructions } from '../instructions';
-import { defineOp, OpError } from './registry';
+import { defineOp, OpError, type OpContext } from './registry';
 
 const MAX_ROUNDS = 8;
 
@@ -103,6 +103,69 @@ async function runTool(user: User, name: string, args: string) {
 	return { ok: false, result: { error: `unknown tool ${name}` } };
 }
 
+/** The chat's input: the conversation so far, newest last. */
+export const maiaChatInput = z.object({
+	messages: z
+		.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(20_000) }))
+		.min(1)
+		.max(40)
+});
+export type MaiaStep = { tool: string; input: string; ok: boolean };
+export type MaiaReply = { reply: string; steps: MaiaStep[]; receipts: string[] };
+/** I-38: what a reader sees while avenMAIA works: her text as it streams, each step, and a reset when a round's text turns out to precede tool calls. */
+export type MaiaEvents = {
+	text(delta: string): void;
+	step(step: MaiaStep): void;
+	reset(): void;
+};
+
+/** One conversation turn with avenMAIA: rounds of model answers and tool calls until she replies. */
+export async function chatWithMaia(
+	ctx: OpContext,
+	messages: z.output<typeof maiaChatInput>['messages'],
+	events?: MaiaEvents
+): Promise<MaiaReply> {
+	const gateway = getAiGateway();
+	if (!gateway) throw new OpError(400, 'ai_unavailable');
+	const as: User = {
+		...ctx.user,
+		agent: true,
+		client: 'avenMAIA',
+		session: `avenmaia-${crypto.randomUUID()}`
+	};
+	const convo: AiMessage[] = [
+		{ role: 'system', content: `${ROLE}\n\n${await buildInstructions(ctx, ctx.user)}` },
+		...messages
+	];
+	const steps: MaiaStep[] = [];
+	const receipts: string[] = [];
+	for (let round = 0; round < MAX_ROUNDS; round++) {
+		const answer = await gateway.chat({ messages: convo, tools: tools(as), onText: events?.text });
+		if (!answer.verified) throw new OpError(400, 'unverified_answer');
+		if (answer.receiptId) receipts.push(answer.receiptId);
+		const calls = answer.message.tool_calls ?? [];
+		if (!calls.length) return { reply: answer.message.content ?? '', steps, receipts };
+		events?.reset();
+		convo.push(answer.message);
+		for (const c of calls) {
+			const r = await runTool(as, c.function.name, c.function.arguments);
+			const step = { tool: c.function.name, input: c.function.arguments.slice(0, 2000), ok: r.ok };
+			steps.push(step);
+			events?.step(step);
+			convo.push({
+				role: 'tool',
+				tool_call_id: c.id,
+				content: JSON.stringify(r.result).slice(0, 50_000)
+			});
+		}
+	}
+	return {
+		reply: `I stopped after ${MAX_ROUNDS} rounds of tool calls; ask me to continue.`,
+		steps,
+		receipts
+	};
+}
+
 export const maiaOps = [
 	defineOp({
 		name: 'maia.chat',
@@ -110,54 +173,8 @@ export const maiaOps = [
 		role: 'admin',
 		mcp: false,
 		description:
-			"Talk to avenMAIA. She answers and acts through search and execute as you, marked as agent avenMAIA; every answer's receipt from the attested model is verified before any tool runs.",
-		input: z.object({
-			messages: z
-				.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(20_000) }))
-				.min(1)
-				.max(40)
-		}),
-		run: async (ctx, { messages }) => {
-			const gateway = getAiGateway();
-			if (!gateway) throw new OpError(400, 'ai_unavailable');
-			const as: User = {
-				...ctx.user,
-				agent: true,
-				client: 'avenMAIA',
-				session: `avenmaia-${crypto.randomUUID()}`
-			};
-			const convo: AiMessage[] = [
-				{ role: 'system', content: `${ROLE}\n\n${await buildInstructions(ctx, ctx.user)}` },
-				...messages
-			];
-			const steps: { tool: string; input: string; ok: boolean }[] = [];
-			const receipts: string[] = [];
-			for (let round = 0; round < MAX_ROUNDS; round++) {
-				const answer = await gateway.chat({ messages: convo, tools: tools(as) });
-				if (!answer.verified) throw new OpError(400, 'unverified_answer');
-				if (answer.receiptId) receipts.push(answer.receiptId);
-				const calls = answer.message.tool_calls ?? [];
-				if (!calls.length) return { reply: answer.message.content ?? '', steps, receipts };
-				convo.push(answer.message);
-				for (const c of calls) {
-					const r = await runTool(as, c.function.name, c.function.arguments);
-					steps.push({
-						tool: c.function.name,
-						input: c.function.arguments.slice(0, 2000),
-						ok: r.ok
-					});
-					convo.push({
-						role: 'tool',
-						tool_call_id: c.id,
-						content: JSON.stringify(r.result).slice(0, 50_000)
-					});
-				}
-			}
-			return {
-				reply: `I stopped after ${MAX_ROUNDS} rounds of tool calls; ask me to continue.`,
-				steps,
-				receipts
-			};
-		}
+			"Talk to avenMAIA. She answers and acts through search and execute as you, marked as agent avenMAIA; every answer's receipt from the attested model is verified before any tool runs. The browser streams the same conversation from POST /api/maia/stream.",
+		input: maiaChatInput,
+		run: (ctx, { messages }) => chatWithMaia(ctx, messages)
 	})
 ];

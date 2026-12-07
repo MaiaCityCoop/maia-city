@@ -19,7 +19,13 @@ export type ToolDef = {
 	function: { name: string; description: string; parameters: Record<string, unknown> };
 };
 export type AiAnswer = { message: AiMessage; verified: boolean; receiptId?: string };
-export type AiGateway = { chat(o: { messages: AiMessage[]; tools: ToolDef[] }): Promise<AiAnswer> };
+export type AiChat = {
+	messages: AiMessage[];
+	tools: ToolDef[];
+	/** I-38: given, the answer is streamed and each piece of its text arrives here as it comes. */
+	onText?: (delta: string) => void;
+};
+export type AiGateway = { chat(o: AiChat): Promise<AiAnswer> };
 
 let installed: AiGateway | null = null;
 
@@ -62,31 +68,83 @@ function redpill(): AiGateway {
 		};
 	};
 	return {
-		async chat({ messages, tools }) {
+		async chat({ messages, tools, onText }) {
 			if (!conn) conn = connect().catch((e) => ((conn = null), Promise.reject(e)));
 			let { aci, client } = await conn;
 			if (Date.now() >= aci.identity.expiresAt) {
 				await aci.refresh();
 				({ aci, client } = await conn);
 			}
-			const res = await client.chat.completions.create({
+			const request = {
 				model: config.ai.model,
 				// eslint-disable-next-line @typescript-eslint/no-explicit-any
 				messages: messages as any,
 				// eslint-disable-next-line @typescript-eslint/no-explicit-any
 				tools: tools as any
-			});
+			};
+			// I-38: streamed when someone reads along; the transport hashes the streamed wire body,
+			// so the receipt is verified the same way once the stream has ended.
+			const message = onText
+				? await streamed(client, request, onText)
+				: await whole(client, request);
 			const audit = await aci.verifyReceipt();
-			const m = res.choices[0]?.message;
 			return {
-				message: {
-					role: 'assistant',
-					content: m?.content ?? null,
-					tool_calls: (m?.tool_calls ?? []).filter((c) => c.type === 'function') as ToolCall[]
-				},
+				message,
 				verified: audit.transcript.verdict.verified,
 				receiptId: audit.receiptId
 			};
 		}
 	};
+}
+
+type Client = import('openai').OpenAI;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Request = { model: string; messages: any; tools: any };
+
+async function whole(client: Client, request: Request): Promise<AiMessage> {
+	const res = await client.chat.completions.create(request);
+	const m = res.choices[0]?.message;
+	return {
+		role: 'assistant',
+		content: m?.content ?? null,
+		tool_calls: (m?.tool_calls ?? []).filter((c) => c.type === 'function') as ToolCall[]
+	};
+}
+
+/** Reads a streamed completion: text goes to onText as it comes; tool calls are assembled by index. */
+async function streamed(
+	client: Client,
+	request: Request,
+	onText: (delta: string) => void
+): Promise<AiMessage> {
+	const stream = await client.chat.completions.create({ ...request, stream: true });
+	let content = '';
+	const calls: ToolCall[] = [];
+	for await (const chunk of stream) {
+		const d = chunk.choices[0]?.delta;
+		if (d?.content) {
+			content += d.content;
+			onText(d.content);
+		}
+		for (const t of d?.tool_calls ?? []) addToolDelta(calls, t);
+	}
+	return { role: 'assistant', content: content || null, tool_calls: calls };
+}
+
+type ToolDelta = {
+	index: number;
+	id?: string;
+	function?: { name?: string; arguments?: string };
+};
+
+/** Streamed tool calls arrive in pieces keyed by index: the first carries id and name. */
+export function addToolDelta(calls: ToolCall[], t: ToolDelta) {
+	const c = (calls[t.index] ??= {
+		id: '',
+		type: 'function',
+		function: { name: '', arguments: '' }
+	});
+	if (t.id) c.id = t.id;
+	if (t.function?.name) c.function.name += t.function.name;
+	if (t.function?.arguments) c.function.arguments += t.function.arguments;
 }

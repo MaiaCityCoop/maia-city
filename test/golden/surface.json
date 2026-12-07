@@ -1619,6 +1619,7 @@
 		"GET /health",
 		"GET /live/:id",
 		"PATCH /api/members/:id",
+		"POST /api/maia/stream",
 		"POST /api/op/:name",
 		"POST /api/storage/test-upload",
 		"POST /ci/:name"

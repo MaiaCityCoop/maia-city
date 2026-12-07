@@ -1,8 +1,8 @@
 <script lang="ts">
 	// Talk to avenMAIA (I-30). The one deliberate text input in the app (G-5 allows exactly this
-	// file): everything she does goes through maia.chat, as you, marked as agent avenMAIA.
-	import { ApiError } from './api.ts';
-	import { op } from './intents.svelte.ts';
+	// file): everything she does goes through maia.chat, as you, marked as agent avenMAIA. Her
+	// answer streams from POST /api/maia/stream as she writes it (I-38).
+	import { api } from './api.ts';
 
 	type Msg = { role: 'user' | 'assistant'; content: string };
 	type Step = { tool: string; input: string; ok: boolean };
@@ -14,6 +14,9 @@
 	let draft = $state('');
 	let busy = $state(false);
 	let error = $state<string | null>(null);
+	/** Her answer as it streams in, and the steps she has run so far this turn. */
+	let live = $state('');
+	let liveSteps = $state<Step[]>([]);
 	let log: HTMLElement | undefined = $state();
 	/** Seconds since the question was sent, while avenMAIA works. */
 	let waited = $state(0);
@@ -35,6 +38,38 @@
 		...new Set([...s.input.matchAll(/"op":"([\w.]+)"/g)].map((m) => m[1]))
 	];
 
+	type Frame =
+		| { type: 'text'; text: string }
+		| { type: 'reset' }
+		| { type: 'step'; step: Step }
+		| { type: 'done'; reply: Reply }
+		| { type: 'error'; code: string };
+
+	const scroll = () => queueMicrotask(() => log?.scrollTo({ top: log.scrollHeight }));
+
+	/** Reads the server-sent events of one turn; resolves with her verified reply. */
+	async function stream(res: Response): Promise<Reply> {
+		const reader = res.body!.getReader();
+		const decoder = new TextDecoder();
+		let buf = '';
+		for (;;) {
+			const { value, done } = await reader.read();
+			if (done) throw new Error('The answer stopped before it was complete.');
+			buf += decoder.decode(value, { stream: true });
+			for (let i; (i = buf.indexOf('\n\n')) >= 0; buf = buf.slice(i + 2)) {
+				const frame = buf.slice(0, i);
+				if (!frame.startsWith('data: ')) continue;
+				const f = JSON.parse(frame.slice(6)) as Frame;
+				if (f.type === 'done') return f.reply;
+				if (f.type === 'error') throw new Error(ERRORS[f.code.split(':')[0]] ?? f.code);
+				if (f.type === 'text') live += f.text;
+				if (f.type === 'reset') live = '';
+				if (f.type === 'step') liveSteps = [...liveSteps, f.step];
+				scroll();
+			}
+		}
+	}
+
 	async function send() {
 		const text = draft.trim();
 		if (!text || busy) return;
@@ -43,16 +78,28 @@
 		draft = '';
 		busy = true;
 		error = null;
+		live = '';
+		liveSteps = [];
 		try {
-			const r = await op<Reply>('maia.chat', { messages });
+			const res = await api('/api/maia/stream', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ messages })
+			});
+			if (!res.ok) {
+				const body = (await res.json().catch(() => ({}))) as { error?: string };
+				throw new Error(ERRORS[body.error ?? ''] ?? `avenMAIA answered ${res.status}`);
+			}
+			const r = await stream(res);
 			messages = [...messages, { role: 'assistant', content: r.reply }];
 			steps = [...steps.slice(0, -1), r.steps, []];
 		} catch (e) {
-			const code = e instanceof ApiError ? e.code.split(':')[0] : '';
-			error = ERRORS[code] ?? (e instanceof Error ? e.message : String(e));
+			error = e instanceof Error ? e.message : String(e);
 		} finally {
 			busy = false;
-			queueMicrotask(() => log?.scrollTo({ top: log.scrollHeight }));
+			live = '';
+			liveSteps = [];
+			scroll();
 		}
 	}
 
@@ -93,7 +140,18 @@
 				</div>
 			{/if}
 		{/each}
-		{#if busy}
+		{#if busy && liveSteps.length}
+			<div class="steps">
+				{#each liveSteps as s, j (j)}
+					<span class="chip" class:failed={!s.ok}>
+						{s.tool}{opsIn(s).length ? `: ${opsIn(s).join(', ')}` : ''}
+					</span>
+				{/each}
+			</div>
+		{/if}
+		{#if busy && live}
+			<p class="msg assistant streaming" aria-live="polite">{live}</p>
+		{:else if busy}
 			<div class="msg assistant thinking" role="status" aria-live="polite">
 				<svg class="spark" width="22" height="22" viewBox="0 0 40 40" aria-hidden="true">
 					<path
@@ -177,6 +235,9 @@
 	.msg.assistant {
 		background: color-mix(in srgb, var(--navy) 8%, transparent);
 		margin-right: 3rem;
+	}
+	.streaming {
+		opacity: 0.85;
 	}
 	.thinking {
 		display: flex;

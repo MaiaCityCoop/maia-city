@@ -7,6 +7,7 @@ import { config } from './config';
 import { relayRequest, relayResponse } from './cookie-relay';
 import { requireUser, resolveAgent, type AppEnv } from './identity';
 import { OpError, runCiOp } from './ops';
+import { maiaRoutes } from './routes/maia';
 import { members } from './routes/members';
 import { storage } from './routes/storage';
 import { opRoutes } from './routes/ops';
@@ -126,6 +127,7 @@ app.use('/api/*', async (c, next) => {
 });
 app.use('/api/*', requireUser);
 app.get('/api/me', (c) => c.json({ ...c.get('user'), env: config.env }));
+app.route('/api/maia', maiaRoutes);
 app.route('/api/members', members);
 app.route('/api/op', opRoutes);
 app.route('/api/storage', storage);
