@@ -182,7 +182,7 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	// Admins land on the dashboard; its Intents card opens the board
 	await expect(alice.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
 	await alice.getByRole('button', { name: 'Open intents' }).click();
-	await expect(alice.locator('.pipeline[data-status=live]')).toBeVisible();
+	await expect(alice.locator('.column[data-state=idea][data-status=live]')).toBeVisible();
 	// I-70: Live starts collapsed to a strip with no cards; a click opens it.
 	await expect(alice.getByText('Found Maia City')).toHaveCount(0);
 	await alice.locator('button.strip').click();
@@ -234,10 +234,10 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await alice.route('http://localhost:8788/**', (r) => r.abort());
 	await alice.goto(`${LIVE}/?v=intents`);
 	await expect(alice.locator('section[data-state=defined]').getByText(card)).toBeVisible();
-	await expect(alice.locator('.pipeline[data-status=connecting]')).toBeVisible();
+	await expect(alice.locator('.column[data-state=idea][data-status=connecting]')).toBeVisible();
 	await alice.unroute('http://localhost:8788/**');
 	await alice.reload();
-	await expect(alice.locator('.pipeline[data-status=live]')).toBeVisible();
+	await expect(alice.locator('.column[data-state=idea][data-status=live]')).toBeVisible();
 
 	await liveOp(alice, 'trace.append', {
 		intent: id,
