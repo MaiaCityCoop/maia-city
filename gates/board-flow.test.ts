@@ -44,7 +44,8 @@ async function readyIdea(title: string) {
 	await run('intent.update', {
 		intent: i.id,
 		research: 'r',
-		goal: 'g\n\n## First principles\n\nCuts nothing.'
+		// v2 (I-62): the claim holder lists the files it will touch.
+		goal: `g\n\n## First principles\n\nCuts nothing.\n\n## Touches\n\n- \`flow/${title.replace(/\W+/g, '-')}.md\``
 	});
 	await run('todo.add', { intent: i.id, title: 't' });
 	return i;

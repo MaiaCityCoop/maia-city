@@ -4,6 +4,7 @@
 import { blake3 } from '@noble/hashes/blake3.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import * as z from 'zod';
+import { names, overlapping, touchesOf } from '../overlaps';
 import { defineOp, OpError, type OpContext } from './registry';
 
 /** Every write returns the id of its transaction, so clients can wait until it has synced. */
@@ -127,6 +128,48 @@ async function holds(ctx: OpContext, id: string) {
 		[id, holderOf(ctx)]
 	);
 	return !!c;
+}
+
+type Overlap = { intent: string; title: string; state: string; paths: string[]; named: boolean };
+
+/** I-62: where this goal's file list meets the lists of intents in defined or working. */
+export async function overlapsOf(ctx: OpContext, id: string, goal: string) {
+	const mine = touchesOf(goal);
+	if (!mine.length) return { touches: mine, overlaps: [] as Overlap[] };
+	const others = await ctx.db.query<{ name: string; title: string; state: string; goal: string }>(
+		`SELECT 'I-' || seq AS name, title, state, goal FROM intent
+		 WHERE id <> $1 AND state IN ('defined', 'working') ORDER BY seq`,
+		[id]
+	);
+	const overlaps = others
+		.map((o) => ({
+			intent: o.name,
+			title: o.title,
+			state: o.state,
+			paths: overlapping(mine, touchesOf(o.goal)),
+			named: names(goal, o.name)
+		}))
+		.filter((o) => o.paths.length);
+	return { touches: mine, overlaps };
+}
+
+/**
+ * I-62: the claim holder must say which files it will touch, and nobody defines an idea that
+ * overlaps work in flight without naming that intent in the goal.
+ */
+async function noOverlap(ctx: OpContext, id: string, goal: string) {
+	const { touches, overlaps } = await overlapsOf(ctx, id, goal);
+	if (!touches.length && (await holds(ctx, id)))
+		throw new OpError(
+			400,
+			'not_defined: missing a ## Touches section listing the files it will touch'
+		);
+	const open = overlaps.filter((o) => !o.named);
+	if (open.length)
+		throw new OpError(
+			400,
+			`overlaps: ${open.map((o) => `${o.intent} (${o.paths.join(', ')})`).join('; ')}. Name the intent in the goal and say how this builds on it, or change the plan.`
+		);
 }
 
 /** Moves an intent from one state to another and records it on its trace, with the reason. */
@@ -472,7 +515,7 @@ export const intentOps = [
 		kind: 'mutation',
 		role: 'admin',
 		description:
-			'Move an intent to another state (idea, defined, working, merged, testing, proposal, live, archived). Writes a "state" record to its trace; give why to say the reason. Leaving idea for anything but archived needs the intent defined: research, a goal with a non-empty "## First principles" section (what it cuts, unifies and rebuilds from verified ground), at least one referenced gate (written as a failing test first) and at least one todo; otherwise it fails with not_defined naming what is missing. Moved to defined by the session that holds its claim, it goes on to working.',
+			'Move an intent to another state (idea, defined, working, merged, testing, proposal, live, archived). Writes a "state" record to its trace; give why to say the reason. Leaving idea for anything but archived needs the intent defined: research, a goal with a non-empty "## First principles" section (what it cuts, unifies and rebuilds from verified ground), at least one referenced gate (written as a failing test first) and at least one todo; otherwise it fails with not_defined naming what is missing. Moved to defined by the session that holds its claim, it goes on to working; that session must list the files it will touch in a "## Touches" section of the goal. Defining is refused (overlaps) when that list overlaps an intent in defined or working that the goal does not name (I-62); see intent.overlaps.',
 		input: z.object({
 			intent: intentKey,
 			state,
@@ -508,6 +551,7 @@ export const intentOps = [
 					before.todos === 0 && 'a todo'
 				].filter(Boolean);
 				if (missing.length) throw new OpError(400, `not_defined: missing ${missing.join(', ')}`);
+				await noOverlap(ctx, id, before.goal);
 			}
 			const w = one(
 				await ctx.db.query<Write>(
@@ -528,6 +572,23 @@ export const intentOps = [
 			if (i.state !== 'defined' || !(await holds(ctx, id))) return { id, txid: t.txid };
 			const on = await moveIntent(ctx, id, 'defined', 'working', 'Defined by its claim holder');
 			return { id, txid: on.txid };
+		}
+	}),
+
+	defineOp({
+		name: 'intent.overlaps',
+		kind: 'query',
+		role: 'admin',
+		description:
+			"The files an intent's goal says it will touch (## Touches) and the intents in defined or working whose lists overlap them, with the paths and whether the goal names them (I-62). Read it before defining.",
+		input: z.object({ intent: intentKey }),
+		run: async (ctx, i) => {
+			const id = await intentId(ctx, i.intent);
+			const [row] = await ctx.db.query<{ goal: string }>('SELECT goal FROM intent WHERE id = $1', [
+				id
+			]);
+			if (!row) throw new OpError(404, 'not_found');
+			return overlapsOf(ctx, id, row.goal);
 		}
 	}),
 
