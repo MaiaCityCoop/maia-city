@@ -6,14 +6,16 @@ import { EXECUTE_DESCRIPTION, executeOps, SEARCH_DESCRIPTION, searchOps } from '
 import { getAiGateway, type AiGateway, type AiMessage, type ToolDef } from '../ai';
 import type { User } from '../identity';
 import { buildInstructions } from '../instructions';
+import { changeNote, changesOf, stripToolLines } from '../maia-ground';
 import { type Call, firstRefused, refusedReply } from '../maia-policy';
+import { isMutation } from './index';
 import { defineOp, OpError, type OpContext } from './registry';
 
 const MAX_ROUNDS = 8;
 /** Her context window (I-35): the newest turns that fit, oldest dropped first. */
 export const MAX_CONTEXT_TOKENS = 100_000;
 
-const ROLE = `You are avenMAIA, Maia City's orchestrator. You turn the admin's words into intents: capture them as ideas (intent.create, title and description only), delegate them to Claude (intent.delegate with to: 'claude'), and send the working agent messages (intent.message). When the admin asks, you archive an intent that is still an idea (intent.move with state 'archived') or fix its title and description (intent.update with only intent, title and description). You do not define intents: research, goals, gates and todos are written by the Claude sessions that take the work, and you cannot write them. If a call is refused (not_for_avenmaia), your turn ends and the admin is told; do not plan around it. You act only through the tools below, as the admin you are talking to; everything you write is recorded under your name. Be brief, say what you changed, and ask before anything you cannot undo.`;
+const ROLE = `You are avenMAIA, Maia City's orchestrator. You turn the admin's words into intents: capture them as ideas (intent.create, title and description only), delegate them to Claude (intent.delegate with to: 'claude'), and send the working agent messages (intent.message). When the admin asks, you archive an intent that is still an idea (intent.move with state 'archived') or fix its title and description (intent.update with only intent, title and description). You do not define intents: research, goals, gates and todos are written by the Claude sessions that take the work, and you cannot write them. If a call is refused (not_for_avenmaia), your turn ends and the admin is told; do not plan around it. You act only through the tools below, as the admin you are talking to; everything you write is recorded under your name. Be brief, say what you changed, and ask before anything you cannot undo. You have changed something only if a tool call in this turn did it; the chat shows the admin what the ops changed, so never say you did something you did not call.`;
 
 function tools(user: User): ToolDef[] {
 	return [
@@ -65,7 +67,7 @@ async function runTool(
 	user: User,
 	name: string,
 	args: string
-): Promise<{ ok: boolean; refused?: string; result: unknown }> {
+): Promise<{ ok: boolean; refused?: string; changed: string[]; result: unknown }> {
 	const input = (() => {
 		try {
 			return JSON.parse(args || '{}') as {
@@ -76,8 +78,8 @@ async function runTool(
 			return null;
 		}
 	})();
-	if (!input) return { ok: false, result: { error: 'arguments are not JSON' } };
-	if (name === 'search') return { ok: true, result: searchOps(user, input.query) };
+	if (!input) return { ok: false, changed: [], result: { error: 'arguments are not JSON' } };
+	if (name === 'search') return { ok: true, changed: [], result: searchOps(user, input.query) };
 	if (name === 'execute' && Array.isArray(input.calls)) {
 		const calls: Call[] = input.calls.slice(0, 20);
 		const refused = await firstRefused(calls, (intent) => stateOf(user, intent));
@@ -87,15 +89,18 @@ async function runTool(
 				...ran.results,
 				{ op: calls[refused].op, ok: false as const, error: 'not_for_avenmaia' }
 			];
-			return { ok: false, refused: calls[refused].op, result: { results, stoppedAt: refused } };
+			const changed = changesOf(calls, results, isMutation);
+			const result = { results, stoppedAt: refused };
+			return { ok: false, refused: calls[refused].op, changed, result };
 		}
 		const r = await executeOps(user, calls);
-		return { ok: !('stoppedAt' in r), result: r };
+		return { ok: !('stoppedAt' in r), changed: changesOf(calls, r.results, isMutation), result: r };
 	}
-	return { ok: false, result: { error: `unknown tool ${name}` } };
+	return { ok: false, changed: [], result: { error: `unknown tool ${name}` } };
 }
 
-type Step = { tool: string; input: string; ok: boolean };
+/** changed: the mutations that succeeded, from the op results (I-55); absent on older steps. */
+type Step = { tool: string; input: string; ok: boolean; changed?: string[] };
 type Turn = { role: 'user' | 'assistant'; content: string; steps?: Step[] };
 
 /** A deliberately rough token estimate (about 4 characters a token), with no tokenizer. */
@@ -121,13 +126,24 @@ export function fitWindow<T extends { content: string }>(
 	return kept;
 }
 
-/** What the model sees of a past answer: its text and, briefly, the tools it used. */
-const asContext = (t: Turn): AiMessage => ({
-	role: t.role,
-	content: t.steps?.length
-		? `${t.content}\n\n[tools used: ${t.steps.map((s) => `${s.tool} ${s.ok ? 'ok' : 'failed'}`).join(', ')}]`
-		: t.content
-});
+/**
+ * What the model sees of a past turn (I-55): her words as she said them, without any tool
+ * record she wrote, and after them, as a system note she cannot have written, what the ops
+ * changed. A summary inside her own text taught her to write it instead of calling tools.
+ */
+const asContext = (t: Turn): AiMessage[] =>
+	t.role === 'user'
+		? [{ role: 'user', content: t.content }]
+		: [
+				{ role: 'assistant', content: stripToolLines(t.content) },
+				{
+					role: 'system',
+					content: `Record of that turn, from the ops that ran: ${changeNote(changedIn(t.steps))}`
+				}
+			];
+
+/** Everything a turn's steps changed. */
+const changedIn = (steps: Step[] = []) => steps.flatMap((s) => s.changed ?? []);
 
 const history = (ctx: OpContext) =>
 	ctx.db.query<Turn & { at: string }>(
@@ -152,6 +168,13 @@ async function converse(ctx: OpContext, gateway: AiGateway, convo: AiMessage[]) 
 	const steps: Step[] = [];
 	const receipts: string[] = [];
 	const emit = ctx.emit ?? (() => {});
+	/** What changed comes from the ops that ran, never from her text (I-55). */
+	const record = () => {
+		const changes = changedIn(steps);
+		return { changes, note: changeNote(changes), steps, receipts };
+	};
+	/** Her reply, without any tool record she wrote herself. */
+	const done = (text: string) => ({ reply: stripToolLines(text), ...record() });
 	for (let round = 0; round < MAX_ROUNDS; round++) {
 		// Deltas are shown as unverified (I-33); nothing acts on them until verified.
 		let streamed = false;
@@ -169,13 +192,13 @@ async function converse(ctx: OpContext, gateway: AiGateway, convo: AiMessage[]) 
 			emit('text-delta', { round, text: answer.message.content });
 		if (answer.receiptId) receipts.push(answer.receiptId);
 		const calls = answer.message.tool_calls ?? [];
-		if (!calls.length) return { reply: answer.message.content ?? '', steps, receipts };
+		if (!calls.length) return done(answer.message.content ?? '');
 		convo.push(answer.message);
 		for (const c of calls) {
 			const input = c.function.arguments.slice(0, 2000);
 			emit('step-started', { round, tool: c.function.name, input });
 			const r = await runTool(as, c.function.name, c.function.arguments);
-			steps.push({ tool: c.function.name, input, ok: r.ok });
+			steps.push({ tool: c.function.name, input, ok: r.ok, changed: r.changed });
 			emit('step-done', { round, tool: c.function.name, ok: r.ok });
 			convo.push({
 				role: 'tool',
@@ -185,14 +208,10 @@ async function converse(ctx: OpContext, gateway: AiGateway, convo: AiMessage[]) 
 			// A refusal ends the turn: asking the model again only retried it (I-42).
 			if (!r.refused) continue;
 			emit('text-delta', { round, text: refusedReply(r.refused) });
-			return { reply: refusedReply(r.refused), steps, receipts };
+			return { reply: refusedReply(r.refused), ...record() };
 		}
 	}
-	return {
-		reply: `I stopped after ${MAX_ROUNDS} rounds of tool calls; ask me to continue.`,
-		steps,
-		receipts
-	};
+	return done(`I stopped after ${MAX_ROUNDS} rounds of tool calls; ask me to continue.`);
 }
 
 const text = z.string().trim().min(1).max(20_000);
@@ -225,7 +244,7 @@ export const maiaOps = [
 			const turns = fitWindow(system, await history(ctx));
 			const result = await converse(ctx, gateway, [
 				{ role: 'system', content: system },
-				...turns.map(asContext)
+				...turns.flatMap(asContext)
 			]);
 			await remember(ctx, { role: 'assistant', content: result.reply, steps: result.steps });
 			return result;
