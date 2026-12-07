@@ -133,22 +133,6 @@ test('gh pr create records the PR on the claimed intent', async ($, on) => {
 	expect(b.ops.some((o) => o.op === 'trace.append')).toBe(true);
 });
 
-test('a delegated intent shows under Delegated; Dispatch asks this session to start its sub session', async ($, on) => {
-	const b = board(on);
-	on('command.register', () => ({ value: { command: 'maia' } }));
-	on('ui.open', () => ({ value: { isPlaced: true } }));
-	on('clock.every', () => ({ value: undefined }));
-	on('session.start', (_, e) => ({ cwd: e.cwd }));
-	await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true });
-	await $.command.run({ command: 'maia', args: '' } as never);
-	const ui = await $.ui.mount({ ...PANE, surface: 'desktop' });
-	await ui.press({ key: 'dispatch-I-12' });
-	expect(b.prompts.at(-1)).toContain('Dispatch I-12');
-	expect(b.prompts.at(-1)).toContain('intent.claim');
-	expect(b.prompts.at(-1)).toContain('define it first');
-	await ui.unmount();
-});
-
 test('a claim the agent makes through the MCP is kept by the mod', async ($, on) => {
 	const b = board(on);
 	on('tool.call', () => ({
@@ -178,4 +162,34 @@ test('a claim the agent makes through the MCP is kept by the mod', async ($, on)
 	});
 	await $.tool.call({ tool: 'Bash', command: 'gh pr create --title x --body y' });
 	expect(b.ops.length).toBe(0);
+});
+
+test('maia worker: the session claims the next delegated idea by itself and is told to define it first', async ($, on) => {
+	const b = board(on);
+	on('clock.every', () => ({ value: undefined }));
+	on('command.register', () => ({ value: { command: 'maia' } }));
+	on('session.start', (_, e) => ({ cwd: e.cwd }));
+	await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true });
+	const r = await $.prompt.submit({ text: 'maia worker' } as never);
+	expect(JSON.stringify(r)).toContain('worker');
+	await new Promise((res) => setTimeout(res, 50));
+	expect(b.ops.some((o) => o.op === 'intent.claim' && o.input?.intent === 'i-3')).toBe(true);
+	const brief = b.prompts.find((p) => p.includes('You are a Maia City worker'));
+	expect(brief).toContain('I-12');
+});
+
+test('a worker releases its intent when the PR opens', async ($, on) => {
+	const b = board(on);
+	on('clock.every', () => ({ value: undefined }));
+	on('command.register', () => ({ value: { command: 'maia' } }));
+	on('session.start', (_, e) => ({ cwd: e.cwd }));
+	on('tool.call', () => ({
+		result: { stdout: 'https://github.com/MaiaCityCoop/maia.city/pull/120\n' }
+	}));
+	await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true });
+	await $.prompt.submit({ text: 'maia worker' } as never);
+	await new Promise((res) => setTimeout(res, 50));
+	await $.tool.call({ tool: 'Bash', command: 'gh pr create --title x --body y' });
+	expect(b.ops.some((o) => o.op === 'intent.update' && o.input?.pr_number === 120)).toBe(true);
+	expect(b.ops.some((o) => o.op === 'intent.release')).toBe(true);
 });

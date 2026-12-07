@@ -6,7 +6,7 @@
 import { atom, read, update } from 'claude-code';
 import type { Register } from 'claude-code';
 
-import type { BoardState, HeldClaim, ReadyIntent } from '../types';
+import type { BoardState, HeldClaim, ReadyIntent, WorkerState } from '../types';
 
 /** The maia MCP this mod ships (.mcp.json); connect() names it as /mcp lists it. */
 let SERVER = 'maia';
@@ -19,6 +19,10 @@ const board = atom(
 	{ ready: [], delegated: [], error: null, checkedAt: null } as BoardState,
 	{ shape: 'board-2' }
 );
+/** I-12: a worker session takes delegated intents by itself, one at a time. */
+const worker = atom({ plugin: 'maia', key: 'worker' } as const, { on: false } as WorkerState, {
+	shape: 'worker-1'
+});
 const claim = atom({ plugin: 'maia', key: 'claim' } as const, null as HeldClaim | null, {
 	shape: 'claim-1'
 });
@@ -112,38 +116,60 @@ async function release($: Api, why: string) {
 	await refresh($);
 }
 
-/**
- * Master session (I-12): asks Claude in this session to start a sub session for a delegated
- * intent. The sub session claims it through the maia MCP; its own maia mod then keeps it.
- */
-async function dispatch($: Api, intent: ReadyIntent) {
-	await $.prompt.submit({
-		text: [
-			`Dispatch ${intent.name} (${intent.title}): start a new Claude Code session for it in this project, in its own worktree, with this brief:`,
-			`"Claim ${intent.name} with intent.claim through the maia MCP and read its brief. If it is still an idea, define it first: write the research and the goal, write its gates as real failing tests or metrics (gate.define, gate.activate, intent.require), add todos, and move it to defined. Then build it: one branch, one PR into main, trace records at checkpoints, todos ticked. The maia mod keeps the claim alive and records the PR."`,
-			`Name the session after ${intent.name}. Tell me when it has started.`
-		].join('\n\n')
-	});
+/** The brief a worker gives itself for the intent it just claimed. */
+function workBrief(name: string, brief: Record<string, unknown>) {
+	return [
+		`You are a Maia City worker and have claimed ${name}: ${brief.title}. Do it now, without asking.`,
+		brief.state === 'idea'
+			? `It is still an idea: define it first through the maia MCP. Read it with intent.get ${name}, write the research and the goal (intent.update), write its gates as real tests or metrics that fail on main today (gate.define, gate.activate, intent.require), add todos (todo.add), and move it to defined (intent.move).`
+			: `It is defined: read it with intent.get ${name} (goal, gates, todos).`,
+		`Then build it: a branch from origin/main in this worktree, the code until its gates pass locally, lint, typecheck and tests, set the intent's pr_number, and open one PR into main with gh. Write trace records at checkpoints and tick todos as you go.`,
+		`When the PR is open you are done with ${name}: the maia mod records the PR, releases the claim and gives you the next intent.`
+	].join('\n\n');
 }
 
-/** The `{ results }` body of an execute call, wherever the tool result carries its text block. */
-function findResults(value: unknown, depth = 0): Result[] | null {
-	if (depth > 6 || value == null) return null;
-	if (typeof value === 'string') {
-		if (!value.includes('"results"')) return null;
+/** A free worker claims the next intent delegated to Claude and starts on it. */
+async function workerTick($: Api) {
+	const w = await read($, worker);
+	if (!w.on || (await read($, claim))) return;
+	await refresh($);
+	for (const i of (await read($, board)).delegated) {
 		try {
-			const body = JSON.parse(value) as { results?: Result[] };
-			return Array.isArray(body.results) ? body.results : null;
+			const [r] = (await execute($, [{ op: 'intent.claim', input: { intent: i.id } }])) as [
+				{ claim: { token: number; expires_at: string }; brief: Record<string, unknown> }
+			];
+			await update($, claim, () => ({
+				intent: i.id,
+				name: i.name,
+				title: i.title,
+				token: r.claim.token,
+				expiresAt: r.claim.expires_at
+			}));
+			$.ui.status(`maia worker: ${i.name}`);
+			await $.prompt.submit({ text: workBrief(i.name, r.brief) });
+			return;
 		} catch {
-			return null;
+			// Another worker took it first: try the next one.
 		}
 	}
-	if (typeof value !== 'object') return null;
-	for (const v of Object.values(value as Record<string, unknown>)) {
-		const found = findResults(v, depth + 1);
-		if (found) return found;
-	}
-	return null;
+}
+
+/** Progress for the board (and avenMAIA): one trace record per finished turn on the claimed intent. */
+async function reportTurn($: Api, answer: string) {
+	const held = await read($, claim);
+	if (!held || !answer.trim()) return;
+	const line = answer.replace(/\s+/g, ' ').trim();
+	await execute($, [
+		{
+			op: 'trace.append',
+			input: {
+				intent: held.intent,
+				kind: 'note',
+				title: `Worker: ${line.slice(0, 180)}`,
+				summary: answer.slice(0, 7000)
+			}
+		}
+	]).catch(() => {});
 }
 
 /** A claim the agent made itself through the MCP (a dispatched session) is kept like one from Take. */
@@ -201,7 +227,7 @@ export const register: Register = (on) => {
 			description: 'Show the Maia City board: intents ready to build'
 		});
 		void refresh($);
-		$.clock.every(POLL_MS, () => void refresh($));
+		$.clock.every(POLL_MS, () => void refresh($).then(() => workerTick($)));
 		$.clock.every(HEARTBEAT_MS, () => void keepAlive($));
 		return next(e);
 	});
@@ -212,9 +238,23 @@ export const register: Register = (on) => {
 		return { text: 'Maia City board opened.' };
 	});
 
+	// The first message 'maia worker' makes this session a worker; Claude never sees it.
+	on('prompt.submit', async ($, e, next) => {
+		if (!/^\s*maia worker\s*$/i.test(e.text)) return next(e);
+		await update($, worker, () => ({ on: true }));
+		$.ui.status('maia worker: waiting for delegated intents');
+		void workerTick($);
+		return {
+			drop: 'This session is now a Maia City worker: it takes intents delegated to Claude by itself.'
+		};
+	});
+
 	on('turn.complete', async ($, e, next) => {
 		const done = await next(e);
+		const answer = (e as unknown as { answer?: string }).answer ?? '';
+		await reportTurn($, answer);
 		await keepAlive($);
+		void workerTick($);
 		return done;
 	});
 
@@ -245,6 +285,8 @@ export const register: Register = (on) => {
 				}
 			}
 		]).catch((err: Error) => $.ui.toast(`maia: could not record PR #${pr}: ${err.message}`));
+		// A worker is done with the intent once its PR is open: free it for the next one.
+		if ((await read($, worker)).on) await release($, `PR #${pr} opened`);
 		return ran;
 	});
 
@@ -252,8 +294,10 @@ export const register: Register = (on) => {
 		const { Box, Text, Button } = $.ui.resolve(e);
 		const b = await read($, board);
 		const held = await read($, claim);
+		const w = await read($, worker);
 		return (
 			<Box flexDirection="column" gap={1}>
+				{w.on && <Text color="green">Worker: takes intents delegated to Claude by itself.</Text>}
 				{held ? (
 					<Box flexDirection="column">
 						<Text bold>Working on {held.name}</Text>
@@ -269,14 +313,9 @@ export const register: Register = (on) => {
 				<Text bold>Delegated to Claude</Text>
 				{b.delegated.length === 0 && <Text dimColor>Nothing delegated.</Text>}
 				{b.delegated.map((i) => (
-					<Box flexDirection="column">
-						<Text>
-							{i.name} {i.title}
-						</Text>
-						<Button key={`dispatch-${i.name}`} onPress={() => dispatch($, i)}>
-							{`Dispatch ${i.name}`}
-						</Button>
-					</Box>
+					<Text>
+						{i.name} {i.title}
+					</Text>
 				))}
 				<Text bold>Ready to build</Text>
 				{b.error && <Text color="red">{b.error}</Text>}
