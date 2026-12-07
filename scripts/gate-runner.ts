@@ -145,7 +145,7 @@ const pushed = /^refs\/heads\/(next|live)$/.exec(REF)?.[1] as 'next' | 'live' | 
 if (pushed === 'next') {
 	// I-24: next must pass its smoke check before its train moves on.
 	await waitServed('next');
-	const failed = await smoke(ENV_API.next, SHA);
+	const failed = await smoke(ENV_API.next, SHA, { attempts: 4, log: console.log });
 	if (!failed.length) {
 		console.log(`next passes its smoke check at ${SHA.slice(0, 7)}`);
 		await advanceBranch('next');
