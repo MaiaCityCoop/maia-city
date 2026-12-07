@@ -67,6 +67,8 @@
 		"@neon/realtime": "^0.2.2",
 		"@noble/hashes": "^2.5.0",
 		"@phala/aci-verifier": "^0.11.1",
+		"@simplewebauthn/browser": "^13.3.0",
+		"@simplewebauthn/server": "^13.3.3",
 		"better-auth": "^1.7.29",
 		"hono": "^4.13.23",
 		"jose": "^6.3.0",
