@@ -15,6 +15,14 @@
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 	let log: HTMLElement | undefined = $state();
+	/** Seconds since the question was sent, while avenMAIA works. */
+	let waited = $state(0);
+	$effect(() => {
+		if (!busy) return;
+		waited = 0;
+		const tick = setInterval(() => (waited += 1), 1000);
+		return () => clearInterval(tick);
+	});
 
 	const ERRORS: Record<string, string> = {
 		ai_unavailable: 'avenMAIA is not connected in this environment (she runs on live).',
@@ -85,7 +93,26 @@
 				</div>
 			{/if}
 		{/each}
-		{#if busy}<p class="msg assistant thinking">Thinking…</p>{/if}
+		{#if busy}
+			<div class="msg assistant thinking" role="status" aria-live="polite">
+				<svg class="spark" width="22" height="22" viewBox="0 0 40 40" aria-hidden="true">
+					<path
+						d="M20 3 23.2 16.8 37 20 23.2 23.2 20 37 16.8 23.2 3 20 16.8 16.8Z"
+						fill="var(--amber)"
+					/>
+				</svg>
+				<span>
+					avenMAIA is thinking<span class="dots"><i>.</i><i>.</i><i>.</i></span>
+					<small>
+						{waited < 4
+							? 'asking the attested model'
+							: waited < 15
+								? 'working on the board and verifying the answer'
+								: 'still working, longer requests take up to a minute'} · {waited} s
+					</small>
+				</span>
+			</div>
+		{/if}
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 	</div>
 	<form onsubmit={(e) => (e.preventDefault(), send())}>
@@ -152,7 +179,56 @@
 		margin-right: 3rem;
 	}
 	.thinking {
+		display: flex;
+		align-items: center;
+		gap: 0.6rem;
+		color: var(--navy);
+	}
+	.thinking small {
+		display: block;
 		color: var(--muted);
+		font-size: 0.78rem;
+	}
+	.spark {
+		flex: none;
+		animation: spark 1.6s ease-in-out infinite;
+	}
+	@keyframes spark {
+		0%,
+		100% {
+			transform: scale(0.85) rotate(0deg);
+			opacity: 0.6;
+		}
+		50% {
+			transform: scale(1.1) rotate(45deg);
+			opacity: 1;
+		}
+	}
+	.dots i {
+		font-style: normal;
+		animation: dot 1.2s infinite;
+	}
+	.dots i:nth-child(2) {
+		animation-delay: 0.2s;
+	}
+	.dots i:nth-child(3) {
+		animation-delay: 0.4s;
+	}
+	@keyframes dot {
+		0%,
+		80%,
+		100% {
+			opacity: 0.15;
+		}
+		40% {
+			opacity: 1;
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.spark,
+		.dots i {
+			animation: none;
+		}
 	}
 	.steps {
 		display: flex;
