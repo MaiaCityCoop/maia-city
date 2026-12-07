@@ -12,8 +12,16 @@ import { defineOp, OpError, type OpContext } from './registry';
 
 type Planned = { gate_id: string; name: string; def_hash: string };
 
-/** The gates a run must measure (I-44); gate.plan hands it out, gate.finish holds the run to it. */
-async function planFor(ctx: OpContext, ci: CiClaims) {
+type Plan = {
+	commit: string;
+	ref: string;
+	pr: number | null;
+	intent: string | null;
+	gates: Planned[];
+};
+
+/** The gates a run must measure (I-44), computed from what is active now. */
+async function freshPlan(ctx: OpContext, ci: CiClaims): Promise<Plan> {
 	const [intent] =
 		ci.pr != null
 			? await ctx.db.query<{ id: string; seq: string }>(
@@ -30,6 +38,30 @@ async function planFor(ctx: OpContext, ci: CiClaims) {
 		intent: intent ? `I-${intent.seq}` : null,
 		gates
 	};
+}
+
+/**
+ * I-76: the run's plan, pinned. The first call of a run fixes it; every later call of the same
+ * run (the report job, reuse, finish) gets exactly that plan back, so a gate activated by a merge
+ * while the run measured is not demanded from it. A new run plans afresh.
+ */
+async function planFor(ctx: OpContext, ci: CiClaims): Promise<Plan> {
+	const pinned = async () =>
+		(
+			await ctx.db.query<{ plan: Plan }>(
+				'SELECT plan FROM run_plan WHERE run_id = $1 AND commit_sha = $2 AND ref = $3',
+				[ci.runId, ci.sha, ci.ref]
+			)
+		)[0]?.plan;
+	const found = await pinned();
+	if (found) return found;
+	await ctx.db.query(
+		`INSERT INTO run_plan (run_id, commit_sha, ref, plan) VALUES ($1, $2, $3, $4)
+		 ON CONFLICT (run_id) DO NOTHING`,
+		[ci.runId, ci.sha, ci.ref, JSON.stringify(await freshPlan(ctx, ci))]
+	);
+	// Two jobs racing to plan get the one that was stored first.
+	return (await pinned()) ?? freshPlan(ctx, ci);
 }
 
 /**
@@ -54,10 +86,18 @@ async function finish(ctx: OpContext, ci: CiClaims, headSha: string) {
 		conclusion === 'success'
 			? `${gates.length} gates passed`
 			: `${failing.length} failed, ${missing.length} not reported`;
+	// I-76: gates that went active after this run was planned are measured on main after merge.
+	const planned = new Set(gates.map((g) => `${g.gate_id} ${g.def_hash}`));
+	const later = (await freshPlan(ctx, ci)).gates
+		.filter((g) => !planned.has(`${g.gate_id} ${g.def_hash}`))
+		.map((g) => g.name);
 	const summary = [
 		`${gates.length} gates planned for ${ci.ref} at ${ci.sha.slice(0, 7)}.`,
 		failing.length ? `Failed: ${failing.join(', ')}` : '',
-		missing.length ? `Not reported: ${missing.join(', ')}` : ''
+		missing.length ? `Not reported: ${missing.join(', ')}` : '',
+		later.length
+			? `Activated since this run was planned, measured on main after the merge: ${later.join(', ')}`
+			: ''
 	]
 		.filter(Boolean)
 		.join('\n\n');
@@ -82,11 +122,11 @@ export const ciOps = [
 	}),
 	defineOp({
 		name: 'gate.plan',
-		kind: 'query',
+		kind: 'mutation',
 		role: 'ci',
 		mcp: false,
 		description:
-			"The gates to run for the token's run: the active global gates and the gates of delivered intents (merged, testing, proposal, live) everywhere, plus, on a PR, its own intent's gates. A PR so measures everything main will after it merges (I-44). Gates of other intents still being built are written first and fail until they ship, so no other run measures them.",
+			"The gates to run for the token's run: the active global gates and the gates of delivered intents (merged, proposal, shipping, live) everywhere, plus, on a PR, its own intent's gates. A PR so measures everything main will after it merges (I-44). Gates of other intents still being built are written first and fail until they ship, so no other run measures them. I-76: the plan is pinned to the run; asking again in the same run returns the same plan.",
 		input: z.object({}),
 		run: (ctx) => planFor(ctx, ctx.ci!)
 	}),
@@ -165,8 +205,9 @@ function pushedBranch(ci: CiClaims | undefined) {
 
 /** States each branch moves intents from, and to. */
 const ADVANCE: Record<'next' | 'live', { from: string[]; to: string }> = {
-	next: { from: ['merged'], to: 'testing' },
-	live: { from: ['merged', 'testing', 'proposal'], to: 'live' }
+	// I-78: on next an intent stays merged (next_at says next is checking it) until next is green.
+	next: { from: ['merged'], to: 'merged' },
+	live: { from: ['merged', 'proposal', 'shipping'], to: 'live' }
 };
 
 /**
@@ -176,8 +217,8 @@ const ADVANCE: Record<'next' | 'live', { from: string[]; to: string }> = {
 async function handBack(ctx: OpContext, i: { id: string; state: string }, pr: number, why: string) {
 	await restoreGateChanges(ctx, i.id);
 	await ctx.db.query(
-		`UPDATE intent SET merge_sha = NULL, pr_number = NULL, delegate_to = 'claude',
-		   delegated_at = now() WHERE id = $1`,
+		`UPDATE intent SET merge_sha = NULL, pr_number = NULL, next_at = NULL,
+		   delegate_to = 'claude', delegated_at = now() WHERE id = $1`,
 		[i.id]
 	);
 	await appendTrace(ctx, {
@@ -190,7 +231,7 @@ async function handBack(ctx: OpContext, i: { id: string; state: string }, pr: nu
 	await moveIntent(ctx, i.id, i.state, 'working', why);
 }
 
-// I-9: merged, testing and live follow git. Only the pinned runner reports, per push.
+// I-9, I-78: merged, proposal and live follow git. Only the pinned runner reports, per push.
 export const stateOps = [
 	// I-67: a stage's wall time, judged against the stage's duration gates.
 	defineOp({
@@ -265,8 +306,7 @@ export const stateOps = [
 			if (branch !== 'next' && branch !== 'live') throw new OpError(400, 'next_or_live_only');
 			const rows = await ctx.db.query<{ seq: string; merge_sha: string }>(
 				`SELECT seq, merge_sha FROM intent WHERE merge_sha IS NOT NULL AND state = ANY($1::text[]) ORDER BY seq`,
-				// I-56: on next, intents already in testing are candidates too, so a later green run proposes them.
-				[branch === 'next' ? [...ADVANCE.next.from, 'testing'] : ADVANCE[branch].from]
+				[ADVANCE[branch].from]
 			);
 			return { candidates: rows.map((r) => ({ intent: `I-${r.seq}`, merge_sha: r.merge_sha })) };
 		}
@@ -277,12 +317,27 @@ export const stateOps = [
 		role: 'ci',
 		mcp: false,
 		description:
-			'These merge commits are on the pushed branch and its environment serves them: next moves their intents to testing, live to live.',
+			'These merge commits are on the pushed branch and its environment serves them: next marks their intents as being checked on next (they stay merged), live moves them to live.',
 		input: z.object({ shas: z.array(z.string().regex(/^[0-9a-f]{40}$/)).max(200) }),
 		run: async (ctx, { shas }) => {
 			const branch = pushedBranch(ctx.ci);
 			if (branch !== 'next' && branch !== 'live') throw new OpError(400, 'next_or_live_only');
 			const { from, to } = ADVANCE[branch];
+			if (branch === 'next') {
+				// I-78: on next a merged intent is being checked; it moves to proposal once next is green.
+				const rows = await ctx.db.query<{ id: string; seq: string }>(
+					`UPDATE intent SET next_at = now(), updated_at = now()
+					 WHERE merge_sha = ANY($1::text[]) AND state = 'merged' AND next_at IS NULL RETURNING id, seq`,
+					[shas]
+				);
+				for (const r of rows)
+					await appendTrace(ctx, {
+						about: [r.id],
+						kind: 'note',
+						title: `On next at ${ctx.ci!.sha.slice(0, 7)}: being checked`
+					});
+				return { moved: rows.map((r) => `I-${r.seq}`) };
+			}
 			const rows = await ctx.db.query<{ id: string; seq: string; state: string }>(
 				`SELECT id, seq, state FROM intent WHERE merge_sha = ANY($1::text[]) AND state = ANY($2::text[])`,
 				[shas, from]
@@ -338,21 +393,21 @@ export const stateOps = [
 		role: 'ci',
 		mcp: false,
 		description:
-			'next measured every planned gate green at this push: intents in testing whose merge commits it carries move to proposal, and one release opens for this commit, where a person signs it with a passkey (I-11).',
+			'next measured every planned gate green at this push: merged intents whose merge commits it carries move to proposal (I-78), and one release of everything in proposal opens for this commit, where a person signs it with a passkey (I-11).',
 		input: z.object({ shas: z.array(z.string().regex(/^[0-9a-f]{40}$/)).max(200) }),
 		run: async (ctx, { shas }) => {
 			if (pushedBranch(ctx.ci) !== 'next') throw new OpError(400, 'next_only');
 			const rows = await ctx.db.query<{ id: string; seq: string }>(
-				`SELECT id, seq FROM intent WHERE merge_sha = ANY($1::text[]) AND state = 'testing'`,
+				`SELECT id, seq FROM intent WHERE merge_sha = ANY($1::text[]) AND state = 'merged'`,
 				[shas]
 			);
 			for (const r of rows)
 				await moveIntent(
 					ctx,
 					r.id,
-					'testing',
+					'merged',
 					'proposal',
-					`Every gate green on next at ${ctx.ci!.sha.slice(0, 7)}`
+					`Every check green on next at ${ctx.ci!.sha.slice(0, 7)}: ready to sign`
 				);
 			// I-11: one release for this next commit, waiting for a person's passkey signature.
 			return { moved: rows.map((r) => `I-${r.seq}`), release: await openRelease(ctx, ctx.ci!.sha) };
@@ -395,7 +450,7 @@ export const stateOps = [
 				'SELECT id, seq, state FROM intent WHERE pr_number = $1',
 				[pr]
 			);
-			if (!i || !['merged', 'testing', 'proposal'].includes(i.state)) return { moved: [] };
+			if (!i || !['merged', 'proposal'].includes(i.state)) return { moved: [] };
 			await appendTrace(ctx, {
 				about: [i.id],
 				kind: 'blocked',
@@ -426,7 +481,7 @@ export const stateOps = [
 				'SELECT id, seq, state FROM intent WHERE pr_number = $1',
 				[pr]
 			);
-			if (!i || !['merged', 'testing'].includes(i.state)) return { moved: [] };
+			if (!i || !['merged', 'proposal'].includes(i.state)) return { moved: [] };
 			await appendTrace(ctx, {
 				about: [i.id],
 				kind: 'blocked',

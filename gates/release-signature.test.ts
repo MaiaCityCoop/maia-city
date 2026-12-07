@@ -106,10 +106,13 @@ const next = (sha: string): CiClaims => ({
 	runId: 'r-next'
 });
 
-/** An intent that reached testing on next, as the pipeline leaves it. */
+/** A merged intent being checked on next, as the pipeline leaves it (I-78). */
 async function tested(title: string, mergeSha: string) {
 	const i = await run('intent.create', { title }, person);
-	await sql(`UPDATE intent SET state = 'testing', merge_sha = $2 WHERE id = $1`, [i.id, mergeSha]);
+	await sql(`UPDATE intent SET state = 'merged', merge_sha = $2, next_at = now() WHERE id = $1`, [
+		i.id,
+		mergeSha
+	]);
 	return i.id as string;
 }
 
@@ -204,10 +207,12 @@ test('a passkey signature binds the release; anything else is refused', async ()
 	expect(unsigned.signed).toBe(false);
 	const latest = await (await app.request('/release/signed')).json();
 	expect(latest.next_sha).toBe('1'.repeat(40));
-	const intents = (await run('intent.get', { intent: pending.intents[0].id }, person)).trace;
-	expect(intents.some((t: { title: string }) => /signed for live by Sam/i.test(t.title))).toBe(
-		true
-	);
+	const signedIntent = await run('intent.get', { intent: pending.intents[0].id }, person);
+	expect(
+		signedIntent.trace.some((t: { title: string }) => /signed for live by Sam/i.test(t.title))
+	).toBe(true);
+	// I-78: signed, the release to live is running: its intents are Shipping.
+	expect(signedIntent.state).toBe('shipping');
 });
 
 test('a later green next opens a new release; an older unsigned one is replaced', async () => {
@@ -218,10 +223,11 @@ test('a later green next opens a new release; an older unsigned one is replaced'
 	expect(second.release).not.toBe(first.release);
 	const pending = await run('release.pending', {}, person);
 	expect(pending.id).toBe(second.release);
-	// Everything in Proposal is on next, so the new release carries it all, signed before or not.
-	expect(pending.intents.map((i: { title: string }) => i.title)).toEqual(
-		expect.arrayContaining(['First', 'Second', 'Third', 'Fourth'])
-	);
+	// It carries everything in Proposal; what was signed before is Shipping and not signed again.
+	expect(pending.intents.map((i: { title: string }) => i.title).sort()).toEqual([
+		'Fourth',
+		'Third'
+	]);
 	await expect(run('release.challenge', { release: first.release }, person)).rejects.toThrow();
 });
 

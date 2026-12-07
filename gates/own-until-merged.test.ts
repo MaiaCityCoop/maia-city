@@ -33,7 +33,7 @@ test('a PR is recorded only on the intent its title or branch names', () => {
 });
 
 test('merged or archived: the claim is released for the next intent', () => {
-	for (const state of ['merged', 'testing', 'proposal', 'live', 'archived'])
+	for (const state of ['merged', 'proposal', 'shipping', 'live', 'archived'])
 		expect(ownerStep(held, { state, pr_number: 9 }, pr(), null).do).toBe('release');
 });
 
