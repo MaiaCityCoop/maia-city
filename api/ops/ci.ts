@@ -13,6 +13,7 @@ import {
 } from '../judge';
 import { withChanges } from './gate-changes';
 import { plannedGates, RUNNABLE } from './gates';
+import { heldByCommit } from './in-commit';
 import { appendTrace, moveIntent } from './intents';
 import { openRelease } from './release';
 import { defineOp, OpError, type OpContext } from './registry';
@@ -39,7 +40,8 @@ async function freshPlan(ctx: OpContext, ci: CiClaims): Promise<Plan> {
 					[ci.pr]
 				)
 			: [];
-	const planned = (await plannedGates(ctx, intent?.id ?? null)) as Planned[];
+	const active = (await plannedGates(ctx, intent?.id ?? null)) as Planned[];
+	const planned = await heldByCommit(ctx, ci, active, intent?.id ?? null);
 	const gates = await withChanges(ctx, ci, planned, RUNNABLE);
 	return {
 		commit: ci.sha,
