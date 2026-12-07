@@ -50,6 +50,15 @@ export type IntentCard = {
 	state_since: string;
 };
 
+/** I-8: who holds an intent's claim, and until when (compared with the client's clock). */
+export type ClaimRow = {
+	intent_id: string;
+	agent: string | null;
+	actor: string;
+	claimed_at: string;
+	expires_at: string;
+};
+
 export type Todo = { id: string; title: string; done: boolean };
 export type Resource = {
 	id: string;
@@ -108,6 +117,13 @@ export type Gate = {
 };
 export type IntentDetail = IntentCard & {
 	merge_sha?: string | null;
+	claim?: {
+		session: string;
+		agent: string | null;
+		actor: string;
+		claimed_at: string;
+		expires_at: string;
+	} | null;
 	name: string;
 	goal: string;
 	research: string;
@@ -127,6 +143,7 @@ export const op = <T>(name: string, input: object = {}) =>
 export class Board {
 	intents = $state<IntentCard[]>([]);
 	requires = $state<{ from_id: string; to_id: string }[]>([]);
+	claims = $state<ClaimRow[]>([]);
 	status = $state<LiveStatus>('connecting');
 	error = $state<string | null>(null);
 
@@ -152,7 +169,13 @@ export class Board {
 			seedKey(user, 'intent.live_gates', SCHEMA)
 		);
 		gates.onChange(({ rows }) => (this.requires = rows));
-		this.#subs = [this.#main, gates] as LiveSubscription<unknown>[];
+		const claims = seeded<ClaimRow>(
+			() => subscribeLive(firstFromBoot('intent.live_claims')),
+			seedStore,
+			seedKey(user, 'intent.live_claims', SCHEMA)
+		);
+		claims.onChange(({ rows }) => (this.claims = rows));
+		this.#subs = [this.#main, gates, claims] as LiveSubscription<unknown>[];
 	}
 
 	stop() {
@@ -161,6 +184,11 @@ export class Board {
 
 	gatesOf(id: string) {
 		return this.requires.filter((r) => r.from_id === id).length;
+	}
+
+	/** The claim on an intent while its lease runs (now: the caller's clock tick). */
+	claimOf(id: string, now = Date.now()) {
+		return this.claims.find((c) => c.intent_id === id && new Date(c.expires_at).getTime() > now);
 	}
 }
 

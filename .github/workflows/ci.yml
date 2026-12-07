@@ -37,3 +37,11 @@ jobs:
         run: bun run test:bundle
       - name: End-to-end (PGlite, two environments, passkeys, MCP)
         run: bunx playwright install --with-deps chromium && bun run test:e2e
+      # I-21: the e2e flake did not reproduce in 30 runs; when it fails, keep its trace.
+      - name: Upload e2e evidence
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-test-results
+          path: test-results/
+          retention-days: 14
