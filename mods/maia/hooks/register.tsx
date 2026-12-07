@@ -7,6 +7,7 @@ import { atom, read, update } from 'claude-code';
 import type { Register } from 'claude-code';
 
 import type { BoardState, HeldClaim, ReadyIntent, WorkerState } from '../types';
+import { boardOf, type ListedIntent } from './board';
 import { deliverInbox, type InboxStep } from './inbox';
 
 /** The maia MCP this mod ships (.mcp.json); connect() names it as /mcp lists it. */
@@ -48,17 +49,9 @@ async function execute($: Api, calls: Call[]): Promise<unknown[]> {
 
 async function refresh($: Api) {
 	try {
-		const [list] = (await execute($, [{ op: 'intent.list' }])) as [
-			Array<ReadyIntent & { claim_agent: string | null; delegate_to?: string | null }>
-		];
-		const free = list.filter(
-			(i) => ['idea', 'defined', 'working'].includes(i.state) && !i.claim_agent
-		);
-		const delegated = free.filter((i) => i.delegate_to === 'claude');
-		const ready = free.filter((i) => i.state === 'defined' && i.delegate_to !== 'claude');
+		const [list] = (await execute($, [{ op: 'intent.list' }])) as [ListedIntent[]];
 		await update($, board, () => ({
-			ready,
-			delegated,
+			...boardOf(list),
 			error: null,
 			checkedAt: new Date().toISOString()
 		}));
