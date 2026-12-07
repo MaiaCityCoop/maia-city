@@ -40,7 +40,7 @@ test('an intent gathers todos, resources, trace and gates; moves are traced', as
 	const { id } = await run('intent.create', {
 		title: 'Intent schema',
 		description: 'One SSOT for every intent.',
-		goal: '## Goal\nShip it.\n\n## First principles\nOne table, no copies.',
+		goal: '## Goal\nShip it.',
 		research: 'Long notes.'
 	});
 	const { name } = await run('intent.get', { intent: id });
