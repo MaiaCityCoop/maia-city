@@ -1,0 +1,219 @@
+// I-11: the one human step before live. CI opens a release when next passes (state.propose);
+// a person signs it with their passkey from the Proposal column; the promotion workflow and
+// the live deploy read the signed record (/release/...). Agents never sign.
+import { createHash, randomBytes } from 'node:crypto';
+import { verifyAuthenticationResponse } from '@simplewebauthn/server';
+import * as z from 'zod';
+import { config } from '../config';
+import { appendTrace } from './intents';
+import { defineOp, OpError, type OpContext } from './registry';
+
+const CHALLENGE_MS = 5 * 60_000;
+const uuid = z.uuid();
+
+type Release = {
+	id: string;
+	seq: string;
+	next_sha: string;
+	intents: string[];
+	digest: string;
+	state: string;
+	nonce: string | null;
+	challenge: string | null;
+	challenge_user: string | null;
+	challenge_expires: string | null;
+};
+
+/** What a signature covers: the release, the next commit and each intent with its merge commit. */
+async function digestOf(ctx: OpContext, id: string, nextSha: string, intents: string[]) {
+	const rows = await ctx.db.query<{ id: string; merge_sha: string | null }>(
+		'SELECT id, merge_sha FROM intent WHERE id = ANY($1::uuid[]) ORDER BY id',
+		[intents]
+	);
+	const canonical = JSON.stringify({ release: id, next_sha: nextSha, intents: rows });
+	return createHash('sha256').update(canonical).digest('hex');
+}
+
+/** The WebAuthn challenge for a digest and nonce: SHA-256 over both, base64url. */
+export function challengeOf(digest: string, nonce: string) {
+	const bytes = Buffer.concat([Buffer.from(digest, 'hex'), Buffer.from(nonce, 'hex')]);
+	return createHash('sha256').update(bytes).digest('base64url');
+}
+
+/**
+ * Opens the release for a green next commit: every intent in Proposal, an older unsigned
+ * release replaced. Called by state.propose (CI) after it moved the tested intents.
+ */
+export async function openRelease(ctx: OpContext, nextSha: string) {
+	const intents = (
+		await ctx.db.query<{ id: string }>(
+			`SELECT id FROM intent WHERE state = 'proposal' ORDER BY seq`
+		)
+	).map((r) => r.id);
+	if (!intents.length) return null;
+	await ctx.db.query(`UPDATE release SET state = 'superseded' WHERE state = 'pending'`);
+	const id = crypto.randomUUID();
+	await ctx.db.query(
+		'INSERT INTO release (id, next_sha, intents, digest) VALUES ($1, $2, $3, $4)',
+		[id, nextSha, intents, await digestOf(ctx, id, nextSha, intents)]
+	);
+	return id;
+}
+
+function humansOnly(ctx: OpContext) {
+	if (ctx.user.agent)
+		throw new OpError(403, 'humans_only: a person signs a release, never an agent');
+}
+
+async function pendingRelease(ctx: OpContext, id: string) {
+	const [r] = await ctx.db.query<Release>(
+		`SELECT * FROM release WHERE id = $1 AND state = 'pending'`,
+		[id]
+	);
+	if (!r) throw new OpError(404, 'no_pending_release');
+	return r;
+}
+
+async function passkeysOf(ctx: OpContext, userId: string, credential?: string) {
+	return ctx.db
+		.query<{
+			id: string;
+			publicKey: string;
+			credentialID: string;
+			counter: number;
+			transports: string | null;
+		}>(
+			`SELECT id, "publicKey", "credentialID", counter, transports FROM passkey
+			 WHERE "userId" = $1 AND ($2::text IS NULL OR "credentialID" = $2)`,
+			[userId, credential ?? null]
+		)
+		.catch(() => {
+			throw new OpError(400, 'no_passkeys: this environment holds no passkeys');
+		});
+}
+
+const STATUS_COLUMNS = `r.id, 'R-' || r.seq AS name, r.next_sha, r.state, r.digest, r.nonce, r.signer_name AS signed_by,
+	r.signed_at, r.credential_id, r.assertion,
+	(SELECT coalesce(json_agg(json_build_object('id', i.id, 'name', 'I-' || i.seq, 'title', i.title,
+	        'merge_sha', i.merge_sha) ORDER BY i.seq), '[]') FROM intent i WHERE i.id = ANY(r.intents)) AS intents`;
+
+/** The signed release for a next commit, for the deploy check and anyone verifying it. */
+export async function releaseStatus(ctx: OpContext, sha: string | null) {
+	const [r] = await ctx.db.query<Record<string, unknown>>(
+		`SELECT ${STATUS_COLUMNS} FROM release r
+		 WHERE r.state = 'signed' AND ($1::text IS NULL OR r.next_sha = $1)
+		 ORDER BY r.signed_at DESC LIMIT 1`,
+		[sha]
+	);
+	return r ? { signed: true, ...r } : { signed: false, next_sha: sha };
+}
+
+export const releaseOps = [
+	defineOp({
+		name: 'release.pending',
+		kind: 'query',
+		role: 'admin',
+		description:
+			'The release waiting in Proposal for a passkey signature: its next commit and the intents it carries; null when none.',
+		input: z.object({}),
+		run: async (ctx) => {
+			const [r] = await ctx.db.query(
+				`SELECT ${STATUS_COLUMNS} FROM release r WHERE r.state = 'pending' ORDER BY r.seq DESC LIMIT 1`
+			);
+			return r ?? null;
+		}
+	}),
+	defineOp({
+		name: 'release.challenge',
+		kind: 'mutation',
+		role: 'admin',
+		mcp: false,
+		description:
+			"A WebAuthn challenge bound to a pending release, for the signer's own passkeys. People only.",
+		input: z.object({ release: uuid }),
+		run: async (ctx, { release }) => {
+			humansOnly(ctx);
+			const r = await pendingRelease(ctx, release);
+			const keys = await passkeysOf(ctx, ctx.user.id);
+			if (!keys.length) throw new OpError(400, 'no_passkeys');
+			const nonce = randomBytes(16).toString('hex');
+			const challenge = challengeOf(r.digest, nonce);
+			await ctx.db.query(
+				`UPDATE release SET nonce = $2, challenge = $3, challenge_user = $4,
+				   challenge_expires = now() + make_interval(secs => $5) WHERE id = $1`,
+				[r.id, nonce, challenge, ctx.user.id, CHALLENGE_MS / 1000]
+			);
+			return {
+				challenge,
+				digest: r.digest,
+				nonce,
+				rpId: config.rpID,
+				timeout: CHALLENGE_MS,
+				userVerification: 'required',
+				allowCredentials: keys.map((k) => ({
+					id: k.credentialID,
+					type: 'public-key',
+					...(k.transports ? { transports: k.transports.split(',') } : {})
+				}))
+			};
+		}
+	}),
+	defineOp({
+		name: 'release.sign',
+		kind: 'mutation',
+		role: 'admin',
+		mcp: false,
+		description:
+			"Signs a pending release with the signer's passkey assertion over its challenge; then it may go live. People only.",
+		input: z.object({ release: uuid, response: z.record(z.string(), z.unknown()) }),
+		run: async (ctx, { release, response }) => {
+			humansOnly(ctx);
+			const r = await pendingRelease(ctx, release);
+			const live = r.challenge_expires && new Date(r.challenge_expires).getTime() > Date.now();
+			if (!r.challenge || r.challenge_user !== ctx.user.id || !live)
+				throw new OpError(400, 'no_challenge: ask for a new one');
+			const [key] = await passkeysOf(ctx, ctx.user.id, String(response.id ?? ''));
+			if (!key) throw new OpError(401, 'not_your_passkey');
+			const v = await verifyAuthenticationResponse({
+				response: response as never,
+				expectedChallenge: r.challenge,
+				expectedOrigin: config.passkeyOrigins,
+				expectedRPID: config.rpID,
+				credential: {
+					id: key.credentialID,
+					publicKey: new Uint8Array(Buffer.from(key.publicKey, 'base64')),
+					counter: key.counter
+				},
+				requireUserVerification: true
+			}).catch((e: Error) => {
+				throw new OpError(401, `bad_signature: ${e.message}`);
+			});
+			if (!v.verified) throw new OpError(401, 'bad_signature');
+			await ctx.db.query('UPDATE passkey SET counter = $2 WHERE id = $1', [
+				key.id,
+				v.authenticationInfo.newCounter
+			]);
+			const [done] = await ctx.db.query<{ signed_at: string }>(
+				`UPDATE release SET state = 'signed', challenge = NULL, signed_by = $2, signer_name = $3,
+				   credential_id = $4, assertion = $5, signed_at = now()
+				 WHERE id = $1 AND state = 'pending' AND challenge = $6 RETURNING signed_at`,
+				[r.id, ctx.user.id, ctx.user.name, key.credentialID, JSON.stringify(response), r.challenge]
+			);
+			if (!done) throw new OpError(400, 'already_signed');
+			for (const intent of r.intents)
+				await appendTrace(ctx, {
+					about: [intent],
+					kind: 'decided',
+					title: `Signed for live by ${ctx.user.name} (R-${r.seq})`,
+					description: `Passkey signature over next ${r.next_sha.slice(0, 7)} and its ${r.intents.length} intents`,
+					summary: `Release R-${r.seq}: next ${r.next_sha}, digest ${r.digest}. It goes live by itself.`
+				});
+			return {
+				release: r.id,
+				next_sha: r.next_sha,
+				signed_by: ctx.user.name,
+				signed_at: done.signed_at
+			};
+		}
+	})
+];
