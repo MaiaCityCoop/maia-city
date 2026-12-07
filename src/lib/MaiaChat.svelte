@@ -5,6 +5,7 @@
 	// until its receipt checks out; the plain op is the fallback when the stream cannot open.
 	import { ApiError, opStream } from './api.ts';
 	import { op } from './intents.svelte.ts';
+	import { describeCall } from './maia-calls.ts';
 
 	type Msg = { role: 'user' | 'assistant'; content: string };
 	/** ok is undefined while the step runs. */
@@ -66,9 +67,8 @@
 
 	/** Intent names an execute step touched, for the chips. */
 	const intentsIn = (s: Step) => [...new Set(s.input.match(/I-\d+/g) ?? [])];
-	const opsIn = (s: Step) => [
-		...new Set([...s.input.matchAll(/"op":"([\w.]+)"/g)].map((m) => m[1]))
-	];
+	/** The real ops a step runs, with a short summary of each input (from I-38). */
+	const opsIn = (s: Step) => describeCall(s.tool, s.input);
 
 	async function send() {
 		const text = draft.trim();
@@ -107,9 +107,16 @@
 {#snippet chips(list: Step[])}
 	<div class="steps">
 		{#each list as s, j (j)}
-			<span class="chip" class:failed={s.ok === false} class:running={s.ok === undefined}>
-				{s.tool}{opsIn(s).length ? `: ${opsIn(s).join(', ')}` : ''}
-			</span>
+			{#each opsIn(s) as c, k (k)}
+				<span
+					class="chip"
+					class:failed={s.ok === false}
+					class:running={s.ok === undefined}
+					title={c.detail}
+				>
+					{c.op}{#if s.ok === undefined && c.detail}<small>{c.detail}</small>{/if}
+				</span>
+			{/each}
 			{#each intentsIn(s) as name (name)}
 				<button class="chip link" onclick={() => onIntent(name)}>{name}</button>
 			{/each}
@@ -302,6 +309,10 @@
 	}
 	.chip.failed {
 		color: var(--red);
+	}
+	.chip small {
+		margin-left: 0.35rem;
+		opacity: 0.8;
 	}
 	.chip.running {
 		color: var(--navy);
