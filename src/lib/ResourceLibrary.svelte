@@ -35,7 +35,8 @@
 		article: 'link',
 		paper: 'note',
 		doc: 'note',
-		video: 'arrow'
+		video: 'arrow',
+		image: 'file'
 	};
 	const count = (g: ResourceGroup | 'all') =>
 		g === 'all' ? all.length : all.filter((r) => resourceGroup(r) === g).length;
