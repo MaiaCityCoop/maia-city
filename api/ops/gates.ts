@@ -2,6 +2,7 @@
 // and named by its def_hash; activating a version may never loosen the gate's rule.
 import * as z from 'zod';
 import { SKILLS } from '../../src/lib/skills';
+import { gateTwins } from './duplicates';
 import { defHash } from '../gates/def-hash';
 import { isLooser, parseRule } from '../gates/rule';
 import { propose } from './gate-changes';
@@ -46,7 +47,7 @@ export const RUNNABLE = ['test', 'metric'];
 export function plannedGates(ctx: OpContext, intent: string | null) {
 	return ctx.db.query<{ gate_id: string }>(
 		`SELECT g.id AS gate_id, 'G-' || g.seq AS name, g.title, g.def_hash, d.runner, d.spec, d.rule, d.source_hash
-		 FROM gate g JOIN gate_def d ON d.def_hash = g.def_hash
+		 FROM gate g JOIN gate_def d ON d.gate_id = g.id AND d.def_hash = g.def_hash
 		 WHERE g.state = 'active' AND d.runner = ANY($2::text[])
 		   AND (g.scope = 'global'
 		        OR g.id IN (SELECT to_id FROM ref WHERE from_id = $1 AND rel = 'requires')
@@ -97,7 +98,7 @@ const specKey = (s: Record<string, unknown>) => `${s.path ?? ''}\u0000${s.name ?
 async function personForNewTest(ctx: OpContext, id: string, next: Def) {
 	if (!ctx.user.agent) return;
 	const [last] = await ctx.db.query<Def>(
-		`SELECT d.* FROM gate g JOIN gate_def d ON d.def_hash = g.def_hash
+		`SELECT d.* FROM gate g JOIN gate_def d ON d.gate_id = g.id AND d.def_hash = g.def_hash
 		 WHERE g.id = $1 AND g.activated_at IS NOT NULL`,
 		[id]
 	);
@@ -112,7 +113,7 @@ async function personForNewTest(ctx: OpContext, id: string, next: Def) {
 /** A new version may never loosen the active rule, however it is activated (I-6). */
 async function refuseLooser(ctx: OpContext, id: string, next: Def) {
 	const [cur] = await ctx.db.query<Def>(
-		`SELECT d.* FROM gate g JOIN gate_def d ON d.def_hash = g.def_hash
+		`SELECT d.* FROM gate g JOIN gate_def d ON d.gate_id = g.id AND d.def_hash = g.def_hash
 		 WHERE g.id = $1 AND g.state = 'active'`,
 		[id]
 	);
@@ -196,13 +197,14 @@ export const gateOps = [
 			else if (g.id) {
 				await ctx.db.query(
 					`UPDATE gate SET title = $2, description = coalesce($3, description), strength = $4,
-					   scope = coalesce($5, scope), skill = coalesce($6, skill), updated_at = now() WHERE id = $1`,
+					   scope = coalesce($5, scope),
+					   skill_id = coalesce((SELECT id FROM skill WHERE name = $6), skill_id), updated_at = now() WHERE id = $1`,
 					[id, g.title, g.description ?? null, g.strength, g.scope ?? null, g.skill ?? null]
 				);
 			} else {
 				await ctx.db.query(
-					`INSERT INTO gate (id, title, description, runner, spec, rule, strength, scope, owner, skill, state)
-					 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'draft')`,
+					`INSERT INTO gate (id, title, description, runner, spec, rule, strength, scope, owner, skill_id, state)
+					 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, (SELECT id FROM skill WHERE name = $10), 'draft')`,
 					[
 						id,
 						g.title,
@@ -220,7 +222,7 @@ export const gateOps = [
 			const [w] = await ctx.db.query<{ txid: string }>(
 				`INSERT INTO gate_def (def_hash, gate_id, runner, spec, rule, tolerance, source_hash, created_by)
 				 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-				 ON CONFLICT (def_hash) DO UPDATE SET def_hash = excluded.def_hash
+				 ON CONFLICT (gate_id, def_hash) DO UPDATE SET def_hash = excluded.def_hash
 				 RETURNING ${TXID}`,
 				[
 					def_hash,
@@ -238,9 +240,11 @@ export const gateOps = [
 					`INSERT INTO ref (from_id, rel, to_id) VALUES ($1, 'requires', $2) ON CONFLICT DO NOTHING`,
 					[intent, id]
 				);
-				return { id: id, def_hash, txid: await propose(ctx, intent, id, def_hash) };
+				const txid = await propose(ctx, intent, id, def_hash);
+				return { id: id, def_hash, txid, duplicates: await gateTwins(ctx, id, def_hash) };
 			}
-			return { id: id, def_hash, txid: w.txid };
+			// I-86: a twin is reported for reuse, never merged: this gate keeps its own UUID.
+			return { id: id, def_hash, txid: w.txid, duplicates: await gateTwins(ctx, id, def_hash) };
 		}
 	}),
 	defineOp({
@@ -317,7 +321,8 @@ export const gateOps = [
 		run: (ctx) =>
 			ctx.db.query(
 				`SELECT g.id, 'G-' || g.seq AS name, g.title, g.description, g.runner, g.rule, g.strength,
-				        g.scope, g.state, g.baseline, g.def_hash, g.updated_at, g.skill,
+				        g.scope, g.state, g.baseline, g.def_hash, g.updated_at, g.skill_id,
+				        (SELECT s.name FROM skill s WHERE s.id = g.skill_id) AS skill,
 				        (SELECT json_build_object('pass', v.pass, 'value', v.value, 'limit', v.limit_value,
 				                  'commit_sha', v.commit_sha, 'pr_number', v.pr_number, 'at', v.at)
 				           FROM verdict v WHERE v.gate_id = g.id ORDER BY v.at DESC, v.xmin::text::bigint DESC LIMIT 1) AS latest,
@@ -339,7 +344,8 @@ export const gateOps = [
 		run: async (ctx, { gate, skill }) => {
 			const id = await gateId(ctx, gate);
 			const [row] = await ctx.db.query<{ id: string; txid: string }>(
-				`UPDATE gate SET skill = $2, updated_at = now() WHERE id = $1 RETURNING id, ${TXID}`,
+				`UPDATE gate SET skill_id = (SELECT id FROM skill WHERE name = $2), updated_at = now()
+				 WHERE id = $1 RETURNING id, ${TXID}`,
 				[id, skill]
 			);
 			return row;
@@ -355,7 +361,8 @@ export const gateOps = [
 		run: async (ctx) => {
 			const onMain = new Set((await plannedGates(ctx, null)).map((g) => g.gate_id));
 			const rows = await ctx.db.query<AuditRow>(
-				`SELECT g.id, 'G-' || g.seq AS name, g.title, g.scope, g.state, g.runner, g.skill,
+				`SELECT g.id, 'G-' || g.seq AS name, g.title, g.scope, g.state, g.runner,
+				        (SELECT s.name FROM skill s WHERE s.id = g.skill_id) AS skill,
 				        (SELECT coalesce(json_agg(json_build_object('name', 'I-' || i.seq, 'state', i.state) ORDER BY i.seq), '[]')
 				           FROM ref r JOIN intent i ON i.id = r.from_id
 				           WHERE r.to_id = g.id AND r.rel = 'requires') AS intents,

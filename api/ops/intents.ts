@@ -5,6 +5,7 @@ import { blake3 } from '@noble/hashes/blake3.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import * as z from 'zod';
 import { names, overlapping, touchesOf } from '../overlaps';
+import { intentTwins } from './duplicates';
 import { defineOp, OpError, type OpContext } from './registry';
 
 /** Every write returns the id of its transaction, so clients can wait until it has synced. */
@@ -389,7 +390,8 @@ export const intentOps = [
 				),
 				ctx.db.query(
 					`SELECT g.id, 'G-' || g.seq AS name, g.title, g.description, g.runner, g.spec, g.rule,
-					        g.strength, g.scope, g.baseline, g.skill,
+					        g.strength, g.scope, g.baseline,
+					        (SELECT s.name FROM skill s WHERE s.id = g.skill_id) AS skill,
 					        EXISTS (SELECT 1 FROM ref r WHERE r.from_id = $1 AND r.rel = 'requires' AND r.to_id = g.id) AS required,
 					        (SELECT v.pass FROM verdict v WHERE v.gate_id = g.id ORDER BY v.at DESC LIMIT 1) AS pass
 					 FROM gate g
@@ -432,8 +434,8 @@ export const intentOps = [
 			research: markdown.optional(),
 			state: state.optional()
 		}),
-		run: async (ctx, i) =>
-			one(
+		run: async (ctx, i) => {
+			const w = one(
 				await ctx.db.query<Write>(
 					`INSERT INTO intent (id, title, description, goal, research, state, position, created_by)
 					 VALUES ($1, $2, $3, $4, $5, $6, (SELECT coalesce(max(position), 0) + 1 FROM intent), $7)
@@ -448,7 +450,10 @@ export const intentOps = [
 						ctx.user.id
 					]
 				)
-			)
+			);
+			// I-86: an intent with the same title already open is reported for reuse, not merged.
+			return { ...w, duplicates: await intentTwins(ctx, w.id, i.title) };
+		}
 	}),
 	defineOp({
 		name: 'intent.update',
