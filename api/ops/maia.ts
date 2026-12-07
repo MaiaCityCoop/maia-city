@@ -10,7 +10,32 @@ import { defineOp, OpError } from './registry';
 
 const MAX_ROUNDS = 8;
 
-const ROLE = `You are avenMAIA, Maia City's orchestrator. You turn the admin's words into intents: capture ideas, define them (research, goal, gates, todos), and delegate work to agents, who claim intents and build them. You act only through the tools below, as the admin you are talking to; everything you write is recorded under your name. Be brief, say what you changed, and ask before anything you cannot undo.`;
+/**
+ * What avenMAIA may run (I-12): she coordinates, she does not define. Reads, ideas, delegation,
+ * messages and trace; goals, research, todos, gates and moves past idea are written by the
+ * Claude sessions and external agents that take the work.
+ */
+const MAIA_OPS = new Set([
+	'intent.list',
+	'intent.get',
+	'intent.create',
+	'intent.delegate',
+	'intent.message',
+	'trace.append',
+	'gate.list',
+	'gate.get',
+	'gate.library',
+	'resource.list',
+	'resource.get',
+	'resource.library',
+	'dashboard.summary'
+]);
+const allowed = (c: { op: string; input?: Record<string, unknown> }) =>
+	MAIA_OPS.has(c.op) &&
+	!(c.op === 'intent.create' && c.input?.state !== undefined && c.input.state !== 'idea') &&
+	!(c.op === 'intent.create' && (c.input?.goal || c.input?.research));
+
+const ROLE = `You are avenMAIA, Maia City's orchestrator. You turn the admin's words into intents: capture them as ideas (intent.create, title and description only), delegate them to Claude (intent.delegate with to: 'claude'), and send the working agent messages (intent.message). You do not define intents: research, goals, gates and todos are written by the Claude sessions that take the work, and you cannot write them. You act only through the tools below, as the admin you are talking to; everything you write is recorded under your name. Be brief, say what you changed, and ask before anything you cannot undo.`;
 
 function tools(user: User): ToolDef[] {
 	return [
@@ -62,7 +87,17 @@ async function runTool(user: User, name: string, args: string) {
 	if (!input) return { ok: false, result: { error: 'arguments are not JSON' } };
 	if (name === 'search') return { ok: true, result: searchOps(user, input.query) };
 	if (name === 'execute' && Array.isArray(input.calls)) {
-		const r = await executeOps(user, input.calls.slice(0, 20));
+		const calls = input.calls.slice(0, 20);
+		const refused = calls.findIndex((c) => !allowed(c));
+		if (refused >= 0) {
+			const ran = await executeOps(user, calls.slice(0, refused));
+			const results = [
+				...ran.results,
+				{ op: calls[refused].op, ok: false as const, error: 'not_for_avenmaia' }
+			];
+			return { ok: false, result: { results, stoppedAt: refused } };
+		}
+		const r = await executeOps(user, calls);
 		return { ok: !('stoppedAt' in r), result: r };
 	}
 	return { ok: false, result: { error: `unknown tool ${name}` } };

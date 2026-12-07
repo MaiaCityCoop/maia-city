@@ -58,7 +58,7 @@ function board(on: (event: string, hook: (...a: any[]) => unknown) => void) {
 								name: 'I-12',
 								title: 'Dispatch',
 								description: '',
-								state: 'defined',
+								state: 'idea',
 								claim_agent: null,
 								delegate_to: 'claude'
 							},
@@ -145,6 +145,7 @@ test('a delegated intent shows under Delegated; Dispatch asks this session to st
 	await ui.press({ key: 'dispatch-I-12' });
 	expect(b.prompts.at(-1)).toContain('Dispatch I-12');
 	expect(b.prompts.at(-1)).toContain('intent.claim');
+	expect(b.prompts.at(-1)).toContain('define it first');
 	await ui.unmount();
 });
 
