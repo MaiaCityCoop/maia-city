@@ -36,7 +36,10 @@ const ok = (...results: unknown[]) => ({
 });
 
 /** A stand-in board behind the maia MCP; records every op called. */
-function board(on: (event: string, hook: (...a: any[]) => unknown) => void) {
+function board(
+	on: (event: string, hook: (...a: any[]) => unknown) => void,
+	inbox: { body: string; sender: string }[] = []
+) {
 	const ops: { op: string; input?: Record<string, unknown> }[] = [];
 	const prompts: string[] = [];
 	on(
@@ -86,7 +89,7 @@ function board(on: (event: string, hook: (...a: any[]) => unknown) => void) {
 							brief: { title: 'Claude mod', goal: 'Delegate both ways', todos: [], gates: [] }
 						};
 					if (c.op === 'intent.heartbeat') return { expires_at: '2026-12-07T13:10:00Z' };
-					if (c.op === 'intent.inbox') return { messages: [] };
+					if (c.op === 'intent.inbox') return { messages: inbox.splice(0) };
 					return { id: 'w', txid: '1' };
 				})
 			);
@@ -211,4 +214,41 @@ test('a .maia-worker file in the session folder makes it a worker', async ($, on
 	await $.session.start({ cwd: '/w', surface: 'desktop', isInteractive: true });
 	await settle();
 	expect(b.ops.some((o) => o.op === 'intent.claim' && o.input?.intent === 'i-3')).toBe(true);
+});
+
+test('a board message reaches the agent on the next tool result, mid-turn (I-26)', async ($, on) => {
+	const inbox: { body: string; sender: string }[] = [];
+	const b = board(on, inbox);
+	const claimed = JSON.stringify({
+		results: [
+			{
+				op: 'intent.claim',
+				ok: true,
+				result: {
+					claim: { token: 7, expires_at: '2026-12-07T14:00:00Z' },
+					brief: { id: 'i-26', name: 'I-26', title: 'Inbox hook' }
+				}
+			}
+		]
+	});
+	on('tool.call', (_: unknown, e: { tool: string }) =>
+		e.tool === 'Read'
+			? { result: { file: 'x' } }
+			: { result: { content: [{ type: 'text', text: claimed }] } }
+	);
+	await $.tool.call({
+		tool: 'mcp__maia__execute',
+		calls: [{ op: 'intent.claim', input: { intent: 'I-26' } }]
+	} as never);
+	// The message is sent while the agent works.
+	inbox.push({ body: 'Keep the PR small', sender: 'Samuel' });
+	const ran = (await $.tool.call({ tool: 'Read', file_path: '/x' } as never)) as {
+		context?: readonly string[];
+	};
+	expect(b.ops.some((o) => o.op === 'intent.inbox' && o.input?.token === 7)).toBe(true);
+	expect(JSON.stringify(ran.context ?? [])).toContain('Samuel: Keep the PR small');
+	const again = (await $.tool.call({ tool: 'Read', file_path: '/x' } as never)) as {
+		context?: readonly string[];
+	};
+	expect(again.context ?? []).toEqual([]);
 });
