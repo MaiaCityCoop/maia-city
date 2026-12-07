@@ -2,11 +2,23 @@
 // active (or retired) fixture gate the same way: an intent with a PR number, the change proposed
 // on it, and the judge's gate.apply for that PR on main. The fixture intent is archived after, so
 // it requires nothing a test looks at. Call after startLocal.
-import type { User } from '../../api/identity';
+import type { Role, User } from '../../api/identity';
 
 let nextPr = 90_000;
 
-async function viaMerge<T>(user: User, propose: (intent: string) => Promise<T>): Promise<T> {
+/** A test's actor as tests write it: a literal whose role is a plain string. */
+export type Actor = Omit<User, 'role' | 'liveRole'> & { role: string; liveRole: string };
+
+const ROLES: readonly string[] = ['admin', 'traveler'] satisfies Role[];
+
+/** The actor as a User; a role that is not one throws, so a typo cannot pass as a traveler. */
+export function asUser(a: Actor): User {
+	for (const r of [a.role, a.liveRole]) if (!ROLES.includes(r)) throw new Error(`not a role: ${r}`);
+	return a as User;
+}
+
+async function viaMerge<T>(actor: Actor, propose: (intent: string) => Promise<T>): Promise<T> {
+	const user = asUser(actor);
 	const ops = await import('../../api/ops');
 	const run = (name: string, input: object) => ops.runOp(name, input, user);
 	const pr = nextPr++;
@@ -21,12 +33,12 @@ async function viaMerge<T>(user: User, propose: (intent: string) => Promise<T>):
 
 /** A gate (or, with id, a new version of one) made active through its fixture intent's merge. */
 export function activeGate(
-	user: User,
+	actor: Actor,
 	input: Record<string, unknown>
 ): Promise<{ id: string; def_hash: string }> {
-	return viaMerge(user, async (intent) => {
+	return viaMerge(actor, async (intent) => {
 		const ops = await import('../../api/ops');
-		return (await ops.runOp('gate.define', { ...input, intent }, user)) as {
+		return (await ops.runOp('gate.define', { ...input, intent }, asUser(actor))) as {
 			id: string;
 			def_hash: string;
 		};
@@ -34,9 +46,9 @@ export function activeGate(
 }
 
 /** A gate retired through its fixture intent's merge. */
-export function retiredGate(user: User, id: string) {
-	return viaMerge(user, async (intent) => {
+export function retiredGate(actor: Actor, id: string) {
+	return viaMerge(actor, async (intent) => {
 		const ops = await import('../../api/ops');
-		return ops.runOp('gate.retire', { id, intent }, user);
+		return ops.runOp('gate.retire', { id, intent }, asUser(actor));
 	});
 }
