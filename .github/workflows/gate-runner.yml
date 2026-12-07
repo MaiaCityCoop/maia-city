@@ -49,7 +49,8 @@ jobs:
   # measured test could otherwise read it from its parent's environment.
   revert:
     needs: gates
-    if: always() && github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.gates.outputs.guilty_sha != ''
+    # On main (I-22) and for a red train on next (I-24); the revert always goes into main.
+    if: always() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/next') && needs.gates.outputs.guilty_sha != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

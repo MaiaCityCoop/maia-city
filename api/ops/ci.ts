@@ -227,5 +227,37 @@ export const stateOps = [
 			await moveIntent(ctx, i.id, i.state, 'working', `Red on main at ${ctx.ci!.sha.slice(0, 7)}`);
 			return { moved: [`I-${i.seq}`] };
 		}
+	}),
+	// I-24: a red train on next holds back only its guilty intent; the rest ride on.
+	defineOp({
+		name: 'state.red_train',
+		kind: 'mutation',
+		role: 'ci',
+		mcp: false,
+		description:
+			"next's smoke check failed after a promotion and the train bisect blamed this PR's commit on main: its intent goes back to working; the train's other intents are untouched.",
+		input: z.object({
+			pr: z.number().int().positive(),
+			sha: z.string().regex(/^[0-9a-f]{40}$/),
+			checks: z.array(z.string().max(40)).min(1).max(20)
+		}),
+		run: async (ctx, { pr, sha, checks }) => {
+			if (pushedBranch(ctx.ci) !== 'next') throw new OpError(400, 'next_only');
+			const [i] = await ctx.db.query<{ id: string; seq: string; state: string }>(
+				'SELECT id, seq, state FROM intent WHERE pr_number = $1',
+				[pr]
+			);
+			if (!i || !['merged', 'testing'].includes(i.state)) return { moved: [] };
+			await appendTrace(ctx, {
+				about: [i.id],
+				kind: 'blocked',
+				title: `Red on next: ${checks.join(', ')}`,
+				description: `Train bisect blamed ${sha.slice(0, 7)} (PR #${pr}) at next ${ctx.ci!.sha.slice(0, 7)}`,
+				summary: `After the promotion, next's smoke check failed (${checks.join(', ')}) and a local run of each train commit blamed PR #${pr}. The rest of the train moves on. A revert PR into main opens by itself (I-22); by hand:\n\n\`\`\`\ngit revert ${sha}\n\`\`\`\n\nThen fix the change and ship it again as a new PR.`
+			});
+			await ctx.db.query('UPDATE intent SET merge_sha = NULL WHERE id = $1', [i.id]);
+			await moveIntent(ctx, i.id, i.state, 'working', `Red on next at ${ctx.ci!.sha.slice(0, 7)}`);
+			return { moved: [`I-${i.seq}`] };
+		}
 	})
 ];
