@@ -167,7 +167,7 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	// Admins land on the dashboard; its Intents card opens the board
 	await expect(alice.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
 	await alice.getByRole('button', { name: 'Open intents' }).click();
-	await expect(alice.locator('.status[data-status=live]')).toBeVisible();
+	await expect(alice.locator('.pipeline[data-status=live]')).toBeVisible();
 	await expect(alice.getByText('Found Maia City')).toBeVisible(); // seed data
 
 	const bob = await newUser(await browser.newContext());
@@ -216,10 +216,10 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await alice.route('http://localhost:8788/**', (r) => r.abort());
 	await alice.goto(`${LIVE}/?v=intents`);
 	await expect(alice.locator('section[data-state=defined]').getByText(card)).toBeVisible();
-	await expect(alice.locator('.status[data-status=connecting]')).toBeVisible();
+	await expect(alice.locator('.pipeline[data-status=connecting]')).toBeVisible();
 	await alice.unroute('http://localhost:8788/**');
 	await alice.reload();
-	await expect(alice.locator('.status[data-status=live]')).toBeVisible();
+	await expect(alice.locator('.pipeline[data-status=live]')).toBeVisible();
 
 	await liveOp(alice, 'trace.append', {
 		intent: id,
@@ -227,7 +227,13 @@ test('one account system, roles per environment, live board, storage', async ({ 
 		title: 'Gates stand alone',
 		description: 'Many intents share them',
 		summary: 'Most rules are **global**.',
-		resources: [{ kind: 'commit', title: 'Add ref table', locator: '2b13989' }]
+		resources: [
+			{
+				kind: 'code',
+				title: 'Add ref table',
+				url: 'https://github.com/MaiaCityCoop/maia.city/commit/2b13989'
+			}
+		]
 	});
 	const { body: blob } = await liveOp(alice, 'blob.put', {
 		base64: Buffer.from(`hello from ${run}`).toString('base64'),

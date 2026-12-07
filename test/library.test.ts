@@ -50,20 +50,20 @@ test('library lists blobs and links alike, with what references them', async () 
 		intent,
 		kind: 'learned',
 		title: 'Read the notes',
-		resources: [{ kind: 'commit', title: 'Fix', locator: 'abc1234' }]
+		resources: [{ kind: 'paper', title: 'Fix', url: 'https://example.com/fix' }]
 	});
 
 	const all = await run('resource.library');
 	const kinds = all.map((r: { kind: string }) => r.kind);
-	expect(kinds).toEqual(expect.arrayContaining(['file', 'article', 'commit']));
+	expect(kinds).toEqual(expect.arrayContaining(['file', 'article', 'paper']));
 	const f = all.find((r: { id: string }) => r.id === file.id);
 	expect([f.blob_type, f.blob_size, f.refs]).toEqual(['text/markdown', 14, 1]);
-	expect((await run('resource.library', { kind: 'commit' })).length).toBe(1);
+	expect((await run('resource.library', { kind: 'paper' })).length).toBe(1);
 
 	const got = await run('resource.get', { id: link.id });
 	expect(got.referenced_by.intents.map((i: { title: string }) => i.title)).toEqual(['Library']);
-	const commit = (await run('resource.library', { kind: 'commit' }))[0];
-	const fromTrace = await run('resource.get', { id: commit.id });
+	const paper = (await run('resource.library', { kind: 'paper' }))[0];
+	const fromTrace = await run('resource.get', { id: paper.id });
 	expect(fromTrace.referenced_by.trace[0].title).toBe('Read the notes');
 	expect(fromTrace.referenced_by.trace[0].intent).toMatch(/^I-\d+$/);
 
