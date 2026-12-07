@@ -69,8 +69,11 @@ test('an intent gathers todos, resources, trace and gates; moves are traced', as
 		summary: 'Tried owning gates per intent first; most rules are global.',
 		resources: [
 			{ kind: 'article', title: 'Notes', url: 'https://example.com/notes' },
-			{ kind: 'commit', title: 'Add ref table', locator: '2b13989' },
-			{ kind: 'path', title: 'Migration', locator: 'db/migrations/env/0002_intents.sql' }
+			{
+				kind: 'code',
+				title: 'Add ref table',
+				url: 'https://github.com/MaiaCityCoop/maia.city/commit/2b13989'
+			}
 		]
 	});
 	const gate = await run('gate.define', {
@@ -103,12 +106,8 @@ test('an intent gathers todos, resources, trace and gates; moves are traced', as
 	expect(full.trace[0].title).toBe('idea -> defined');
 	expect(full.trace[0].description).toBe('Gates written');
 	expect(full.trace[1].summary).toContain('most rules are global');
-	expect(full.trace[1].resources.map((r: { kind: string }) => r.kind)).toEqual([
-		'article',
-		'commit',
-		'path'
-	]);
-	expect(full.trace[1].resources[1].locator).toBe('2b13989');
+	expect(full.trace[1].resources.map((r: { kind: string }) => r.kind)).toEqual(['article', 'code']);
+	expect(full.trace[1].resources[1].url).toContain('2b13989');
 	expect(
 		full.gates.map((g: { title: string; required: boolean }) => [g.title, g.required])
 	).toEqual(
