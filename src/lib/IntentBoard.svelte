@@ -67,8 +67,9 @@
 </script>
 
 <!-- I-48: the board fills the viewport; each column scrolls on its own, never the page.
-     I-57: no page header or counters; the stage strip is the top, the columns run to the bottom.
-     The sync state stays readable as data-status, without a visible dot. -->
+     I-57: no page header or counters; the columns run to the bottom.
+     I-80: no stage strip either; each column's header names its stage and count. The sync state
+     stays readable as data-status on each column, without a visible dot. -->
 <div class="intents">
 	{#if board.error || error}<p class="error" role="alert">{board.error ?? error}</p>{/if}
 
@@ -93,16 +94,6 @@
 		</section>
 	{/if}
 
-	<ol class="pipeline" aria-label="Stages" data-status={board.status}>
-		{#each COLUMNS as s, n (s)}
-			<li data-state={s}>
-				<span class="stage"><Icon name={s} size={16} /></span>
-				<span class="count">{inColumn(s).length}</span>
-				<span class="label"><span class="step">0{n + 1}</span> {COLUMN_LABEL[s]}</span>
-			</li>
-		{/each}
-	</ol>
-
 	<!-- I-70: Live folds into a narrow strip with its name and count set vertically. -->
 	<div class="board">
 		{#each COLUMNS as s (s)}
@@ -110,6 +101,7 @@
 				class="column"
 				class:collapsed={s === 'live' && !liveOpen}
 				data-state={s}
+				data-status={board.status}
 				aria-label={COLUMN_LABEL[s]}
 			>
 				{#if s === 'live' && !liveOpen}
@@ -228,59 +220,6 @@
 	}
 	.error {
 		color: var(--red);
-	}
-
-	/* The seven stages as one slim line of stations. */
-	.pipeline {
-		list-style: none;
-		margin: 0 0 0.6rem;
-		padding: 0.4rem 0.7rem;
-		display: grid;
-		grid-template-columns: repeat(8, 1fr);
-		background: var(--card);
-		border-radius: var(--radius);
-		box-shadow: var(--shadow);
-	}
-	.pipeline li {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		gap: 0.45rem;
-		position: relative;
-	}
-	.pipeline li + li::before {
-		content: '';
-		position: absolute;
-		left: -0.6rem;
-		width: 1.2rem;
-		border-top: 1.5px dashed var(--line);
-	}
-	.stage {
-		width: 1.6rem;
-		height: 1.6rem;
-		border-radius: 50%;
-		display: grid;
-		place-items: center;
-		background: var(--card-2);
-		border: 1px solid var(--line);
-		color: var(--ink);
-		flex: none;
-	}
-	.count {
-		font-family: var(--serif);
-		font-size: 1.25rem;
-		line-height: 1;
-		color: var(--ink);
-	}
-	.label {
-		font-size: 0.62rem;
-		letter-spacing: 0.12em;
-		text-transform: uppercase;
-		color: var(--muted);
-		white-space: nowrap;
-	}
-	.step {
-		color: var(--amber-dark);
 	}
 
 	.intents {
@@ -439,19 +378,7 @@
 		font-size: 0.66rem;
 		color: var(--muted);
 	}
-	@media (max-width: 1100px) {
-		.label {
-			display: none;
-		}
-	}
 	@media (max-width: 760px) {
-		.pipeline {
-			grid-template-columns: repeat(4, 1fr);
-			row-gap: 0.5rem;
-		}
-		.pipeline li::before {
-			display: none;
-		}
 		.board {
 			grid-template-columns: repeat(8, 85vw);
 			scroll-snap-type: x mandatory;
