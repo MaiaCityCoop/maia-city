@@ -6,6 +6,7 @@ import { CHECK_NAME, getForge } from '../forge';
 import { judgeReport } from '../judge';
 import { plannedGates } from './gates';
 import { appendTrace, moveIntent } from './intents';
+import { openRelease } from './release';
 import { defineOp, OpError, type OpContext } from './registry';
 
 type Planned = { gate_id: string; name: string; def_hash: string };
@@ -275,7 +276,7 @@ export const stateOps = [
 		role: 'ci',
 		mcp: false,
 		description:
-			'next measured every planned gate green at this push: intents in testing whose merge commits it carries move to proposal, where a person signs the release (I-11).',
+			'next measured every planned gate green at this push: intents in testing whose merge commits it carries move to proposal, and one release opens for this commit, where a person signs it with a passkey (I-11).',
 		input: z.object({ shas: z.array(z.string().regex(/^[0-9a-f]{40}$/)).max(200) }),
 		run: async (ctx, { shas }) => {
 			if (pushedBranch(ctx.ci) !== 'next') throw new OpError(400, 'next_only');
@@ -291,7 +292,8 @@ export const stateOps = [
 					'proposal',
 					`Every gate green on next at ${ctx.ci!.sha.slice(0, 7)}`
 				);
-			return { moved: rows.map((r) => `I-${r.seq}`) };
+			// I-11: one release for this next commit, waiting for a person's passkey signature.
+			return { moved: rows.map((r) => `I-${r.seq}`), release: await openRelease(ctx, ctx.ci!.sha) };
 		}
 	}),
 	// I-10: a red main finds its guilty intent and hands it back.
