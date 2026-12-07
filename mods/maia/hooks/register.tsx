@@ -1,12 +1,13 @@
 // Maia City inside Claude Code (I-31). The board is the source of work: this mod lists the
 // intents ready to build, takes one for this session (intent.claim: a lease with a fencing
-// token), keeps the lease alive every turn, delivers board messages (intent.inbox) as
-// prompts, and records the PR on the intent when `gh pr create` runs. Everything goes
+// token), keeps the lease alive every turn, delivers board messages (intent.inbox) after
+// every tool call as context (I-26) and between turns as prompts, and records the PR on the intent when `gh pr create` runs. Everything goes
 // through the session's own `maia` MCP connection, so it needs no token of its own.
 import { atom, read, update } from 'claude-code';
 import type { Register } from 'claude-code';
 
 import type { BoardState, HeldClaim, ReadyIntent, WorkerState } from '../types';
+import { deliverInbox, type InboxStep } from './inbox';
 
 /** The maia MCP this mod ships (.mcp.json); connect() names it as /mcp lists it. */
 let SERVER = 'maia';
@@ -284,6 +285,21 @@ export const register: Register = (on) => {
 		await keepAlive($);
 		void workerTick($);
 		return done;
+	});
+
+	// I-26: a board message reaches the agent within one step, on the next tool result, mid-turn.
+	on('tool.call', async ($, e, next) => {
+		const ran = await next(e);
+		try {
+			return await deliverInbox(
+				(calls) => execute($, calls),
+				await read($, claim),
+				e as unknown as InboxStep,
+				ran
+			);
+		} catch {
+			return ran;
+		}
 	});
 
 	on('tool.call', { tool: 'mcp__maia__execute' }, async ($, e, next) => {
