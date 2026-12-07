@@ -116,13 +116,14 @@ async function handBack(ctx: OpContext, i: { id: string; state: string }, pr: nu
 		   delegated_at = now() WHERE id = $1`,
 		[i.id]
 	);
-	await moveIntent(ctx, i.id, i.state, 'working', why);
 	await appendTrace(ctx, {
 		about: [i.id],
 		kind: 'note',
 		title: `PR #${pr} cleared: back to a worker`,
 		description: 'Delegated to claude again so a worker fixes it and ships a new PR.'
 	});
+	// The state record stays the newest, as before (G-21).
+	await moveIntent(ctx, i.id, i.state, 'working', why);
 }
 
 // I-9: merged, testing and live follow git. Only the pinned runner reports, per push.
