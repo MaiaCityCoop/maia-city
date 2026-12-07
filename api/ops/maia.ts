@@ -132,20 +132,32 @@ export const maiaOps = [
 			];
 			const steps: { tool: string; input: string; ok: boolean }[] = [];
 			const receipts: string[] = [];
+			const emit = ctx.emit ?? (() => {});
 			for (let round = 0; round < MAX_ROUNDS; round++) {
-				const answer = await gateway.chat({ messages: convo, tools: tools(as) });
-				if (!answer.verified) throw new OpError(400, 'unverified_answer');
+				// Deltas are shown as unverified (I-33); nothing acts on them until verified.
+				let streamed = false;
+				const answer = await gateway.chat({
+					messages: convo,
+					tools: tools(as),
+					onDelta: (text) => ((streamed = true), emit('text-delta', { round, text }))
+				});
+				if (!answer.verified) {
+					emit('withdrawn', { round });
+					throw new OpError(400, 'unverified_answer');
+				}
+				emit('verified', { round });
+				if (!streamed && answer.message.content)
+					emit('text-delta', { round, text: answer.message.content });
 				if (answer.receiptId) receipts.push(answer.receiptId);
 				const calls = answer.message.tool_calls ?? [];
 				if (!calls.length) return { reply: answer.message.content ?? '', steps, receipts };
 				convo.push(answer.message);
 				for (const c of calls) {
+					const input = c.function.arguments.slice(0, 2000);
+					emit('step-started', { round, tool: c.function.name, input });
 					const r = await runTool(as, c.function.name, c.function.arguments);
-					steps.push({
-						tool: c.function.name,
-						input: c.function.arguments.slice(0, 2000),
-						ok: r.ok
-					});
+					steps.push({ tool: c.function.name, input, ok: r.ok });
+					emit('step-done', { round, tool: c.function.name, ok: r.ok });
 					convo.push({
 						role: 'tool',
 						tool_call_id: c.id,
