@@ -5,7 +5,9 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import * as z from 'zod';
+import { getAdapters } from './adapters';
 import { config } from './config';
+import { buildInstructions } from './instructions';
 import type { User } from './identity';
 import { catalog, OpError, runOp } from './ops';
 
@@ -13,8 +15,11 @@ const text = (value: unknown) => ({
 	content: [{ type: 'text' as const, text: JSON.stringify(value, null, 2) }]
 });
 
-function server(user: User) {
-	const mcp = new McpServer({ name: `maia-city-${config.env}`, version: '1.0.0' });
+function server(user: User, instructions?: string) {
+	const mcp = new McpServer(
+		{ name: `maia-city-${config.env}`, version: '1.0.0' },
+		instructions ? { instructions } : undefined
+	);
 
 	mcp.registerTool(
 		'search',
@@ -81,13 +86,15 @@ export async function handleMcp(req: Request, user: User): Promise<Response> {
 	if (req.method !== 'POST') return new Response(null, { status: 405, headers: { allow: 'POST' } });
 	const sent = req.headers.get('mcp-session-id');
 	const session = sent && /^[\w.:-]{1,200}$/.test(sent) ? sent : null;
-	const initialize = !session && (await isInitialize(req.clone()));
-	const issued = initialize ? crypto.randomUUID() : null;
+	const initialize = await isInitialize(req.clone());
+	const issued = initialize && !session ? crypto.randomUUID() : null;
+	// Instructions are built from live's global gates, only when a session starts.
+	const instructions = initialize ? await buildInstructions(getAdapters(), user) : undefined;
 	const transport = new WebStandardStreamableHTTPServerTransport({
 		sessionIdGenerator: undefined,
 		enableJsonResponse: true
 	});
-	await server({ ...user, session: session ?? issued }).connect(transport);
+	await server({ ...user, session: session ?? issued }, instructions).connect(transport);
 	const res = await transport.handleRequest(req);
 	if (!issued) return res;
 	const headers = new Headers(res.headers);

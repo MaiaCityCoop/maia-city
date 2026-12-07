@@ -15,9 +15,9 @@
 	const inFlight = $derived(board.intents.filter((i) => i.state !== 'live').length);
 	const live = $derived(inState('live').length);
 
-	onMount(async () => {
+	onMount(() => {
 		try {
-			await board.start();
+			board.start();
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		}
