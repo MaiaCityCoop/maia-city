@@ -7,7 +7,9 @@ import { bytesToHex } from '@noble/hashes/utils.js';
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, normalize } from 'node:path';
 import { judgeValue } from '../api/gates/rule';
-import { findGuilty } from './bisect';
+import { findGuilty, type Guilty } from './bisect';
+import { smoke } from './smoke';
+import { trainRange } from './train';
 import { OpCallError, tolerant } from './state-sync';
 
 const LIVE =
@@ -140,6 +142,20 @@ async function advanceBranch(branch: 'next' | 'live') {
 }
 
 const pushed = /^refs\/heads\/(next|live)$/.exec(REF)?.[1] as 'next' | 'live' | undefined;
+if (pushed === 'next') {
+	// I-24: next must pass its smoke check before its train moves on.
+	await waitServed('next');
+	const failed = await smoke(ENV_API.next, SHA);
+	if (!failed.length) {
+		console.log(`next passes its smoke check at ${SHA.slice(0, 7)}`);
+		await advanceBranch('next');
+		process.exit(0);
+	}
+	console.log(`::error::next is red at ${SHA.slice(0, 7)}: ${failed.join(', ')}`);
+	// Only a blamed intent is held back; without one the whole train waits.
+	if (await blameTrain(failed)) await advanceBranch('next');
+	process.exit(1);
+}
 if (pushed) {
 	await advanceBranch(pushed);
 	process.exit(0);
@@ -215,6 +231,98 @@ if (REF === 'refs/heads/main') {
 	if (red.length) await blame(red.map((r) => ({ gate: r.gate, limit: r.verdict!.limit })));
 }
 
+/** Hands the blamed commit to the revert job (I-22), on main and on next. */
+function writeGuilty(guilty: Guilty, intent: string | undefined, names: string[]) {
+	const out = process.env.GITHUB_OUTPUT;
+	if (!out) return;
+	appendFileSync(
+		out,
+		[
+			`guilty_sha=${guilty.sha}`,
+			`guilty_subject=${guilty.subject.replace(/[\r\n]/g, ' ')}`,
+			`guilty_pr=${guilty.pr}`,
+			`guilty_intent=${intent ?? ''}`,
+			`guilty_gates=${names.join(',')}`,
+			''
+		].join('\n')
+	);
+}
+
+/** Starts this workspace's API on PGlite, as `sha`, and runs the failed smoke checks on it. */
+async function smokeLocally(sha: string, failed: string[]) {
+	const port = 8790;
+	const p = Bun.spawn(['bun', 'api/dev.ts'], {
+		cwd: WS,
+		stdout: 'ignore',
+		stderr: 'ignore',
+		env: {
+			PATH: process.env.PATH ?? '',
+			HOME: process.env.HOME ?? '/tmp',
+			PORT: String(port),
+			MAIA_DB_DIR: 'memory://',
+			MAIA_FILES_DIR: `/tmp/maia-train-${sha.slice(0, 7)}`,
+			MAIA_COMMIT: sha,
+			AUTH_URL: 'http://localhost:9'
+		}
+	});
+	try {
+		const url = `http://localhost:${port}`;
+		const deadline = Date.now() + 60_000;
+		while (Date.now() < deadline) {
+			if (
+				await fetch(`${url}/health`).then(
+					(r) => r.ok,
+					() => false
+				)
+			)
+				break;
+			await Bun.sleep(500);
+		}
+		return (await smoke(url, sha)).filter((f) => failed.includes(f));
+	} finally {
+		p.kill();
+		await p.exited;
+	}
+}
+
+/**
+ * I-24: next is red after a promotion. Bisect the train (main's commits the merge carried)
+ * by running each candidate's API locally; the guilty intent goes back to working and the
+ * revert job reverts it on main. Returns whether someone was blamed.
+ */
+async function blameTrain(failed: string[]): Promise<boolean> {
+	const range = trainRange(WS, 'HEAD');
+	if (!range) {
+		console.log('::warning::next is red, but this push is no promotion merge: nobody blamed');
+		return false;
+	}
+	const probe = async (sha: string) => {
+		Bun.spawnSync(['git', 'checkout', '-qf', sha], { cwd: WS });
+		run(['bun', 'install', '--frozen-lockfile']);
+		return (await smokeLocally(sha, failed)).length === 0;
+	};
+	const guilty = await findGuilty({ dir: WS, good: range.good, bad: range.bad, check: probe });
+	Bun.spawnSync(['git', 'checkout', '-qf', SHA], { cwd: WS });
+	if (!guilty || guilty.pr == null) {
+		console.log(
+			`::warning::next is red (${failed.join(', ')}) but no train commit fails locally: the whole train waits`
+		);
+		return false;
+	}
+	console.log(`Red train on next: blamed ${guilty.sha.slice(0, 7)} "${guilty.subject}"`);
+	const r = await tolerant('state.red_train', () =>
+		call<{ moved: string[] }>(token, 'state.red_train', {
+			pr: guilty.pr,
+			sha: guilty.sha,
+			checks: failed
+		})
+	);
+	if (r)
+		console.log(`PR #${guilty.pr}: ${r.moved.join(', ') || 'no intent in the train'} -> working`);
+	writeGuilty(guilty, r?.moved[0], failed);
+	return true;
+}
+
 /**
  * I-10: main is red. Bisect main's commits since the last green one, re-running only the
  * failing gates (not reported: probes are evidence, not verdicts), and hand the guilty
@@ -254,19 +362,7 @@ async function blame(red: { gate: Gate; limit: number }[]) {
 	);
 	if (r) console.log(`PR #${guilty.pr}: ${r.moved.join(', ') || 'no delivered intent'} -> working`);
 	// I-22: the revert job (a later job, with the App token) opens the revert PR.
-	const out = process.env.GITHUB_OUTPUT;
-	if (out)
-		appendFileSync(
-			out,
-			[
-				`guilty_sha=${guilty.sha}`,
-				`guilty_subject=${guilty.subject.replace(/[\r\n]/g, ' ')}`,
-				`guilty_pr=${guilty.pr}`,
-				`guilty_intent=${r?.moved[0] ?? ''}`,
-				`guilty_gates=${names.join(',')}`,
-				''
-			].join('\n')
-		);
+	writeGuilty(guilty, r?.moved[0], names);
 }
 
 process.exit(results.every((r) => r.verdict?.pass) ? 0 : 1);
