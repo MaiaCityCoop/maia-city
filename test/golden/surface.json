@@ -1621,6 +1621,7 @@
 		"PATCH /api/members/:id",
 		"POST /api/op/:name",
 		"POST /api/storage/test-upload",
+		"POST /api/voice/transcribe",
 		"POST /ci/:name"
 	]
 }
