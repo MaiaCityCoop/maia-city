@@ -7,7 +7,9 @@ import { appendTrace, storeBlob } from './ops/intents';
 import { OpError, type OpContext } from './ops/registry';
 
 /** Names the judge that wrote a verdict; bump when the judging logic changes. */
-export const JUDGE = 'judge-v1';
+export const JUDGE = 'judge-v2';
+/** I-67: a duration gate is judged by the median of this many latest times. */
+export const WINDOW = 5;
 const MAX_LOG = 1024 * 1024;
 
 export type Report = {
@@ -19,6 +21,23 @@ export type Report = {
 	/** I-66: the earlier verdict this one re-judges (same tree, same gate version). */
 	reusedFrom?: string;
 };
+
+/** The median: the middle value, or the mean of the two middle ones. */
+export function median(values: number[]) {
+	const v = [...values].sort((a, b) => a - b);
+	const mid = v.length >> 1;
+	return v.length % 2 ? v[mid]! : (v[mid - 1]! + v[mid]!) / 2;
+}
+
+/** The latest accepted times of a gate before this one, newest first: WINDOW - 1 of them. */
+async function recentValues(ctx: OpContext, gateId: string) {
+	const rows = await ctx.db.query<{ value: number }>(
+		`SELECT value FROM measurement WHERE gate_id = $1 AND status = 'accepted' AND value IS NOT NULL
+		 ORDER BY seq DESC LIMIT $2`,
+		[gateId, WINDOW - 1]
+	);
+	return rows.map((x) => Number(x.value));
+}
 
 export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
 	const [gate] = await ctx.db.query<{
@@ -71,16 +90,19 @@ export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
 		const bytes = new TextEncoder().encode(r.log).slice(0, MAX_LOG);
 		logHash = await storeBlob(ctx, bytes, 'text/plain');
 	}
-	const [def] = await ctx.db.query<{ tolerance: number }>(
-		'SELECT tolerance FROM gate_def WHERE def_hash = $1',
+	const [def] = await ctx.db.query<{ tolerance: number; runner: string }>(
+		'SELECT tolerance, runner FROM gate_def WHERE def_hash = $1',
 		[r.def_hash]
 	);
+	// I-67: a stage's time is noisy; its gate holds the median of the last WINDOW times.
+	const duration = def?.runner === 'duration';
+	const judged = duration ? median([r.value, ...(await recentValues(ctx, gate.id))]) : r.value;
 	const [last] = await ctx.db.query<{ value: number }>(
 		'SELECT value FROM baseline WHERE gate_id = $1 ORDER BY at DESC LIMIT 1',
 		[gate.id]
 	);
 	const baseline = last ? Number(last.value) : null;
-	const { limit, pass } = judgeValue(gate.rule, r.value, baseline, Number(def?.tolerance ?? 0));
+	const { limit, pass } = judgeValue(gate.rule, judged, baseline, Number(def?.tolerance ?? 0));
 
 	const measurementId = await measure('accepted', null, logHash);
 	const verdictId = crypto.randomUUID();
@@ -92,7 +114,7 @@ export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
 			gate.id,
 			r.def_hash,
 			ci.sha,
-			r.value,
+			judged,
 			pass,
 			JUDGE,
 			measurementId,
@@ -103,21 +125,22 @@ export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
 	);
 
 	// The ratchet: only main moves it, only when the value passes and is strictly better. next
-	// reports too (I-56) but never moves a baseline.
+	// reports too (I-56) but never moves a baseline. A duration gate (I-67) is measured only on
+	// its own stage's push, so that push moves it.
 	let tightened = false;
 	if (
 		ci.event === 'push' &&
-		ci.ref === 'refs/heads/main' &&
+		(ci.ref === 'refs/heads/main' || duration) &&
 		pass &&
-		improves(gate.rule, r.value, baseline)
+		improves(gate.rule, judged, baseline)
 	) {
 		await ctx.db.query(
 			'INSERT INTO baseline (id, gate_id, value, commit_sha) VALUES ($1, $2, $3, $4)',
-			[crypto.randomUUID(), gate.id, r.value, ci.sha]
+			[crypto.randomUUID(), gate.id, judged, ci.sha]
 		);
 		await ctx.db.query('UPDATE gate SET baseline = $2, updated_at = now() WHERE id = $1', [
 			gate.id,
-			r.value
+			judged
 		]);
 		tightened = true;
 	}
@@ -142,7 +165,7 @@ export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
 	return {
 		verdict: verdictId,
 		gate: `G-${gate.seq}`,
-		value: r.value,
+		value: judged,
 		limit,
 		pass,
 		baseline,

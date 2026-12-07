@@ -176,6 +176,36 @@ async function handBack(ctx: OpContext, i: { id: string; state: string }, pr: nu
 
 // I-9: merged, testing and live follow git. Only the pinned runner reports, per push.
 export const stateOps = [
+	// I-67: a stage's wall time, judged against the stage's duration gates.
+	defineOp({
+		name: 'stage.report',
+		kind: 'mutation',
+		role: 'ci',
+		mcp: false,
+		description:
+			"How long this push's stage took, in seconds (main: measure and report; next: deploy, smoke check and gates; live: deploy and advance). The stage comes from the token. Each active duration gate of the stage judges the median of its last five times.",
+		input: z.object({
+			seconds: z
+				.number()
+				.positive()
+				.max(24 * 3600)
+		}),
+		run: async (ctx, { seconds }) => {
+			const stage = pushedBranch(ctx.ci);
+			if (!stage) throw new OpError(400, 'push_only');
+			const gates = await ctx.db.query<{ gate_id: string; def_hash: string }>(
+				`SELECT g.id AS gate_id, g.def_hash FROM gate g JOIN gate_def d ON d.def_hash = g.def_hash
+				 WHERE g.state = 'active' AND d.runner = 'duration' AND d.spec->>'path' = $1 ORDER BY g.seq`,
+				[`stage/${stage}`]
+			);
+			const verdicts = [];
+			for (const g of gates)
+				verdicts.push(
+					await judgeReport(ctx, ctx.ci!, { ...g, value: seconds, log: `${stage}: ${seconds} s` })
+				);
+			return { stage, verdicts };
+		}
+	}),
 	defineOp({
 		name: 'state.merged',
 		kind: 'mutation',

@@ -130,7 +130,7 @@ test('a PR run is planned, measured and judged; main tightens the ratchet', asyn
 
 	const g = await run('gate.get', { id: metric.id });
 	expect(g.baselines.map((b: { value: number }) => Number(b.value))).toEqual([900]);
-	expect(g.verdicts[0].judge).toBe('judge-v1');
+	expect(g.verdicts[0].judge).toBe('judge-v2');
 
 	// Every PR verdict is in the intent's trace.
 	const full = await run('intent.get', { intent: intent.id });

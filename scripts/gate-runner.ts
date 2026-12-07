@@ -324,6 +324,29 @@ async function queue(status: 'queued' | 'dropped', gates: string[]) {
 	await tolerant('state.queue', () => call(token, 'state.queue', { status, gates }));
 }
 
+/**
+ * I-67: the push job reports how long its stage took, from its first step (STAGE_STARTED, set by
+ * the workflow) or, without it, from this process's start. Duration gates judge it.
+ */
+const STAGE_STARTED =
+	Number(process.env.STAGE_STARTED) || Math.floor((Date.now() - performance.now()) / 1000);
+async function exitStage(code: number): Promise<never> {
+	// Only a push has a stage, and its time never turns the run red: a failed report only warns.
+	if (!/^refs\/heads\/(main|next|live)$/.test(REF)) process.exit(code);
+	const seconds = Math.max(1, Math.round(Date.now() / 1000 - STAGE_STARTED));
+	const r = await tolerant('stage.report', () =>
+		call<{ stage: string; verdicts: Verdict[] }>(token, 'stage.report', { seconds })
+	).catch((e: Error) => {
+		console.log(`::warning::stage.report failed: ${e.message}`);
+		return null;
+	});
+	if (r)
+		console.log(
+			`${r.stage} stage took ${seconds} s${r.verdicts.map((v) => `; ${v.gate} ${v.pass ? 'PASS' : 'FAIL'} median ${v.value} (<= ${v.limit})`).join('')}`
+		);
+	process.exit(code);
+}
+
 const pushed = /^refs\/heads\/(next|live)$/.exec(REF)?.[1] as 'next' | 'live' | undefined;
 if (pushed === 'next') {
 	// I-24: next must pass its smoke check before its train moves on.
@@ -336,19 +359,19 @@ if (pushed === 'next') {
 		const measuredOnNext = await measureGates();
 		if (!measuredOnNext.every((r) => r.verdict?.pass)) {
 			console.log(`::error::gates red on next at ${SHA.slice(0, 7)}: nothing is proposed`);
-			process.exit(1);
+			await exitStage(1);
 		}
 		await propose(carried);
-		process.exit(0);
+		await exitStage(0);
 	}
 	console.log(`::error::next is red at ${SHA.slice(0, 7)}: ${failed.join(', ')}`);
 	// Only a blamed intent is held back; without one the whole train waits.
 	if (await blameTrain(failed)) await advanceBranch('next');
-	process.exit(1);
+	await exitStage(1);
 }
 if (pushed) {
 	await advanceBranch(pushed);
-	process.exit(0);
+	await exitStage(0);
 }
 
 if (MODE === 'plan') {
@@ -541,4 +564,4 @@ async function blame(red: { gate: Gate; limit: number }[]) {
 }
 
 await finishRun();
-process.exit(results.every((r) => r.verdict?.pass) ? 0 : 1);
+await exitStage(results.every((r) => r.verdict?.pass) ? 0 : 1);
