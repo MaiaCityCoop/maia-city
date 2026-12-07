@@ -27,7 +27,7 @@
 		loadDecisions();
 	}, 30_000);
 
-	/** Cards per column (I-43): delegated or claimed ideas under Delegated. */
+	/** Cards per column (I-43, I-58): delegated ideas under Waiting, claimed ones under Define. */
 	const inColumn = (col: Column) =>
 		board.intents.filter((i) => columnOf(i, !!board.claimOf(i.id, now)) === col);
 
