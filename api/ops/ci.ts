@@ -106,6 +106,25 @@ async function moveIntent(ctx: OpContext, id: string, from: string, to: string, 
 	});
 }
 
+/**
+ * I-49: a blamed intent goes back to a worker. Its PR is cleared (the worker board skips intents
+ * with one) and it is delegated to claude again (opening the PR had ended the delegation, I-43).
+ */
+async function handBack(ctx: OpContext, i: { id: string; state: string }, pr: number, why: string) {
+	await ctx.db.query(
+		`UPDATE intent SET merge_sha = NULL, pr_number = NULL, delegate_to = 'claude',
+		   delegated_at = now() WHERE id = $1`,
+		[i.id]
+	);
+	await moveIntent(ctx, i.id, i.state, 'working', why);
+	await appendTrace(ctx, {
+		about: [i.id],
+		kind: 'note',
+		title: `PR #${pr} cleared: back to a worker`,
+		description: 'Delegated to claude again so a worker fixes it and ships a new PR.'
+	});
+}
+
 // I-9: merged, testing and live follow git. Only the pinned runner reports, per push.
 export const stateOps = [
 	defineOp({
@@ -223,8 +242,7 @@ export const stateOps = [
 				description: `Bisect blamed ${sha.slice(0, 7)} (PR #${pr}) at main ${ctx.ci!.sha.slice(0, 7)}`,
 				summary: `The commit of PR #${pr} turned these gates red on main: ${gates.join(', ')}. Revert it on a branch and open a PR:\n\n\`\`\`\ngit revert ${sha}\n\`\`\`\n\nThen fix the change and ship it again as a new PR.`
 			});
-			await ctx.db.query('UPDATE intent SET merge_sha = NULL WHERE id = $1', [i.id]);
-			await moveIntent(ctx, i.id, i.state, 'working', `Red on main at ${ctx.ci!.sha.slice(0, 7)}`);
+			await handBack(ctx, i, pr, `Red on main at ${ctx.ci!.sha.slice(0, 7)}`);
 			return { moved: [`I-${i.seq}`] };
 		}
 	}),
@@ -255,8 +273,7 @@ export const stateOps = [
 				description: `Train bisect blamed ${sha.slice(0, 7)} (PR #${pr}) at next ${ctx.ci!.sha.slice(0, 7)}`,
 				summary: `After the promotion, next's smoke check failed (${checks.join(', ')}) and a local run of each train commit blamed PR #${pr}. The rest of the train moves on. A revert PR into main opens by itself (I-22); by hand:\n\n\`\`\`\ngit revert ${sha}\n\`\`\`\n\nThen fix the change and ship it again as a new PR.`
 			});
-			await ctx.db.query('UPDATE intent SET merge_sha = NULL WHERE id = $1', [i.id]);
-			await moveIntent(ctx, i.id, i.state, 'working', `Red on next at ${ctx.ci!.sha.slice(0, 7)}`);
+			await handBack(ctx, i, pr, `Red on next at ${ctx.ci!.sha.slice(0, 7)}`);
 			return { moved: [`I-${i.seq}`] };
 		}
 	})

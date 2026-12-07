@@ -19,6 +19,8 @@ export type IntentCard = {
 	state_since: string;
 	/** I-12: delegated to an agent kind ('claude'), dispatched by the master session. */
 	delegate_to?: string | null;
+	/** I-49: the question it waits on a person for, shown on its card. */
+	needs_decision?: string | null;
 };
 
 /** I-8: who holds an intent's claim, and until when (compared with the client's clock). */
