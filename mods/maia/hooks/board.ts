@@ -7,12 +7,18 @@ export type ListedIntent = ReadyIntent & {
 	claim_agent: string | null;
 	delegate_to?: string | null;
 	pr_number?: number | null;
+	/** I-49: the question it waits on a person for; workers leave it alone. */
+	needs_decision?: string | null;
 };
 
 /** Free intents split into delegated (for workers) and ready (defined, for Take). */
 export function boardOf(list: ListedIntent[]) {
 	const free = list.filter(
-		(i) => ['idea', 'defined', 'working'].includes(i.state) && !i.claim_agent && !i.pr_number
+		(i) =>
+			['idea', 'defined', 'working'].includes(i.state) &&
+			!i.claim_agent &&
+			!i.pr_number &&
+			!i.needs_decision
 	);
 	return {
 		delegated: free.filter((i) => i.delegate_to === 'claude'),
