@@ -4,7 +4,7 @@
 // says so. Run from main's checkout: bun runner/scripts/gate-runner.ts <workspace>
 import { blake3 } from '@noble/hashes/blake3.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, normalize } from 'node:path';
 import { judgeValue } from '../api/gates/rule';
 import { findGuilty } from './bisect';
@@ -253,6 +253,20 @@ async function blame(red: { gate: Gate; limit: number }[]) {
 		call<{ moved: string[] }>(token, 'state.red', { pr: guilty.pr, sha: guilty.sha, gates: names })
 	);
 	if (r) console.log(`PR #${guilty.pr}: ${r.moved.join(', ') || 'no delivered intent'} -> working`);
+	// I-22: the revert job (a later job, with the App token) opens the revert PR.
+	const out = process.env.GITHUB_OUTPUT;
+	if (out)
+		appendFileSync(
+			out,
+			[
+				`guilty_sha=${guilty.sha}`,
+				`guilty_subject=${guilty.subject.replace(/[\r\n]/g, ' ')}`,
+				`guilty_pr=${guilty.pr}`,
+				`guilty_intent=${r?.moved[0] ?? ''}`,
+				`guilty_gates=${names.join(',')}`,
+				''
+			].join('\n')
+		);
 }
 
 process.exit(results.every((r) => r.verdict?.pass) ? 0 : 1);
