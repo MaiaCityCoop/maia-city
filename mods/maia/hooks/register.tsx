@@ -8,7 +8,8 @@ import type { Register } from 'claude-code';
 
 import type { BoardState, HeldClaim, ReadyIntent } from '../types';
 
-const SERVER = 'maia';
+/** The maia MCP this mod ships (.mcp.json); connect() names it as /mcp lists it. */
+let SERVER = 'maia';
 const PANE = 'maia-board';
 const POLL_MS = 60_000;
 const HEARTBEAT_MS = 4 * 60_000;
@@ -190,6 +191,9 @@ async function keepAlive($: Api) {
 
 export const register: Register = (on) => {
 	on('session.start', async ($, e, next) => {
+		// The mod brings its own maia MCP: installing the mod is the whole setup (sign-in on first use).
+		const c = await $.mcp.connect('maia').catch(() => null);
+		if (c?.isConnected) SERVER = c.server;
 		await $.command.register({
 			name: 'maia',
 			description: 'Show the Maia City board: intents ready to build'
@@ -218,7 +222,7 @@ export const register: Register = (on) => {
 		if (calls.some((c) => c.op === 'intent.claim' || c.op === 'intent.release'))
 			await noteClaims($, calls, ran);
 		return ran;
-	});
+	}).catch(($, e, next) => next(e));
 
 	// The PR an agent opens for the claimed intent goes onto the intent.
 	on('tool.call', { tool: 'Bash' }, async ($, e, next) => {

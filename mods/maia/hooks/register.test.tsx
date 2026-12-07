@@ -96,10 +96,10 @@ test('the board lists defined, unclaimed intents; Take claims one and hands over
 	const b = board(on);
 	on('command.register', () => ({ value: { command: 'maia' } }));
 	on('ui.open', () => ({ value: { isPlaced: true } }));
-	on('clock.every', () => ({ value: {} }));
+	on('clock.every', () => ({ value: undefined }));
 	on('session.start', (_, e) => ({ cwd: e.cwd }));
 	await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true });
-	await $.command.run({ command: 'maia', args: '' });
+	await $.command.run({ command: 'maia', args: '' } as never);
 
 	const ui = await $.ui.mount({ ...PANE, surface: 'desktop' });
 	expect((await ui.find({ type: 'Text', text: /I-31/ }))?.text).toContain('Claude mod');
@@ -116,13 +116,13 @@ test('gh pr create records the PR on the claimed intent', async ($, on) => {
 	const b = board(on);
 	on('command.register', () => ({ value: { command: 'maia' } }));
 	on('ui.open', () => ({ value: { isPlaced: true } }));
-	on('clock.every', () => ({ value: {} }));
+	on('clock.every', () => ({ value: undefined }));
 	on('session.start', (_, e) => ({ cwd: e.cwd }));
 	on('tool.call', () => ({
 		result: { stdout: 'https://github.com/MaiaCityCoop/maia.city/pull/97\n' }
 	}));
 	await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true });
-	await $.command.run({ command: 'maia', args: '' });
+	await $.command.run({ command: 'maia', args: '' } as never);
 	const ui = await $.ui.mount({ ...PANE, surface: 'desktop' });
 	await ui.press({ key: 'take-I-31' });
 	await ui.unmount();
@@ -137,10 +137,10 @@ test('a delegated intent shows under Delegated; Dispatch asks this session to st
 	const b = board(on);
 	on('command.register', () => ({ value: { command: 'maia' } }));
 	on('ui.open', () => ({ value: { isPlaced: true } }));
-	on('clock.every', () => ({ value: {} }));
+	on('clock.every', () => ({ value: undefined }));
 	on('session.start', (_, e) => ({ cwd: e.cwd }));
 	await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true });
-	await $.command.run({ command: 'maia', args: '' });
+	await $.command.run({ command: 'maia', args: '' } as never);
 	const ui = await $.ui.mount({ ...PANE, surface: 'desktop' });
 	await ui.press({ key: 'dispatch-I-12' });
 	expect(b.prompts.at(-1)).toContain('Dispatch I-12');
