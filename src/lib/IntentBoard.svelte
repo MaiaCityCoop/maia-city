@@ -31,74 +31,77 @@
 	});
 </script>
 
-<section class="hero">
-	<div class="lead">
-		<p class="eyebrow">Maia City · Intent board</p>
-		<h2>Intents</h2>
-		<p class="sub">
-			Every piece of work, from the first idea to live. Agents write it, people decide.
-		</p>
-	</div>
-	<div class="stats">
-		<div class="stat"><span class="num">{inFlight}</span><span>in flight</span></div>
-		<div class="stat"><span class="num live">{live}</span><span>live</span></div>
-		<p class="status" data-status={board.status}><span class="pulse"></span>{board.status}</p>
-	</div>
-</section>
-{#if board.error || error}<p class="error" role="alert">{board.error ?? error}</p>{/if}
+<!-- I-48: the board fills the viewport; each column scrolls on its own, never the page. -->
+<div class="intents">
+	<section class="hero">
+		<div class="lead">
+			<p class="eyebrow">Maia City · Intent board</p>
+			<h2>Intents</h2>
+			<p class="sub">
+				Every piece of work, from the first idea to live. Agents write it, people decide.
+			</p>
+		</div>
+		<div class="stats">
+			<div class="stat"><span class="num">{inFlight}</span><span>in flight</span></div>
+			<div class="stat"><span class="num live">{live}</span><span>live</span></div>
+			<p class="status" data-status={board.status}><span class="pulse"></span>{board.status}</p>
+		</div>
+	</section>
+	{#if board.error || error}<p class="error" role="alert">{board.error ?? error}</p>{/if}
 
-<ol class="pipeline" aria-label="Stages">
-	{#each COLUMNS as s, n (s)}
-		<li data-state={s}>
-			<span class="stage"><Icon name={s} size={16} /></span>
-			<span class="count">{inColumn(s).length}</span>
-			<span class="label"><span class="step">0{n + 1}</span> {COLUMN_LABEL[s]}</span>
-		</li>
-	{/each}
-</ol>
+	<ol class="pipeline" aria-label="Stages">
+		{#each COLUMNS as s, n (s)}
+			<li data-state={s}>
+				<span class="stage"><Icon name={s} size={16} /></span>
+				<span class="count">{inColumn(s).length}</span>
+				<span class="label"><span class="step">0{n + 1}</span> {COLUMN_LABEL[s]}</span>
+			</li>
+		{/each}
+	</ol>
 
-<div class="board">
-	{#each COLUMNS as s (s)}
-		<section class="column" data-state={s} aria-label={COLUMN_LABEL[s]}>
-			<header title={COLUMN_HINT[s]}>
-				<span class="icon"><Icon name={s} size={15} /></span>
-				<h3 class="eyebrow">{COLUMN_LABEL[s]}</h3>
-				<span class="n">{inColumn(s).length}</span>
-			</header>
-			{#each inColumn(s) as i (i.id)}
-				{@const c = board.claimOf(i.id, now)}
-				<button
-					class="card"
-					aria-label={`Open I-${i.seq} ${i.title}`}
-					onclick={() => onOpen(`I-${i.seq}`)}
-				>
-					<span class="eyebrow">I-{i.seq} · {since(i.state_since, now)}</span>
-					<span class="title">{i.title}</span>
-					{#if i.description}<span class="desc">{i.description}</span>{/if}
-					{#if i.delegate_to && !c}
-						<span class="claim">
-							delegated to {i.delegate_to === 'claude' ? 'Claude' : i.delegate_to}
+	<div class="board">
+		{#each COLUMNS as s (s)}
+			<section class="column" data-state={s} aria-label={COLUMN_LABEL[s]}>
+				<header title={COLUMN_HINT[s]}>
+					<span class="icon"><Icon name={s} size={15} /></span>
+					<h3 class="eyebrow">{COLUMN_LABEL[s]}</h3>
+					<span class="n">{inColumn(s).length}</span>
+				</header>
+				{#each inColumn(s) as i (i.id)}
+					{@const c = board.claimOf(i.id, now)}
+					<button
+						class="card"
+						aria-label={`Open I-${i.seq} ${i.title}`}
+						onclick={() => onOpen(`I-${i.seq}`)}
+					>
+						<span class="eyebrow">I-{i.seq} · {since(i.state_since, now)}</span>
+						<span class="title">{i.title}</span>
+						{#if i.description}<span class="desc">{i.description}</span>{/if}
+						{#if i.delegate_to && !c}
+							<span class="claim">
+								delegated to {i.delegate_to === 'claude' ? 'Claude' : i.delegate_to}
+							</span>
+						{/if}
+						{#if c}
+							<span
+								class="claim"
+								title={`Lease until ${new Date(c.expires_at).toLocaleTimeString()}`}
+							>
+								{c.agent ?? c.actor} · {since(c.claimed_at, now)}
+							</span>
+						{/if}
+						<span class="foot">
+							<span class="meta">
+								{board.gatesOf(i.id)}
+								{board.gatesOf(i.id) === 1 ? 'gate' : 'gates'}{#if i.pr_number}
+									· PR #{i.pr_number}{/if}
+							</span>
 						</span>
-					{/if}
-					{#if c}
-						<span
-							class="claim"
-							title={`Lease until ${new Date(c.expires_at).toLocaleTimeString()}`}
-						>
-							{c.agent ?? c.actor} · {since(c.claimed_at, now)}
-						</span>
-					{/if}
-					<span class="foot">
-						<span class="meta">
-							{board.gatesOf(i.id)}
-							{board.gatesOf(i.id) === 1 ? 'gate' : 'gates'}{#if i.pr_number}
-								· PR #{i.pr_number}{/if}
-						</span>
-					</span>
-				</button>
-			{/each}
-		</section>
-	{/each}
+					</button>
+				{/each}
+			</section>
+		{/each}
+	</div>
 </div>
 
 <style>
@@ -228,22 +231,38 @@
 		color: var(--amber-dark);
 	}
 
+	.intents {
+		flex: 1;
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
+	}
 	.board {
+		flex: 1;
+		min-height: 0;
 		display: grid;
 		grid-template-columns: repeat(8, minmax(150px, 1fr));
 		gap: 0.45rem;
-		align-items: start;
+		align-items: stretch;
 		overflow-x: auto;
+		overflow-y: hidden;
 		padding-bottom: 0.4rem;
 	}
 	.column {
+		min-height: 0;
+		overflow-y: auto;
+		overscroll-behavior: contain;
 		background: var(--card);
 		border-radius: var(--radius);
 		box-shadow: var(--shadow);
-		padding: 0.5rem 0.4rem 0.4rem;
-		min-height: 6rem;
+		padding: 0 0.4rem 0.4rem;
 	}
 	.column header {
+		position: sticky;
+		top: 0;
+		z-index: 1;
+		padding-top: 0.5rem;
+		background: var(--card);
 		display: flex;
 		align-items: center;
 		gap: 0.35rem;
@@ -331,7 +350,11 @@
 			display: none;
 		}
 		.board {
-			grid-template-columns: 1fr;
+			grid-template-columns: repeat(8, 85vw);
+			scroll-snap-type: x mandatory;
+		}
+		.column {
+			scroll-snap-align: start;
 		}
 	}
 </style>
