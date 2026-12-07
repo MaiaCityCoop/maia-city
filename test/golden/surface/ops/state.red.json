@@ -1,0 +1,32 @@
+{
+	"name": "state.red",
+	"kind": "mutation",
+	"role": "ci",
+	"mcp": false,
+	"input": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"pr": {
+				"type": "integer",
+				"exclusiveMinimum": 0,
+				"maximum": 9007199254740991
+			},
+			"sha": {
+				"type": "string",
+				"pattern": "^[0-9a-f]{40}$"
+			},
+			"gates": {
+				"minItems": 1,
+				"maxItems": 50,
+				"type": "array",
+				"items": {
+					"type": "string",
+					"maxLength": 20
+				}
+			}
+		},
+		"required": ["pr", "sha", "gates"],
+		"additionalProperties": false
+	}
+}

@@ -1,0 +1,27 @@
+{
+	"name": "storage.test_upload",
+	"kind": "mutation",
+	"role": "admin",
+	"mcp": true,
+	"input": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"name": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 200
+			},
+			"contentType": {
+				"default": "application/octet-stream",
+				"type": "string",
+				"maxLength": 100
+			},
+			"base64": {
+				"type": "string"
+			}
+		},
+		"required": ["name", "contentType", "base64"],
+		"additionalProperties": false
+	}
+}
