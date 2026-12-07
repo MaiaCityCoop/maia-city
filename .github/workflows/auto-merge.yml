@@ -1,19 +1,20 @@
-# I-56: green PRs merge themselves. When a PR from this repository opens or leaves draft, squash
-# auto-merge is turned on with the App token; it lands once its required checks pass. Runs main's
-# workflow (pull_request_target) and never checks out or runs the PR.
+# I-56: green PRs merge themselves. When CI has run on a PR from this repository into main, squash
+# auto-merge is turned on with the App token; it lands once its required checks pass. It follows
+# CI's runs (workflow_run) because GitHub refuses pull_request_target on public repositories by
+# default. Runs main's workflow and never checks out or runs the PR.
 name: Auto-merge
 
 on:
-  pull_request_target:
-    types: [opened, reopened, ready_for_review]
-    branches: [main]
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
 
 permissions:
   contents: read
 
 jobs:
   auto-merge:
-    if: github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -23,9 +24,16 @@ jobs:
         with:
           app-id: ${{ secrets.MAIA_BOT_APP_ID }}
           private-key: ${{ secrets.MAIA_BOT_PRIVATE_KEY }}
-      - name: Turn on auto-merge
-        run: gh pr merge "$PR" --auto --squash --repo "$REPO"
+      - name: Turn on auto-merge for an open PR into main
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
-          PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          pr=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json number,baseRefName,isDraft \
+            -q '.[] | select(.baseRefName == "main" and (.isDraft | not)) | .number' | head -1)
+          if [ -z "$pr" ]; then
+            echo "No open, ready PR into main from $BRANCH"
+            exit 0
+          fi
+          gh pr merge "$pr" --auto --squash --repo "$REPO"
