@@ -17,6 +17,9 @@ env:
   BETTER_AUTH_SECRET: ${{ github.ref_name == 'live' && secrets.BETTER_AUTH_SECRET || '' }}
   # avenMAIA's model key (I-29): only live talks to the gateway.
   REDPILL_API_KEY: ${{ github.ref_name == 'live' && secrets.REDPILL_API_KEY || '' }}
+  # I-53: the GitHub App the judge posts its check with: live only.
+  MAIA_BOT_APP_ID: ${{ github.ref_name == 'live' && secrets.MAIA_BOT_APP_ID || '' }}
+  MAIA_BOT_PRIVATE_KEY: ${{ github.ref_name == 'live' && secrets.MAIA_BOT_PRIVATE_KEY || '' }}
   LIVE_API_URL: https://br-silent-hall-bh3dqkli-api.compute.c-10.eu-central-1.aws.neon.tech
 
 concurrency: deploy-${{ github.ref_name }}
