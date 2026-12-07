@@ -16,6 +16,7 @@
 	import GateView from '#lib/GateView.svelte';
 	import IntentBoard from '#lib/IntentBoard.svelte';
 	import IntentDetail from '#lib/IntentDetail.svelte';
+	import Landing from '#lib/Landing.svelte';
 	import MaiaChat from '#lib/MaiaChat.svelte';
 	import NavPill from '#lib/NavPill.svelte';
 	import Members from '#lib/Members.svelte';
@@ -61,6 +62,9 @@
 	let error = $state<string | null>(null);
 	/** I-30: the avenMAIA chat, opened from the nav pill's star. */
 	let chatOpen = $state(false);
+	/** Visitors: joining the waitlist and signing in open over the landing page. */
+	let dialog = $state<HTMLDialogElement>();
+	let authMode = $state<'join' | 'signin'>('join');
 	/** Set on the live site when localhost asked to borrow a session. */
 	const handoffTo = new URLSearchParams(location.search).get('handoff');
 
@@ -77,6 +81,16 @@
 		} finally {
 			loading = false;
 		}
+	}
+
+	function openAccount(mode: 'join' | 'signin') {
+		authMode = mode;
+		dialog?.showModal();
+	}
+
+	async function signedIn() {
+		dialog?.close();
+		await loadMe();
 	}
 
 	async function signOut() {
@@ -106,97 +120,167 @@
 	});
 </script>
 
-<main>
-	<header>
-		<h1>
-			<span class="mark"><Icon name="live" size={22} /></span>
-			Maia City <span class="env eyebrow" data-env={ENV_NAME}>{ENV_NAME}</span>
-		</h1>
-		{#if me}
-			{#if isAdmin}
-				<nav aria-label="Main">
-					<button class:on={view === 'home'} onclick={() => go({ v: 'home' })}>Dashboard</button>
-					<button class:on={view === 'intents'} onclick={() => go({ v: 'intents' })}>
-						Intents
-					</button>
-					<button class:on={view === 'resources'} onclick={() => go({ v: 'resources' })}>
-						Resources
-					</button>
-					<button class:on={view === 'gates'} onclick={() => go({ v: 'gates' })}>Gates</button>
-					<button class:on={view === 'members'} onclick={() => go({ v: 'members' })}>
-						Members
-					</button>
-				</nav>
+{#if !me && !handoffTo}
+	<Landing onJoin={() => openAccount('join')} onSignIn={() => openAccount('signin')} />
+	<dialog
+		bind:this={dialog}
+		class="account"
+		aria-label={authMode === 'join' ? 'Join the waitlist' : 'Sign in'}
+		onclick={(e) => e.target === dialog && dialog?.close()}
+	>
+		<button type="button" class="close" aria-label="Close" onclick={() => dialog?.close()}>
+			&#215;
+		</button>
+		<Auth onSignedIn={signedIn} mode={authMode} />
+	</dialog>
+{:else}
+	<main>
+		<header>
+			<h1>
+				<span class="mark"><Icon name="live" size={22} /></span>
+				Maia City <span class="env eyebrow" data-env={ENV_NAME}>{ENV_NAME}</span>
+			</h1>
+			{#if me}
+				{#if isAdmin}
+					<nav aria-label="Main">
+						<button class:on={view === 'home'} onclick={() => go({ v: 'home' })}>Dashboard</button>
+						<button class:on={view === 'intents'} onclick={() => go({ v: 'intents' })}>
+							Intents
+						</button>
+						<button class:on={view === 'resources'} onclick={() => go({ v: 'resources' })}>
+							Resources
+						</button>
+						<button class:on={view === 'gates'} onclick={() => go({ v: 'gates' })}>Gates</button>
+						<button class:on={view === 'members'} onclick={() => go({ v: 'members' })}>
+							Members
+						</button>
+					</nav>
+				{/if}
+				<span class="who">{me.name} · <strong class={me.role}>{me.role}</strong></span>
+				<button onclick={signOut}>Sign out</button>
 			{/if}
-			<span class="who">{me.name} · <strong class={me.role}>{me.role}</strong></span>
-			<button onclick={signOut}>Sign out</button>
-		{/if}
-	</header>
+		</header>
 
-	{#if error}<p class="error" role="alert">{error}</p>{/if}
+		{#if error}<p class="error" role="alert">{error}</p>{/if}
 
-	{#if loading}
-		<p>Loading…</p>
-	{:else if me && handoffTo}
-		<section class="handoff">
-			<p>Sign <strong>{handoffTo}</strong> in as <strong>{me.name}</strong>?</p>
-			<button onclick={continueHandoff}>Continue to {handoffTo}</button>
-		</section>
-	{:else if me && !isAdmin}
-		<Waitlist {me} />
-	{:else if me}
-		{#if view === 'members'}
-			<Members {me} />
-		{:else if view === 'home'}
-			<Dashboard onGo={(v) => go({ v })} />
-		{:else if view === 'gates' && route.g}
-			{#key route.g}
-				<GateView
-					name={route.g}
-					onClose={() => go({ v: 'gates' })}
-					onIntent={(i) => go({ v: 'intents', i })}
-				/>
-			{/key}
-		{:else if view === 'gates'}
-			<GateLibrary onOpen={(g) => go({ v: 'gates', g })} />
-		{:else if view === 'resources' && route.r}
-			{#key route.r}
-				<ResourceView
-					id={route.r}
-					onClose={() => go({ v: 'resources' })}
-					onIntent={(i) => go({ v: 'intents', i })}
-				/>
-			{/key}
-		{:else if view === 'resources'}
-			<ResourceLibrary onOpen={(r) => go({ v: 'resources', r })} />
-		{:else if route.i}
-			{#key route.i}
-				<IntentDetail
-					name={route.i}
-					onClose={() => go({ v: 'intents' })}
-					onGate={(g) => go({ v: 'gates', g })}
-				/>
-			{/key}
-		{:else}
-			<IntentBoard onOpen={(i) => go({ v: 'intents', i })} />
-		{/if}
-		<NavPill
-			name={me.name}
-			onHome={() => go({ v: 'home' })}
-			onMaia={() => (chatOpen = !chatOpen)}
-		/>
-		{#if chatOpen}
-			<MaiaChat
-				onClose={() => (chatOpen = false)}
-				onIntent={(i) => ((chatOpen = false), go({ v: 'intents', i }))}
+		{#if loading}
+			<p>Loading…</p>
+		{:else if me && handoffTo}
+			<section class="handoff">
+				<p>Sign <strong>{handoffTo}</strong> in as <strong>{me.name}</strong>?</p>
+				<button onclick={continueHandoff}>Continue to {handoffTo}</button>
+			</section>
+		{:else if me && !isAdmin}
+			<Waitlist {me} />
+		{:else if me}
+			{#if view === 'members'}
+				<Members {me} />
+			{:else if view === 'home'}
+				<Dashboard onGo={(v) => go({ v })} />
+			{:else if view === 'gates' && route.g}
+				{#key route.g}
+					<GateView
+						name={route.g}
+						onClose={() => go({ v: 'gates' })}
+						onIntent={(i) => go({ v: 'intents', i })}
+					/>
+				{/key}
+			{:else if view === 'gates'}
+				<GateLibrary onOpen={(g) => go({ v: 'gates', g })} />
+			{:else if view === 'resources' && route.r}
+				{#key route.r}
+					<ResourceView
+						id={route.r}
+						onClose={() => go({ v: 'resources' })}
+						onIntent={(i) => go({ v: 'intents', i })}
+					/>
+				{/key}
+			{:else if view === 'resources'}
+				<ResourceLibrary onOpen={(r) => go({ v: 'resources', r })} />
+			{:else if route.i}
+				{#key route.i}
+					<IntentDetail
+						name={route.i}
+						onClose={() => go({ v: 'intents' })}
+						onGate={(g) => go({ v: 'gates', g })}
+					/>
+				{/key}
+			{:else}
+				<IntentBoard onOpen={(i) => go({ v: 'intents', i })} />
+			{/if}
+			<NavPill
+				name={me.name}
+				onHome={() => go({ v: 'home' })}
+				onMaia={() => (chatOpen = !chatOpen)}
 			/>
+			{#if chatOpen}
+				<MaiaChat
+					onClose={() => (chatOpen = false)}
+					onIntent={(i) => ((chatOpen = false), go({ v: 'intents', i }))}
+				/>
+			{/if}
+		{:else}
+			<!-- Our sign-in is drawn for the navy brand, so it keeps a navy card on the paper app. -->
+			<div class="account-card"><Auth onSignedIn={loadMe} /></div>
 		{/if}
-	{:else}
-		<Auth onSignedIn={loadMe} />
-	{/if}
-</main>
+	</main>
+{/if}
 
 <style>
+	.account {
+		width: min(560px, calc(100vw - 24px));
+		box-sizing: border-box;
+		padding: 40px 40px 36px;
+		border: 1px solid rgba(255, 244, 220, 0.16);
+		border-radius: 28px;
+		background:
+			radial-gradient(120% 80% at 100% 0%, rgba(243, 154, 30, 0.16), transparent 60%),
+			linear-gradient(180deg, #121c40, #0c1830);
+		color: #fff4dc;
+		box-shadow: 0 30px 80px rgba(4, 8, 24, 0.55);
+	}
+	.account[open] {
+		animation: rise 0.22s ease-out;
+	}
+	@keyframes rise {
+		from {
+			opacity: 0;
+			transform: translateY(12px) scale(0.98);
+		}
+	}
+	.account-card {
+		max-width: 560px;
+		margin: 3rem auto;
+		padding: 40px;
+		border-radius: 28px;
+		background: linear-gradient(180deg, #121c40, #0c1830);
+	}
+	.account::backdrop {
+		background: rgba(6, 10, 28, 0.62);
+		backdrop-filter: blur(6px);
+	}
+	.close {
+		position: absolute;
+		top: 16px;
+		right: 16px;
+		width: 40px;
+		height: 40px;
+		padding: 0;
+		border: 1.5px solid rgba(255, 244, 220, 0.22);
+		border-radius: 999px;
+		background: none;
+		color: #fff4dc;
+		font-size: 20px;
+		line-height: 1;
+	}
+	.close:hover {
+		border-color: #fff4dc;
+	}
+	@media (max-width: 560px) {
+		.account {
+			padding: 32px 22px 26px;
+		}
+	}
 	main {
 		max-width: 1400px;
 		margin: 0 auto;

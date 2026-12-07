@@ -3,6 +3,7 @@
 	import '@fontsource-variable/dm-sans/index.css';
 	import favicon from '#lib/assets/favicon.svg';
 	import { resolve } from '$app/paths';
+	import { chrome } from '#lib/chrome.svelte.ts';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
@@ -15,10 +16,12 @@
 
 <div class="page">
 	{@render children()}
-	<footer>
-		<a href={resolve('site-notice/')}>Site notice</a>
-		<a href={resolve('privacy-policy/')}>Privacy</a>
-	</footer>
+	{#if chrome.footer}
+		<footer>
+			<a href={resolve('site-notice/')}>Site notice</a>
+			<a href={resolve('privacy-policy/')}>Privacy</a>
+		</footer>
+	{/if}
 </div>
 
 <style>
