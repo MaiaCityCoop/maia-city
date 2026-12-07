@@ -6,6 +6,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { SKILLS } from '../src/lib/skills';
+import { activeGate } from '../test/helpers/active-gate';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let run: (name: string, input?: object) => Promise<any>;
@@ -26,7 +27,7 @@ beforeAll(async () => {
 afterAll(() => stop());
 
 async function gate(title: string) {
-	const g = await run('gate.define', {
+	const g = await activeGate(person, {
 		title,
 		runner: 'test',
 		spec: { path: `gates/${title}.test.ts` },
@@ -35,7 +36,6 @@ async function gate(title: string) {
 		scope: 'global',
 		source: { base64: Buffer.from(`// ${title}`).toString('base64') }
 	});
-	await run('gate.activate', { id: g.id, def_hash: g.def_hash });
 	return g as { id: string; def_hash: string };
 }
 

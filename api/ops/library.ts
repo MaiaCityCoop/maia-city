@@ -2,7 +2,7 @@
 // store or a link elsewhere, read the same way.
 import * as z from 'zod';
 import { resourceGroup, type ResourceGroup } from '../../src/lib/resource-group';
-import { newResourceKind, resourceKind, type Write } from './intents';
+import { newResourceKind, RECORDS, resourceKind, type Write } from './intents';
 import { defineOp, OpError } from './registry';
 
 const TXID = 'pg_current_xact_id()::text AS txid';
@@ -17,6 +17,11 @@ const RESOURCE_COLUMNS = `s.id, s.kind, s.title, s.note, s.url, s.locator, s.blo
 	b.size::int AS blob_size, b.content_type AS blob_type,
 	(SELECT count(*)::int FROM ref r WHERE r.to_id = s.id AND r.rel = 'resource') AS refs,
 	(SELECT 'I-' || i.seq FROM intent i WHERE i.id = s.target_id) AS target_name`;
+/** I-88: a referenced record (intent, gate) is listed as itself, not as a copied resource row. */
+const REFERENCED_RECORDS = `SELECT k.id, k.kind, k.title, '' AS note, NULL AS url, NULL AS locator,
+	NULL AS blob_hash, k.id AS target_id, k.created_at, NULL::int AS blob_size, NULL::text AS blob_type,
+	(SELECT count(*)::int FROM ref r WHERE r.to_id = k.id AND r.rel = 'resource') AS refs, k.name AS target_name
+	FROM (${RECORDS}) k WHERE EXISTS (SELECT 1 FROM ref r WHERE r.to_id = k.id AND r.rel = 'resource')`;
 
 export const libraryOps = [
 	defineOp({
@@ -42,7 +47,9 @@ export const libraryOps = [
 					`SELECT CASE WHEN blob_hash IS NULL THEN NULL ELSE 'x' END AS blob_hash,
 					        CASE WHEN url IS NULL THEN NULL ELSE 'x' END AS url,
 					        CASE WHEN target_id IS NULL THEN NULL ELSE 'x' END AS target_id, count(*)::int AS n
-					 FROM resource GROUP BY 1, 2, 3`
+					 FROM (SELECT blob_hash, url, target_id FROM resource
+					       UNION ALL SELECT blob_hash, url, target_id FROM (${REFERENCED_RECORDS}) k) s
+					 GROUP BY 1, 2, 3`
 				),
 				ctx.db.query<{ trace: number; gates: number }>(
 					`SELECT (SELECT count(*)::int FROM trace) AS trace, (SELECT count(*)::int FROM gate) AS gates`
@@ -62,11 +69,12 @@ export const libraryOps = [
 		kind: 'query',
 		role: 'admin',
 		description:
-			'Every resource, newest first, with its blob size and type and how many things reference it. Filter by kind.',
+			'Every resource, newest first, with its blob size and type and how many things reference it. Filter by kind. A referenced intent or gate is listed as itself (target_name I-n or G-n), never as a copy (I-88).',
 		input: z.object({ kind: resourceKind.optional() }),
 		run: (ctx, { kind }) =>
 			ctx.db.query(
-				`SELECT ${RESOURCE_COLUMNS} FROM resource s LEFT JOIN blob b ON b.hash = s.blob_hash
+				`SELECT * FROM (SELECT ${RESOURCE_COLUMNS} FROM resource s LEFT JOIN blob b ON b.hash = s.blob_hash
+				               UNION ALL ${REFERENCED_RECORDS}) s
 				 WHERE $1::text IS NULL OR s.kind = $1 ORDER BY s.created_at DESC LIMIT 1000`,
 				[kind ?? null]
 			)

@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { CiClaims } from '../api/ci';
 import type { User } from '../api/identity';
+import { activeGate } from './helpers/active-gate';
 
 type Run = (name: string, input: unknown, user: User) => Promise<unknown>;
 let runOp: Run;
@@ -51,7 +52,7 @@ const sha = (c: string) => c.repeat(40);
 test('a PR run is planned, measured and judged; main tightens the ratchet', async () => {
 	const intent = await run('intent.create', { title: 'Light board' });
 	await run('intent.update', { intent: intent.id, pr_number: 61 });
-	const metric = await run('gate.define', {
+	const metric = await activeGate(admin, {
 		title: 'Board stays light',
 		runner: 'metric',
 		spec: { path: 'gates/board-cost.ts' },
@@ -60,9 +61,8 @@ test('a PR run is planned, measured and judged; main tightens the ratchet', asyn
 		strength: 'measured',
 		source: { base64: Buffer.from('console.log(900)').toString('base64') }
 	});
-	await run('gate.activate', { id: metric.id, def_hash: metric.def_hash });
 	await run('intent.require', { intent: intent.id, gate: metric.id });
-	const other = await run('gate.define', {
+	const other = await activeGate(admin, {
 		title: 'Not for this intent',
 		runner: 'test',
 		spec: { path: 'gates/other.test.ts' },
@@ -70,7 +70,6 @@ test('a PR run is planned, measured and judged; main tightens the ratchet', asyn
 		strength: 'tested',
 		source: { base64: Buffer.from('other').toString('base64') }
 	});
-	await run('gate.activate', { id: other.id, def_hash: other.def_hash });
 
 	const plan = await ci('gate.plan', {}, pr(61, sha('a')));
 	expect(plan.intent).toMatch(/^I-\d+$/);
@@ -145,6 +144,15 @@ test('a PR run is planned, measured and judged; main tightens the ratchet', asyn
 	expect(measured[0].summary).toContain(sha('f'));
 });
 
+const versioned = (src: string) => ({
+	title: 'Versioned',
+	runner: 'test',
+	spec: { path: 'gates/v.test.ts' },
+	rule: '== 1',
+	strength: 'tested',
+	source: { base64: Buffer.from(src).toString('base64') }
+});
+
 test('stale versions, inactive gates and bad values are rejected, never judged', async () => {
 	const v1 = await run('gate.define', {
 		title: 'Versioned',
@@ -157,8 +165,8 @@ test('stale versions, inactive gates and bad values are rejected, never judged',
 	const report = (def_hash: string, value = 1) =>
 		ci('gate.report', { gate_id: v1.id, def_hash, value }, pr(77, sha('1')));
 	await expect(report(v1.def_hash)).rejects.toThrow('rejected: inactive');
-	await run('gate.activate', { id: v1.id, def_hash: v1.def_hash });
-	const v2 = await run('gate.define', {
+	await activeGate(admin, { id: v1.id, ...versioned('v1') });
+	const v2 = await activeGate(admin, {
 		id: v1.id,
 		title: 'Versioned',
 		runner: 'test',
@@ -167,7 +175,6 @@ test('stale versions, inactive gates and bad values are rejected, never judged',
 		strength: 'tested',
 		source: { base64: Buffer.from('v2').toString('base64') }
 	});
-	await run('gate.activate', { id: v1.id, def_hash: v2.def_hash });
 	await expect(report(v1.def_hash)).rejects.toThrow('rejected: stale_def');
 	expect((await report(v2.def_hash)).pass).toBe(true);
 	const g = await run('gate.get', { id: v1.id });

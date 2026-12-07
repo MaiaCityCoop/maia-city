@@ -110,6 +110,8 @@ export type IntentDetail = IntentCard & {
 	resources: Resource[];
 	trace: Trace[];
 	gates: Gate[];
+	/** I-88: intents that reference this one, directly or in their trace. */
+	referenced_by?: { id: string; name: string; title: string }[];
 };
 
 export type Write = { id: string; txid: string };
@@ -187,7 +189,12 @@ export function since(iso: string, now = Date.now()) {
 }
 
 /** A resource as the library lists it. */
-export type LibraryResource = Resource & { created_at: string; refs: number };
+/** I-88: target_name (I-n, G-n) marks a referenced record listed as itself. */
+export type LibraryResource = Resource & {
+	created_at: string;
+	refs: number;
+	target_name?: string | null;
+};
 
 export { resourceGroup, type ResourceGroup } from './resource-group';
 

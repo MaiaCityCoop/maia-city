@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose';
+import { activeGate } from '../test/helpers/active-gate';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let ci: any;
@@ -76,7 +77,7 @@ test("a queue run plans the PR's own gates and never moves a baseline", async ()
 	const { runCiOp } = await import('../api/ops');
 	const i = await run('intent.create', { title: 'Queued work' });
 	await run('intent.update', { intent: i.id, pr_number: 42 });
-	const g = await run('gate.define', {
+	const g = await activeGate(person, {
 		title: 'Queued gate',
 		runner: 'metric',
 		spec: { path: 'gates/queued.ts' },
@@ -84,7 +85,6 @@ test("a queue run plans the PR's own gates and never moves a baseline", async ()
 		strength: 'measured',
 		source: { base64: Buffer.from('console.log(1)').toString('base64') }
 	});
-	await run('gate.activate', { id: g.id, def_hash: g.def_hash });
 	await run('intent.require', { intent: i.id, gate: g.id });
 	const c = { sha, ref: queueRef, pr: 42, event: 'merge_group', runId: '9' };
 	const plan = await runCiOp('gate.plan', {}, c);

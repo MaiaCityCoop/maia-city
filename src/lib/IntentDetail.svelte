@@ -22,8 +22,14 @@
 	let {
 		name,
 		onClose,
-		onGate = () => {}
-	}: { name: string; onClose: () => void; onGate?: (name: string) => void } = $props();
+		onGate = () => {},
+		onIntent = () => {}
+	}: {
+		name: string;
+		onClose: () => void;
+		onGate?: (name: string) => void;
+		onIntent?: (name: string) => void;
+	} = $props();
 
 	let intent = $state<IntentDetail | null>(null);
 	let error = $state<string | null>(null);
@@ -265,6 +271,20 @@
 						<li class="empty">No resources yet.</li>
 					{/each}
 				</ul>
+				<!-- I-88: the other side of a reference: intents that name this one. -->
+				{#if intent.referenced_by?.length}
+					<h4 class="eyebrow refby">Referenced by</h4>
+					<ul class="resources">
+						{#each intent.referenced_by as other (other.id)}
+							<li>
+								<button class="gate" onclick={() => onIntent(other.name)}>
+									{other.name}
+									{other.title}
+								</button>
+							</li>
+						{/each}
+					</ul>
+				{/if}
 			</section>
 		</aside>
 	</div>
@@ -528,6 +548,9 @@
 	}
 	.gates li.own .gate {
 		font-weight: 600;
+	}
+	.refby {
+		margin: 0.9rem 0 0.4rem;
 	}
 	.gates li {
 		display: flex;
