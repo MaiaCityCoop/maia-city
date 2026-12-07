@@ -1150,10 +1150,6 @@
 							"article",
 							"doc",
 							"issue",
-							"pr",
-							"commit",
-							"branch",
-							"path",
 							"design",
 							"file",
 							"code",
@@ -1175,11 +1171,6 @@
 					"url": {
 						"type": "string",
 						"pattern": "^https?:\\/\\/"
-					},
-					"locator": {
-						"type": "string",
-						"minLength": 1,
-						"maxLength": 500
 					},
 					"blob_hash": {
 						"type": "string",
@@ -1317,10 +1308,6 @@
 							"article",
 							"doc",
 							"issue",
-							"pr",
-							"commit",
-							"branch",
-							"path",
 							"design",
 							"file",
 							"code",
@@ -1658,10 +1645,6 @@
 										"article",
 										"doc",
 										"issue",
-										"pr",
-										"commit",
-										"branch",
-										"path",
 										"design",
 										"file",
 										"code",
@@ -1683,11 +1666,6 @@
 								"url": {
 									"type": "string",
 									"pattern": "^https?:\\/\\/"
-								},
-								"locator": {
-									"type": "string",
-									"minLength": 1,
-									"maxLength": 500
 								},
 								"blob_hash": {
 									"type": "string",
