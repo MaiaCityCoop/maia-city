@@ -19,6 +19,9 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run lint
       - run: bun run typecheck
+      # I-23: Neon's own schema check on neon.ts, locally and without secrets, before merge.
+      - name: neon.ts is valid
+        run: bun --no-env-file scripts/check-neon-config.ts
       - name: Unit + adapter contract + MCP tests (PGlite)
         run: bun run test
       - run: bun run build
