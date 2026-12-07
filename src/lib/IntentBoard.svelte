@@ -114,6 +114,11 @@
 						<span class="eyebrow">I-{i.seq} · {since(i.state_since, now)}</span>
 						<span class="title">{i.title}</span>
 						{#if i.description}<span class="desc">{i.description}</span>{/if}
+						{#if i.queued_at}
+							<span class="claim" title="GitHub's merge queue is testing its PR on top of main">
+								queued to merge · {since(i.queued_at, now)}
+							</span>
+						{/if}
 						{#if i.needs_decision}
 							<span class="decision" title="Waits for a person's decision (intent.decide)">
 								<Icon name="stop" size={12} /> Needs a decision: {i.needs_decision}

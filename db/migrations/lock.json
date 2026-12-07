@@ -13,5 +13,6 @@
 	"env/0010_delegate.sql": "d416b9baa94db21f0d09f4713dae04a7dadca708310ca5bb65f7fad39a552ed9",
 	"env/0011_maia_chat.sql": "f803c7481dda3b2c933cc4fcf2666dcd9583f9d037283a6c88bbf35e8df7a865",
 	"env/0012_needs_decision.sql": "ba1d334c56bf574ecd0833c83675ac51c6607480f3e2f3888a8af853c5a91d7d",
-	"env/0013_image_resource.sql": "5702ffbe8cf9497dcdf35049b47dcaf47df0039d11cdbc605fc62162d20dceb0"
+	"env/0013_image_resource.sql": "5702ffbe8cf9497dcdf35049b47dcaf47df0039d11cdbc605fc62162d20dceb0",
+	"env/0014_merge_queue.sql": "80e14706388b1c0c84436c4de093ca6fa1b070ef16b1839176056e7082f7ed7d"
 }

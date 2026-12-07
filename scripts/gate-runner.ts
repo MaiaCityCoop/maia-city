@@ -174,6 +174,11 @@ async function propose(carried: string[]) {
 	if (r) console.log(`proposed ${r.moved.join(', ') || 'nothing'}`);
 }
 
+/** Tells live where the queued PR stands; an older live without the op only warns. */
+async function queue(status: 'queued' | 'dropped', gates: string[]) {
+	await tolerant('state.queue', () => call(token, 'state.queue', { status, gates }));
+}
+
 /** Asks live for the plan, measures every gate and reports it; prints one line per gate. */
 async function measureGates() {
 	const plan = await call<{ commit: string; ref: string; intent: string | null; gates: Gate[] }>(
@@ -239,7 +244,14 @@ if (pushed) {
 	process.exit(0);
 }
 
+// I-59: in GitHub's merge queue the board shows the PR as queued while it is tested on top of main.
+const QUEUED = process.env.GITHUB_EVENT_NAME === 'merge_group';
+if (QUEUED) await queue('queued', []);
 const results = await measureGates();
+if (QUEUED) {
+	const red = results.filter((r) => !r.verdict?.pass).map((r) => r.gate.name);
+	if (red.length) await queue('dropped', red);
+}
 // On main: the squash title names the PR that landed; its intent becomes merged (I-9).
 if (REF === 'refs/heads/main') {
 	const subject = Bun.spawnSync(['git', 'log', '-1', '--format=%s'], { cwd: WS })

@@ -7,6 +7,8 @@ on:
   push:
     # On next and live the runner moves intents to testing and live (I-9).
     branches: [main, next, live]
+  # I-59: the merge queue measures each PR on top of main; the runner marks it queued on the board.
+  merge_group:
 
 permissions:
   contents: read

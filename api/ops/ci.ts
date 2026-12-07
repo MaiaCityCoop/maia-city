@@ -130,7 +130,10 @@ export const stateOps = [
 				[pr]
 			);
 			if (!i || !['defined', 'working'].includes(i.state)) return { moved: [] };
-			await ctx.db.query('UPDATE intent SET merge_sha = $2 WHERE id = $1', [i.id, ctx.ci!.sha]);
+			await ctx.db.query('UPDATE intent SET merge_sha = $2, queued_at = NULL WHERE id = $1', [
+				i.id,
+				ctx.ci!.sha
+			]);
 			await moveIntent(
 				ctx,
 				i.id,
@@ -184,6 +187,39 @@ export const stateOps = [
 					`On ${branch} at ${ctx.ci!.sha.slice(0, 7)}, served by ${branch}`
 				);
 			return { moved: rows.map((r) => `I-${r.seq}`) };
+		}
+	}),
+	// I-59: the merge queue is testing this PR; the board says so, and a drop says why.
+	defineOp({
+		name: 'state.queue',
+		kind: 'mutation',
+		role: 'ci',
+		mcp: false,
+		description:
+			"A merge-queue run of the token's PR: 'queued' marks its intent as waiting in the queue; 'dropped' clears the mark and writes why (the failing gates) to its trace.",
+		input: z.object({
+			status: z.enum(['queued', 'dropped']),
+			gates: z.array(z.string().max(20)).max(50).optional()
+		}),
+		run: async (ctx, { status, gates }) => {
+			const ci = ctx.ci;
+			if (!ci || ci.event !== 'merge_group' || ci.pr == null)
+				throw new OpError(400, 'merge_queue_only');
+			const [i] = await ctx.db.query<{ id: string; seq: string }>(
+				`UPDATE intent SET queued_at = CASE WHEN $2 = 'queued' THEN now() ELSE NULL END
+				 WHERE pr_number = $1 RETURNING id, seq`,
+				[ci.pr, status]
+			);
+			if (!i) return { intent: null };
+			if (status === 'dropped')
+				await appendTrace(ctx, {
+					about: [i.id],
+					kind: 'blocked',
+					title: `Dropped from the merge queue: ${gates?.length ? gates.join(', ') : 'the run failed'}`,
+					description: `PR #${ci.pr} failed on top of main at ${ci.sha.slice(0, 7)}; the rest of the queue moves on.`,
+					outcome: 'fail'
+				});
+			return { intent: `I-${i.seq}` };
 		}
 	}),
 	// I-56: next measured every gate green; the intents it carries wait for a person's signature.

@@ -13,9 +13,10 @@ export type CiClaims = {
 	/** The commit the run checked out: for a PR the merge commit, for main the pushed commit. */
 	sha: string;
 	ref: string;
-	/** The PR number for pull_request runs, null on pushes. */
+	/** The PR number for pull_request and merge-queue runs, null on pushes. */
 	pr: number | null;
-	event: 'pull_request' | 'push';
+	/** merge_group: GitHub's merge queue tests the PR on top of main (I-59). */
+	event: 'pull_request' | 'push' | 'merge_group';
 	/** For pushes: which long-lived branch moved. */
 	branch?: 'main' | 'next' | 'live';
 	runId: string;
@@ -52,6 +53,12 @@ export async function verifyCiToken(authorization: string | undefined): Promise<
 		const m = /^refs\/pull\/(\d+)\/merge$/.exec(ref);
 		if (!m) throw untrusted('ref');
 		return { sha, ref, pr: Number(m[1]), event: 'pull_request', runId };
+	}
+	// I-59: the merge queue tests a PR on a temporary branch of main named after it.
+	const queued = /^refs\/heads\/gh-readonly-queue\/main\/pr-(\d+)-[0-9a-f]{40}$/.exec(ref);
+	if (c.event_name === 'merge_group') {
+		if (!queued) throw untrusted('ref');
+		return { sha, ref, pr: Number(queued[1]), event: 'merge_group', runId };
 	}
 	const pushed = /^refs\/heads\/(main|next|live)$/.exec(ref);
 	if (c.event_name === 'push' && pushed)
