@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { CiClaims } from '../api/ci';
+import { activeGate } from '../test/helpers/active-gate';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let run: (name: string, input?: object) => Promise<any>;
@@ -42,7 +43,7 @@ const head = (c: string) => c.repeat(40);
 
 /** A global gate, first versions only. */
 async function gate(title: string) {
-	const g = await run('gate.define', {
+	const g = await activeGate(person, {
 		title,
 		runner: 'test',
 		spec: { path: `gates/${title}.test.ts` },
@@ -51,7 +52,6 @@ async function gate(title: string) {
 		scope: 'global',
 		source: { base64: Buffer.from(`// ${title}`).toString('base64') }
 	});
-	await run('gate.activate', { id: g.id, def_hash: g.def_hash });
 	return g as { id: string; def_hash: string };
 }
 const report = (claims: CiClaims, g: { id: string; def_hash: string }, value: number) =>

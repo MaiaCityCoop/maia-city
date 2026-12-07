@@ -229,10 +229,7 @@
 					/>
 				{/key}
 			{:else}
-				<IntentBoard
-					onOpen={(i) => go({ v: 'intents', i })}
-					onGate={(g) => go({ v: 'gates', g })}
-				/>
+				<IntentBoard onOpen={(i) => go({ v: 'intents', i })} />
 			{/if}
 			<!-- I-71: the account lives in the pill's right wing (admins; G-47 keeps the pill theirs). -->
 			<NavPill
