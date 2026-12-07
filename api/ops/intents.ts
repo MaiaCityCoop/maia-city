@@ -5,6 +5,7 @@ import { blake3 } from '@noble/hashes/blake3.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import * as z from 'zod';
 import { names, overlapping, touchesOf } from '../overlaps';
+import { intentTwins } from './duplicates';
 import { defineOp, OpError, type OpContext } from './registry';
 
 /** Every write returns the id of its transaction, so clients can wait until it has synced. */
@@ -46,6 +47,9 @@ export const REQUIRES_SQL = `SELECT from_id, to_id FROM ref WHERE rel = 'require
 /** I-8: held claims for the board. No now() in a live query: the client compares expires_at. */
 export const CLAIMS_SQL = `SELECT intent_id, agent, actor, claimed_at, expires_at FROM claim
 	WHERE holder IS NOT NULL ORDER BY intent_id`;
+/** Whether a gate's newest verdict passed (null when never measured): one rule for intent.get and intent.progress. */
+const newestPass = (gate: string) =>
+	`(SELECT v.pass FROM verdict v WHERE v.gate_id = ${gate} ORDER BY v.at DESC LIMIT 1)`;
 const MAX_BLOB = 5 * 1024 * 1024;
 
 const state = z.enum(STATES);
@@ -85,6 +89,18 @@ async function link(ctx: OpContext, from: string, rel: string, to: string) {
 	if (row) return row.txid;
 	const [now] = await ctx.db.query<{ txid: string }>(`SELECT ${TXID}`);
 	return now.txid;
+}
+
+/**
+ * I-91: a delivered intent's gates are measured by every run (plannedGates), so unlinking one
+ * would drop it outside the intent pipeline. Such a gate goes by a retirement merged on an intent.
+ */
+async function refuseDelivered(ctx: OpContext, intent: string) {
+	const [row] = await ctx.db.query(
+		`SELECT 1 FROM intent WHERE id = $1 AND state IN ('merged', 'proposal', 'shipping', 'live')`,
+		[intent]
+	);
+	if (row) throw new OpError(403, 'gate_pipeline: retire the gate on an intent instead');
 }
 
 /** A resource to create: exactly one target (url, blob_hash or target_id). */
@@ -381,6 +397,37 @@ export const intentOps = [
 		input: z.object({}),
 		run: (ctx) => ctx.live.expose({ sql: CLAIMS_SQL, params: [] })
 	}),
+	// I-87: the board card's progress bar, polled with the board's tick.
+	defineOp({
+		name: 'intent.progress',
+		kind: 'query',
+		role: 'admin',
+		mcp: false,
+		description:
+			"Each open intent's progress counts by id: its own gates, how many of them are green (newest verdict passed), its todos and how many are done. The board draws them with the same rule as the detail page.",
+		input: z.object({}),
+		run: async (ctx) => {
+			const rows = await ctx.db.query<{
+				id: string;
+				gates: number;
+				green: number;
+				todos: number;
+				done: number;
+			}>(
+				`SELECT i.id,
+				        (SELECT count(*)::int FROM ref r JOIN gate g ON g.id = r.to_id
+				          WHERE r.from_id = i.id AND r.rel = 'requires') AS gates,
+				        (SELECT count(*)::int FROM ref r JOIN gate g ON g.id = r.to_id
+				          WHERE r.from_id = i.id AND r.rel = 'requires' AND ${newestPass('g.id')} IS TRUE) AS green,
+				        (SELECT count(*)::int FROM ref r JOIN todo t ON t.id = r.to_id
+				          WHERE r.from_id = i.id AND r.rel = 'todo') AS todos,
+				        (SELECT count(*)::int FROM ref r JOIN todo t ON t.id = r.to_id
+				          WHERE r.from_id = i.id AND r.rel = 'todo' AND t.done) AS done
+				 FROM intent i WHERE i.state <> 'archived'`
+			);
+			return Object.fromEntries(rows.map(({ id, ...c }) => [id, c]));
+		}
+	}),
 	defineOp({
 		name: 'intent.get',
 		kind: 'query',
@@ -416,9 +463,10 @@ export const intentOps = [
 				),
 				ctx.db.query(
 					`SELECT g.id, 'G-' || g.seq AS name, g.title, g.description, g.runner, g.spec, g.rule,
-					        g.strength, g.scope, g.baseline, g.skill,
+					        g.strength, g.scope, g.baseline,
+					        (SELECT s.name FROM skill s WHERE s.id = g.skill_id) AS skill,
 					        EXISTS (SELECT 1 FROM ref r WHERE r.from_id = $1 AND r.rel = 'requires' AND r.to_id = g.id) AS required,
-					        (SELECT v.pass FROM verdict v WHERE v.gate_id = g.id ORDER BY v.at DESC LIMIT 1) AS pass
+					        ${newestPass('g.id')} AS pass
 					 FROM gate g
 					 WHERE (g.scope = 'global' AND g.state = 'active')
 					    OR g.id IN (SELECT to_id FROM ref WHERE from_id = $1 AND rel = 'requires')
@@ -469,8 +517,8 @@ export const intentOps = [
 			research: markdown.optional(),
 			state: state.optional()
 		}),
-		run: async (ctx, i) =>
-			one(
+		run: async (ctx, i) => {
+			const w = one(
 				await ctx.db.query<Write>(
 					`INSERT INTO intent (id, title, description, goal, research, state, position, created_by)
 					 VALUES ($1, $2, $3, $4, $5, $6, (SELECT coalesce(max(position), 0) + 1 FROM intent), $7)
@@ -485,7 +533,10 @@ export const intentOps = [
 						ctx.user.id
 					]
 				)
-			)
+			);
+			// I-86: an intent with the same title already open is reported for reuse, not merged.
+			return { ...w, duplicates: await intentTwins(ctx, w.id, i.title) };
+		}
 	}),
 	defineOp({
 		name: 'intent.update',
@@ -755,13 +806,15 @@ export const intentOps = [
 		name: 'ref.remove',
 		kind: 'mutation',
 		role: 'admin',
-		description: 'Remove a link between two entities. The entities themselves stay.',
+		description:
+			"Remove a link between two entities. The entities themselves stay. A delivered intent's requires (merged, proposal, shipping, live) are what main measures, so they are refused (gate_pipeline): retire the gate on an intent instead (I-91).",
 		input: z.object({
 			from: uuid,
 			rel: z.enum(['todo', 'resource', 'requires', 'about']),
 			to: uuid
 		}),
 		run: async (ctx, i) => {
+			if (i.rel === 'requires') await refuseDelivered(ctx, i.from);
 			const [row] = await ctx.db.query<{ txid: string }>(
 				`DELETE FROM ref WHERE from_id = $1 AND rel = $2 AND to_id = $3 RETURNING ${TXID}`,
 				[i.from, i.rel, i.to]
