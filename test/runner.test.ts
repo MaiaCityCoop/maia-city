@@ -48,7 +48,8 @@ beforeAll(async () => {
 					repository: 'MaiaCityCoop/maia.city',
 					job_workflow_ref: CI_RUNNER_WORKFLOW,
 					...claims,
-					run_id: '7'
+					// Each runner process is its own run: the judge pins a plan per run (I-76).
+					run_id: String(++runs)
 				})
 					.setProtectedHeader({ alg: 'RS256', kid: 'k1' })
 					.setIssuer(CI_ISSUER)
@@ -65,6 +66,7 @@ afterAll(async () => {
 	await stop();
 });
 
+let runs = 0;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const run = (name: string, input: object = {}) => runOp(name, input, admin) as any;
 const b64 = (s: string) => ({ base64: Buffer.from(s).toString('base64') });
