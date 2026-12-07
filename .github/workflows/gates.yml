@@ -15,3 +15,5 @@ permissions:
 jobs:
   gates:
     uses: MaiaCityCoop/maia.city/.github/workflows/gate-runner.yml@main
+    # The GitHub App secrets, used only by the runner's revert job on main (I-22).
+    secrets: inherit

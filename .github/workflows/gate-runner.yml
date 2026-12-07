@@ -15,6 +15,13 @@ jobs:
     runs-on: ubuntu-latest
     # Up to 15 minutes on next and live: it waits until the environment serves the pushed commit.
     timeout-minutes: 25
+    # A red main names the commit it blamed (I-10), for the revert job.
+    outputs:
+      guilty_sha: ${{ steps.measure.outputs.guilty_sha }}
+      guilty_subject: ${{ steps.measure.outputs.guilty_subject }}
+      guilty_pr: ${{ steps.measure.outputs.guilty_pr }}
+      guilty_intent: ${{ steps.measure.outputs.guilty_intent }}
+      guilty_gates: ${{ steps.measure.outputs.guilty_gates }}
     steps:
       - name: Check out the commit to judge
         uses: actions/checkout@v4
@@ -34,4 +41,38 @@ jobs:
       - run: bun install --frozen-lockfile
         working-directory: ws
       - name: Measure every gate and report to live's judge
+        id: measure
         run: bun runner/scripts/gate-runner.ts ws
+
+  # I-22: a red main reverts its guilty commit through a PR that merges itself. The GitHub
+  # App's token is minted only here, after the gates, in a job that runs no gate code: a
+  # measured test could otherwise read it from its parent's environment.
+  revert:
+    needs: gates
+    if: always() && github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.gates.outputs.guilty_sha != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Mint the App token
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.MAIA_BOT_APP_ID }}
+          private-key: ${{ secrets.MAIA_BOT_PRIVATE_KEY }}
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          repository: MaiaCityCoop/maia.city
+          ref: main
+          fetch-depth: 0
+          token: ${{ steps.app.outputs.token }}
+      - uses: oven-sh/setup-bun@v2
+      - name: Open the revert PR
+        run: bun scripts/revert-pr.ts .
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GUILTY_SHA: ${{ needs.gates.outputs.guilty_sha }}
+          GUILTY_SUBJECT: ${{ needs.gates.outputs.guilty_subject }}
+          GUILTY_PR: ${{ needs.gates.outputs.guilty_pr }}
+          GUILTY_INTENT: ${{ needs.gates.outputs.guilty_intent }}
+          GUILTY_GATES: ${{ needs.gates.outputs.guilty_gates }}
