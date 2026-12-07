@@ -6,6 +6,7 @@
 	import { seedKey } from './live/seed';
 	import { SCHEMA, seedStore, userKey } from './session';
 	import ResourceChip from './ResourceChip.svelte';
+	import { SKILLS } from './skills';
 	import TraceItem from './TraceItem.svelte';
 	import {
 		op,
@@ -44,7 +45,23 @@
 		intent?.trace.filter((t) => traceFilter === 'all' || t.kind === traceFilter) ?? []
 	);
 	const required = $derived(intent?.gates.filter((g) => g.required) ?? []);
-	const global = $derived(intent?.gates.filter((g) => g.scope === 'global') ?? []);
+	/**
+	 * I-69: the intent's gates and the global guidelines by Skill, as collapsible items with a count
+	 * and a pass state; a Skill holding one of the intent's own gates starts open.
+	 */
+	const skillGroups = $derived(
+		[...SKILLS, null].flatMap((skill) => {
+			const gates = (intent?.gates ?? []).filter((g) => (g.skill ?? null) === skill);
+			if (!gates.length) return [];
+			const own = gates.filter((g) => g.required).length;
+			const state = gates.some((g) => g.pass === false)
+				? 'fail'
+				: gates.every((g) => g.pass)
+					? 'pass'
+					: 'open';
+			return [{ skill: skill ?? 'No skill yet', gates, own, state }];
+		})
+	);
 	const passed = $derived(required.filter((g) => g.pass).length);
 	const todosDone = $derived(intent?.todos.filter((t) => t.done).length ?? 0);
 	const stage = $derived(intent ? STATES.indexOf(intent.state as (typeof STATES)[number]) : -1);
@@ -192,34 +209,42 @@
 			</section>
 
 			<section class="card">
-				<h3 class="eyebrow">Gates</h3>
-				<ul class="gates">
-					{#each required as g (g.id)}
-						<li>
-							<span class="state" class:pass={g.pass} class:fail={g.pass === false}></span>
-							<div>
-								<button class="gate" onclick={() => onGate(g.name)}>{g.title}</button>
-								<p class="sub">{g.name} · {g.runner} · {g.strength} · {g.rule}</p>
-							</div>
-						</li>
-					{:else}
-						<li class="empty">No gates referenced yet.</li>
-					{/each}
-				</ul>
-				{#if global.length}
-					<h4 class="eyebrow">Global guidelines</h4>
-					<ul class="gates">
-						{#each global as g (g.id)}
-							<li>
-								<span class="state guide"></span>
-								<div>
-									<button class="gate" onclick={() => onGate(g.name)}>{g.title}</button>
-									<p class="sub">{g.name} · {g.strength}</p>
-								</div>
-							</li>
-						{/each}
-					</ul>
-				{/if}
+				<h3 class="eyebrow">Gates by Skill</h3>
+				{#if !required.length}<p class="empty">No gates referenced yet.</p>{/if}
+				{#each skillGroups as group (group.skill)}
+					<details class="skill" open={group.own > 0}>
+						<summary>
+							<span
+								class="state"
+								class:pass={group.state === 'pass'}
+								class:fail={group.state === 'fail'}
+							></span>
+							<span class="skill-name">{group.skill}</span>
+							<span class="count">{group.gates.length}</span>
+							{#if group.own}<span class="own-count">{group.own} of this intent</span>{/if}
+						</summary>
+						<ul class="gates">
+							{#each group.gates as g (g.id)}
+								<li class:own={g.required}>
+									<span
+										class="state"
+										class:pass={g.pass}
+										class:fail={g.pass === false}
+										class:guide={!g.required && g.pass == null}
+									></span>
+									<div>
+										<button class="gate" onclick={() => onGate(g.name)}>{g.title}</button>
+										<p class="sub">
+											{g.name} · {g.runner} · {g.strength}{#if g.required}
+												· <strong>this intent</strong>{:else if g.scope === 'global'}
+												· global{/if}
+										</p>
+									</div>
+								</li>
+							{/each}
+						</ul>
+					</details>
+				{/each}
 			</section>
 
 			<section class="card">
@@ -391,15 +416,11 @@
 		gap: 1rem;
 		margin-bottom: 0.6rem;
 	}
-	.card h3,
-	.card h4 {
+	.card h3 {
 		margin: 0 0 0.6rem;
 	}
 	.head h3 {
 		margin: 0;
-	}
-	.card h4 {
-		margin-top: 1.3rem;
 	}
 	.count {
 		font-size: 0.8rem;
@@ -480,6 +501,27 @@
 		background: var(--green);
 		border-color: var(--green);
 		color: #fff;
+	}
+	.skill summary {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		cursor: pointer;
+		padding: 0.35rem 0;
+	}
+	.skill-name {
+		font-weight: 600;
+	}
+	.skill .count {
+		color: var(--muted);
+	}
+	.own-count {
+		margin-left: auto;
+		font-size: 0.8rem;
+		color: var(--muted);
+	}
+	.gates li.own .gate {
+		font-weight: 600;
 	}
 	.gates li {
 		display: flex;

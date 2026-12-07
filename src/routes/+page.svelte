@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { updated } from '$app/state';
 	import {
 		authClient,
 		clearSession,
@@ -23,6 +24,7 @@
 	import ResourceLibrary from '#lib/ResourceLibrary.svelte';
 	import ResourceView from '#lib/ResourceView.svelte';
 	import Waitlist from '#lib/Waitlist.svelte';
+	import { shouldReload } from '#lib/release.ts';
 
 	let me = $state<Me | null>(null);
 	let loading = $state(true);
@@ -54,6 +56,9 @@
 		if (route.i) url.searchParams.set('i', route.i);
 		if (route.r) url.searchParams.set('r', route.r);
 		if (route.g) url.searchParams.set('g', route.g);
+		// I-72: a new release is out, so this navigation loads it instead of staying on old code.
+		if (shouldReload({ updated: updated.current, hidden: false, navigating: true, busy: chatOpen }))
+			return location.assign(url);
 		history.pushState(null, '', url);
 		scrollTo(0, 0);
 	}
@@ -62,6 +67,19 @@
 	let error = $state<string | null>(null);
 	/** I-30: the avenMAIA chat, opened from the nav pill's star. */
 	let chatOpen = $state(false);
+	/** I-72: a tab in the background switches to a new release while nobody looks. */
+	function reloadIfAway() {
+		if (
+			shouldReload({
+				updated: updated.current,
+				hidden: document.hidden,
+				navigating: false,
+				busy: chatOpen
+			})
+		)
+			location.reload();
+	}
+	$effect(reloadIfAway);
 	/** Visitors: joining the waitlist and signing in open over the landing page. */
 	let dialog = $state<HTMLDialogElement>();
 	let authMode = $state<'join' | 'signin'>('join');
@@ -120,6 +138,8 @@
 	});
 </script>
 
+<svelte:document onvisibilitychange={reloadIfAway} />
+
 {#if !me && !handoffTo}
 	<Landing onJoin={() => openAccount('join')} onSignIn={() => openAccount('signin')} />
 	<dialog
@@ -150,7 +170,7 @@
 						<button class:on={view === 'resources'} onclick={() => go({ v: 'resources' })}>
 							Resources
 						</button>
-						<button class:on={view === 'gates'} onclick={() => go({ v: 'gates' })}>Gates</button>
+						<button class:on={view === 'gates'} onclick={() => go({ v: 'gates' })}>Skills</button>
 						<button class:on={view === 'members'} onclick={() => go({ v: 'members' })}>
 							Members
 						</button>

@@ -1,9 +1,11 @@
 <script lang="ts">
-	// Every gate, global guidelines first: the law of the system, read-only (I-17). Measured gates
-	// lead with their numbers: the latest value large beside its limit, and its trend on main (I-52).
+	// Every gate, grouped by its Skill (I-69): the law of the system, read-only (I-17). Measured
+	// gates lead with their numbers: the latest value large beside its limit, and its trend on
+	// main (I-52).
 	import { onMount } from 'svelte';
 	import { chart, formatValue } from './gate-numbers';
 	import { op, since } from './intents.svelte';
+	import { SKILLS, SKILL_LINES } from './skills';
 
 	let { onOpen }: { onOpen: (name: string) => void } = $props();
 
@@ -30,6 +32,7 @@
 		/** Values of the last 20 verdicts on main, oldest first. */
 		trend: number[];
 		required_by: number;
+		skill: string | null;
 	};
 
 	let all = $state<LibraryGate[]>([]);
@@ -44,6 +47,17 @@
 		all.filter(
 			(g) => filter === 'all' || (filter === 'global' ? g.scope === 'global' : g.runner === filter)
 		)
+	);
+	/** The shown gates by Skill, in the Skills' order; gates without one come last. */
+	const groups = $derived(
+		[
+			...SKILLS.map((skill) => ({
+				skill: skill as string,
+				line: SKILL_LINES[skill],
+				gates: shown.filter((g) => g.skill === skill)
+			})),
+			{ skill: 'No skill yet', line: '', gates: shown.filter((g) => !g.skill) }
+		].filter((s) => s.gates.length)
 	);
 	const status = (g: LibraryGate) =>
 		g.state !== 'active'
@@ -73,8 +87,11 @@
 
 <section class="hero">
 	<p class="eyebrow">Maia City · Law</p>
-	<h2>Gates</h2>
-	<p class="sub">What must be true before work counts as done. Measured in CI, judged on live.</p>
+	<h2>Skills</h2>
+	<p class="sub">
+		What must be true before work counts as done, by Skill: gates measured in CI and judged on live,
+		and guidelines.
+	</p>
 </section>
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 
@@ -86,55 +103,77 @@
 	{/each}
 </div>
 
-<ul class="list">
-	{#each shown as g (g.id)}
-		<li>
-			<button class="row" data-status={status(g)} onclick={() => onOpen(g.name)}>
-				<span class="dot"></span>
-				<span class="name">{g.name}</span>
-				<span class="text">
-					<span class="title">{g.title}</span>
-					<span class="desc">{g.description}</span>
-				</span>
-				<span class="side">
-					{#if measured(g) && g.latest}
-						<span class="numbers">
-							{#if spark(g)}
-								<svg
-									class="spark"
-									viewBox={`-2 -2 ${SPARK.w + 4} ${SPARK.h + 4}`}
-									aria-label={`Trend on main: ${g.trend.map(formatValue).join(', ')}`}
-								>
-									<polyline points={spark(g)?.points} />
-								</svg>
-							{/if}
-							<span class="big">{formatValue(g.latest.value)}</span>
-							<span class="limit">limit {formatValue(g.latest.limit)}</span>
+{#each groups as group (group.skill)}
+	<section class="skill" aria-label={group.skill}>
+		<h3>{group.skill} <span class="n">{group.gates.length}</span></h3>
+		{#if group.line}<p class="line">{group.line}</p>{/if}
+		<ul class="list">
+			{#each group.gates as g (g.id)}
+				<li>
+					<button class="row" data-status={status(g)} onclick={() => onOpen(g.name)}>
+						<span class="dot"></span>
+						<span class="name">{g.name}</span>
+						<span class="text">
+							<span class="title">{g.title}</span>
+							<span class="desc">{g.description}</span>
 						</span>
-					{/if}
-					<span class="badges">
-						{#if g.scope === 'global'}<span class="badge">global</span>{/if}
-						<span class="badge">{g.runner}</span>
-						<span class="badge status">{status(g)}</span>
-					</span>
-					<span class="meta">
-						{#if measured(g)}
-							{g.rule}{#if g.latest}
-								· {g.latest.pr_number ? `PR #${g.latest.pr_number}` : 'main'}
-								{g.latest.commit_sha.slice(0, 7)} · {since(g.latest.at)}{/if}
-						{:else}{g.strength}{/if}
-						{#if g.required_by}
-							· {g.required_by} {g.required_by === 1 ? 'intent' : 'intents'}{/if}
-					</span>
-				</span>
-			</button>
-		</li>
-	{:else}
-		{#if loaded}<li class="empty">No gates yet.</li>{/if}
-	{/each}
-</ul>
+						<span class="side">
+							{#if measured(g) && g.latest}
+								<span class="numbers">
+									{#if spark(g)}
+										<svg
+											class="spark"
+											viewBox={`-2 -2 ${SPARK.w + 4} ${SPARK.h + 4}`}
+											aria-label={`Trend on main: ${g.trend.map(formatValue).join(', ')}`}
+										>
+											<polyline points={spark(g)?.points} />
+										</svg>
+									{/if}
+									<span class="big">{formatValue(g.latest.value)}</span>
+									<span class="limit">limit {formatValue(g.latest.limit)}</span>
+								</span>
+							{/if}
+							<span class="badges">
+								{#if g.scope === 'global'}<span class="badge">global</span>{/if}
+								<span class="badge">{g.runner}</span>
+								<span class="badge status">{status(g)}</span>
+							</span>
+							<span class="meta">
+								{#if measured(g)}
+									{g.rule}{#if g.latest}
+										· {g.latest.pr_number ? `PR #${g.latest.pr_number}` : 'main'}
+										{g.latest.commit_sha.slice(0, 7)} · {since(g.latest.at)}{/if}
+								{:else}{g.strength}{/if}
+								{#if g.required_by}
+									· {g.required_by} {g.required_by === 1 ? 'intent' : 'intents'}{/if}
+							</span>
+						</span>
+					</button>
+				</li>
+			{/each}
+		</ul>
+	</section>
+{:else}
+	{#if loaded}<p class="empty">No gates yet.</p>{/if}
+{/each}
 
 <style>
+	.skill {
+		margin: 1.2rem 0 0;
+	}
+	.skill h3 {
+		margin: 0;
+		font-size: 1.05rem;
+	}
+	.skill h3 .n {
+		opacity: 0.55;
+		font-weight: 400;
+	}
+	.skill .line {
+		margin: 0.15rem 0 0.4rem;
+		opacity: 0.7;
+		font-size: 0.9rem;
+	}
 	.hero {
 		margin: 0.2rem 0 0.8rem;
 	}
