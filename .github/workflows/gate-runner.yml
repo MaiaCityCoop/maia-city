@@ -125,6 +125,9 @@ jobs:
       guilty_intent: ${{ steps.measure.outputs.guilty_intent }}
       guilty_gates: ${{ steps.measure.outputs.guilty_gates }}
     steps:
+      # I-67: the stage's wall time is measured from here and reported to its duration gates.
+      - name: Start the stage clock
+        run: echo "STAGE_STARTED=$(date +%s)" >> "$GITHUB_ENV"
       - name: Check out the commit to judge
         uses: actions/checkout@v4
         with:
