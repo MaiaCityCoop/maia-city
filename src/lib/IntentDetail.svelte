@@ -3,6 +3,8 @@
 	import { onMount } from 'svelte';
 	import Icon from './Icon.svelte';
 	import Markdown from './Markdown.svelte';
+	import { seedKey } from './live/seed';
+	import { SCHEMA, seedStore, userKey } from './session';
 	import ResourceChip from './ResourceChip.svelte';
 	import TraceItem from './TraceItem.svelte';
 	import { op, since, STATE_HINT, STATE_LABEL, STATES, type IntentDetail } from './intents.svelte';
@@ -39,8 +41,13 @@
 	const ratio = $derived(required.length ? passed / required.length : 0);
 
 	onMount(async () => {
+		// Paint the last version of this intent at once, then the fresh one (I-18).
+		const key = seedKey(userKey(), `intent.get:${name}`, SCHEMA);
+		const stored = await seedStore.load<IntentDetail>(key);
+		if (stored?.[0] && !intent) intent = stored[0];
 		try {
 			intent = await op<IntentDetail>('intent.get', { intent: name });
+			seedStore.save(key, [intent]).catch(() => {});
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		}
