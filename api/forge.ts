@@ -19,6 +19,8 @@ export type Forge = {
 	check(c: Check): Promise<void>;
 	/** I-61: what these PRs wait on, by number. */
 	pulls(numbers: number[]): Promise<Record<number, PrFacts>>;
+	/** I-66: a commit's tree and parents, so the judge can tell when a tree was already judged. */
+	commit?(sha: string): Promise<{ tree: string; parents: string[] }>;
 };
 
 let installed: Forge | null = null;
@@ -122,6 +124,13 @@ function appForge(appId: string, pem: string, repo: string): Forge {
 				if (p) found[n] = facts(p);
 			}
 			return found;
+		},
+		async commit(sha) {
+			const c = await gh<{ tree: { sha: string }; parents: { sha: string }[] }>(
+				`/repos/${repo}/git/commits/${sha}`,
+				await installationToken()
+			);
+			return { tree: c.tree.sha, parents: c.parents.map((p) => p.sha) };
 		},
 		async check(c) {
 			await gh(`/repos/${repo}/check-runs`, await installationToken(), {

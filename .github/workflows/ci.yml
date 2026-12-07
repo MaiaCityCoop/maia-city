@@ -26,27 +26,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
-      - run: bun run lint
-      - run: bun run typecheck
-      # I-23: Neon's own schema check on neon.ts, locally and without secrets, before merge.
-      - name: neon.ts is valid
-        run: bun --no-env-file scripts/check-neon-config.ts
-      - name: Unit + adapter contract + MCP tests (PGlite)
-        run: bun run test
-      - run: bun run build
-        env:
-          PUBLIC_ENV_NAME: ci
-          PUBLIC_API_URL: http://localhost:8787
-          PUBLIC_AUTH_URL: http://localhost:8788
-          PUBLIC_REALTIME_URL: http://localhost
-          PUBLIC_SIGNIN: passkey
-          PUBLIC_LIVE_APP_URL: http://localhost:5174/
-      - run: bun run build:api
-      # Neon Functions run Node 24: bundle the API like Neon does and load it there.
+      # Neon Functions run Node 24: the bundle lane loads the deployed API there.
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
-      - name: Deployed bundle loads on Node 24 (live + next)
-        run: bun run test:bundle
+      # I-66: the same checks as before, side by side: lint, typecheck then the app build, neon.ts
+      # (I-23), unit + adapter contract + MCP tests (PGlite), and the API bundle on Node 24.
+      - name: Checks, tests and builds in parallel lanes
+        run: bun run ci:lanes
       - name: End-to-end (PGlite, two environments, passkeys, MCP)
         timeout-minutes: 12
         run: bunx playwright install --with-deps chromium && bun run test:e2e
