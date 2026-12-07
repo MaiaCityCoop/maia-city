@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 
 import type { CiClaims } from '../api/ci';
 import type { User } from '../api/identity';
+import { activeGate } from '../test/helpers/active-gate';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let run: (name: string, input?: object) => Promise<any>;
@@ -82,7 +83,7 @@ test('a PR verdict lands in the trace naming its commit, without a resource row'
 	const before = await count();
 	const intent = await run('intent.create', { title: 'Judged' });
 	await run('intent.update', { intent: intent.id, pr_number: 5050 });
-	const g = await run('gate.define', {
+	const g = await activeGate(admin, {
 		title: 'Holds',
 		runner: 'test',
 		spec: { path: 'gates/holds.test.ts' },
@@ -90,7 +91,6 @@ test('a PR verdict lands in the trace naming its commit, without a resource row'
 		strength: 'tested',
 		source: { base64: Buffer.from('// holds').toString('base64') }
 	});
-	await run('gate.activate', { id: g.id, def_hash: g.def_hash });
 	const sha = 'c'.repeat(40);
 	await ci(
 		'gate.report',

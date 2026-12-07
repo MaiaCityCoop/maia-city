@@ -7,6 +7,7 @@
 // measuring again, and a forged claim of 'already passed' is refused.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { CiClaims } from '../api/ci';
+import { activeGate } from '../test/helpers/active-gate';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let run: (name: string, input?: object) => Promise<any>;
@@ -65,7 +66,7 @@ const push = (sha: string, branch: 'main' | 'next'): CiClaims => ({
 });
 
 async function gate(title: string, rule = '== 1', runner = 'test') {
-	const g = await run('gate.define', {
+	const g = await activeGate(person, {
 		title,
 		runner,
 		spec: { path: `gates/${title}.ts` },
@@ -74,7 +75,6 @@ async function gate(title: string, rule = '== 1', runner = 'test') {
 		scope: 'global',
 		source: { base64: Buffer.from(`// ${title}`).toString('base64') }
 	});
-	await run('gate.activate', { id: g.id, def_hash: g.def_hash });
 	return g as { id: string; def_hash: string };
 }
 /** Reports every planned gate: tests 1, metrics `metric` (or the given value for one gate). */

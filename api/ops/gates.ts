@@ -5,7 +5,7 @@ import { SKILLS } from '../../src/lib/skills';
 import { defHash } from '../gates/def-hash';
 import { isLooser, parseRule } from '../gates/rule';
 import { propose } from './gate-changes';
-import { intentId, intentKey, storeBlob, type Write } from './intents';
+import { intentId, intentKey, storeBlob } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
 
 const TXID = 'pg_current_xact_id()::text AS txid';
@@ -87,28 +87,6 @@ type Def = {
 	source_hash: string;
 };
 
-const specKey = (s: Record<string, unknown>) => `${s.path ?? ''}\u0000${s.name ?? ''}`;
-
-/**
- * I-53: what a gate tests is a person's decision once it has been active. Agents act as admin, so
- * otherwise an agent could swap a gate's test for one that always passes. First versions, and new
- * rules over the same test, stay with the agents.
- */
-async function personForNewTest(ctx: OpContext, id: string, next: Def) {
-	if (!ctx.user.agent) return;
-	const [last] = await ctx.db.query<Def>(
-		`SELECT d.* FROM gate g JOIN gate_def d ON d.def_hash = g.def_hash
-		 WHERE g.id = $1 AND g.activated_at IS NOT NULL`,
-		[id]
-	);
-	if (!last) return;
-	if (last.source_hash !== next.source_hash || specKey(last.spec) !== specKey(next.spec))
-		throw new OpError(
-			403,
-			'needs_person: a new test for an active gate needs a person to activate it'
-		);
-}
-
 /** A new version may never loosen the active rule, however it is activated (I-6). */
 async function refuseLooser(ctx: OpContext, id: string, next: Def) {
 	const [cur] = await ctx.db.query<Def>(
@@ -126,22 +104,13 @@ async function refuseLooser(ctx: OpContext, id: string, next: Def) {
 		throw new OpError(400, 'looser_rule');
 }
 
-/** New tests or specs for gates that are active: each waits for a person (I-53, I-56). */
-export const PENDING_GATES = `SELECT g.id AS gate_id, 'G-' || g.seq AS name, g.title, d.def_hash, d.created_by, d.created_at
-	FROM gate g
-	JOIN gate_def a ON a.def_hash = g.def_hash AND a.gate_id = g.id
-	JOIN gate_def d ON d.gate_id = g.id AND d.created_at > a.created_at
-	WHERE g.activated_at IS NOT NULL AND g.state = 'active'
-	  AND (d.source_hash <> a.source_hash OR d.spec::text <> a.spec::text)
-	  AND NOT EXISTS (SELECT 1 FROM gate_change c WHERE c.gate_id = g.id AND c.def_hash = d.def_hash)`;
-
 export const gateOps = [
 	defineOp({
 		name: 'gate.define',
 		kind: 'mutation',
 		role: 'admin',
 		description:
-			'Define a gate, or a new version of one (give id). runner: test or metric (CI runs these), or duration (I-67: the wall time of a stage in seconds, reported by the push job; spec.path stage/main, stage/next or stage/live; judged by the median of the last five); spec: { path, name? } where path is where the source is written in the workspace and name filters a test; rule like "== 1" or "<= 180000"; tolerance is the ratchet slack (0.05 = 5%); source is the test or measure script as base64 (or the hash of a stored blob). The version is a draft until gate.activate. With intent, it is proposed on that intent instead (also how an active or global gate changes): measured on its PR only and activated by the judge when the PR merges. Measures must be deterministic: no network, clock or unseeded randomness.',
+			'Propose a gate, or a new version of one (give id), on an intent: it is measured on that intent\'s PR only and activated by the judge when the PR merges (I-14). There is no other way to make a gate active (I-73); a new gate defined without an intent stays a draft, and a new version needs one. runner: test or metric (CI runs these), or duration (I-67: the wall time of a stage in seconds, reported by the push job; spec.path stage/main, stage/next or stage/live; judged by the median of the last five); spec: { path, name? } where path is where the source is written in the workspace and name filters a test; rule like "== 1" or "<= 180000"; tolerance is the ratchet slack (0.05 = 5%); source is the test or measure script as base64 (or the hash of a stored blob). skill puts it in one of the six Skills (I-84). A new version may not loosen the rule. Measures must be deterministic: no network, clock or unseeded randomness.',
 		input: z.object({
 			id: gateKey.optional(),
 			intent: intentKey.optional(),
@@ -156,6 +125,8 @@ export const gateOps = [
 			tolerance: z.number().min(0).lt(1).optional(),
 			strength: z.enum(['proved', 'tested', 'measured', 'reviewed', 'guideline']),
 			scope: z.enum(['global', 'referenced']).optional(),
+			/** I-84: the one Skill it belongs to (I-69), so a new gate never lands in 'No skill yet'. */
+			skill: z.enum(SKILLS).optional(),
 			source: z.union([
 				z.object({ base64: z.string().min(1), contentType: z.string().max(100).optional() }),
 				z.object({ hash })
@@ -187,20 +158,16 @@ export const gateOps = [
 				source_hash
 			};
 			const def_hash = defHash(def);
+			if (g.id && g.intent === undefined)
+				throw new OpError(400, 'bad_input: a new version of a gate is proposed on an intent');
 			const intent = g.intent === undefined ? null : await intentId(ctx, g.intent);
 			const id = g.id ? await gateId(ctx, g.id) : crypto.randomUUID();
 			// A proposal leaves an existing gate as it is until its PR merges.
-			if (g.id && intent) await refuseLooser(ctx, id, { ...def, def_hash });
-			else if (g.id) {
+			if (g.id) await refuseLooser(ctx, id, { ...def, def_hash });
+			else {
 				await ctx.db.query(
-					`UPDATE gate SET title = $2, description = coalesce($3, description), strength = $4,
-					   scope = coalesce($5, scope), updated_at = now() WHERE id = $1`,
-					[id, g.title, g.description ?? null, g.strength, g.scope ?? null]
-				);
-			} else {
-				await ctx.db.query(
-					`INSERT INTO gate (id, title, description, runner, spec, rule, strength, scope, owner, state)
-					 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'draft')`,
+					`INSERT INTO gate (id, title, description, runner, spec, rule, strength, scope, owner, skill, state)
+					 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'draft')`,
 					[
 						id,
 						g.title,
@@ -210,7 +177,8 @@ export const gateOps = [
 						g.rule,
 						g.strength,
 						g.scope ?? 'referenced',
-						ctx.user.name
+						ctx.user.name,
+						g.skill ?? null
 					]
 				);
 			}
@@ -230,39 +198,13 @@ export const gateOps = [
 					ctx.user.name
 				]
 			);
-			if (intent) {
-				await ctx.db.query(
-					`INSERT INTO ref (from_id, rel, to_id) VALUES ($1, 'requires', $2) ON CONFLICT DO NOTHING`,
-					[intent, id]
-				);
-				return { id: id, def_hash, txid: await propose(ctx, intent, id, def_hash) };
-			}
-			return { id: id, def_hash, txid: w.txid };
-		}
-	}),
-	defineOp({
-		name: 'gate.activate',
-		kind: 'mutation',
-		role: 'admin',
-		description:
-			'Make a defined version of a gate the active one. Refused if it would loosen the active rule (a looser rule, a wider tolerance, another runner or another direction). Activation by an admin. An agent may activate the first version of a gate and tighten its rule; another source or spec for a gate that was ever active needs a person (needs_person, I-53).',
-		input: z.object({ id: gateKey, def_hash: hash }),
-		run: async (ctx, i) => {
-			const id = await gateId(ctx, i.id);
-			const [next] = await ctx.db.query<Def>(
-				'SELECT * FROM gate_def WHERE def_hash = $1 AND gate_id = $2',
-				[i.def_hash, id]
+			// Without an intent a new gate is only a draft: nothing but a merged proposal activates it.
+			if (!intent) return { id, def_hash, txid: w.txid };
+			await ctx.db.query(
+				`INSERT INTO ref (from_id, rel, to_id) VALUES ($1, 'requires', $2) ON CONFLICT DO NOTHING`,
+				[intent, id]
 			);
-			if (!next) throw new OpError(404, 'not_found');
-			await personForNewTest(ctx, id, next);
-			await refuseLooser(ctx, id, next);
-			const [w] = await ctx.db.query<Write>(
-				`UPDATE gate SET def_hash = $2, runner = $3, spec = $4, rule = $5, state = 'active',
-				   activated_by = $6, activated_at = now(), updated_at = now()
-				 WHERE id = $1 RETURNING id, ${TXID}`,
-				[id, next.def_hash, next.runner, JSON.stringify(next.spec), next.rule, ctx.user.name]
-			);
-			return w;
+			return { id, def_hash, txid: await propose(ctx, intent, id, def_hash) };
 		}
 	}),
 	defineOp({
@@ -270,21 +212,11 @@ export const gateOps = [
 		kind: 'mutation',
 		role: 'admin',
 		description:
-			"Retire a gate: no longer measured; its history stays. With intent, the retirement is proposed on that intent and takes effect when its PR merges. Without, it is a person's decision: agent sessions are refused (needs_person, I-53).",
-		input: z.object({ id: gateKey, intent: intentKey.optional() }),
+			"Propose retiring a gate on an intent: it stops being measured when that intent's PR merges; its history stays (I-14, I-73).",
+		input: z.object({ id: gateKey, intent: intentKey }),
 		run: async (ctx, i) => {
-			if (i.intent !== undefined) {
-				const id = await gateId(ctx, i.id);
-				return { id, txid: await propose(ctx, await intentId(ctx, i.intent), id, null) };
-			}
-			if (ctx.user.agent)
-				throw new OpError(403, "needs_person: retiring a gate is a person's decision");
 			const id = await gateId(ctx, i.id);
-			const [w] = await ctx.db.query<Write>(
-				`UPDATE gate SET state = 'retired', updated_at = now() WHERE id = $1 RETURNING id, ${TXID}`,
-				[id]
-			);
-			return w;
+			return { id, txid: await propose(ctx, await intentId(ctx, i.intent), id, null) };
 		}
 	}),
 	// I-56: people are asked on the board, not in a chat.
@@ -293,10 +225,9 @@ export const gateOps = [
 		kind: 'query',
 		role: 'admin',
 		description:
-			'What waits for a person: new tests or specs for gates that were ever active (an agent cannot activate them; a person approves in the gate viewer) and intents that asked a question (intent.ask). Newest first.',
+			"What waits for a person: intents that asked a question (intent.ask), newest first. Gate changes wait for no one: they travel with their intent's PR (I-73).",
 		input: z.object({}),
 		run: async (ctx) => ({
-			gates: await ctx.db.query(`${PENDING_GATES} ORDER BY d.created_at DESC`),
 			intents: await ctx.db.query(
 				`SELECT id, 'I-' || seq AS name, title, needs_decision AS question, updated_at
 				 FROM intent WHERE needs_decision IS NOT NULL AND state <> 'archived'

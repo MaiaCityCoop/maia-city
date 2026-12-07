@@ -223,6 +223,7 @@ test('one account system, roles per environment, live board, storage', async ({ 
 		spec: { path: 'gates/migration.test.ts' },
 		rule: '== 1',
 		strength: 'tested',
+		skill: 'Delivery',
 		source: { base64: Buffer.from('test').toString('base64') }
 	});
 	await liveOp(alice, 'intent.require', { intent: id, gate: gate.id });
@@ -299,6 +300,11 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await alice.getByRole('button', { name: 'Dashboard' }).click();
 	await alice.getByRole('button', { name: 'Open skills' }).click();
 	await expect(alice.getByRole('heading', { name: 'Skills', level: 2 })).toBeVisible();
+	// I-84: a grid of Skills; opening one lists its gates, with a way back.
+	await alice.getByRole('button', { name: 'Open Delivery' }).click();
+	await expect(alice.getByRole('heading', { name: 'Delivery', level: 2 })).toBeVisible();
+	await alice.getByRole('button', { name: 'All Skills' }).click();
+	await alice.getByRole('button', { name: 'Open Delivery' }).click();
 	await alice.locator('.list .row', { hasText: 'Migration applies' }).click();
 	await expect(alice.getByRole('heading', { name: 'Migration applies' })).toBeVisible();
 	await expect(alice.locator('pre', { hasText: 'test' })).toBeVisible();

@@ -1,6 +1,6 @@
 // G (I-56) People are asked on the board, not in a chat. decision.list names what waits for a
-// person: a new test or spec for a gate that was ever active (an agent cannot activate it, I-53)
-// and intents that asked a question (I-49). The board shows them; a gate opens in the gate viewer.
+// person: intents that asked a question (I-49). v2 (I-73): no gate waits for a person any more; a
+// gate change travels with its intent's PR. The board shows the questions and opens the intent.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 
@@ -23,33 +23,23 @@ beforeAll(async () => {
 });
 afterAll(() => stop());
 
-const def = (id: string | undefined, src: string) => ({
-	...(id ? { id } : {}),
-	title: 'Decided gate',
-	runner: 'test',
-	spec: { path: 'gates/decided.test.ts' },
-	rule: '== 1',
-	strength: 'tested',
-	source: { base64: Buffer.from(src).toString('base64') }
-});
-
-test('a new test for an active gate waits for a person until one activates it', async () => {
-	const g = await runOp('gate.define', def(undefined, 'decisions v1'), agent);
-	await runOp('gate.activate', { id: g.id, def_hash: g.def_hash }, agent);
-	const fresh = await runOp('gate.define', def(undefined, 'never active yet'), agent);
-	let d = await runOp('decision.list', {}, agent);
-	expect(d.gates.map((x: { gate_id: string }) => x.gate_id)).not.toContain(g.id);
-	expect(d.gates.map((x: { gate_id: string }) => x.gate_id)).not.toContain(fresh.id);
-
-	const v2 = await runOp('gate.define', def(g.id, 'decisions v2'), agent);
-	d = await runOp('decision.list', {}, agent);
-	const waiting = d.gates.find((x: { gate_id: string }) => x.gate_id === g.id);
-	expect(waiting.def_hash).toBe(v2.def_hash);
-	expect(waiting.name).toMatch(/^G-\d+$/);
-
-	await runOp('gate.activate', { id: g.id, def_hash: v2.def_hash }, person);
-	d = await runOp('decision.list', {}, agent);
-	expect(d.gates.map((x: { gate_id: string }) => x.gate_id)).not.toContain(g.id);
+test('a new test for a gate waits for nobody', async () => {
+	const i = await runOp('intent.create', { title: 'Changes a gate' }, agent);
+	await runOp(
+		'gate.define',
+		{
+			intent: i.id,
+			title: 'Decided gate',
+			runner: 'test',
+			spec: { path: 'gates/decided.test.ts' },
+			rule: '== 1',
+			strength: 'tested',
+			source: { base64: Buffer.from('decisions v1').toString('base64') }
+		},
+		agent
+	);
+	const d = await runOp('decision.list', {}, agent);
+	expect(Object.keys(d)).toEqual(['intents']);
 });
 
 test('intents that asked a person are listed until decided', async () => {
@@ -68,10 +58,8 @@ test('admins only', async () => {
 	await expect(runOp('decision.list', {}, traveler)).rejects.toThrow('forbidden');
 });
 
-test('the board shows what waits for a person, and a gate opens in the gate viewer', () => {
+test('the board shows what waits for a person and opens the intent', () => {
 	const board = readFileSync('src/lib/IntentBoard.svelte', 'utf8');
 	expect(board).toContain("'decision.list'");
-	expect(board).toMatch(/onGate\(/);
-	const page = readFileSync('src/routes/+page.svelte', 'utf8');
-	expect(page).toMatch(/<IntentBoard[\s\S]{0,200}onGate=/);
+	expect(board).toMatch(/decisions\.intents as d[\s\S]{0,200}onOpen\(d\.name\)/);
 });

@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 
 import type { CiClaims } from '../api/ci';
 import type { User } from '../api/identity';
+import { activeGate } from '../test/helpers/active-gate';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let run: (name: string, input?: object) => Promise<any>;
@@ -41,7 +42,7 @@ const push = (branch: 'main' | 'next' | 'live'): CiClaims => ({
 });
 
 async function durationGate(stage: string, rule = '<= 300', tolerance = 0.2) {
-	const g = await run('gate.define', {
+	const g = await activeGate(admin, {
 		title: `${stage} stage is fast`,
 		runner: 'duration',
 		strength: 'measured',
@@ -53,7 +54,6 @@ async function durationGate(stage: string, rule = '<= 300', tolerance = 0.2) {
 			base64: Buffer.from(`Wall time of the ${stage} stage, in seconds.`).toString('base64')
 		}
 	});
-	await run('gate.activate', { id: g.id, def_hash: g.def_hash });
 	return g.id as string;
 }
 

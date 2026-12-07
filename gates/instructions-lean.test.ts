@@ -3,6 +3,7 @@
 // point to them instead of restating each one; guidelines stay in full.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { User } from '../api/identity';
+import { activeGate } from '../test/helpers/active-gate';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let runOp: (name: string, input: unknown, user: User) => Promise<any>;
@@ -27,21 +28,16 @@ afterAll(() => stop());
 
 const b64 = (s: string) => Buffer.from(s).toString('base64');
 async function globalGate(title: string, runner: 'metric' | 'review', source: string) {
-	const g = await runOp(
-		'gate.define',
-		{
-			title,
-			description: `${title}: a long description of what this gate counts and why it matters.`,
-			runner,
-			strength: runner === 'review' ? 'guideline' : 'measured',
-			scope: 'global',
-			spec: { path: `gates/${title.replace(/\W+/g, '-')}.${runner === 'review' ? 'md' : 'ts'}` },
-			rule: runner === 'review' ? '== 1' : '== 0',
-			source: { base64: b64(source) }
-		},
-		admin
-	);
-	await runOp('gate.activate', { id: g.id, def_hash: g.def_hash }, admin);
+	await activeGate(admin, {
+		title,
+		description: `${title}: a long description of what this gate counts and why it matters.`,
+		runner,
+		strength: runner === 'review' ? 'guideline' : 'measured',
+		scope: 'global',
+		spec: { path: `gates/${title.replace(/\W+/g, '-')}.${runner === 'review' ? 'md' : 'ts'}` },
+		rule: runner === 'review' ? '== 1' : '== 0',
+		source: { base64: b64(source) }
+	});
 }
 
 test('measured gates are pointed to, not restated; guidelines stay in full', async () => {

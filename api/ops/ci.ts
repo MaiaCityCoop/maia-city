@@ -3,7 +3,14 @@
 import * as z from 'zod';
 import type { CiClaims } from '../ci';
 import { CHECK_NAME, getForge } from '../forge';
-import { applyGateChanges, judgeReport, restoreGateChanges, reuseVerdicts } from '../judge';
+import {
+	applyGateChanges,
+	carryCiPass,
+	judgeReport,
+	recordCiPass,
+	restoreGateChanges,
+	reuseVerdicts
+} from '../judge';
 import { withChanges } from './gate-changes';
 import { plannedGates, RUNNABLE } from './gates';
 import { appendTrace, moveIntent } from './intents';
@@ -11,6 +18,9 @@ import { openRelease } from './release';
 import { defineOp, OpError, type OpContext } from './registry';
 
 type Planned = { gate_id: string; name: string; def_hash: string };
+
+/** I-68: the only ops a token from ci.yml (not the gate runner) may call. */
+export const CI_WORKFLOW_OPS = new Set(['ci.passed']);
 
 type Plan = {
 	commit: string;
@@ -107,6 +117,30 @@ async function finish(ctx: OpContext, ci: CiClaims, headSha: string) {
 }
 
 export const ciOps = [
+	// I-68: CI runs once per tree; promotions to next and live carry its pass.
+	defineOp({
+		name: 'ci.passed',
+		kind: 'mutation',
+		role: 'ci',
+		mcp: false,
+		description:
+			"CI passed on a push to main (only ci.yml's token from main may call it). The judge records the commit with its git tree (asked of GitHub) and posts the check 'maia ci' on it. Takes no input: the run cannot name a tree.",
+		input: z.object({}).strict(),
+		run: (ctx) => recordCiPass(ctx, ctx.ci!)
+	}),
+	defineOp({
+		name: 'ci.carry',
+		kind: 'mutation',
+		role: 'ci',
+		mcp: false,
+		description:
+			"A push to next: the judge posts 'maia ci' on the token's commit, success when CI passed a main commit with the same git tree, failure otherwise. The live promotion PR's head is this commit.",
+		input: z.object({}).strict(),
+		run: (ctx) => {
+			if (pushedBranch(ctx.ci) !== 'next') throw new OpError(400, 'next_only');
+			return carryCiPass(ctx, ctx.ci!);
+		}
+	}),
 	defineOp({
 		name: 'gate.apply',
 		kind: 'mutation',

@@ -15,15 +15,14 @@ import { dirname, join, normalize } from 'node:path';
 import { judgeValue } from '../api/gates/rule';
 import { findGuilty, type Guilty } from './bisect';
 import { acceptResults, GATE_TIMEOUT_MS, testCommand, type Result } from './gate-results';
+import { call, LIVE, oidcToken } from './live-call';
 import { inParallel } from './pool';
 import { retry } from './retry';
 import { smoke } from './smoke';
 import { trainRange } from './train';
 import { OpCallError, tolerant } from './state-sync';
+import { branchReport } from './branch-intents';
 
-const LIVE =
-	process.env.MAIA_GATE_API ??
-	'https://br-silent-hall-bh3dqkli-api.compute.c-10.eu-central-1.aws.neon.tech';
 const MODE = /^--(plan|measure|report)$/.exec(process.argv[2] ?? '')?.[1] ?? null;
 const ARGS = MODE ? process.argv.slice(3) : process.argv.slice(2);
 const WS = MODE === 'measure' ? ARGS[0] : MODE ? '.' : (ARGS[0] ?? '.');
@@ -43,29 +42,6 @@ type Gate = {
 	source_hash: string;
 };
 type Verdict = { gate: string; value: number; limit: number; pass: boolean; tightened: boolean };
-
-/** A GitHub Actions OIDC token for live (audience maia.city). */
-async function oidcToken(): Promise<string> {
-	const url = process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
-	const bearer = process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
-	if (!url || !bearer) throw new Error('No OIDC token: the job needs permissions id-token: write');
-	const res = await fetch(`${url}&audience=maia.city`, {
-		headers: { authorization: `Bearer ${bearer}` }
-	});
-	if (!res.ok) throw new Error(`OIDC token request failed: ${res.status}`);
-	return ((await res.json()) as { value: string }).value;
-}
-
-async function call<T>(token: string, op: string, input: object): Promise<T> {
-	const res = await fetch(`${LIVE}/ci/${op}`, {
-		method: 'POST',
-		headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-		body: JSON.stringify(input)
-	});
-	const body = (await res.json().catch(() => ({}))) as T & { error?: string };
-	if (!res.ok) throw new OpCallError(op, res.status, body.error ?? '');
-	return body;
-}
 
 /** Runs a command in the workspace with nothing from CI in its environment. */
 async function run(cmd: string[]) {
@@ -164,6 +140,31 @@ async function advanceBranch(branch: 'next' | 'live'): Promise<string[]> {
 	);
 	if (r) console.log(`moved ${r.moved.join(', ') || 'nothing'}`);
 	return shas;
+}
+
+/**
+ * I-83: after a green push, every intent's state is set to what the branches hold: main's head,
+ * and the commits next and live serve. Skipped when either environment does not say.
+ */
+async function syncStates() {
+	const served = (env: 'next' | 'live') =>
+		fetch(`${ENV_API[env]}/health`)
+			.then((r) => r.json() as Promise<{ commit?: string }>)
+			.then((h) => h.commit)
+			.catch(() => undefined);
+	const [next, live] = await Promise.all([served('next'), served('live')]);
+	if (!next || !live) return console.log('::warning::next or live names no commit: no state sync');
+	Bun.spawnSync(['git', 'fetch', '-q', 'origin'], { cwd: WS });
+	try {
+		const report = branchReport(WS, { main: 'origin/main', next, live });
+		const r = await tolerant('state.sync', () =>
+			call<{ moved: string[] }>(token, 'state.sync', report)
+		);
+		if (r) console.log(`git says: moved ${r.moved.join(', ') || 'nothing'}`);
+	} catch (e) {
+		// Bookkeeping, not a gate: the next green push tries again.
+		console.log(`::warning::state sync failed: ${e instanceof Error ? e.message : String(e)}`);
+	}
 }
 
 type Plan = { commit: string; ref: string; intent: string | null; gates: Gate[] };
@@ -349,6 +350,12 @@ async function exitStage(code: number): Promise<never> {
 
 const pushed = /^refs\/heads\/(next|live)$/.exec(REF)?.[1] as 'next' | 'live' | undefined;
 if (pushed === 'next') {
+	// I-68: the judge posts 'maia ci' on this commit when CI passed its tree on main; the live
+	// promotion PR's head is this commit, so live does not run CI again.
+	const ci = await tolerant('ci.carry', () => call<{ pass: boolean }>(token, 'ci.carry', {})).catch(
+		(e: Error) => (console.log(`::warning::ci.carry failed: ${e.message}`), null)
+	);
+	if (ci) console.log(`maia ci on next: ${ci.pass ? 'carried' : 'no CI pass for this tree'}`);
 	// I-24: next must pass its smoke check before its train moves on.
 	await waitServed('next');
 	const failed = await smoke(ENV_API.next, SHA, { attempts: 4, log: console.log });
@@ -362,6 +369,7 @@ if (pushed === 'next') {
 			await exitStage(1);
 		}
 		await propose(carried);
+		await syncStates();
 		await exitStage(0);
 	}
 	console.log(`::error::next is red at ${SHA.slice(0, 7)}: ${failed.join(', ')}`);
@@ -371,6 +379,7 @@ if (pushed === 'next') {
 }
 if (pushed) {
 	await advanceBranch(pushed);
+	await syncStates();
 	await exitStage(0);
 }
 
@@ -436,6 +445,7 @@ if (REF === 'refs/heads/main') {
 	} else console.log(`No PR number in "${subject}"; no intent moved.`);
 	const red = results.filter((r) => r.verdict && !r.verdict.pass);
 	if (red.length) await blame(red.map((r) => ({ gate: r.gate, limit: r.verdict!.limit })));
+	else await syncStates();
 }
 
 /** Hands the blamed commit to the revert job (I-22), on main and on next. */
