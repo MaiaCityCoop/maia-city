@@ -27,7 +27,7 @@
 			},
 			"state": {
 				"type": "string",
-				"enum": ["idea", "defined", "working", "merged", "testing", "proposal", "live", "archived"]
+				"enum": ["idea", "defined", "working", "merged", "proposal", "shipping", "live", "archived"]
 			},
 			"why": {
 				"type": "string",

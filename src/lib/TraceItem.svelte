@@ -12,7 +12,7 @@
 		decided: 'proposal',
 		tried: 'working',
 		rejected: 'x',
-		tested: 'testing',
+		tested: 'flask',
 		learned: 'idea',
 		blocked: 'stop',
 		measured: 'gauge',
