@@ -182,6 +182,31 @@ export const gateOps = [
 			return w;
 		}
 	}),
+	// I-56: people are asked on the board, not in a chat.
+	defineOp({
+		name: 'decision.list',
+		kind: 'query',
+		role: 'admin',
+		description:
+			'What waits for a person: new tests or specs for gates that were ever active (an agent cannot activate them; a person approves in the gate viewer) and intents that asked a question (intent.ask). Newest first.',
+		input: z.object({}),
+		run: async (ctx) => ({
+			gates: await ctx.db.query(
+				`SELECT g.id AS gate_id, 'G-' || g.seq AS name, g.title, d.def_hash, d.created_by, d.created_at
+				 FROM gate g
+				 JOIN gate_def a ON a.def_hash = g.def_hash AND a.gate_id = g.id
+				 JOIN gate_def d ON d.gate_id = g.id AND d.created_at > a.created_at
+				 WHERE g.activated_at IS NOT NULL AND g.state = 'active'
+				   AND (d.source_hash <> a.source_hash OR d.spec::text <> a.spec::text)
+				 ORDER BY d.created_at DESC`
+			),
+			intents: await ctx.db.query(
+				`SELECT id, 'I-' || seq AS name, title, needs_decision AS question, updated_at
+				 FROM intent WHERE needs_decision IS NOT NULL AND state <> 'archived'
+				 ORDER BY updated_at DESC`
+			)
+		})
+	}),
 	defineOp({
 		name: 'gate.library',
 		kind: 'query',

@@ -166,7 +166,8 @@ export const stateOps = [
 			if (branch !== 'next' && branch !== 'live') throw new OpError(400, 'next_or_live_only');
 			const rows = await ctx.db.query<{ seq: string; merge_sha: string }>(
 				`SELECT seq, merge_sha FROM intent WHERE merge_sha IS NOT NULL AND state = ANY($1::text[]) ORDER BY seq`,
-				[ADVANCE[branch].from]
+				// I-56: on next, intents already in testing are candidates too, so a later green run proposes them.
+				[branch === 'next' ? [...ADVANCE.next.from, 'testing'] : ADVANCE[branch].from]
 			);
 			return { candidates: rows.map((r) => ({ intent: `I-${r.seq}`, merge_sha: r.merge_sha })) };
 		}
@@ -194,6 +195,32 @@ export const stateOps = [
 					r.state,
 					to,
 					`On ${branch} at ${ctx.ci!.sha.slice(0, 7)}, served by ${branch}`
+				);
+			return { moved: rows.map((r) => `I-${r.seq}`) };
+		}
+	}),
+	// I-56: next measured every gate green; the intents it carries wait for a person's signature.
+	defineOp({
+		name: 'state.propose',
+		kind: 'mutation',
+		role: 'ci',
+		mcp: false,
+		description:
+			'next measured every planned gate green at this push: intents in testing whose merge commits it carries move to proposal, where a person signs the release (I-11).',
+		input: z.object({ shas: z.array(z.string().regex(/^[0-9a-f]{40}$/)).max(200) }),
+		run: async (ctx, { shas }) => {
+			if (pushedBranch(ctx.ci) !== 'next') throw new OpError(400, 'next_only');
+			const rows = await ctx.db.query<{ id: string; seq: string }>(
+				`SELECT id, seq FROM intent WHERE merge_sha = ANY($1::text[]) AND state = 'testing'`,
+				[shas]
+			);
+			for (const r of rows)
+				await moveIntent(
+					ctx,
+					r.id,
+					'testing',
+					'proposal',
+					`Every gate green on next at ${ctx.ci!.sha.slice(0, 7)}`
 				);
 			return { moved: rows.map((r) => `I-${r.seq}`) };
 		}
