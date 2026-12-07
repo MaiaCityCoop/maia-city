@@ -157,6 +157,39 @@ export const claimOps = [
 		}
 	}),
 	defineOp({
+		name: 'intent.delegate',
+		kind: 'mutation',
+		role: 'admin',
+		description:
+			"Delegate a defined or working intent to an agent kind ('claude'), or null to take it back. The master Claude session dispatches delegated intents to their own sessions, which claim them.",
+		input: z.object({
+			intent: intentKey,
+			to: z.enum(['claude']).nullable(),
+			note: z.string().trim().max(280).optional()
+		}),
+		run: async (ctx, i) => {
+			const id = await intentId(ctx, i.intent);
+			const [row] = await ctx.db.query<{ state: string }>(
+				'SELECT state FROM intent WHERE id = $1',
+				[id]
+			);
+			if (!row) throw new OpError(404, 'not_found');
+			if (i.to && !['defined', 'working'].includes(row.state))
+				throw new OpError(400, `not_delegable: ${row.state}`);
+			await ctx.db.query(
+				`UPDATE intent SET delegate_to = $2, delegated_at = CASE WHEN $2::text IS NULL THEN NULL ELSE now() END,
+				   updated_at = now() WHERE id = $1`,
+				[id, i.to]
+			);
+			return appendTrace(ctx, {
+				about: [id],
+				kind: 'decided',
+				title: i.to ? `Delegated to ${i.to}` : 'Delegation withdrawn',
+				description: i.note
+			});
+		}
+	}),
+	defineOp({
 		name: 'intent.message',
 		kind: 'mutation',
 		role: 'admin',
