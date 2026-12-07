@@ -6,6 +6,7 @@
 	import { seedKey } from './live/seed';
 	import { SCHEMA, seedStore, userKey } from './session';
 	import ResourceChip from './ResourceChip.svelte';
+	import { countsOf, progress } from './progress';
 	import { SKILLS } from './skills';
 	import TraceItem from './TraceItem.svelte';
 	import {
@@ -44,10 +45,9 @@
 	const trace = $derived(
 		intent?.trace.filter((t) => traceFilter === 'all' || t.kind === traceFilter) ?? []
 	);
-	const required = $derived(intent?.gates.filter((g) => g.required) ?? []);
 	/**
 	 * I-69: the intent's gates and the global guidelines by Skill, as collapsible items with a count
-	 * and a pass state; a Skill holding one of the intent's own gates starts open.
+	 * and a pass state. I-87: every Skill starts collapsed.
 	 */
 	const skillGroups = $derived(
 		[...SKILLS, null].flatMap((skill) => {
@@ -62,12 +62,15 @@
 			return [{ skill: skill ?? 'No skill yet', gates, own, state }];
 		})
 	);
-	const passed = $derived(required.filter((g) => g.pass).length);
 	const todosDone = $derived(intent?.todos.filter((t) => t.done).length ?? 0);
+	/** I-87: gates and todos together, the same number the board card draws as a bar. */
+	const counts = $derived(intent ? countsOf(intent) : { gates: 0, green: 0, todos: 0, done: 0 });
+	const reached = $derived(counts.green + counts.done);
+	const total = $derived(counts.gates + counts.todos);
 	const stage = $derived(intent ? STATES.indexOf(intent.state as (typeof STATES)[number]) : -1);
-	/** Gate progress as a ring: circumference of r=42. */
+	/** Progress as a ring: circumference of r=42. */
 	const C = 2 * Math.PI * 42;
-	const ratio = $derived(required.length ? passed / required.length : 0);
+	const ratio = $derived(intent ? progress(countsOf(intent)) : 0);
 
 	onMount(async () => {
 		// Paint the last version of this intent at once, then the fresh one (I-18).
@@ -125,7 +128,7 @@
 				{/each}
 			</ol>
 		</div>
-		<figure class="ring" aria-label={`${passed} of ${required.length} gates reached`}>
+		<figure class="ring" aria-label={`${reached} of ${total} gates and todos reached`}>
 			<svg viewBox="0 0 100 100" width="96" height="96">
 				<circle cx="50" cy="50" r="42" class="track" />
 				<circle
@@ -137,7 +140,9 @@
 					stroke-dashoffset={C * (1 - ratio)}
 				/>
 			</svg>
-			<figcaption><span class="big">{passed}/{required.length}</span><span>gates</span></figcaption>
+			<figcaption>
+				<span class="big">{reached}/{total}</span><span>gates + todos</span>
+			</figcaption>
 		</figure>
 	</section>
 
@@ -210,9 +215,8 @@
 
 			<section class="card">
 				<h3 class="eyebrow">Gates by Skill</h3>
-				{#if !required.length}<p class="empty">No gates referenced yet.</p>{/if}
 				{#each skillGroups as group (group.skill)}
-					<details class="skill" open={group.own > 0}>
+					<details class="skill">
 						<summary>
 							<span
 								class="state"
@@ -241,6 +245,8 @@
 										</p>
 									</div>
 								</li>
+							{:else}
+								<p class="empty">No gates referenced yet.</p>
 							{/each}
 						</ul>
 					</details>
