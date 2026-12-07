@@ -122,11 +122,20 @@ async function agentToken(page: Page, resource: string): Promise<string> {
 		authorize.searchParams.set(k, v);
 
 	// The browser part: login (already signed in → one click), then consent.
+	// I-21: nothing serves the callback, so the redirect used to end on chrome-error a moment
+	// after the request was seen, and interrupted the test's next page.goto. Answer it here.
+	await page.route(`${redirectUri}**`, (r) =>
+		r.fulfill({ status: 200, contentType: 'text/html', body: 'ok' })
+	);
 	const callback = page.waitForRequest((r) => r.url().startsWith(redirectUri), { timeout: 30_000 });
 	await page.goto(authorize.href);
 	await page.getByRole('button', { name: /^Continue as / }).click();
 	await page.getByRole('button', { name: 'Allow' }).click();
 	const code = new URL((await callback).url()).searchParams.get('code')!;
+	// I-21: nothing serves the callback, so the page ends on chrome-error a moment after the
+	// request was seen; a page.goto started before that commits gets interrupted by it. Wait
+	// until the failed navigation has landed.
+	await expect.poll(() => page.url(), { timeout: 10_000 }).toMatch(/^chrome-error:|localhost:9\//);
 
 	const tokenRes = await (
 		await fetch(as.token_endpoint, {
@@ -352,6 +361,18 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	// Bob is a traveler on live: his agent gets a token, but the MCP refuses him (admins only).
 	const bobToken = await agentToken(bob, 'http://localhost:8788/mcp');
 	expect((await fetch('http://localhost:8788/mcp', mcpInit(bobToken, {}))).status).toBe(403);
+
+	// --- I-30: the nav pill's star opens the avenMAIA chat (admins); without a model key
+	// (everything but live) she says so instead of answering.
+	await alice.goto(`${LIVE}/`);
+	await alice.getByRole('button', { name: 'Talk to avenMAIA' }).click();
+	const chat = alice.getByRole('dialog', { name: 'avenMAIA' });
+	await expect(chat).toBeVisible();
+	await chat.getByRole('textbox', { name: 'Message avenMAIA' }).fill('Which intents are ready?');
+	await chat.getByRole('button', { name: 'Send' }).click();
+	await expect(chat.getByRole('alert')).toContainText('not connected in this environment');
+	await chat.getByRole('button', { name: 'Close' }).click();
+	await expect(chat).toHaveCount(0);
 
 	// --- Archive, sign out, sign back in with the stored passkey (live)
 	await alice.goto(`${LIVE}/?v=intents`);

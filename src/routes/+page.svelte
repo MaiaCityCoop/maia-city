@@ -16,6 +16,8 @@
 	import GateView from '#lib/GateView.svelte';
 	import IntentBoard from '#lib/IntentBoard.svelte';
 	import IntentDetail from '#lib/IntentDetail.svelte';
+	import MaiaChat from '#lib/MaiaChat.svelte';
+	import NavPill from '#lib/NavPill.svelte';
 	import Members from '#lib/Members.svelte';
 	import ResourceLibrary from '#lib/ResourceLibrary.svelte';
 	import ResourceView from '#lib/ResourceView.svelte';
@@ -57,6 +59,8 @@
 	const isAdmin = $derived(me?.role === 'admin');
 	const view = $derived<View>(route.v);
 	let error = $state<string | null>(null);
+	/** I-30: the avenMAIA chat, opened from the nav pill's star. */
+	let chatOpen = $state(false);
 	/** Set on the live site when localhost asked to borrow a session. */
 	const handoffTo = new URLSearchParams(location.search).get('handoff');
 
@@ -176,6 +180,17 @@
 		{:else}
 			<IntentBoard onOpen={(i) => go({ v: 'intents', i })} />
 		{/if}
+		<NavPill
+			name={me.name}
+			onHome={() => go({ v: 'home' })}
+			onMaia={() => (chatOpen = !chatOpen)}
+		/>
+		{#if chatOpen}
+			<MaiaChat
+				onClose={() => (chatOpen = false)}
+				onIntent={(i) => ((chatOpen = false), go({ v: 'intents', i }))}
+			/>
+		{/if}
 	{:else}
 		<Auth onSignedIn={loadMe} />
 	{/if}
@@ -185,7 +200,7 @@
 	main {
 		max-width: 1400px;
 		margin: 0 auto;
-		padding: 1rem 1.25rem;
+		padding: 1rem 1.25rem 7rem;
 	}
 	header {
 		display: flex;
