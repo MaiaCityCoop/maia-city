@@ -7,7 +7,15 @@
 	import { SCHEMA, seedStore, userKey } from './session';
 	import ResourceChip from './ResourceChip.svelte';
 	import TraceItem from './TraceItem.svelte';
-	import { op, since, STATE_HINT, STATE_LABEL, STATES, type IntentDetail } from './intents.svelte';
+	import {
+		op,
+		REPO,
+		since,
+		STATE_HINT,
+		STATE_LABEL,
+		STATES,
+		type IntentDetail
+	} from './intents.svelte';
 
 	let {
 		name,
@@ -72,6 +80,25 @@
 			</p>
 			<h2>{intent.title}</h2>
 			{#if intent.description}<p class="desc">{intent.description}</p>{/if}
+			{#if intent.pr_number || intent.merge_sha || intent.branch}
+				<p class="git">
+					{#if intent.branch}<span>{intent.branch}</span>{/if}
+					{#if intent.pr_number}<a
+							href={`${REPO}/pull/${intent.pr_number}`}
+							target="_blank"
+							rel="noopener noreferrer"
+						>
+							PR #{intent.pr_number}
+						</a>{/if}
+					{#if intent.merge_sha}<a
+							href={`${REPO}/commit/${intent.merge_sha}`}
+							target="_blank"
+							rel="noopener noreferrer"
+						>
+							merged as {intent.merge_sha.slice(0, 7)}
+						</a>{/if}
+				</p>
+			{/if}
 			<ol class="stepper" aria-label="Stage">
 				{#each STATES as s, n (s)}
 					<li class:done={n < stage} class:now={n === stage} title={STATE_HINT[s]}>
@@ -256,6 +283,17 @@
 		font-size: 0.98rem;
 		max-width: 46rem;
 		color: rgb(244 238 226 / 88%);
+	}
+	.git {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.8rem;
+		margin: 0.6rem 0 0;
+		font-size: 0.8rem;
+		color: rgb(244 238 226 / 70%);
+	}
+	.git a {
+		color: var(--amber);
 	}
 	.stepper {
 		list-style: none;

@@ -4,8 +4,11 @@
 // says so. Run from main's checkout: bun runner/scripts/gate-runner.ts <workspace>
 import { blake3 } from '@noble/hashes/blake3.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, normalize } from 'node:path';
+import { judgeValue } from '../api/gates/rule';
+import { findGuilty } from './bisect';
+import { OpCallError, tolerant } from './state-sync';
 
 const LIVE =
 	process.env.MAIA_GATE_API ??
@@ -45,7 +48,7 @@ async function call<T>(token: string, op: string, input: object): Promise<T> {
 		body: JSON.stringify(input)
 	});
 	const body = (await res.json().catch(() => ({}))) as T & { error?: string };
-	if (!res.ok) throw new Error(`${op}: ${res.status} ${body.error ?? ''}`);
+	if (!res.ok) throw new OpCallError(op, res.status, body.error ?? '');
 	return body;
 }
 
@@ -85,6 +88,63 @@ function measure(g: Gate) {
 }
 
 const token = await oidcToken();
+const REF = process.env.GITHUB_REF ?? '';
+const SHA = process.env.GITHUB_SHA ?? '';
+/** Where each environment's API answers /health with the commit it serves (I-9). */
+const ENV_API: Record<string, string> = {
+	next:
+		process.env.MAIA_NEXT_API ??
+		'https://br-wild-fog-bhxug8xx-api.compute.c-10.eu-central-1.aws.neon.tech',
+	live: LIVE
+};
+
+/** Waits until the environment's /health reports this commit: a finished deploy is not yet serving it. */
+async function waitServed(branch: 'next' | 'live') {
+	const deadline = Date.now() + 15 * 60_000;
+	for (;;) {
+		const served = await fetch(`${ENV_API[branch]}/health`)
+			.then((r) => r.json() as Promise<{ commit?: string }>)
+			.then((h) => h.commit)
+			.catch(() => undefined);
+		if (served === SHA) return;
+		if (Date.now() > deadline)
+			throw new Error(`${branch} never served ${SHA.slice(0, 7)} (serves ${served ?? 'unknown'})`);
+		await Bun.sleep(20_000);
+	}
+}
+
+/**
+ * On next and live: once the environment serves this commit, advance the intents whose
+ * merge commits the push carries. Waiting first also means live already serves any state
+ * op this push brings.
+ */
+async function advanceBranch(branch: 'next' | 'live') {
+	await waitServed(branch);
+	const c = await tolerant('state.candidates', () =>
+		call<{ candidates: { intent: string; merge_sha: string }[] }>(token, 'state.candidates', {})
+	);
+	if (!c) return;
+	const contained = c.candidates.filter(
+		(x) =>
+			Bun.spawnSync(['git', 'merge-base', '--is-ancestor', x.merge_sha, 'HEAD'], { cwd: WS })
+				.exitCode === 0
+	);
+	console.log(
+		`${branch} serves ${SHA.slice(0, 7)}, carrying: ${contained.map((x) => x.intent).join(', ') || 'no new intents'}`
+	);
+	if (!contained.length) return;
+	const r = await tolerant('state.advance', () =>
+		call<{ moved: string[] }>(token, 'state.advance', { shas: contained.map((x) => x.merge_sha) })
+	);
+	if (r) console.log(`moved ${r.moved.join(', ') || 'nothing'}`);
+}
+
+const pushed = /^refs\/heads\/(next|live)$/.exec(REF)?.[1] as 'next' | 'live' | undefined;
+if (pushed) {
+	await advanceBranch(pushed);
+	process.exit(0);
+}
+
 const plan = await call<{ commit: string; ref: string; intent: string | null; gates: Gate[] }>(
 	token,
 	'gate.plan',
@@ -94,16 +154,28 @@ console.log(
 	`Gates for ${plan.ref} @ ${plan.commit.slice(0, 7)}${plan.intent ? ` (${plan.intent})` : ''}: ${plan.gates.length}`
 );
 
+/** Each gate's hash-locked source, fetched once. */
+const sources = new Map<string, Uint8Array>();
+
+/** Writes the gate's locked source over the workspace copy; the commit's own copy is never used. */
+async function placeSource(g: Gate) {
+	let bytes = sources.get(g.source_hash);
+	if (!bytes) {
+		const src = await call<{ base64: string }>(token, 'gate.source', { hash: g.source_hash });
+		bytes = new Uint8Array(Buffer.from(src.base64, 'base64'));
+		if (bytesToHex(blake3(bytes)) !== g.source_hash) throw new Error('source_mismatch');
+		sources.set(g.source_hash, bytes);
+	}
+	const path = normalize(join(WS, g.spec.path));
+	if (!path.startsWith(normalize(WS))) throw new Error('bad_path');
+	mkdirSync(dirname(path), { recursive: true });
+	writeFileSync(path, bytes);
+}
+
 const results: { gate: Gate; verdict?: Verdict; error?: string }[] = [];
 for (const g of plan.gates) {
 	try {
-		const src = await call<{ base64: string }>(token, 'gate.source', { hash: g.source_hash });
-		const bytes = new Uint8Array(Buffer.from(src.base64, 'base64'));
-		if (bytesToHex(blake3(bytes)) !== g.source_hash) throw new Error('source_mismatch');
-		const path = normalize(join(WS, g.spec.path));
-		if (!path.startsWith(normalize(WS))) throw new Error('bad_path');
-		mkdirSync(dirname(path), { recursive: true });
-		writeFileSync(path, bytes); // the PR's own copy of a gate file is never used
+		await placeSource(g);
 		const m = measure(g);
 		// A failed run reports 0 so the judge records it; NaN means no number was printed.
 		const value = Number.isFinite(m.value) ? m.value : 0;
@@ -126,4 +198,61 @@ for (const { gate, verdict, error } of results)
 			? `ERROR ${gate.name} ${gate.title}: ${error}`
 			: `${verdict!.pass ? 'PASS ' : 'FAIL '} ${gate.name} ${gate.title}: ${verdict!.value} (${gate.rule.split(' ')[0]} ${verdict!.limit})${verdict!.tightened ? ' baseline tightened' : ''}`
 	);
+// On main: the squash title names the PR that landed; its intent becomes merged (I-9).
+if (REF === 'refs/heads/main') {
+	const subject = Bun.spawnSync(['git', 'log', '-1', '--format=%s'], { cwd: WS })
+		.stdout.toString()
+		.trim();
+	const pr = /\(#(\d+)\)\s*$/.exec(subject)?.[1];
+	if (pr) {
+		const r = await tolerant('state.merged', () =>
+			call<{ moved: string[] }>(token, 'state.merged', { pr: Number(pr) })
+		);
+		if (r)
+			console.log(`PR #${pr} landed: ${r.moved.join(', ') || 'no intent in working'} -> merged`);
+	} else console.log(`No PR number in "${subject}"; no intent moved.`);
+	const red = results.filter((r) => r.verdict && !r.verdict.pass);
+	if (red.length) await blame(red.map((r) => ({ gate: r.gate, limit: r.verdict!.limit })));
+}
+
+/**
+ * I-10: main is red. Bisect main's commits since the last green one, re-running only the
+ * failing gates (not reported: probes are evidence, not verdicts), and hand the guilty
+ * intent back to working.
+ */
+async function blame(red: { gate: Gate; limit: number }[]) {
+	const last = await tolerant('state.last_green', () =>
+		call<{ sha: string | null }>(token, 'state.last_green', {})
+	);
+	if (!last) return;
+	const good = last.sha;
+	// Held to the same limit the judge used (the rule tightened by the baseline).
+	const passes = (g: Gate, limit: number, value: number) =>
+		judgeValue(`${g.rule.split(' ')[0]} ${limit}`, value, null).pass;
+	const probe = async (sha: string) => {
+		Bun.spawnSync(['git', 'checkout', '-qf', sha], { cwd: WS });
+		if (existsSync(join(WS, 'package.json'))) run(['bun', 'install', '--frozen-lockfile']);
+		for (const { gate, limit } of red) {
+			await placeSource(gate);
+			if (!passes(gate, limit, measure(gate).value)) return false;
+		}
+		return true;
+	};
+	const guilty = await findGuilty({ dir: WS, good, bad: SHA, check: probe });
+	Bun.spawnSync(['git', 'checkout', '-qf', SHA], { cwd: WS });
+	const names = red.map((r) => r.gate.name);
+	if (!guilty) {
+		console.log(
+			`::warning::${names.join(', ')} red on main but green on a re-run: flaky, nobody blamed`
+		);
+		return;
+	}
+	console.log(`Red on main: blamed ${guilty.sha.slice(0, 7)} "${guilty.subject}"`);
+	if (guilty.pr == null) return;
+	const r = await tolerant('state.red', () =>
+		call<{ moved: string[] }>(token, 'state.red', { pr: guilty.pr, sha: guilty.sha, gates: names })
+	);
+	if (r) console.log(`PR #${guilty.pr}: ${r.moved.join(', ') || 'no delivered intent'} -> working`);
+}
+
 process.exit(results.every((r) => r.verdict?.pass) ? 0 : 1);
