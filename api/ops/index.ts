@@ -28,6 +28,8 @@ export const ops: Op[] = [
 	...stateOps
 ] as Op[];
 const byName = new Map(ops.map((op) => [op.name, op]));
+/** True for an op that writes: what avenMAIA's replies report as changed (I-55). */
+export const isMutation = (name: string) => byName.get(name)?.kind === 'mutation';
 
 export { OpError };
 export type { Emit, Op };

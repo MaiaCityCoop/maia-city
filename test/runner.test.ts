@@ -18,7 +18,8 @@ let claims: Record<string, string> = {
 	ref: 'refs/pull/90/merge',
 	sha: 'b'.repeat(40)
 };
-const admin: User = { id: 'u-admin', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
+// A person: retiring gates and swapping their tests is a person's decision (I-53).
+const admin: User = { id: 'u-admin', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
 
 beforeAll(async () => {
 	const { startLocal } = await import('../api/local');

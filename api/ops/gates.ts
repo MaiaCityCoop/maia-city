@@ -34,6 +34,47 @@ async function gateId(ctx: OpContext, key: string): Promise<string> {
 	return row.id;
 }
 
+/** v0 runs these runners in CI; review, proof and manual gates are judged elsewhere. */
+const RUNNABLE = ['test', 'metric'];
+
+/**
+ * The gates a CI run measures: active global gates, gates of delivered intents, and those of
+ * the PR's own intent. The one copy of that rule: gate.plan runs it, gate.audit reports it.
+ */
+export function plannedGates(ctx: OpContext, intent: string | null) {
+	return ctx.db.query<{ gate_id: string }>(
+		`SELECT g.id AS gate_id, 'G-' || g.seq AS name, g.title, g.def_hash, d.runner, d.spec, d.rule, d.source_hash
+		 FROM gate g JOIN gate_def d ON d.def_hash = g.def_hash
+		 WHERE g.state = 'active' AND d.runner = ANY($2::text[])
+		   AND (g.scope = 'global'
+		        OR g.id IN (SELECT to_id FROM ref WHERE from_id = $1 AND rel = 'requires')
+		        OR g.id IN (
+		              SELECT r.to_id FROM ref r JOIN intent i ON i.id = r.from_id
+		              WHERE r.rel = 'requires' AND i.state IN ('merged', 'testing', 'proposal', 'live')))
+		 ORDER BY g.seq`,
+		[intent, RUNNABLE]
+	);
+}
+
+type AuditRow = {
+	id: string;
+	name: string;
+	title: string;
+	scope: string;
+	state: string;
+	runner: string;
+	intents: { name: string; state: string }[];
+	last_main: { pass: boolean; value: number; ms: number | null; commit_sha: string } | null;
+};
+const STATUSES = ['measured', 'building', 'text', 'idle', 'draft', 'retired'] as const;
+
+function auditStatus(g: AuditRow, onMain: Set<string>): (typeof STATUSES)[number] {
+	if (g.state !== 'active') return g.state === 'draft' ? 'draft' : 'retired';
+	if (!RUNNABLE.includes(g.runner)) return 'text';
+	if (onMain.has(g.id)) return 'measured';
+	return g.intents.some((i) => i.state !== 'archived') ? 'building' : 'idle';
+}
+
 type Def = {
 	def_hash: string;
 	runner: string;
@@ -42,6 +83,28 @@ type Def = {
 	tolerance: number;
 	source_hash: string;
 };
+
+const specKey = (s: Record<string, unknown>) => `${s.path ?? ''}\u0000${s.name ?? ''}`;
+
+/**
+ * I-53: what a gate tests is a person's decision once it has been active. Agents act as admin, so
+ * otherwise an agent could swap a gate's test for one that always passes. First versions, and new
+ * rules over the same test, stay with the agents.
+ */
+async function personForNewTest(ctx: OpContext, id: string, next: Def) {
+	if (!ctx.user.agent) return;
+	const [last] = await ctx.db.query<Def>(
+		`SELECT d.* FROM gate g JOIN gate_def d ON d.def_hash = g.def_hash
+		 WHERE g.id = $1 AND g.activated_at IS NOT NULL`,
+		[id]
+	);
+	if (!last) return;
+	if (last.source_hash !== next.source_hash || specKey(last.spec) !== specKey(next.spec))
+		throw new OpError(
+			403,
+			'needs_person: a new test for an active gate needs a person to activate it'
+		);
+}
 
 export const gateOps = [
 	defineOp({
@@ -136,7 +199,7 @@ export const gateOps = [
 		kind: 'mutation',
 		role: 'admin',
 		description:
-			'Make a defined version of a gate the active one. Refused if it would loosen the active rule (a looser rule, a wider tolerance, another runner or another direction). Activation by an admin; a passkey signature comes later (I-11).',
+			'Make a defined version of a gate the active one. Refused if it would loosen the active rule (a looser rule, a wider tolerance, another runner or another direction). Activation by an admin. An agent may activate the first version of a gate and tighten its rule; another source or spec for a gate that was ever active needs a person (needs_person, I-53).',
 		input: z.object({ id: gateKey, def_hash: hash }),
 		run: async (ctx, i) => {
 			const id = await gateId(ctx, i.id);
@@ -145,6 +208,7 @@ export const gateOps = [
 				[i.def_hash, id]
 			);
 			if (!next) throw new OpError(404, 'not_found');
+			await personForNewTest(ctx, id, next);
 			const [cur] = await ctx.db.query<Def & { state: string }>(
 				`SELECT d.*, g.state FROM gate g JOIN gate_def d ON d.def_hash = g.def_hash
 				 WHERE g.id = $1 AND g.state = 'active'`,
@@ -171,9 +235,12 @@ export const gateOps = [
 		name: 'gate.retire',
 		kind: 'mutation',
 		role: 'admin',
-		description: 'Retire a gate: no longer measured; its history stays.',
+		description:
+			"Retire a gate: no longer measured; its history stays. A person's decision: agent sessions are refused (needs_person, I-53).",
 		input: z.object({ id: gateKey }),
 		run: async (ctx, i) => {
+			if (ctx.user.agent)
+				throw new OpError(403, "needs_person: retiring a gate is a person's decision");
 			const id = await gateId(ctx, i.id);
 			const [w] = await ctx.db.query<Write>(
 				`UPDATE gate SET state = 'retired', updated_at = now() WHERE id = $1 RETURNING id, ${TXID}`,
@@ -212,7 +279,7 @@ export const gateOps = [
 		kind: 'query',
 		role: 'admin',
 		description:
-			'Every gate for the gate viewer, global ones first: rule, strength, state, baseline, active def_hash, its latest verdict (pass, value, commit) and how many intents require it.',
+			'Every gate for the gate viewer, global ones first: rule, strength, state, baseline, active def_hash, its latest verdict (pass, value, limit, commit), its trend (the values of its last 20 verdicts on main, oldest first) and how many intents require it.',
 		input: z.object({}),
 		run: (ctx) =>
 			ctx.db.query(
@@ -220,11 +287,42 @@ export const gateOps = [
 				        g.scope, g.state, g.baseline, g.def_hash, g.updated_at,
 				        (SELECT json_build_object('pass', v.pass, 'value', v.value, 'limit', v.limit_value,
 				                  'commit_sha', v.commit_sha, 'pr_number', v.pr_number, 'at', v.at)
-				           FROM verdict v WHERE v.gate_id = g.id ORDER BY v.at DESC LIMIT 1) AS latest,
+				           FROM verdict v WHERE v.gate_id = g.id ORDER BY v.at DESC, v.xmin::text::bigint DESC LIMIT 1) AS latest,
+				        (SELECT coalesce(json_agg(t.value ORDER BY t.at, t.tx), '[]'::json) FROM (
+				           SELECT v.value, v.at, v.xmin::text::bigint AS tx FROM verdict v
+				            WHERE v.gate_id = g.id AND v.pr_number IS NULL
+				            ORDER BY v.at DESC, tx DESC LIMIT 20) t) AS trend,
 				        (SELECT count(*)::int FROM ref r WHERE r.to_id = g.id AND r.rel = 'requires') AS required_by
 				 FROM gate g
 				 ORDER BY (g.scope = 'global') DESC, g.seq`
 			)
+	}),
+	defineOp({
+		name: 'gate.audit',
+		kind: 'query',
+		role: 'admin',
+		description:
+			"What really measures each gate. status: measured (every PR and every push to main), building (only its own intent's PR), text (instructions only, never scored), idle (active, but nothing measures it), draft, retired. Pushes to next and live measure no gates. last_main is the latest verdict on main (value, ms), never a PR's.",
+		input: z.object({}),
+		run: async (ctx) => {
+			const onMain = new Set((await plannedGates(ctx, null)).map((g) => g.gate_id));
+			const rows = await ctx.db.query<AuditRow>(
+				`SELECT g.id, 'G-' || g.seq AS name, g.title, g.scope, g.state, g.runner,
+				        (SELECT coalesce(json_agg(json_build_object('name', 'I-' || i.seq, 'state', i.state) ORDER BY i.seq), '[]')
+				           FROM ref r JOIN intent i ON i.id = r.from_id
+				           WHERE r.to_id = g.id AND r.rel = 'requires') AS intents,
+				        (SELECT json_build_object('pass', v.pass, 'value', v.value, 'ms', m.ms, 'commit_sha', v.commit_sha)
+				           FROM verdict v LEFT JOIN measurement m ON m.id = v.measurement_id
+				           WHERE v.gate_id = g.id AND v.ref = 'refs/heads/main'
+				           ORDER BY v.at DESC LIMIT 1) AS last_main
+				 FROM gate g ORDER BY g.seq`
+			);
+			const gates = rows.map((g) => ({ ...g, status: auditStatus(g, onMain) }));
+			const counts = Object.fromEntries(
+				STATUSES.map((s) => [s, gates.filter((g) => g.status === s).length])
+			);
+			return { counts, gates };
+		}
 	}),
 	defineOp({
 		name: 'gate.get',

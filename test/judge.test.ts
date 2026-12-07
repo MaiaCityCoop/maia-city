@@ -9,7 +9,8 @@ let runCiOp: (name: string, input: unknown, ci: CiClaims) => Promise<unknown>;
 let catalog: () => { name: string }[];
 let fetchApp: (req: Request) => Promise<Response>;
 let stop = async () => {};
-const admin: User = { id: 'u-admin', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
+// A person: retiring gates and swapping their tests is a person's decision (I-53).
+const admin: User = { id: 'u-admin', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
 
 beforeAll(async () => {
 	const { startLocal } = await import('../api/local');
@@ -137,7 +138,9 @@ test('a PR run is planned, measured and judged; main tightens the ratchet', asyn
 	expect(measured).toHaveLength(4);
 	expect(measured.map((t: { outcome: string }) => t.outcome)).toEqual(['fail', 'ok', 'ok', 'fail']);
 	expect(measured.some((t: { outcome: string }) => t.outcome === 'fail')).toBe(true);
-	expect(measured[0].resources[0].locator).toBe(sha('f'));
+	// I-50: the commit is named in the record, not stored as a resource.
+	expect(measured[0].resources).toEqual([]);
+	expect(measured[0].summary).toContain(sha('f'));
 });
 
 test('stale versions, inactive gates and bad values are rejected, never judged', async () => {
