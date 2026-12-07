@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Logo from './Logo.svelte';
 	// Talk to avenMAIA (I-30). The one deliberate text input in the app (G-5 allows exactly this
 	// file): everything she does goes through maia.chat, as you, marked as agent avenMAIA.
 	// Her work streams (I-33): steps as they start and end, text as she writes it, unverified
@@ -169,12 +170,7 @@
 		{/if}
 		{#if busy}
 			<div class="msg assistant thinking" role="status" aria-live="polite">
-				<svg class="spark" width="22" height="22" viewBox="0 0 40 40" aria-hidden="true">
-					<path
-						d="M20 3 23.2 16.8 37 20 23.2 23.2 20 37 16.8 23.2 3 20 16.8 16.8Z"
-						fill="var(--amber)"
-					/>
-				</svg>
+				<Logo size={22} class="spark" />
 				<span>
 					avenMAIA is thinking<span class="dots"><i>.</i><i>.</i><i>.</i></span>
 					<small>
@@ -265,7 +261,7 @@
 		color: var(--muted);
 		font-size: 0.78rem;
 	}
-	.spark {
+	:global(.spark) {
 		flex: none;
 		animation: spark 1.6s ease-in-out infinite;
 	}
@@ -301,7 +297,7 @@
 		}
 	}
 	@media (prefers-reduced-motion: reduce) {
-		.spark,
+		:global(.spark),
 		.dots i {
 			animation: none;
 		}
