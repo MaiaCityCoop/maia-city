@@ -4,7 +4,17 @@ import { config, JWT_AUDIENCE } from './config';
 import { getAdapters } from './adapters';
 
 export type Role = 'admin' | 'traveler';
-export type User = { id: string; name: string; role: Role; liveRole: Role; agent: boolean };
+export type User = {
+	id: string;
+	name: string;
+	role: Role;
+	liveRole: Role;
+	agent: boolean;
+	/** Agents only: the OAuth client that acts for the account (e.g. 'Claude Code'). */
+	client?: string | null;
+	/** Agents only: the MCP session (Mcp-Session-Id) of this request. */
+	session?: string | null;
+};
 export type AppEnv = { Variables: { user: User } };
 
 const jwks = createRemoteJWKSet(new URL(`${config.authUrl}/api/auth/jwks`), {
@@ -48,7 +58,21 @@ async function resolve(authorization: string | undefined, audience: string): Pro
 	);
 	// On live the account's role is authoritative; elsewhere a local override wins.
 	const role = config.isAccountSystem ? liveRole : (rows[0]?.role ?? liveRole);
-	return { id, name, liveRole, role, agent: claims.agent === true };
+	const agent = claims.agent === true;
+	return { id, name, liveRole, role, agent, client: agent ? await clientName(claims) : null };
+}
+
+/** The OAuth client's registered name on live (the account system); its id elsewhere. */
+async function clientName(claims: Record<string, unknown>): Promise<string | null> {
+	const clientId = String(claims.azp ?? claims.client_id ?? '');
+	if (!clientId) return null;
+	if (!config.isAccountSystem) return clientId.slice(0, 200);
+	const rows = await getAdapters()
+		.db.query<{ name: string | null }>('SELECT name FROM "oauthClient" WHERE "clientId" = $1', [
+			clientId
+		])
+		.catch(() => []);
+	return (rows[0]?.name || clientId).slice(0, 200);
 }
 
 export const requireUser: MiddlewareHandler<AppEnv> = async (c, next) => {
