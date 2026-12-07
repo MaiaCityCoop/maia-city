@@ -76,7 +76,11 @@ test('a PR run is planned, measured and judged; main tightens the ratchet', asyn
 	expect(Buffer.from(src.base64, 'base64').toString()).toBe('console.log(900)');
 	// On main: only global gates and gates of delivered intents; this intent is still an idea.
 	expect((await ci('gate.plan', {}, main(sha('b')))).gates).toHaveLength(0);
-	await run('intent.update', { intent: intent.id, goal: 'Light.', research: 'Why light.' });
+	await run('intent.update', {
+		intent: intent.id,
+		goal: 'Light.\n\n## First principles\nNothing heavy.',
+		research: 'Why light.'
+	});
 	await run('todo.add', { intent: intent.id, title: 'Make it light' });
 	await run('intent.move', { intent: intent.id, state: 'merged' });
 	expect(

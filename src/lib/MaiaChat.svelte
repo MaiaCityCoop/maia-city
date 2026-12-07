@@ -6,15 +6,28 @@
 	import { ApiError, opStream } from './api.ts';
 	import { op } from './intents.svelte.ts';
 	import { describeCall } from './maia-calls.ts';
+	import VoiceInput from './VoiceInput.svelte';
 
-	type Msg = { role: 'user' | 'assistant'; content: string };
 	/** ok is undefined while the step runs. */
 	type Step = { tool: string; input: string; ok?: boolean };
+	/** One message of the conversation kept on live (I-35), with her tool steps in summary. */
+	type Msg = { role: 'user' | 'assistant'; content: string; steps?: Step[] };
 	type Reply = { reply: string; steps: Step[]; receipts: string[] };
+	type History = { messages: Msg[] };
 
 	let { onClose, onIntent }: { onClose: () => void; onIntent: (name: string) => void } = $props();
 	let messages = $state<Msg[]>([]);
-	let steps = $state<Step[][]>([]);
+	/** The conversation is loaded from live when the chat opens (I-35). */
+	let loading = $state(true);
+	$effect(() => {
+		op<History>('maia.history')
+			.then((h) => (messages = h.messages))
+			.catch(() => {})
+			.finally(() => {
+				loading = false;
+				queueMicrotask(() => log?.scrollTo({ top: log.scrollHeight }));
+			});
+	});
 	let draft = $state('');
 	let busy = $state(false);
 	let error = $state<string | null>(null);
@@ -56,12 +69,12 @@
 	}
 
 	/** Streams the answer; falls back to the plain op only if the stream never opened. */
-	async function ask(): Promise<Reply> {
+	async function ask(text: string): Promise<Reply> {
 		try {
-			return await opStream<Reply>('maia.chat', { messages }, onEvent);
+			return await opStream<Reply>('maia.chat', { message: text }, onEvent);
 		} catch (e) {
 			if (!(e instanceof ApiError) || e.code !== 'stream_unavailable') throw e;
-			return op<Reply>('maia.chat', { messages });
+			return op<Reply>('maia.chat', { message: text });
 		}
 	}
 
@@ -74,16 +87,14 @@
 		const text = draft.trim();
 		if (!text || busy) return;
 		messages = [...messages, { role: 'user', content: text }];
-		steps = [...steps, []];
 		draft = '';
 		busy = true;
 		error = null;
 		rounds = [];
 		liveSteps = [];
 		try {
-			const r = await ask();
-			messages = [...messages, { role: 'assistant', content: r.reply }];
-			steps = [...steps.slice(0, -1), r.steps, []];
+			const r = await ask(text);
+			messages = [...messages, { role: 'assistant', content: r.reply, steps: r.steps }];
 		} catch (e) {
 			const code = e instanceof ApiError ? e.code.split(':')[0] : '';
 			error = ERRORS[code] ?? (e instanceof Error ? e.message : String(e));
@@ -132,15 +143,17 @@
 		<button class="close" aria-label="Close" onclick={onClose}>Close</button>
 	</header>
 	<div class="log" bind:this={log}>
-		{#if messages.length === 0}
+		{#if loading}
+			<p class="hint">Loading your conversation with avenMAIA.</p>
+		{:else if messages.length === 0}
 			<p class="hint">
 				Tell avenMAIA what you want: a new idea, a definition, or which intent to delegate.
 			</p>
 		{/if}
 		{#each messages as m, i (i)}
 			<p class="msg {m.role}">{m.content}</p>
-			{#if m.role === 'assistant' && steps[Math.floor(i / 2)]?.length}
-				{@render chips(steps[Math.floor(i / 2)])}
+			{#if m.steps?.length}
+				{@render chips(m.steps)}
 			{/if}
 		{/each}
 		{#if busy && liveSteps.length}
@@ -182,6 +195,8 @@
 			placeholder="Message avenMAIA"
 			aria-label="Message avenMAIA"></textarea>
 		<button type="submit" disabled={busy || !draft.trim()}>Send</button>
+		<!-- I-39: speech becomes the prompt, sent the same way as typed text. -->
+		<VoiceInput disabled={busy} onTranscript={(text) => ((draft = text), send())} />
 	</form>
 </div>
 
@@ -329,6 +344,7 @@
 	}
 	form {
 		display: flex;
+		flex-wrap: wrap;
 		gap: 0.5rem;
 		padding: 0.8rem 1rem 1rem;
 	}

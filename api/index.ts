@@ -7,6 +7,7 @@ import { config } from './config';
 import { relayRequest, relayResponse } from './cookie-relay';
 import { requireUser, resolveAgent, type AppEnv } from './identity';
 import { OpError, runCiOp } from './ops';
+import { voiceRoutes } from './routes/voice';
 import { members } from './routes/members';
 import { storage } from './routes/storage';
 import { opRoutes } from './routes/ops';
@@ -131,6 +132,7 @@ app.route('/api/members', members);
 app.route('/api/op', opRoutes);
 app.route('/api/stream', streamRoutes);
 app.route('/api/storage', storage);
+app.route('/api/voice', voiceRoutes);
 
 app.notFound((c) => c.json({ error: 'not_found' }, 404));
 app.onError((err, c) => {

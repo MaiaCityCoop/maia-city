@@ -53,6 +53,10 @@ const markdown = z.string().max(200_000);
 export const intentKey = z.union([z.uuid(), z.string().regex(/^(I-)?\d+$/i), z.number().int()]);
 const uuid = z.uuid();
 
+// I-37: the goal says how first principles apply: a "## First principles" heading with text under it.
+const FIRST_PRINCIPLES = /^##[ \t]+first principles[ \t]*$((?:\n(?!#).*)*)/im;
+const hasFirstPrinciples = (goal: string) => /\S/.test(FIRST_PRINCIPLES.exec(goal)?.[1] ?? '');
+
 const one = (rows: Write[]) => {
 	if (!rows[0]) throw new OpError(404, 'not_found');
 	return rows[0];
@@ -414,7 +418,7 @@ export const intentOps = [
 		kind: 'mutation',
 		role: 'admin',
 		description:
-			'Move an intent to another state (idea, defined, working, merged, testing, proposal, live, archived). Writes a "state" record to its trace; give why to say the reason. Leaving idea for anything but archived needs the intent defined: research, goal, at least one referenced gate (written as a failing test first) and at least one todo; otherwise it fails with not_defined naming what is missing.',
+			'Move an intent to another state (idea, defined, working, merged, testing, proposal, live, archived). Writes a "state" record to its trace; give why to say the reason. Leaving idea for anything but archived needs the intent defined: research, a goal with a non-empty "## First principles" section (what it cuts, unifies and rebuilds from verified ground), at least one referenced gate (written as a failing test first) and at least one todo; otherwise it fails with not_defined naming what is missing.',
 		input: z.object({
 			intent: intentKey,
 			state,
@@ -437,11 +441,15 @@ export const intentOps = [
 				[id]
 			);
 			if (!before) throw new OpError(404, 'not_found');
-			// An idea becomes defined only with research, a goal, written gates and todos (G-10, G-11).
+			// An idea becomes defined only with research, a goal that says how first principles apply,
+			// written gates and todos (G-10, G-11, I-37).
 			if (before.state === 'idea' && i.state !== 'idea' && i.state !== 'archived') {
 				const missing = [
 					!before.research.trim() && 'research',
 					!before.goal.trim() && 'goal',
+					before.goal.trim() &&
+						!hasFirstPrinciples(before.goal) &&
+						'a first principles section in the goal',
 					before.gates === 0 && 'a referenced gate',
 					before.todos === 0 && 'a todo'
 				].filter(Boolean);
