@@ -10,6 +10,8 @@ import type { BoardState, HeldClaim, ReadyIntent, WorkerState } from '../types';
 
 /** The maia MCP this mod ships (.mcp.json); connect() names it as /mcp lists it. */
 let SERVER = 'maia';
+/** The session's folder, from session.start. */
+let CWD = '';
 const PANE = 'maia-board';
 const POLL_MS = 60_000;
 const HEARTBEAT_MS = 4 * 60_000;
@@ -130,6 +132,11 @@ function workBrief(name: string, brief: Record<string, unknown>) {
 
 /** A free worker claims the next intent delegated to Claude and starts on it. */
 async function workerTick($: Api) {
+	// A '.maia-worker' file in the session's folder makes it a worker, however it was started.
+	if (!(await read($, worker)).on) {
+		const marked = CWD ? await $.fs.exists(`${CWD}/.maia-worker`).catch(() => false) : false;
+		if (marked) await update($, worker, () => ({ on: true }));
+	}
 	const w = await read($, worker);
 	if (!w.on || (await read($, claim))) return;
 	await refresh($);
@@ -239,6 +246,7 @@ async function keepAlive($: Api) {
 
 export const register: Register = (on) => {
 	on('session.start', async ($, e, next) => {
+		CWD = (e as unknown as { cwd?: string }).cwd ?? '';
 		// The mod brings its own maia MCP: installing the mod is the whole setup (sign-in on first use).
 		const c = await $.mcp.connect('maia').catch(() => null);
 		if (c?.isConnected) SERVER = c.server;
@@ -246,7 +254,7 @@ export const register: Register = (on) => {
 			name: 'maia',
 			description: 'Show the Maia City board: intents ready to build'
 		});
-		void refresh($);
+		void refresh($).then(() => workerTick($));
 		$.clock.every(POLL_MS, () => void refresh($).then(() => workerTick($)));
 		$.clock.every(HEARTBEAT_MS, () => void keepAlive($));
 		return next(e);
