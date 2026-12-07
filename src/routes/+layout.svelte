@@ -1,7 +1,7 @@
 <script lang="ts">
 	import '@fontsource/dm-serif-display/400.css';
 	import '@fontsource-variable/dm-sans/index.css';
-	import favicon from '#lib/assets/favicon.svg';
+	import favicon from '#lib/assets/singularity.svg';
 	import { resolve } from '$app/paths';
 	import { chrome } from '#lib/chrome.svelte.ts';
 	import type { LayoutProps } from './$types';
