@@ -6,6 +6,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { CiClaims } from '../api/ci';
+import { activeGate } from '../test/helpers/active-gate';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let run: (name: string, input?: object) => Promise<any>;
@@ -38,7 +39,7 @@ const push = (branch: 'main' | 'next', sha: string): CiClaims => ({
 });
 
 test('a report from next is judged, but only main moves the baseline', async () => {
-	const g = await run('gate.define', {
+	const g = await activeGate(person, {
 		title: 'Fewer warnings',
 		runner: 'metric',
 		spec: { path: 'gates/warnings.ts' },
@@ -47,7 +48,6 @@ test('a report from next is judged, but only main moves the baseline', async () 
 		scope: 'global',
 		source: { base64: Buffer.from('console.log(3)').toString('base64') }
 	});
-	await run('gate.activate', { id: g.id, def_hash: g.def_hash });
 	const onNext = await ci(
 		'gate.report',
 		{ gate_id: g.id, def_hash: g.def_hash, value: 3 },

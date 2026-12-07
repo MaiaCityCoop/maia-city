@@ -4,6 +4,7 @@
 // trace, the verdicts and the claims, nothing else.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { CiClaims } from '../api/ci';
+import { activeGate } from '../test/helpers/active-gate';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let run: (name: string, input?: object) => Promise<any>;
@@ -66,7 +67,7 @@ test('idea to live and the revert rate, from the trace, within the window', asyn
 });
 
 test('gate failure rate on PRs and on main, from the judge verdicts', async () => {
-	const g = await run('gate.define', {
+	const g = await activeGate(person, {
 		title: 'probe',
 		runner: 'test',
 		spec: { path: 'gates/probe.test.ts' },
@@ -75,7 +76,6 @@ test('gate failure rate on PRs and on main, from the judge verdicts', async () =
 		scope: 'global',
 		source: { base64: Buffer.from('// probe').toString('base64') }
 	});
-	await run('gate.activate', { id: g.id, def_hash: g.def_hash });
 	const pr: CiClaims = {
 		sha: 'a'.repeat(40),
 		ref: 'refs/pull/5/merge',

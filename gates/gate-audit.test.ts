@@ -1,5 +1,6 @@
 // I-51: gate.audit says what really measures each gate, from the same query as gate.plan.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { activeGate, retiredGate } from '../test/helpers/active-gate';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 let ops: any;
@@ -16,7 +17,7 @@ beforeAll(async () => {
 afterAll(() => stop());
 
 async function gate(title: string, runner = 'test', intentState?: string) {
-	const g = await run('gate.define', {
+	const g = await activeGate(admin, {
 		title,
 		runner,
 		spec: { path: 'gates/x.test.ts' },
@@ -24,7 +25,6 @@ async function gate(title: string, runner = 'test', intentState?: string) {
 		strength: 'tested',
 		source: { base64: Buffer.from(`// ${title}`).toString('base64') }
 	});
-	await run('gate.activate', { id: g.id, def_hash: g.def_hash });
 	if (!intentState) return g;
 	const i = await run('intent.create', { title });
 	await run('intent.require', { intent: i.id, gate: g.id });
@@ -47,8 +47,8 @@ test('every gate is told apart by what really measures it', async () => {
 		[(await gate('prose', 'review')).id]: 'text'
 	};
 	const gone = await gate('gone');
-	// v2 (I-53): retiring a gate is a person's decision.
-	await ops.runOp('gate.retire', { id: gone.id }, { ...admin, agent: false });
+	// v3 (I-73): a gate is retired only by the merge of the intent that proposes it.
+	await retiredGate(admin, gone.id);
 	want[gone.id] = 'retired';
 
 	const audit = await run('gate.audit');

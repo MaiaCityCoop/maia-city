@@ -98,24 +98,6 @@
 		return { w, h, pts: pts.join(' ') };
 	});
 
-	/** Versions defined after the active one, waiting for a person (I-53). */
-	const waiting = (d: { def_hash: string; created_at: string }) =>
-		!!g && d.def_hash !== g.def_hash && (!active || d.created_at > active.created_at);
-	let busy = $state(false);
-
-	/** A person approves a version or retires the gate; agents are refused (needs_person). */
-	async function decide(call: () => Promise<unknown>) {
-		busy = true;
-		try {
-			await call();
-			await load();
-		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
-		} finally {
-			busy = false;
-		}
-	}
-
 	onMount(() => load());
 
 	async function load() {
@@ -296,31 +278,10 @@
 					{#each g.defs as d (d.def_hash)}
 						<li class:on={d.def_hash === g.def_hash}>
 							b3:{d.def_hash.slice(0, 10)} <small>{d.rule} · {since(d.created_at)}</small>
-							{#if waiting(d)}
-								<button
-									class="decide"
-									disabled={busy}
-									title="A new test for this gate waits for a person's approval"
-									onclick={() =>
-										decide(() => op('gate.activate', { id: g!.id, def_hash: d.def_hash }))}
-								>
-									Approve
-								</button>
-							{/if}
 						</li>
 					{/each}
 				</ul>
-				{#if g.state === 'active'}
-					<button
-						class="decide"
-						disabled={busy}
-						onclick={() =>
-							confirm(`Retire ${g!.name}? It stops being measured.`) &&
-							decide(() => op('gate.retire', { id: g!.id }))}
-					>
-						Retire
-					</button>
-				{/if}
+				<p class="empty">A new version takes effect when its intent's PR merges.</p>
 			</section>
 		</aside>
 	</div>
@@ -554,10 +515,6 @@
 		font-family: ui-monospace, monospace;
 		font-size: 0.78rem;
 		color: var(--muted);
-	}
-	.decide {
-		margin-left: 0.4rem;
-		font-size: 0.75rem;
 	}
 	.defs li.on {
 		color: var(--ink);

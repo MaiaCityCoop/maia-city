@@ -7,6 +7,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { CiClaims } from '../api/ci';
 import type { User } from '../api/identity';
+import { activeGate } from '../test/helpers/active-gate';
 
 let stop = async () => {};
 let runOp: (name: string, input: unknown, user: User) => Promise<unknown>;
@@ -45,7 +46,7 @@ const pr = (n: number): CiClaims => ({
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
 test('gate.library carries the trend: the last 20 values on main, oldest first', async () => {
-	const g = await run('gate.define', {
+	const g = await activeGate(admin, {
 		title: 'Counted thing',
 		runner: 'metric',
 		spec: { path: 'gates/counted.ts' },
@@ -53,7 +54,6 @@ test('gate.library carries the trend: the last 20 values on main, oldest first',
 		strength: 'measured',
 		source: { base64: Buffer.from('console.log(1)').toString('base64') }
 	});
-	await run('gate.activate', { id: g.id, def_hash: g.def_hash });
 	const report = (value: number, claims: CiClaims) =>
 		runCiOp('gate.report', { gate_id: g.id, def_hash: g.def_hash, value }, claims);
 	for (let n = 1; n <= 22; n++) await report(100 - n, main(n));

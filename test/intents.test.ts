@@ -1,6 +1,7 @@
 // Intents and the universal entities they reference, through the ops registry.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { User } from '../api/identity';
+import { activeGate } from './helpers/active-gate';
 
 let runOp: (name: string, input: unknown, user: User) => Promise<unknown>;
 let blobHash: (bytes: Uint8Array) => string;
@@ -84,7 +85,7 @@ test('an intent gathers todos, resources, trace and gates; moves are traced', as
 		rule: '== 1',
 		source: { base64: Buffer.from('test').toString('base64') }
 	});
-	const guide = await run('gate.define', {
+	const guide = await activeGate(admin, {
 		title: 'Every query and mutation is an op',
 		runner: 'review',
 		strength: 'guideline',
@@ -93,7 +94,6 @@ test('an intent gathers todos, resources, trace and gates; moves are traced', as
 		rule: '== 1',
 		source: { base64: Buffer.from('Every query is an op').toString('base64') }
 	});
-	await run('gate.activate', { id: guide.id, def_hash: guide.def_hash });
 	await run('intent.require', { intent: id, gate: gate.id });
 	await run('intent.move', { intent: id, state: 'defined', why: 'Gates written' });
 

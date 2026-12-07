@@ -2,7 +2,7 @@
 	import Logo from './Logo.svelte';
 	// The bottom navigation pill (I-30): home, avenMAIA (the star, admins only) and who you are.
 	// I-71: the right wing is the account: the signed-in person's initial; it opens a small panel
-	// centred above it with name, role and Sign out. No profile settings exist yet, so none are
+	// centred above the logo (I-89) with name, role and Sign out. No profile settings exist yet, so none are
 	// shown. A click outside or Escape closes it; the panel is kept inside the screen.
 	import { ENV_NAME } from './api';
 
@@ -21,14 +21,15 @@
 
 	let open = $state(false);
 	let button = $state<HTMLButtonElement>();
+	let star = $state<HTMLButtonElement>();
 	let panel = $state<HTMLDivElement>();
 	let left = $state(0);
 	const MARGIN = 12;
 
-	/** Centres the panel over the button, then keeps it inside the viewport. */
+	/** Centres the panel over the logo (I-89), then keeps it inside the viewport. */
 	function place() {
 		if (!button || !panel) return;
-		const b = button.getBoundingClientRect();
+		const b = (star ?? button).getBoundingClientRect();
 		const w = panel.offsetWidth;
 		const centred = b.left + b.width / 2 - w / 2;
 		left = Math.max(MARGIN, Math.min(centred, window.innerWidth - w - MARGIN));
@@ -69,7 +70,7 @@
 		</svg>
 	</button>
 	{#if onMaia}
-		<button class="star" aria-label="Talk to avenMAIA" onclick={onMaia}>
+		<button bind:this={star} class="star" aria-label="Talk to avenMAIA" onclick={onMaia}>
 			<Logo size="100%" />
 		</button>
 	{/if}
@@ -136,8 +137,10 @@
 		box-shadow: var(--shadow);
 		transition: transform 0.15s;
 	}
-	.star:hover {
-		transform: scale(1.05);
+	/* Hover only grows it; the ring stays gold, not the global button's navy. */
+	.star:hover:not(:disabled) {
+		border-color: var(--amber);
+		transform: scale(1.1);
 	}
 	/* The hexagon is drawn behind the initial, so the tap target stays the whole square. */
 	.me {
@@ -152,11 +155,8 @@
 		position: absolute;
 		inset: 0.415rem;
 		z-index: -1;
-		background: var(--card);
-		clip-path: polygon(25% 5%, 75% 5%, 100% 50%, 75% 95%, 25% 95%, 0% 50%);
-	}
-	.me[aria-expanded='true']::before {
 		background: var(--amber);
+		clip-path: polygon(25% 5%, 75% 5%, 100% 50%, 75% 95%, 25% 95%, 0% 50%);
 	}
 	.account {
 		position: fixed;
