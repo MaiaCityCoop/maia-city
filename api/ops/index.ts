@@ -16,6 +16,7 @@ import { prOps } from './prs';
 import { OpError, type Emit, type Op, type OpContext } from './registry';
 import { releaseOps } from './release';
 import { storageOps } from './storage';
+import { syncOps } from './sync';
 
 /** Every query and mutation the app and agents can run. */
 export const ops: Op[] = [
@@ -31,6 +32,7 @@ export const ops: Op[] = [
 	...stateOps,
 	...releaseOps,
 	...prOps,
+	...syncOps,
 	...harnessOps
 ] as Op[];
 const byName = new Map(ops.map((op) => [op.name, op]));
