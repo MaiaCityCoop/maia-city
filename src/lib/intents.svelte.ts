@@ -189,14 +189,7 @@ export function since(iso: string, now = Date.now()) {
 /** A resource as the library lists it. */
 export type LibraryResource = Resource & { created_at: string; refs: number };
 
-/** Where a resource's content lives, as one of four groups. */
-export type ResourceGroup = 'file' | 'link' | 'git' | 'intent';
-export function resourceGroup(r: Resource): ResourceGroup {
-	if (r.blob_hash) return 'file';
-	if (r.url) return 'link';
-	if (r.target_id) return 'intent';
-	return 'git';
-}
+export { resourceGroup, type ResourceGroup } from './resource-group';
 
 export function formatBytes(n: number | null | undefined) {
 	if (n == null) return '';

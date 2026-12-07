@@ -46,12 +46,22 @@
 			pass: boolean;
 			judge: string;
 			at: string;
+			/** I-75: the run log, kept only for a failing verdict. */
+			log_hash: string | null;
 		}[];
 		required_by: { id: string; name: string; title: string; state: string }[];
 	};
 
 	let g = $state<Gate | null>(null);
 	let source = $state<string | null>(null);
+	/** The failed verdict whose run log is open, and that log. */
+	let log = $state<{ id: string; text: string } | null>(null);
+
+	async function openLog(id: string, hash: string) {
+		if (log?.id === id) return (log = null);
+		const text = (await op<{ text: string }>('blob.text', { hash }).catch(() => null))?.text;
+		log = { id, text: text ?? 'The log could not be read.' };
+	}
 	let error = $state<string | null>(null);
 	const active = $derived(g?.defs.find((d) => d.def_hash === g?.def_hash) ?? g?.defs[0]);
 	const isGuide = $derived(g?.runner === 'review' || g?.runner === 'manual');
@@ -222,7 +232,15 @@
 									{v.commit_sha.slice(0, 7)}
 								</a>
 								<span class="where">{v.pr_number ? `PR #${v.pr_number}` : 'main'}</span>
-								<span class="when">{since(v.at)} · {v.judge}</span>
+								<span class="when">
+									{since(v.at)} · {v.judge}
+									{#if v.log_hash}
+										<button class="log" onclick={() => openLog(v.id, v.log_hash!)}>
+											{log?.id === v.id ? 'Hide log' : 'Log'}
+										</button>
+									{/if}
+								</span>
+								{#if log?.id === v.id}<pre class="runlog">{log.text}</pre>{/if}
 							</li>
 						{:else}
 							<li class="empty">Not measured yet.</li>
@@ -470,6 +488,23 @@
 		padding: 0.35rem 0;
 		font-size: 0.85rem;
 		border-bottom: 1px solid var(--line);
+	}
+	.log {
+		margin-left: 0.4rem;
+		padding: 0.05rem 0.45rem;
+		border: 1px solid var(--line);
+		border-radius: var(--radius-sm);
+		background: none;
+		color: var(--red);
+		font: inherit;
+		font-size: 0.78rem;
+		cursor: pointer;
+	}
+	.runlog {
+		grid-column: 1 / -1;
+		max-height: 20rem;
+		overflow: auto;
+		white-space: pre-wrap;
 	}
 	.verdicts li:last-child {
 		border-bottom: none;
