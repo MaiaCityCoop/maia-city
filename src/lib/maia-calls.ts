@@ -40,3 +40,13 @@ export function describeCall(tool: string, args: string): CallView[] {
 		detail: inputDetail(c.input)
 	}));
 }
+
+/**
+ * What an answer changed, from its steps' op results, never from her text (I-55). Null for
+ * steps saved before the results were recorded, where the chat cannot know.
+ */
+export function changeLine(steps: { changed?: string[] }[] = []): string | null {
+	if (steps.some((s) => !s.changed)) return null;
+	const changes = steps.flatMap((s) => s.changed ?? []);
+	return changes.length ? `Changed: ${changes.join(', ')}.` : 'Nothing was changed.';
+}

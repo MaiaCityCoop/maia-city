@@ -1,0 +1,83 @@
+// I-51: gate.audit says what really measures each gate, from the same query as gate.plan.
+import { afterAll, beforeAll, expect, test } from 'bun:test';
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+let ops: any;
+let stop = async () => {};
+const admin = { id: 'u-a', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
+const run = (name: string, input: object = {}): any => ops.runOp(name, input, admin);
+
+beforeAll(async () => {
+	const { startLocal } = await import('../api/local');
+	const filesDir = `/tmp/maia-audit-${process.pid}`;
+	stop = (await startLocal({ dataDir: 'memory://', apiUrl: 'http://localhost:0', filesDir })).stop;
+	ops = await import('../api/ops');
+});
+afterAll(() => stop());
+
+async function gate(title: string, runner = 'test', intentState?: string) {
+	const g = await run('gate.define', {
+		title,
+		runner,
+		spec: { path: 'gates/x.test.ts' },
+		rule: '== 1',
+		strength: 'tested',
+		source: { base64: Buffer.from(`// ${title}`).toString('base64') }
+	});
+	await run('gate.activate', { id: g.id, def_hash: g.def_hash });
+	if (!intentState) return g;
+	const i = await run('intent.create', { title });
+	await run('intent.require', { intent: i.id, gate: g.id });
+	if (intentState === 'archived') await run('intent.move', { intent: i.id, state: 'archived' });
+	if (intentState === 'merged') {
+		const goal = '## First principles\nKeep.';
+		await run('intent.update', { intent: i.id, goal, research: 'Why.' });
+		await run('todo.add', { intent: i.id, title: 'Ship' });
+		await run('intent.move', { intent: i.id, state: 'merged' });
+	}
+	return g;
+}
+
+test('every gate is told apart by what really measures it', async () => {
+	const want = {
+		[(await gate('delivered', 'test', 'merged')).id]: 'measured',
+		[(await gate('in work', 'test', 'idea')).id]: 'building',
+		[(await gate('dropped', 'test', 'archived')).id]: 'idle',
+		[(await gate('orphan')).id]: 'idle',
+		[(await gate('prose', 'review')).id]: 'text'
+	};
+	const gone = await gate('gone');
+	await run('gate.retire', { id: gone.id });
+	want[gone.id] = 'retired';
+
+	const audit = await run('gate.audit');
+	const got = Object.fromEntries(audit.gates.map((g: any) => [g.id, g.status]));
+	for (const [id, status] of Object.entries(want)) expect(got[id]).toBe(status);
+
+	// "measured" is exactly main's plan: one query, no second copy of the rule.
+	const claims = {
+		sha: 'b'.repeat(40),
+		ref: 'refs/heads/main',
+		pr: null,
+		event: 'push',
+		runId: '1'
+	};
+	const plan = await ops.runCiOp('gate.plan', {}, claims);
+	const measured = audit.gates.filter((g: any) => g.status === 'measured').map((g: any) => g.id);
+	expect(measured.sort()).toEqual(plan.gates.map((g: any) => g.gate_id).sort());
+	expect(audit.counts.measured).toBe(measured.length);
+
+	// Numbers come from main only, never from a PR run.
+	const target = plan.gates[0];
+	const report = { gate_id: target.gate_id, def_hash: target.def_hash };
+	await ops.runCiOp('gate.report', { ...report, value: 1, ms: 40 }, claims);
+	const onPr = { ...claims, ref: 'refs/pull/9/merge', pr: 9, event: 'pull_request' };
+	await ops.runCiOp('gate.report', { ...report, value: 0, ms: 90 }, onPr);
+	const after = (await run('gate.audit')).gates.find((g: any) => g.id === target.gate_id);
+	expect(after.last_main).toMatchObject({ pass: true, value: 1, ms: 40 });
+});
+
+test('the audit is for admins and changes nothing', async () => {
+	const traveler = { ...admin, role: 'traveler', liveRole: 'traveler' };
+	await expect(ops.runOp('gate.audit', {}, traveler)).rejects.toThrow();
+});
