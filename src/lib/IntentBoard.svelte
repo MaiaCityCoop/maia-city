@@ -2,7 +2,8 @@
 	// Read-only: agents write through the MCP, people read and decide here.
 	import { onDestroy, onMount } from 'svelte';
 	import Icon from './Icon.svelte';
-	import { Board, since, STATE_HINT, STATE_LABEL, STATES, type State } from './intents.svelte';
+	import { Board, since } from './intents.svelte';
+	import { COLUMN_HINT, COLUMN_LABEL, COLUMNS, columnOf, type Column } from './stages';
 
 	let { onOpen }: { onOpen: (name: string) => void } = $props();
 
@@ -11,9 +12,11 @@
 	let now = $state(Date.now());
 	const tick = setInterval(() => (now = Date.now()), 30_000);
 
-	const inState = (s: State) => board.intents.filter((i) => i.state === s);
+	/** Cards per column (I-43): delegated or claimed ideas under Delegated. */
+	const inColumn = (col: Column) =>
+		board.intents.filter((i) => columnOf(i, !!board.claimOf(i.id, now)) === col);
 	const inFlight = $derived(board.intents.filter((i) => i.state !== 'live').length);
-	const live = $derived(inState('live').length);
+	const live = $derived(inColumn('live').length);
 
 	onMount(() => {
 		try {
@@ -45,24 +48,24 @@
 {#if board.error || error}<p class="error" role="alert">{board.error ?? error}</p>{/if}
 
 <ol class="pipeline" aria-label="Stages">
-	{#each STATES as s, n (s)}
+	{#each COLUMNS as s, n (s)}
 		<li data-state={s}>
 			<span class="stage"><Icon name={s} size={16} /></span>
-			<span class="count">{inState(s).length}</span>
-			<span class="label"><span class="step">0{n + 1}</span> {STATE_LABEL[s]}</span>
+			<span class="count">{inColumn(s).length}</span>
+			<span class="label"><span class="step">0{n + 1}</span> {COLUMN_LABEL[s]}</span>
 		</li>
 	{/each}
 </ol>
 
 <div class="board">
-	{#each STATES as s (s)}
-		<section class="column" data-state={s} aria-label={STATE_LABEL[s]}>
-			<header title={STATE_HINT[s]}>
+	{#each COLUMNS as s (s)}
+		<section class="column" data-state={s} aria-label={COLUMN_LABEL[s]}>
+			<header title={COLUMN_HINT[s]}>
 				<span class="icon"><Icon name={s} size={15} /></span>
-				<h3 class="eyebrow">{STATE_LABEL[s]}</h3>
-				<span class="n">{inState(s).length}</span>
+				<h3 class="eyebrow">{COLUMN_LABEL[s]}</h3>
+				<span class="n">{inColumn(s).length}</span>
 			</header>
-			{#each inState(s) as i (i.id)}
+			{#each inColumn(s) as i (i.id)}
 				{@const c = board.claimOf(i.id, now)}
 				<button
 					class="card"
@@ -178,7 +181,7 @@
 		margin: 0 0 0.6rem;
 		padding: 0.4rem 0.7rem;
 		display: grid;
-		grid-template-columns: repeat(7, 1fr);
+		grid-template-columns: repeat(8, 1fr);
 		background: var(--card);
 		border-radius: var(--radius);
 		box-shadow: var(--shadow);
@@ -227,7 +230,7 @@
 
 	.board {
 		display: grid;
-		grid-template-columns: repeat(7, minmax(150px, 1fr));
+		grid-template-columns: repeat(8, minmax(150px, 1fr));
 		gap: 0.45rem;
 		align-items: start;
 		overflow-x: auto;

@@ -2,6 +2,7 @@
 	// Drawn line icons, one per stage, plus a few for the UI. No emoji, no icon font.
 	export type IconName =
 		| 'idea'
+		| 'delegated'
 		| 'defined'
 		| 'working'
 		| 'merged'
@@ -40,7 +41,11 @@
 	stroke-linejoin="round"
 	aria-hidden="true"
 >
-	{#if name === 'idea'}
+	{#if name === 'delegated'}
+		<path d="M4 12h11" />
+		<path d="m11 8 4 4-4 4" />
+		<circle cx="19" cy="12" r="2" />
+	{:else if name === 'idea'}
 		<path d="M12 3v2M5.6 5.6l1.4 1.4M3 12h2M19 12h2M17 7l1.4-1.4" />
 		<path d="M8.5 15a5 5 0 1 1 7 0c-.8.7-1.2 1.4-1.3 2.3h-4.4c-.1-.9-.5-1.6-1.3-2.3Z" />
 		<path d="M10 20h4" />
