@@ -234,20 +234,22 @@
 					/>
 				{/key}
 			{:else if view === 'resources'}
-				<ResourceLibrary onOpen={(r) => go({ v: 'resources', r })} />
+				<ResourceLibrary
+					onOpen={(r) => go({ v: 'resources', r })}
+					onRecord={(n) =>
+						n.startsWith('G-') ? go({ v: 'gates', g: n }) : go({ v: 'intents', i: n })}
+				/>
 			{:else if route.i}
 				{#key route.i}
 					<IntentDetail
 						name={route.i}
 						onClose={() => go({ v: 'intents' })}
 						onGate={(g) => go({ v: 'gates', g })}
+						onIntent={(i) => go({ v: 'intents', i })}
 					/>
 				{/key}
 			{:else}
-				<IntentBoard
-					onOpen={(i) => go({ v: 'intents', i })}
-					onGate={(g) => go({ v: 'gates', g })}
-				/>
+				<IntentBoard onOpen={(i) => go({ v: 'intents', i })} />
 			{/if}
 			<!-- I-71: the account lives in the pill's right wing (admins; G-47 keeps the pill theirs). -->
 			<NavPill

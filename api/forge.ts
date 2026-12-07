@@ -23,6 +23,8 @@ export type Forge = {
 	pulls(numbers: number[]): Promise<Record<number, PrFacts>>;
 	/** I-66: a commit's tree and parents, so the judge can tell when a tree was already judged. */
 	commit?(sha: string): Promise<{ tree: string; parents: string[] }>;
+	/** I-94: the commits a branch or commit holds, newest first, up to pages of 100. */
+	history?(ref: string, pages: number): Promise<string[]>;
 	/** I-81: starts a workflow by repository_dispatch (release-signed starts the promotion). */
 	dispatch?(event: string, payload: Record<string, unknown>): Promise<void>;
 };
@@ -141,6 +143,19 @@ function appForge(appId: string, pem: string, repo: string): Forge {
 				body: JSON.stringify({ event_type: event, client_payload: payload })
 			});
 			if (!res.ok) throw new Error(`github /dispatches: ${res.status}`);
+		},
+		async history(ref, pages) {
+			const token = await installationToken();
+			const shas: string[] = [];
+			for (let page = 1; page <= pages; page++) {
+				const found = await gh<{ sha: string }[]>(
+					`/repos/${repo}/commits?sha=${ref}&per_page=100&page=${page}`,
+					token
+				);
+				shas.push(...found.map((c) => c.sha));
+				if (found.length < 100) break;
+			}
+			return shas;
 		},
 		async commit(sha) {
 			const c = await gh<{ tree: { sha: string }; parents: { sha: string }[] }>(

@@ -32,11 +32,9 @@ test('a proposed change is measured on its PR only, applied at merge, undone whe
 		source: { base64: Buffer.from(source).toString('base64') },
 		...more
 	});
-	const global = async (source: string) => {
-		const g = await run('gate.define', def(source));
-		await run('gate.activate', { id: g.id, def_hash: g.def_hash });
-		return g;
-	};
+	// v2 (I-73): fixtures become active the one way there is, through a merged intent.
+	const { activeGate } = await import('../test/helpers/active-gate');
+	const global = (source: string) => activeGate(admin, def(source));
 	const changed = await global('// v1');
 	const dropped = await global('// old');
 
@@ -62,7 +60,7 @@ test('a proposed change is measured on its PR only, applied at merge, undone whe
 	expect(await plan(pr(8))).toEqual(before);
 	expect(await plan(main)).toEqual(before);
 	// Nobody is asked to approve it on the side.
-	expect((await run('decision.list')).gates).toEqual([]);
+	expect((await run('decision.list')).gates).toBeUndefined();
 
 	const report = { gate_id: changed.id, def_hash: v2.def_hash, value: 1 };
 	expect((await ci('gate.report', report, pr(7))).pass).toBe(true);

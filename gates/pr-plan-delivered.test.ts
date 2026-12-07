@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { CiClaims } from '../api/ci';
 import type { User } from '../api/identity';
+import { activeGate } from '../test/helpers/active-gate';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let run: (name: string, input?: object) => Promise<any>;
@@ -46,7 +47,7 @@ const main: CiClaims = {
 async function intentWithGate(title: string, pr_number: number) {
 	const intent = await run('intent.create', { title });
 	await run('intent.update', { intent: intent.id, pr_number });
-	const gate = await run('gate.define', {
+	const gate = await activeGate(admin, {
 		title: `${title} holds`,
 		runner: 'test',
 		spec: { path: `gates/${pr_number}.test.ts` },
@@ -54,7 +55,6 @@ async function intentWithGate(title: string, pr_number: number) {
 		strength: 'tested',
 		source: { base64: Buffer.from(`// ${title}`).toString('base64') }
 	});
-	await run('gate.activate', { id: gate.id, def_hash: gate.def_hash });
 	await run('intent.require', { intent: intent.id, gate: gate.id });
 	return { intent: intent.id as string, gate: gate.id as string };
 }
