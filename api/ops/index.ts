@@ -11,7 +11,7 @@ import { intentOps } from './intents';
 import { libraryOps } from './library';
 import { maiaOps } from './maia';
 import { memberOps } from './members';
-import { OpError, type Op, type OpContext } from './registry';
+import { OpError, type Emit, type Op, type OpContext } from './registry';
 import { storageOps } from './storage';
 
 /** Every query and mutation the app and agents can run. */
@@ -30,20 +30,28 @@ export const ops: Op[] = [
 const byName = new Map(ops.map((op) => [op.name, op]));
 
 export { OpError };
-export type { Op };
+export type { Emit, Op };
 
 export function contextFor(user: User): OpContext {
 	return { ...getAdapters(), user, env: config.env, isAccountSystem: config.isAccountSystem };
 }
 
-/** Validate, authorize and run one op. Throws OpError on bad input, role or missing rows. */
-export async function runOp(name: string, rawInput: unknown, user: User): Promise<unknown> {
+/**
+ * Validate, authorize and run one op. Throws OpError on bad input, role or missing rows.
+ * emit, when given, receives the op's progress events (the stream route, I-33).
+ */
+export async function runOp(
+	name: string,
+	rawInput: unknown,
+	user: User,
+	emit?: Emit
+): Promise<unknown> {
 	const op = byName.get(name);
 	if (!op) throw new OpError(404, 'unknown_op');
 	// CI ops are only reachable through runCiOp, with a verified GitHub OIDC token.
 	if (op.role === 'ci') throw new OpError(403, 'forbidden');
 	if (op.role === 'admin' && user.role !== 'admin') throw new OpError(403, 'forbidden');
-	return op.run(contextFor(user), parse(op, rawInput));
+	return op.run({ ...contextFor(user), emit }, parse(op, rawInput));
 }
 
 /** The gate runner's identity: no account, only what its verified token says. */

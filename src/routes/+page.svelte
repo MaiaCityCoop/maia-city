@@ -286,7 +286,11 @@
 		margin: 0 auto;
 		padding: 1rem 1.25rem 7rem;
 	}
+	/* I-40: the bar with the tabs stays in view while the page scrolls; under the nav pill and chat. */
 	header {
+		position: sticky;
+		top: 0.5rem;
+		z-index: 30;
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;

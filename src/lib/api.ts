@@ -8,6 +8,7 @@ import {
 import { createAuthClient } from 'better-auth/client';
 import { passkeyClient } from '@better-auth/passkey/client';
 import { oauthProviderClient } from '@better-auth/oauth-provider/client';
+import { sseParser } from './sse.ts';
 
 const trim = (u: string) => u.replace(/\/$/, '');
 export const API_URL = trim(PUBLIC_API_URL);
@@ -105,6 +106,40 @@ export async function apiJson<T>(path: string, init: RequestInit = {}): Promise<
 		);
 	}
 	return res.json() as Promise<T>;
+}
+
+/**
+ * Runs one op through the streaming route (I-33): onEvent sees each event as it arrives; resolves
+ * with the op's result. Throws ApiError 'stream_unavailable' only when the stream never opened
+ * (nothing ran, so the caller may fall back to the plain op); any later failure carries its code.
+ */
+export async function opStream<T>(
+	name: string,
+	input: object,
+	onEvent: (event: string, data: Record<string, unknown>) => void
+): Promise<T> {
+	const path = `/api/stream/${name}`;
+	const res = await api(path, {
+		method: 'POST',
+		headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
+		body: JSON.stringify(input)
+	}).catch(() => null);
+	const open = res?.ok && res.body && res.headers.get('content-type')?.includes('event-stream');
+	if (!res || !open)
+		throw new ApiError(`POST ${path} → no stream`, res?.status ?? 0, 'stream_unavailable');
+	let end: { result?: T; code?: string } | null = null;
+	const push = sseParser((event, data) => {
+		const d = (data ?? {}) as Record<string, unknown>;
+		if (event === 'done') end = { result: d.result as T };
+		else if (event === 'error') end = { code: String(d.code ?? 'internal') };
+		else onEvent(event, d);
+	});
+	const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+	for (let r = await reader.read(); !r.done; r = await reader.read()) push(r.value);
+	const last = end as { result?: T; code?: string } | null;
+	if (!last) throw new ApiError(`POST ${path} → stream ended early`, res.status, 'stream_broken');
+	if (last.code !== undefined) throw new ApiError(`POST ${path} → ${last.code}`, 400, last.code);
+	return last.result as T;
 }
 
 /** A failed API call: the message stays `METHOD path → status`; `code` is the op's error code. */
