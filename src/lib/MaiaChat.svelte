@@ -5,12 +5,12 @@
 	// until its receipt checks out; the plain op is the fallback when the stream cannot open.
 	import { ApiError, opStream } from './api.ts';
 	import { op } from './intents.svelte.ts';
-	import { describeCall } from './maia-calls.ts';
+	import { changeLine, describeCall } from './maia-calls.ts';
 	import { streamText, tidy } from './maia-stream.ts';
 	import VoiceInput from './VoiceInput.svelte';
 
 	/** ok is undefined while the step runs. */
-	type Step = { tool: string; input: string; ok?: boolean };
+	type Step = { tool: string; input: string; ok?: boolean; changed?: string[] };
 	/** One message of the conversation kept on live (I-35), with her tool steps in summary. */
 	type Msg = { role: 'user' | 'assistant'; content: string; steps?: Step[] };
 	type Reply = { reply: string; steps: Step[]; receipts: string[] };
@@ -156,6 +156,9 @@
 			{#if m.steps?.length}
 				{@render chips(m.steps)}
 			{/if}
+			<!-- I-55: what changed is read from the ops that ran, not from her words. -->
+			{@const changed = m.role === 'assistant' ? changeLine(m.steps) : null}
+			{#if changed}<p class="changed" class:none={changed.startsWith('Nothing')}>{changed}</p>{/if}
 		{/each}
 		{#if busy && liveSteps.length}
 			{@render chips(liveSteps)}
@@ -302,6 +305,14 @@
 		.dots i {
 			animation: none;
 		}
+	}
+	.changed {
+		margin: -0.2rem 3rem 0.6rem 0;
+		font-size: 0.75rem;
+		color: var(--green);
+	}
+	.changed.none {
+		color: var(--muted);
 	}
 	.steps {
 		display: flex;
