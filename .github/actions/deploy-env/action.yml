@@ -7,26 +7,29 @@ outputs:
 runs:
   using: composite
   steps:
-    - uses: oven-sh/setup-bun@v2
-    - shell: bash
-      run: bun install --frozen-lockfile
+    # I-153: Bun comes from the calling job (one install per job). The install and the env pull
+    # need nothing from each other, nor do the migration and the bundle: each pair runs side by
+    # side. The migration still ends before neon deploy, so new code never serves without its schema.
     - id: env
-      name: Pull branch env
+      name: Install and pull branch env
       shell: bash
       run: |
+        bun install --frozen-lockfile > install.log 2>&1 & install=$!
         bunx neon@latest env pull --project-id "$NEON_PROJECT_ID" --branch "${{ inputs.neon-branch }}" \
           --services postgres,realtime,functions --file .env.deploy
+        wait "$install" || { cat install.log; exit 1; }
         set -a; . ./.env.deploy; set +a
         echo "NEON_REALTIME_SECRET=$NEON_REALTIME_SECRET" >> "$GITHUB_ENV"
         echo "::add-mask::$NEON_REALTIME_SECRET"
         echo "api=https://${NEON_BRANCH_ID}-api${NEON_FUNCTION_HOST_SUFFIX}" >> "$GITHUB_OUTPUT"
         echo "realtime=$NEON_REALTIME_URL" >> "$GITHUB_OUTPUT"
-    - name: Migrate (numbered migrations; seed fills an empty board outside live)
+    - name: Migrate and bundle
       shell: bash
-      run: bun --env-file=.env.deploy api/migrate.ts
-    - name: Build function bundles
-      shell: bash
-      run: bun run build:fn
+      # Numbered migrations; the seed fills an empty board outside live.
+      run: |
+        bun --env-file=.env.deploy api/migrate.ts & migrate=$!
+        bun run build:fn
+        wait "$migrate"
     - name: Stamp the commit (served at /health, I-9)
       shell: bash
       run: echo "MAIA_COMMIT=${{ github.sha }}" >> .env.deploy

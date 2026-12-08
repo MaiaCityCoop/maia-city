@@ -51,9 +51,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
+      # The job's one Bun (I-153): the deploy-env action uses it too.
+      - uses: oven-sh/setup-bun@v2
       # I-11: live deploys only a commit a passkey-signed release covers.
-      - if: github.ref_name == 'live'
-        uses: oven-sh/setup-bun@v2
       - name: Signed release
         if: github.ref_name == 'live'
         run: bun scripts/check-release.ts
