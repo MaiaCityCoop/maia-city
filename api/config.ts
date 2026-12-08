@@ -76,6 +76,8 @@ export const config = {
 		},
 		baseUrl: process.env.REDPILL_BASE_URL ?? 'https://tee.redpill.ai/v1',
 		model: process.env.AVENMAIA_MODEL ?? 'phala/qwen4-35b-a3b-uncensored',
+		/** Asked when the first is at capacity (I-121): also served in RedPill's TEE. */
+		fallbackModel: process.env.AVENMAIA_FALLBACK_MODEL ?? 'phala/qwen3.8-27b-uncensored',
 		/** Speech to text for the chat's voice input (I-39): the larger Qwen ASR, served in a TEE. */
 		asrModel: process.env.AVENMAIA_ASR_MODEL ?? 'qwen/qwen3-asr-1.7b'
 	},

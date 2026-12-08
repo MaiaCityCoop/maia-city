@@ -46,7 +46,11 @@ const HEDGE =
 export const claimsAction = (text: string) =>
 	stripToolLines(text)
 		.split(/(?<=[.!?\n])\s+/)
-		.some((s) => !s.trim().endsWith('?') && ACTION.test(s) && !HEDGE.test(s));
+		.some((s) => {
+			// A title in quotes or brackets is not her words about what happened (I-121).
+			const said = s.replace(/\([^()]*\)|"[^"]*"/g, ' ');
+			return !s.trim().endsWith('?') && ACTION.test(said) && !HEDGE.test(said);
+		});
 
 /** Sent once when she claims an action no call made; her next answer must call a tool. */
 export const NO_CALL_NUDGE =

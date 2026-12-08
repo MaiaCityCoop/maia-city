@@ -21,6 +21,9 @@ import { isMutation } from './index';
 import { defineOp, OpError, type OpContext } from './registry';
 
 const MAX_ROUNDS = 8;
+const BUSY_AFTER_STEPS =
+	'The model became busy before I could finish; what ran is listed here. Ask me to continue.';
+const isCode = (e: unknown, code: string) => e instanceof OpError && e.code === code;
 /** Her context window (I-35): the newest turns that fit, oldest dropped first. */
 export const MAX_CONTEXT_TOKENS = 100_000;
 
@@ -182,11 +185,14 @@ const history = (ctx: OpContext) =>
 		[ctx.user.id]
 	);
 
-const remember = (ctx: OpContext, t: Turn) =>
-	ctx.db.query(
+const remember = async (ctx: OpContext, t: Turn) => {
+	const id = crypto.randomUUID();
+	await ctx.db.query(
 		`INSERT INTO maia_message (id, user_id, role, content, steps) VALUES ($1, $2, $3, $4, $5)`,
-		[crypto.randomUUID(), ctx.user.id, t.role, t.content, JSON.stringify(t.steps ?? [])]
+		[id, ctx.user.id, t.role, t.content, JSON.stringify(t.steps ?? [])]
 	);
+	return id;
+};
 
 /** One turn of the tool loop: tools run only on verified answers (I-29), events stream (I-33). */
 async function converse(ctx: OpContext, gateway: AiGateway, convo: AiMessage[]) {
@@ -215,12 +221,16 @@ async function converse(ctx: OpContext, gateway: AiGateway, convo: AiMessage[]) 
 	for (let round = 0; round < MAX_ROUNDS; round++) {
 		// Deltas are shown as unverified (I-33); nothing acts on them until verified.
 		let streamed = false;
-		const answer = await gateway.chat({
-			messages: convo,
-			tools: tools(as),
-			toolChoice,
-			onDelta: (text) => ((streamed = true), emit('text-delta', { round, text }))
-		});
+		const answer = await gateway
+			.chat({
+				messages: convo,
+				tools: tools(as),
+				toolChoice,
+				onDelta: (text) => ((streamed = true), emit('text-delta', { round, text }))
+			})
+			// I-121: busy after she already ran calls: the turn keeps its record.
+			.catch((e) => (steps.length && isCode(e, 'ai_busy') ? null : Promise.reject(e)));
+		if (!answer) return done(BUSY_AFTER_STEPS);
 		if (!answer.verified) {
 			emit('withdrawn', { round });
 			throw new OpError(400, 'unverified_answer');
@@ -292,13 +302,18 @@ export const maiaOps = [
 			const gateway = getAiGateway();
 			if (!gateway) throw new OpError(400, 'ai_unavailable');
 			const message = i.message ?? i.messages!.at(-1)!.content;
-			await remember(ctx, { role: 'user', content: message });
+			const asked = await remember(ctx, { role: 'user', content: message });
 			const system = `${ROLE}\n\n${await buildInstructions(ctx, ctx.user)}`;
 			const turns = fitWindow(system, await history(ctx));
 			const result = await converse(ctx, gateway, [
 				{ role: 'system', content: system + ledger(turns) },
 				...turns.map(asContext)
-			]);
+			]).catch(async (e) => {
+				// I-121: nothing ran and the chat gives the message back, so it is not kept twice.
+				if (isCode(e, 'ai_busy'))
+					await ctx.db.query('DELETE FROM maia_message WHERE id = $1', [asked]);
+				throw e;
+			});
 			await remember(ctx, { role: 'assistant', content: result.reply, steps: result.steps });
 			return result;
 		}
