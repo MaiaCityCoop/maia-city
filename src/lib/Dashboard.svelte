@@ -5,7 +5,7 @@
 	import Icon from './Icon.svelte';
 	import { op, STATE_LABEL, STATES } from './intents.svelte';
 
-	let { onGo }: { onGo: (view: 'intents' | 'resources' | 'gates') => void } = $props();
+	let { onGo }: { onGo: (view: 'intents' | 'resources' | 'gates' | 'brain') => void } = $props();
 
 	type Summary = {
 		intents: Record<string, number>;
@@ -91,6 +91,16 @@
 			<span class="big">{s?.gates ?? 0}</span><span class="unit">gates</span>
 			<span class="go"><Icon name="arrow" size={18} /></span>
 		</span>
+	</button>
+
+	<button class="card gates" onclick={() => onGo('brain')} aria-label="Open brain">
+		<span class="eyebrow">Memory</span>
+		<span class="title">Brain</span>
+		<span class="line">
+			What every agent here remembers and believes, its journal and its notes to you. Agents write
+			it; you read it.
+		</span>
+		<span class="foot"><span class="go"><Icon name="arrow" size={18} /></span></span>
 	</button>
 </div>
 
