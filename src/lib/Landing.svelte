@@ -5,9 +5,19 @@
 	import '@fontsource/ibm-plex-mono/500.css';
 	import { resolve } from '$app/paths';
 	import { chrome } from './chrome.svelte';
-	import scene from './assets/dawn-scene.svg?raw';
+	import sceneUrl from './assets/dawn-scene.svg?url';
 
 	let { onJoin, onSignIn }: { onJoin: () => void; onSignIn: () => void } = $props();
+
+	/** I-102: the scene is fetched as a file, not built into the JavaScript (G-129), and still
+	 *  drawn inline, so its words keep the page's fonts and its animations run. */
+	let scene = $state('');
+	fetch(sceneUrl)
+		.then((r) => (r.ok ? r.text() : ''))
+		.then(
+			(t) => (scene = t),
+			() => {}
+		);
 
 	type Social = { name: string; href: string | null };
 	/** @MaiaCityCoop everywhere; an entry without a URL is not shown. */
@@ -162,7 +172,7 @@
 </svelte:head>
 
 <main class="landing" bind:this={landing}>
-	<div class="sky">
+	<div class="sky" class:shown={scene}>
 		<!-- Static, trusted asset: the approved Dawn scene (night city, singularity, solarpunk city). -->
 		{@html scene}
 	</div>
@@ -302,6 +312,11 @@
 	.sky {
 		position: absolute;
 		inset: 0;
+		opacity: 0;
+		transition: opacity 0.4s ease-out;
+	}
+	.sky.shown {
+		opacity: 1;
 	}
 	.sky :global(.dawn-scene) {
 		display: block;

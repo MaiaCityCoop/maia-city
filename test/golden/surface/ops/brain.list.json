@@ -1,0 +1,38 @@
+{
+	"name": "brain.list",
+	"kind": "query",
+	"role": "admin",
+	"mcp": true,
+	"input": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"kind": {
+				"type": "string",
+				"enum": ["memories", "beliefs", "journal", "notes", "handoffs"]
+			},
+			"filter": {
+				"default": "all",
+				"type": "string",
+				"enum": ["all", "standing", "lessons", "dormant"]
+			},
+			"sort": {
+				"default": "newest",
+				"type": "string",
+				"enum": ["newest", "strongest", "connected", "recalled"]
+			},
+			"limit": {
+				"default": 60,
+				"type": "integer",
+				"minimum": 1,
+				"maximum": 200
+			},
+			"cursor": {
+				"type": "string",
+				"pattern": "^\\d+$"
+			}
+		},
+		"required": ["kind", "filter", "sort", "limit"],
+		"additionalProperties": false
+	}
+}
