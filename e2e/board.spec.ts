@@ -303,7 +303,7 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	// I-84: a grid of Skills; opening one lists its gates, with a way back.
 	await alice.getByRole('button', { name: 'Open Delivery' }).click();
 	await expect(alice.getByRole('heading', { name: 'Delivery', level: 2 })).toBeVisible();
-	await alice.getByRole('button', { name: 'All Skills' }).click();
+	await alice.getByRole('button', { name: 'Back to Skills' }).click();
 	await alice.getByRole('button', { name: 'Open Delivery' }).click();
 	await alice.locator('.list .row', { hasText: 'Migration applies' }).click();
 	await expect(alice.getByRole('heading', { name: 'Migration applies' })).toBeVisible();
@@ -492,6 +492,20 @@ test('one account system, roles per environment, live board, storage', async ({ 
 		['src/lib/IntentDetail.svelte', 'src/routes/+layout.svelte']
 	);
 	expect(tops[1]).toBeGreaterThan(tops[0]);
+	// --- I-119: the back button sits at the bottom left, as tall as the nav pill and level with
+	// it, and never covers it, down to a 320 px screen (the back button at 320).
+	const back = alice.getByRole('button', { name: 'Back to Intents' });
+	for (const width of [390, 320]) {
+		await alice.setViewportSize({ width, height: 844 });
+		const b = (await back.boundingBox())!;
+		const pill = (await alice.getByRole('navigation', { name: 'Quick' }).boundingBox())!;
+		expect(b.x).toBeLessThanOrEqual(12);
+		expect(844 - (b.y + b.height)).toBeLessThanOrEqual(12);
+		expect(Math.abs(b.height - pill.height)).toBeLessThanOrEqual(1);
+		expect(Math.abs(b.y - pill.y)).toBeLessThanOrEqual(1);
+		expect(b.x + b.width).toBeLessThan(pill.x);
+	}
+	await alice.setViewportSize({ width: 390, height: 844 });
 	// Skill groups start collapsed (I-87) and a fresh read may redraw them: open, then click.
 	await expect(async () => {
 		await alice

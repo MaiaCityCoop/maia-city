@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BackButton from './BackButton.svelte';
 	import { errorText } from './error-text';
 	// One resource, blob or link, with a preview in place and what references it.
 	import { onMount } from 'svelte';
@@ -66,7 +67,7 @@
 	});
 </script>
 
-<button class="back" onclick={onClose}><Icon name="back" size={16} /> Resources</button>
+<BackButton to="resources" onclick={onClose} />
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 
 {#if r}
@@ -189,12 +190,6 @@
 {/if}
 
 <style>
-	.back {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.4rem;
-		margin-bottom: 0.8rem;
-	}
 	.error {
 		color: var(--red);
 	}

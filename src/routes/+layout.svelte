@@ -81,7 +81,15 @@
 	/* I-104: never wider than the screen; what would stick out sideways is clipped, so no view
 	   pans left and right on a phone. A wide part (the board's columns, the nav tabs) scrolls in
 	   its own box. clip, not hidden: it makes no scroll container, so sticky headers still work. */
+	/* I-119: the nav pill and the back button share their height and their distance from the
+	   bottom: low, and clear of the phone's home indicator. */
+	:global(:root) {
+		--pill-height: 2.75rem;
+		--pill-safe: max(0px, calc(env(safe-area-inset-bottom) - 1rem));
+	}
 	.page {
+		box-sizing: border-box;
+		padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
 		min-height: 100vh;
 		display: flex;
 		flex-direction: column;

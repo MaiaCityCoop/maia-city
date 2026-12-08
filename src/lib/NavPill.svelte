@@ -98,12 +98,15 @@
 	.pill {
 		position: fixed;
 		left: 50%;
-		bottom: 1.1rem;
+		bottom: 0.5rem;
+		margin-bottom: var(--pill-safe);
+		height: var(--pill-height);
+		box-sizing: border-box;
 		transform: translateX(-50%);
 		display: flex;
 		align-items: center;
 		gap: 0.3rem;
-		padding: 0.28rem 0.35rem;
+		padding: 0 0.35rem;
 		border-radius: 999px;
 		background: color-mix(in srgb, var(--card) 80%, transparent);
 		backdrop-filter: blur(12px);
@@ -160,7 +163,7 @@
 	}
 	.account {
 		position: fixed;
-		bottom: 4.6rem;
+		bottom: calc(var(--pill-safe) + var(--pill-height) + 1.25rem);
 		width: 14rem;
 		max-width: calc(100vw - 24px);
 		box-sizing: border-box;
