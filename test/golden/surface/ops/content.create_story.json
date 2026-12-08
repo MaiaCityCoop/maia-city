@@ -1,0 +1,23 @@
+{
+	"name": "content.create_story",
+	"kind": "mutation",
+	"role": "admin",
+	"mcp": true,
+	"input": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"title": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 200
+			},
+			"body": {
+				"default": "",
+				"type": "string",
+				"maxLength": 20000
+			}
+		},
+		"required": ["title"]
+	}
+}
