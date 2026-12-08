@@ -3,6 +3,7 @@ import { config } from '../config';
 import { getAdapters } from '../adapters';
 import type { CiClaims } from '../ci';
 import type { User } from '../identity';
+import { billingSelfOps } from './billing-self';
 import { bootOps } from './boot';
 import { fencedForAgents } from '../brain/fence';
 import { agentBrainOps } from './brain-agent';
@@ -47,7 +48,8 @@ export const ops: Op[] = [
 	...[...agentBrainOps, ...(brainViewOps as Op[])].map(fencedForAgents),
 	...brainUpkeepOps,
 	...brainJobOps,
-	...contentPublishOps
+	...contentPublishOps,
+	...billingSelfOps
 ] as Op[];
 const byName = new Map(ops.map((op) => [op.name, op]));
 /** True for an op that writes: what avenMAIA's replies report as changed (I-55). */
