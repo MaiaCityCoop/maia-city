@@ -4,13 +4,19 @@
 // and refuses another, gate.skill refuses to move it out, and the migration moved the ones before.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { SKILLS, SKILL_LINES } from '../src/lib/skills';
+import { SKILLS } from '../src/lib/skills';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 let run: (name: string, input?: object) => Promise<any>;
 let sql: (q: string, p?: unknown[]) => Promise<any[]>;
 let stop = async () => {};
-const person = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const person = {
+	id: 'u-ada',
+	name: 'Ada',
+	role: 'admin',
+	liveRole: 'admin',
+	agent: false
+} as const;
 const BRAIN = '5b0e6a1e-3c7d-4f2a-9e01-000000000007';
 
 beforeAll(async () => {
@@ -44,9 +50,12 @@ const skillOf = async (id: string) =>
 test('Brain is the seventh Skill, with its fixed UUID and a line', async () => {
 	expect(SKILLS.at(-1)).toBe('Brain');
 	expect(SKILLS.length).toBe(7);
-	expect(SKILL_LINES.Brain.length).toBeGreaterThan(20);
-	const [row] = await sql('SELECT id, position FROM skill WHERE name = $1', ['Brain']);
-	expect(row).toEqual({ id: BRAIN, position: 7 });
+	const [row] = await sql('SELECT id, position, line FROM skill WHERE name = $1', ['Brain']);
+	expect([row.id, row.position, row.line.length > 20]).toEqual([BRAIN, 7, true]);
+	// The Skills view reads each Skill's line from the table, with its gates.
+	const g = await define('gates/brain-line.test.ts');
+	const lib = (await run('gate.library')).find((x: { id: string }) => x.id === g.id);
+	expect(lib.skill_line).toBe(row.line);
 });
 
 test('a gate under gates/brain* lands in Brain and nowhere else', async () => {

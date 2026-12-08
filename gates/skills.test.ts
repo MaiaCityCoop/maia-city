@@ -11,7 +11,13 @@ import { activeGate } from '../test/helpers/active-gate';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let run: (name: string, input?: object) => Promise<any>;
 let stop = async () => {};
-const person = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const person = {
+	id: 'u-ada',
+	name: 'Ada',
+	role: 'admin',
+	liveRole: 'admin',
+	agent: false
+} as const;
 
 beforeAll(async () => {
 	const { startLocal } = await import('../api/local');

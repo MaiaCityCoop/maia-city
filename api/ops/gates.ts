@@ -265,13 +265,14 @@ export const gateOps = [
 		kind: 'query',
 		role: 'admin',
 		description:
-			'Every gate for the Skills view, global ones first: its Skill (I-69), rule, strength, state, baseline, active def_hash, its latest verdict (pass, value, limit, commit), its trend (the values of its last 20 verdicts on main, oldest first) and how many intents require it.',
+			"Every gate for the Skills view, global ones first: its Skill (I-69) and that Skill's line (I-103: the skill table is the one source), rule, strength, state, baseline, active def_hash, its latest verdict (pass, value, limit, commit), its trend (the values of its last 20 verdicts on main, oldest first) and how many intents require it.",
 		input: z.object({}),
 		run: (ctx) =>
 			ctx.db.query(
 				`SELECT g.id, 'G-' || g.seq AS name, g.title, g.description, g.runner, g.rule, g.strength,
 				        g.scope, g.state, g.baseline, g.def_hash, g.updated_at, g.skill_id,
 				        (SELECT s.name FROM skill s WHERE s.id = g.skill_id) AS skill,
+				        (SELECT s.line FROM skill s WHERE s.id = g.skill_id) AS skill_line,
 				        (SELECT json_build_object('pass', v.pass, 'value', v.value, 'limit', v.limit_value,
 				                  'commit_sha', v.commit_sha, 'pr_number', v.pr_number, 'at', v.at)
 				           FROM verdict v WHERE v.gate_id = g.id ORDER BY v.at DESC, v.xmin::text::bigint DESC LIMIT 1) AS latest,

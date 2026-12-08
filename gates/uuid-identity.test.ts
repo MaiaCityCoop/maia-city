@@ -16,7 +16,13 @@ let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let sql: (q: string, p?: unknown[]) => Promise<any[]>;
 let stop = async () => {};
-const person = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const person = {
+	id: 'u-ada',
+	name: 'Ada',
+	role: 'admin',
+	liveRole: 'admin',
+	agent: false
+} as const;
 
 beforeAll(async () => {
 	const { startLocal } = await import('../api/local');
