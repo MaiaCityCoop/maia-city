@@ -39,7 +39,6 @@
 	$effect(() => void load().catch(fail));
 
 	const shown = $derived(kind === 'notes' ? b.waitingFirst(items as b.Note[]) : items);
-	const waits = $derived(kind === 'notes' ? b.waiting(items as b.Note[]) : new Set<string>());
 	const m = (i: b.Item) => i as b.Memory;
 </script>
 
@@ -82,29 +81,30 @@
 				{#if kind === 'memories'}
 					<button class="row" class:on={memory === i.id} onclick={() => onMemory(i.id)}>
 						<span class="meta">
-							{m(i).kind} · {m(i).domain} · {since(m(i).created_at)}
+							{m(i).lesson ? 'lesson' : m(i).kind} · {m(i).domain} · {since(m(i).created_at)}
+							· {b.by(m(i))}
 							{#if m(i).standing}· standing{/if}
 							{#if m(i).state !== 'active'}· {m(i).state}{/if}
 						</span>
-						<span class="text">{m(i).words}</span>
+						<span class="text">{m(i).content}</span>
 					</button>
 				{:else if kind === 'beliefs'}
 					{@const x = i as b.Belief}
 					<div class="row">
-						<span class="text strong">{x.statement}</span>
+						<span class="text strong">{x.content}</span>
 						<span class="bar"><span style:width={b.pct(x.confidence)}></span></span>
 						<span class="meta">Held at {b.pct(x.confidence)} · revised {x.revisions} times</span>
 						{#if x.rests_on}
 							<button class="link" onclick={() => onMemory(x.rests_on!.id)}>
-								Rests on: {x.rests_on.words}
+								Rests on: {x.rests_on.content}
 							</button>
 						{/if}
 					</div>
 				{:else}
 					{@const x = i as b.Journal & b.Note & b.Handoff}
-					<div class="row" class:waiting={waits.has(x.id)}>
+					<div class="row" class:waiting={x.waiting}>
 						<span class="meta">
-							{x.author_agent ?? x.author_person} · {since(x.at)}
+							{b.by(x)} · {since(x.created_at)}
 							{#if x.kind}· {x.kind}{/if}
 							{#if x.project}· {x.project}{/if}
 						</span>

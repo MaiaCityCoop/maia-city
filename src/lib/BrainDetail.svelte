@@ -4,7 +4,7 @@
 	import { errorText } from './error-text';
 	import Icon from './Icon.svelte';
 	import { op, since } from './intents.svelte';
-	import { readings, pct, type MemoryDetail } from './brain';
+	import { by, readings, pct, type MemoryDetail } from './brain';
 
 	let {
 		id,
@@ -15,7 +15,7 @@
 	let d = $state<MemoryDetail | null>(null);
 	let error = $state<string | null>(null);
 	$effect(() => {
-		op<MemoryDetail>('brain.get', { memory: id }).then(
+		op<MemoryDetail>('brain.get', { id }).then(
 			(r) => (d = r),
 			(e) => (error = errorText(e))
 		);
@@ -27,19 +27,18 @@
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if d}
 		<p class="eyebrow">
-			{d.kind} · {d.domain}{d.standing ? ' · standing' : ''}{d.state !== 'active'
+			{d.lesson ? 'lesson' : d.kind} · {d.domain}{d.standing ? ' · standing' : ''}{d.state !==
+			'active'
 				? ` · ${d.state}`
 				: ''}
 		</p>
-		<p class="words">{d.words}</p>
+		<p class="words">{d.content}</p>
 		{#if d.impact}<p class="impact"><span class="eyebrow">What it changed</span>{d.impact}</p>{/if}
 		<p class="meta">
-			Kept {since(d.created_at)} by {d.author_agent ?? d.author_person}{d.project
-				? ` in ${d.project}`
-				: ''}
+			Kept {since(d.created_at)} by {by(d)}{d.project ? ` in ${d.project}` : ''}
 		</p>
 		<dl class="readings">
-			{#each readings(d) as [k, v] (k)}<div>
+			{#each readings(d, d.link_list.length) as [k, v] (k)}<div>
 					<dt>{k}</dt>
 					<dd>{v}</dd>
 				</div>{/each}

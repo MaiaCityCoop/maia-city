@@ -1,6 +1,6 @@
 // I-102: what the Brain view reads, and the little it works out itself. The view only reads
 // (brain.summary, brain.list, brain.get); every write reaches the brain through MCP (G-5).
-// Shapes: the I-102 proposal for Brain 1's contract (brain-view-shapes.md).
+// Shapes: Brain 1's contract (brain-contract.md); field names are the tables' own.
 
 export const BRAIN_OPS = ['brain.summary', 'brain.list', 'brain.get'] as const;
 
@@ -12,7 +12,13 @@ export const SORTS = ['newest', 'strongest', 'connected', 'recalled'] as const;
 export type Sort = (typeof SORTS)[number];
 
 export type Summary = {
-	memories: { active: number; dormant: number; archived: number; standing: number };
+	memories: {
+		active: number;
+		dormant: number;
+		archived: number;
+		standing: number;
+		lessons: number;
+	};
 	links: number;
 	beliefs: number;
 	journal: number;
@@ -22,65 +28,45 @@ export type Summary = {
 	last_cycle_at: string | null;
 };
 
-export type Memory = {
-	id: string;
-	words: string;
-	kind: 'experience' | 'lesson';
+/** Every row records the agent (OAuth client, '' when a person wrote it) and the person. */
+type Authored = { id: string; agent: string; person: string; created_at: string };
+export type Memory = Authored & {
+	content: string;
+	impact: string;
+	kind: string;
 	domain: string;
 	state: 'active' | 'dormant' | 'archived';
 	standing: boolean;
+	lesson: boolean;
+	project: string | null;
+	access_count: number;
 	strength: number;
 	stability: number;
 	accessibility: number;
 	links: number;
-	recalls: number;
-	author_agent: string | null;
-	author_person: string | null;
-	created_at: string;
 };
-export type Belief = {
-	id: string;
-	statement: string;
+export type Belief = Authored & {
+	content: string;
 	confidence: number;
-	rests_on: { id: string; words: string } | null;
+	rests_on: { id: string; content: string } | null;
 	revisions: number;
-	revised_at: string;
+	last_revised: string | null;
 };
-export type Journal = {
-	id: string;
-	text: string;
-	mood: string | null;
-	author_agent: string;
-	at: string;
-};
-export type Note = {
-	id: string;
+export type Journal = Authored & { text: string; mood: string };
+export type Note = Authored & {
 	text: string;
 	kind: string;
-	from: 'agent' | 'person';
-	author_agent: string | null;
-	author_person: string | null;
-	reply_to: string | null;
-	status: string;
-	at: string;
+	author: 'agent' | 'person';
+	in_reply_to: string | null;
+	waiting: boolean;
 };
-export type Handoff = {
-	id: string;
-	text: string;
-	project: string;
-	session: string;
-	author_agent: string;
-	status: string;
-	at: string;
-};
+export type Handoff = Authored & { text: string; project: string; session: string; status: string };
 export type Item = Memory | Belief | Journal | Note | Handoff;
 export type Page = { kind: Kind; items: Item[]; next: string | null };
 
-export type MemoryDetail = Memory & {
-	words_at_encoding: string;
-	impact: string | null;
-	tags: string[];
-	project: string;
+/** Brain 1's brain.get: the memory whole, its ties, the beliefs resting on it, its versions. */
+export type MemoryDetail = Omit<Memory, 'links'> & {
+	content_at_encoding: string;
 	link_list: {
 		id: string;
 		words: string;
@@ -90,7 +76,7 @@ export type MemoryDetail = Memory & {
 		formed_at: string;
 	}[];
 	beliefs: { id: string; statement: string; confidence: number }[];
-	versions: { at: string; words: string; author_agent: string }[];
+	versions: { at: string; words: string; impact: string; author_agent: string }[];
 };
 
 /** The count each kind's chip shows: memories that are not archived, notes in all. */
@@ -105,35 +91,32 @@ export function kindCount(s: Summary | null, kind: Kind): number {
 export const pct = (x: number) => `${Math.round(Math.max(0, Math.min(1, x)) * 100)}%`;
 
 /** The five measurements the detail shows in mono, in a fixed order. */
-export function readings(m: Memory): [string, string][] {
+export function readings(m: Omit<Memory, 'links'>, links: number): [string, string][] {
 	return [
 		['strength', pct(m.strength)],
 		['stability', pct(m.stability)],
 		['reach', pct(m.accessibility)],
-		['links', String(m.links)],
-		['recalled', String(m.recalls)]
+		['links', String(links)],
+		['recalled', String(m.access_count)]
 	];
 }
 
-/** Agent notes nobody has answered yet: they wait on a person. */
-export function waiting(notes: Note[]): Set<string> {
-	const answered = new Set(notes.map((n) => n.reply_to));
-	return new Set(notes.filter((n) => n.from === 'agent' && !answered.has(n.id)).map((n) => n.id));
-}
+/** Who wrote a row: the agent, or the person when they wrote it themselves. */
+export const by = (r: Authored) => r.agent || r.person;
 
-/** Notes: what waits on a person first, then the rest, newest first. */
+/** Notes: what waits on a person first (an agent's note nobody answered), then newest first. */
 export function waitingFirst(notes: Note[]): Note[] {
-	const w = waiting(notes);
-	const newest = (a: Note, b: Note) => b.at.localeCompare(a.at);
-	return [...notes].sort((a, b) => Number(w.has(b.id)) - Number(w.has(a.id)) || newest(a, b));
+	return [...notes].sort(
+		(a, b) => Number(b.waiting) - Number(a.waiting) || b.created_at.localeCompare(a.created_at)
+	);
 }
 
 /** The input brain.list takes for a kind; filter and sort only for memories. */
-export function listInput(kind: Kind, filter: Filter, sort: Sort, before: string | null) {
+export function listInput(kind: Kind, filter: Filter, sort: Sort, cursor: string | null) {
 	return {
 		kind,
 		...(kind === 'memories' ? { filter, sort } : {}),
-		...(before ? { before } : {})
+		...(cursor ? { cursor } : {})
 	};
 }
 
