@@ -84,7 +84,17 @@
 			},
 			"skill": {
 				"type": "string",
-				"enum": ["Security", "Delivery", "Coding", "Intent", "Interface", "avenMAIA", "Brain"]
+				"enum": [
+					"Security",
+					"Delivery",
+					"Coding",
+					"Intent",
+					"Interface",
+					"avenMAIA",
+					"Brain",
+					"Stories",
+					"Billing"
+				]
 			},
 			"source": {
 				"anyOf": [

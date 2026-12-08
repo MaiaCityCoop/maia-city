@@ -7,7 +7,7 @@
 	import Markdown from './Markdown.svelte';
 	import ProgressBar from './ProgressBar.svelte';
 	import { op } from './intents.svelte';
-	import * as v from './content-view';
+	import * as v from './stories-view';
 
 	let { id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void } =
 		$props();
@@ -19,7 +19,7 @@
 	const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : 'No time set');
 
 	const load = () =>
-		op<v.StoryCard>('content.story', { story: id }).then(
+		op<v.StoryCard>('stories.story', { story: id }).then(
 			(s) => ((story = s), (error = null)),
 			(e) => (error = errorText(e))
 		);
@@ -30,7 +30,7 @@
 	async function approve(what: { post: string } | { story: string }) {
 		busy = true;
 		try {
-			await op<{ approved: number }>('content.approve', what);
+			await op<{ approved: number }>('stories.approve', what);
 			await load();
 			onChanged();
 		} catch (e) {
@@ -87,7 +87,7 @@
 		<p>Loading…</p>
 	{/if}
 </article>
-<BackButton to="content" onclick={onClose} />
+<BackButton to="stories" onclick={onClose} />
 
 <style>
 	.story {
