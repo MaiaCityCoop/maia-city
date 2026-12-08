@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { errorText } from './error-text';
 	// Read-only: everything here is written by agents through the MCP.
 	import { onMount } from 'svelte';
 	import Icon from './Icon.svelte';
@@ -87,7 +88,7 @@
 			intent = await op<IntentDetail>('intent.get', { intent: name });
 			seedStore.save(key, [intent]).catch(() => {});
 		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+			error = errorText(e);
 		}
 	});
 </script>

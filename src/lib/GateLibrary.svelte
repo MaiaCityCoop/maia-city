@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { errorText } from './error-text';
 	// Every gate, grouped by its Skill (I-69): the law of the system, read-only (I-17). Measured
 	// gates lead with their numbers: the latest value large beside its limit, and its trend on
 	// main (I-52).
@@ -95,7 +96,7 @@
 		try {
 			all = await op<LibraryGate[]>('gate.library');
 		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+			error = errorText(e);
 		} finally {
 			loaded = true;
 		}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { errorText } from './error-text';
 	import { api } from './api';
 
 	let busy = $state(false);
@@ -17,7 +18,7 @@
 			if (!res.ok) throw new Error(data.error ?? `upload failed (${res.status})`);
 			result = { name: file.name, bytes: data.bytes, url: data.url };
 		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+			error = errorText(e);
 		} finally {
 			busy = false;
 		}

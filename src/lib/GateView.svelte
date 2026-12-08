@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { errorText } from './error-text';
 	// One gate: what it demands, its source, the ratchet, its verdicts and who requires it (I-17).
 	// Measured gates lead with latest, limit and baseline as large numbers over their trend (I-52).
 	import { onMount } from 'svelte';
@@ -109,7 +110,7 @@
 				source =
 					(await op<{ text: string }>('blob.text', { hash }).catch(() => null))?.text ?? null;
 		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+			error = errorText(e);
 		}
 	}
 </script>

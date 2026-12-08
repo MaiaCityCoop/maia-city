@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { errorText } from './error-text';
 	// I-11: the one human step before live. The release waiting in Proposal is signed with the
 	// person's passkey; it then goes live by itself. A deliberate write control: a button, no
 	// input field (G-5). Admins only; the API refuses agents.
@@ -44,7 +45,7 @@
 			note = `Signed by ${done.signed_by}. It goes live by itself.`;
 			await load();
 		} catch (e) {
-			note = e instanceof Error ? e.message : String(e);
+			note = errorText(e);
 		} finally {
 			busy = false;
 		}

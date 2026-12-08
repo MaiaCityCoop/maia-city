@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { errorText } from '../../lib/error-text';
 	import { onMount } from 'svelte';
 	import { authClient } from '#lib/api.ts';
 	import { clientName, decide, isOAuthRequest } from '#lib/oauth.ts';
@@ -14,7 +15,7 @@
 		try {
 			await decide(accept);
 		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+			error = errorText(e);
 			busy = false;
 		}
 	}

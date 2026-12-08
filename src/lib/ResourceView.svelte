@@ -1,6 +1,8 @@
 <script lang="ts">
+	import { errorText } from './error-text';
 	// One resource, blob or link, with a preview in place and what references it.
 	import { onMount } from 'svelte';
+	import { blobUrl as urlOf, openBlob } from './blobs';
 	import Icon from './Icon.svelte';
 	import Markdown from './Markdown.svelte';
 	import {
@@ -45,24 +47,21 @@
 		}
 	});
 
-	async function openBlob() {
-		const { url } = await op<{ url: string }>('blob.url', { hash: r!.blob_hash });
-		window.open(url, '_blank', 'noopener');
-	}
+	const open = () => openBlob(r!.blob_hash!);
 
 	onMount(async () => {
 		try {
 			r = await op<Full>('resource.get', { id });
 			if (r.blob_hash) {
 				if (r.blob_type?.startsWith('image/') || r.blob_type === 'application/pdf')
-					blobUrl = (await op<{ url: string }>('blob.url', { hash: r.blob_hash })).url;
+					blobUrl = await urlOf(r.blob_hash);
 				else
 					text = await op<{ text: string }>('blob.text', { hash: r.blob_hash })
 						.then((t) => t.text)
 						.catch(() => null);
 			}
 		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+			error = errorText(e);
 		}
 	});
 </script>
@@ -83,7 +82,7 @@
 				Open <Icon name="arrow" size={16} />
 			</a>
 		{:else if r.blob_hash}
-			<button class="open" onclick={openBlob}>Download <Icon name="arrow" size={16} /></button>
+			<button class="open" onclick={open}>Download <Icon name="arrow" size={16} /></button>
 		{:else if r.target_name}
 			<button class="open" onclick={() => onIntent(r!.target_name!)}>
 				{r.target_name}
