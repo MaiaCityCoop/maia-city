@@ -108,8 +108,8 @@ export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
 	if (!Number.isFinite(r.value)) return reject('bad_value');
 
 	const [def] = await ctx.db.query<{ tolerance: number; rule: string; runner: string }>(
-		'SELECT tolerance, rule, runner FROM gate_def WHERE def_hash = $1',
-		[r.def_hash]
+		'SELECT tolerance, rule, runner FROM gate_def WHERE gate_id = $1 AND def_hash = $2',
+		[r.gate_id, r.def_hash]
 	);
 	if (pinned) gate.rule = def.rule;
 	// I-67: a stage's time is noisy; its gate holds the median of the last WINDOW times.
@@ -262,7 +262,7 @@ export async function reuseVerdicts(ctx: OpContext, ci: CiClaims, gates: Planned
 	}>(
 		`SELECT g.id, g.rule, d.tolerance,
 		        (SELECT b.value FROM baseline b WHERE b.gate_id = g.id ORDER BY b.at DESC LIMIT 1) AS baseline
-		 FROM gate g JOIN gate_def d ON d.def_hash = g.def_hash WHERE g.id = ANY($1::uuid[])`,
+		 FROM gate g JOIN gate_def d ON d.gate_id = g.id AND d.def_hash = g.def_hash WHERE g.id = ANY($1::uuid[])`,
 		[todo.map((g) => g.gate_id)]
 	);
 	const ruleOf = new Map(rules.map((r) => [r.id, r]));
