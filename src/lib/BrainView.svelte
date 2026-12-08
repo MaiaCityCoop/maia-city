@@ -23,6 +23,8 @@
 	let next = $state<string | null>(null);
 	let filter = $state<b.Filter>('all');
 	let sort = $state<b.Sort>('newest');
+	/** I-113: the memory map, fetched as its own chunk only when opened. */
+	let map = $state(false);
 	let error = $state<string | null>(null);
 
 	const fail = (e: unknown) => (error = errorText(e));
@@ -71,7 +73,14 @@
 		{#each b.SORTS as o (o)}
 			<button class="chip" class:on={sort === o} onclick={() => (sort = o)}>{o}</button>
 		{/each}
+		<span class="sep"></span>
+		<button class="chip" class:on={map} onclick={() => (map = !map)}>map</button>
 	</div>
+	{#if map}
+		{#await import('./BrainGraph.svelte') then Graph}
+			<Graph.default {memory} onMemory={(id: string) => onMemory(id)} />
+		{/await}
+	{/if}
 {/if}
 
 <div class="split" class:open={memory}>

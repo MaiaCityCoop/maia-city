@@ -18,7 +18,7 @@ import { decayStep, livedHours } from '../brain/laws';
 import type { Memory } from '../brain/types';
 import { getEmbedder } from '../brain/embed';
 import { askPass } from './brain-ask';
-import { indexPassages } from './brain-recall';
+import { indexPending, INDEX } from './brain-recall';
 import { tx, type Q } from './brain-store';
 import { defineOp, OpError, type OpContext } from './registry';
 
@@ -111,17 +111,13 @@ const coLink = (q: Q, a: string, b: string, strength: number, formedBy: string) 
 	);
 
 /**
- * I-112: links by meaning (spec 7.2). The pass's memories are embedded first (so upkeep indexes
- * too); then each links to unlinked active memories whose best passage cosine to it reaches 0.7.
+ * I-112: links by meaning (spec 7.2). Memories missing vectors are embedded first; then each links to unlinked active memories whose best passage cosine to it reaches 0.7.
  * Without an embedder, nothing.
  */
 async function meaningLinks(q: Q, rows: Row[]) {
 	const model = getEmbedder()?.model;
 	if (!model || !rows.length) return 0;
-	await indexPassages(
-		q,
-		rows.map((r) => r.id)
-	);
+	await indexPending(q, INDEX.upkeep);
 	let made = 0;
 	for (const m of rows) {
 		const near = await q<{ id: string; tags: string[] }>(
@@ -220,7 +216,9 @@ export async function upkeep(ctx: OpContext, force?: Depth) {
 		const linked = await linkPass(q, caps.link);
 		const taught = await teachPass(q, now, caps.teach);
 		const asked = await askPass(q, now, await livedDays(q));
-		const stats = { decay, linked, ...taught, asked };
+		// Meaning catches up here too, long memories included: recall takes only short ones (B6).
+		const indexed = await indexPending(q, INDEX.upkeep);
+		const stats = { decay, linked, ...taught, asked, indexed };
 		await q('INSERT INTO brain_cycle (depth, stats) VALUES ($1, $2)', [
 			depth,
 			JSON.stringify(stats)

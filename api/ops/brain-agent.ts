@@ -70,9 +70,8 @@ const journalOp: Op = {
 	run: async (ctx, i) => {
 		if ((i as { text: string }).text.trim()) return journal.run(ctx, i);
 		const entries = await ctx.db.query(
-			`SELECT j.id, j.text, j.mood, j.created_at AS at, j.agent, j.person, s.model
-			 FROM brain_journal j LEFT JOIN brain_session s ON s.session = j.session
-			 ORDER BY j.seq DESC LIMIT 5`
+			`SELECT id, text, mood, created_at AS at, agent, person, model
+			 FROM brain_journal ORDER BY seq DESC LIMIT 5`
 		);
 		return { entries };
 	}
@@ -80,6 +79,22 @@ const journalOp: Op = {
 
 const BELIEF = ['hold', 'decline', 'retire', 'not_now'];
 const MEMORY = ['', 'answer', 'skip', 'still_true', 'changed', 'no_longer_true', 'unsure'];
+
+/** An agent's reflection is kept word for word, whatever its verdict (I-111, B8). */
+async function keep(
+	ctx: OpContext,
+	target: string,
+	verdict: string,
+	text: string,
+	session?: string
+) {
+	const who = author(ctx);
+	await ctx.db.query(
+		`INSERT INTO brain_reflection (target_id, verdict, text, session, agent, person)
+		 VALUES ($1, $2, $3, $4, $5, $6)`,
+		[target, verdict, text, sessionOf(ctx, session), who.agent, who.person]
+	);
+}
 
 /** Archived, never deleted: out of recall and the briefing, still read by its id. */
 const letGo = (ctx: OpContext, id: string) =>
@@ -174,6 +189,7 @@ const added = [
 			]);
 			if (!(belief ? BELIEF : MEMORY).includes(i.verdict) && !(belief && i.verdict === ''))
 				throw new OpError(400, 'bad_input: verdict');
+			await keep(ctx, i.target_id, i.verdict, i.text, (i as Written).session);
 			if (!belief) return reflectOnMemory(ctx, i.target_id, i.text, i.verdict);
 			// Without a verdict the question stays open and nothing is formed or retired; the
 			// words are kept on it either way (I-112).
