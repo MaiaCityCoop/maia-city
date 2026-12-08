@@ -9,135 +9,11 @@ import {
 	importance,
 	initialDynamics,
 	livedHours,
-	reconsolidate,
 	searchWords
 } from '../brain/laws';
-import { defineOp, OpError, type OpContext } from './registry';
-
-type Q = <R = Record<string, unknown>>(sql: string, params?: unknown[]) => Promise<R[]>;
-
-/** Runs fn in one transaction: a failed write leaves nothing. */
-async function tx<T>(ctx: OpContext, fn: (q: Q) => Promise<T>): Promise<T> {
-	const client = await ctx.db.pool.connect();
-	const q: Q = async (sql, params) => (await client.query(sql, params)).rows;
-	try {
-		await client.query('BEGIN');
-		const out = await fn(q);
-		await client.query('COMMIT');
-		return out;
-	} catch (e) {
-		await client.query('ROLLBACK');
-		throw e;
-	} finally {
-		client.release();
-	}
-}
-
-/** Who writes: the agent's client and the person it acts for. */
-const author = (ctx: OpContext) => ({
-	agent: ctx.user.agent ? (ctx.user.client ?? ctx.user.name) : '',
-	person: ctx.user.name
-});
-const sessionOf = (ctx: OpContext, given?: string) =>
-	given ?? ctx.user.session ?? `user:${ctx.user.id}`;
-
-/** Every op but maintenance marks today as lived: the brain's clock runs on activity. */
-const live = (ctx: OpContext) =>
-	ctx.db.query(
-		`INSERT INTO brain_lived_day (day) VALUES ((now() AT TIME ZONE 'utc')::date)
-		 ON CONFLICT DO NOTHING`
-	);
-
-type Memory = {
-	id: string;
-	content: string;
-	context: string;
-	impact: string;
-	kind: string;
-	domain: string;
-	tags: string[];
-	confidence: number;
-	salience: number;
-	strength: number;
-	stability: number;
-	accessibility: number;
-	state: string;
-	archive_reason: string | null;
-	standing: boolean;
-	superseded_by: string | null;
-	project: string | null;
-	agent: string;
-	person: string;
-	created_at: string;
-	reconsolidation_count: number;
-};
-const SHOWN = `m.id, m.content, m.context, m.impact, m.kind, m.domain, m.tags, m.state, m.standing,
-	m.project, m.agent, m.person, m.created_at, m.last_accessed, m.access_count`;
-
-/**
- * The current memory an id names: a memory or note id, followed along corrections to the live
- * version. Forgotten ones are not found; faded ones (decay) are.
- */
-async function current(q: Q, id: string): Promise<Memory> {
-	const [start] = await q<{ id: string }>(
-		`SELECT id FROM brain_memory WHERE id = $1
-		 UNION ALL SELECT memory_id FROM brain_note WHERE id = $1`,
-		[id]
-	);
-	if (!start) throw new OpError(404, 'not_found');
-	let m: Memory | undefined;
-	for (let next: string | null = start.id; next; next = m.superseded_by)
-		[m] = await q<Memory>('SELECT * FROM brain_memory WHERE id = $1', [next]);
-	if (!m || m.archive_reason === 'forgotten') throw new OpError(404, 'not_found');
-	return m;
-}
-
-const linkCount = async (q: Q, id: string) =>
-	(
-		await q<{ n: number }>(
-			'SELECT count(*)::int AS n FROM brain_link WHERE source_id = $1 OR target_id = $1',
-			[id]
-		)
-	)[0].n;
-
-/**
- * Reinforces memories shown to a reader, at most once per session each, wakes them, and links
- * the first 15 of them co_activated (never supports). Writes no version.
- */
-async function reinforce(q: Q, session: string, ids: string[]) {
-	const claimed: string[] = [];
-	for (const id of ids) {
-		const [c] = await q(
-			`INSERT INTO brain_reinforcement (session, memory_id) VALUES ($1, $2)
-			 ON CONFLICT DO NOTHING RETURNING memory_id`,
-			[session, id]
-		);
-		if (!c) continue;
-		claimed.push(id);
-		const [m] = await q<Memory>('SELECT * FROM brain_memory WHERE id = $1', [id]);
-		const r = reconsolidate(m, await linkCount(q, id));
-		await q(
-			`UPDATE brain_memory SET strength = $2, stability = $3, accessibility = $4,
-			 reconsolidation_count = $5, access_count = access_count + 1, last_accessed = now(),
-			 state = 'active', archive_reason = NULL, archived_at = NULL WHERE id = $1`,
-			[id, r.strength, r.stability, r.accessibility, r.reconsolidation_count]
-		);
-	}
-	const together = claimed.slice(0, 15);
-	for (let i = 0; i < together.length; i++)
-		for (const other of together.slice(i + 1)) await coActivate(q, together[i], other);
-}
-
-/** One co_activated link per pair, stored in id order: 0.3 new, +0.1 each time again, cap 1. */
-const coActivate = (q: Q, a: string, b: string) =>
-	q(
-		`INSERT INTO brain_link (source_id, target_id, relation, strength, formed_by)
-		 VALUES (least($1::uuid, $2::uuid), greatest($1::uuid, $2::uuid), 'co_activated', 0.3, 'retrieval')
-		 ON CONFLICT (source_id, target_id, relation)
-		 DO UPDATE SET strength = least(1, brain_link.strength + 0.1)`,
-		[a, b]
-	);
-
+import type { Memory } from '../brain/types';
+import { author, current, live, reinforce, sessionOf, SHOWN, tx } from './brain-store';
+import { defineOp, OpError } from './registry';
 const text = (max: number) =>
 	z
 		.string()
@@ -221,7 +97,7 @@ export const brainOps = [
 		role: 'admin',
 		mcp: true,
 		description:
-			'One memory, whole, by its memory or note id. A corrected id names the current version; a forgotten one is not_found. Reading it reinforces it once per session and wakes it.',
+			'One memory, whole, by its memory or note id, with its links (link_list: the other memory, its first 120 characters, relation, weight, direction), the active beliefs resting on it and its earlier versions, newest first. A corrected id names the current version; a forgotten one is not_found. Reading it reinforces it once per session and wakes it.',
 		input: z.object({ id, session }),
 		run: async (ctx, i) => {
 			await live(ctx);
@@ -229,11 +105,32 @@ export const brainOps = [
 				const m = await current(q, i.id);
 				await reinforce(q, sessionOf(ctx, i.session), [m.id]);
 				const [row] = await q(
-					`SELECT ${SHOWN}, n.id AS note FROM brain_memory m
+					`SELECT ${SHOWN}, m.content_at_encoding, m.strength, m.stability, m.accessibility,
+					 m.lesson, n.id AS note FROM brain_memory m
 					 LEFT JOIN brain_note n ON n.memory_id = m.id WHERE m.id = $1`,
 					[m.id]
 				);
-				return row;
+				const link_list = await q(
+					`SELECT CASE WHEN l.source_id = $1 THEN l.target_id ELSE l.source_id END AS id,
+					 left(o.content, 120) AS words, l.relation, l.strength AS weight,
+					 CASE WHEN l.source_id = $1 THEN 'out' ELSE 'in' END AS direction, l.formed_at
+					 FROM brain_link l JOIN brain_memory o
+					   ON o.id = CASE WHEN l.source_id = $1 THEN l.target_id ELSE l.source_id END
+					 WHERE (l.source_id = $1 OR l.target_id = $1) AND o.archive_reason IS DISTINCT FROM 'forgotten'
+					 ORDER BY l.strength DESC`,
+					[m.id]
+				);
+				const beliefs = await q(
+					`SELECT id, content AS statement, confidence FROM brain_belief
+					 WHERE rests_on = $1 AND status = 'active' ORDER BY confidence DESC`,
+					[m.id]
+				);
+				const versions = await q(
+					`SELECT changed_at AS at, content AS words, impact, agent AS author_agent
+					 FROM brain_version WHERE memory_id = $1 ORDER BY num DESC`,
+					[m.id]
+				);
+				return { ...row, link_list, beliefs, versions };
 			});
 		}
 	}),
@@ -415,11 +312,12 @@ export const brainOps = [
 		role: 'admin',
 		mcp: true,
 		description:
-			'Move a belief by an explicit verdict; words alone never move one. With content and verdict hold: form a new belief at 0.4. With belief (its id): hold raises it by 0.05 (at most 0.99), retire sets it to 0 and keeps it, decline and not_now change nothing. Every change is kept in its revisions with the reason. Returns { belief, confidence }.',
+			'Move a belief by an explicit verdict; words alone never move one. With content and verdict hold: form a new belief at 0.4 (rests_on: the memory it rests on). With belief (its id): hold raises it by 0.05 (at most 0.99), retire sets it to 0 and keeps it, decline and not_now change nothing. Every change is kept in its revisions with the reason. Returns { belief, confidence }.',
 		input: z.object({
 			belief: id.optional(),
 			content: text(16_384).optional(),
 			verdict: z.enum(['hold', 'decline', 'retire', 'not_now']),
+			rests_on: id.optional(),
 			reason: z.string().max(16_384).default('')
 		}),
 		run: async (ctx, i) => {
@@ -429,9 +327,9 @@ export const brainOps = [
 				if (!i.content) throw new OpError(400, 'bad_input: content or belief');
 				if (i.verdict !== 'hold') return { belief: null, confidence: null };
 				const [b] = await ctx.db.query<{ id: string }>(
-					`INSERT INTO brain_belief (content, confidence, agent, person) VALUES ($1, 0.4, $2, $3)
-					 RETURNING id`,
-					[i.content, who.agent, who.person]
+					`INSERT INTO brain_belief (content, confidence, rests_on, agent, person)
+					 VALUES ($1, 0.4, $2, $3, $4) RETURNING id`,
+					[i.content, i.rests_on ?? null, who.agent, who.person]
 				);
 				return { belief: b.id, confidence: 0.4 };
 			}

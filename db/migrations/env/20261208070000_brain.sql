@@ -27,6 +27,8 @@ CREATE TABLE brain_memory (
 	archive_reason text CHECK (archive_reason IN ('decay', 'corrected', 'forgotten')),
 	archived_at timestamptz,
 	standing boolean NOT NULL DEFAULT false,
+	-- a lesson distilled from experience (Brain 3 writes these; capture never does)
+	lesson boolean NOT NULL DEFAULT false,
 	supersedes uuid REFERENCES brain_memory (id),
 	superseded_by uuid REFERENCES brain_memory (id),
 	project text,
@@ -92,6 +94,8 @@ CREATE TABLE brain_belief (
 	content text NOT NULL CHECK (btrim(content) <> ''),
 	confidence double precision NOT NULL CHECK (confidence >= 0 AND confidence <= 0.99),
 	status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'retired')),
+	-- the memory it rests on, if any
+	rests_on uuid REFERENCES brain_memory (id),
 	revisions jsonb NOT NULL DEFAULT '[]',
 	agent text NOT NULL,
 	person text NOT NULL,
