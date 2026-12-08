@@ -5,7 +5,7 @@
 import type { IconName } from './Icon.svelte';
 
 export type AppView =
-	'intents' | 'resources' | 'gates' | 'brain' | 'stories' | 'members' | 'membership';
+	'intents' | 'resources' | 'gates' | 'brain' | 'stories' | 'members' | 'membership' | 'inbox';
 
 export type App = {
 	view: AppView;
