@@ -48,14 +48,19 @@ export function getAiGateway(): AiGateway | null {
 	return installed;
 }
 
-/** RedPill through @phala/aci-verifier: attested, TLS-pinned, receipts verified per answer. */
-function redpill(): AiGateway {
-	// One verified connection per process; refreshed when its identity expires.
-	let conn: Promise<{
-		aci: import('@phala/aci-verifier/runtime').AciConnection;
-		client: import('openai').OpenAI;
-	}> | null = null;
-	const connect = async () => {
+type Attested = {
+	aci: import('@phala/aci-verifier/runtime').AciConnection;
+	client: import('openai').OpenAI;
+};
+
+/**
+ * One attested, TLS-pinned connection to RedPill, opened on first use and refreshed when its
+ * identity expires. Every POST through it must carry a receipt citing verified serving. Each
+ * user (chat, the brain's embeddings) opens its own, so a receipt checked is its own exchange's.
+ */
+export function attested(apiKey: string): () => Promise<Attested> {
+	let conn: Promise<Attested> | null = null;
+	const connect = async (): Promise<Attested> => {
 		const [{ connectAci }, { default: OpenAI }] = await Promise.all([
 			import('@phala/aci-verifier/runtime'),
 			import('openai')
@@ -68,19 +73,22 @@ function redpill(): AiGateway {
 			await aci.close();
 			throw new Error(`attestation not verified: ${aci.identity.transcript.verdict.line}`);
 		}
-		return {
-			aci,
-			client: new OpenAI({ baseURL: aci.baseURL, apiKey: config.ai.apiKey, fetch: aci.fetch })
-		};
+		return { aci, client: new OpenAI({ baseURL: aci.baseURL, apiKey, fetch: aci.fetch }) };
 	};
+	return async () => {
+		if (!conn) conn = connect().catch((e) => ((conn = null), Promise.reject(e)));
+		const c = await conn;
+		if (Date.now() >= c.aci.identity.expiresAt) await c.aci.refresh();
+		return c;
+	};
+}
+
+/** RedPill through @phala/aci-verifier: attested, TLS-pinned, receipts verified per answer. */
+function redpill(): AiGateway {
+	const connection = attested(config.ai.apiKey);
 	return {
 		async chat({ messages, tools, onDelta, toolChoice }) {
-			if (!conn) conn = connect().catch((e) => ((conn = null), Promise.reject(e)));
-			let { aci, client } = await conn;
-			if (Date.now() >= aci.identity.expiresAt) {
-				await aci.refresh();
-				({ aci, client } = await conn);
-			}
+			const { aci, client } = await connection();
 			// Streamed (I-33): the verifier hashes the raw SSE bytes as they pass, so the receipt
 			// checked after the last chunk covers exactly what was streamed.
 			const stream = await client.chat.completions.create({
@@ -100,6 +108,29 @@ function redpill(): AiGateway {
 				receiptId: audit.receiptId
 			};
 		}
+	};
+}
+
+/**
+ * The brain's embeddings (I-98) through their own attested connection: each batch is used only
+ * when its receipt verifies, so memory text goes only to verified TEE serving. Batches run one
+ * at a time, so the receipt checked is the batch's own.
+ */
+export function attestedEmbeddings(apiKey: string, model: string, dims: number) {
+	const connection = attested(apiKey);
+	let queue: Promise<unknown> = Promise.resolve();
+	const one = async (input: string[]) => {
+		const { aci, client } = await connection();
+		const res = await client.embeddings.create({ model, input, dimensions: dims });
+		const audit = await aci.verifyReceipt();
+		if (!audit.transcript.verdict.verified)
+			throw new Error(`embedding receipt not verified: ${audit.transcript.verdict.line}`);
+		return res.data.sort((a, b) => a.index - b.index).map((d) => d.embedding);
+	};
+	return (input: string[]): Promise<number[][]> => {
+		const next = queue.then(() => one(input));
+		queue = next.catch(() => {});
+		return next;
 	};
 }
 
