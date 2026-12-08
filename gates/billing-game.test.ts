@@ -6,6 +6,7 @@
 // a citizen's membership leads on to the game. A paid checkout returns to ?v=game.
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import { CITIZEN_STATUSES } from '../api/billing/products';
 import { ada, useBrain } from '../test/helpers/brain';
 
 const { run, sql } = useBrain('billing-game');
@@ -29,10 +30,12 @@ const status = (user: string, s: string, cancel = false) =>
 test('a citizen is greeted; a traveler or an admin who is not a citizen is refused', async () => {
 	await expect(run('game.hello', {}, tom)).rejects.toThrow(/not_citizen/);
 	await expect(run('game.hello', {}, sam)).rejects.toThrow(/not_citizen/);
-	await status('u-tom', 'active');
-	expect(await run('game.hello', {}, tom)).toEqual({ hello: 'Hello Maia City', name: 'Tom' });
-	await status('u-tom', 'trialing');
-	expect((await run('game.hello', {}, tom)).hello).toBe('Hello Maia City');
+	// The one citizen rule (I-133): exactly these statuses are citizens.
+	expect(CITIZEN_STATUSES).toEqual(['active', 'trialing']);
+	for (const running of CITIZEN_STATUSES) {
+		await status('u-tom', running);
+		expect(await run('game.hello', {}, tom)).toEqual({ hello: 'Hello Maia City', name: 'Tom' });
+	}
 	// Cancelled at period end: still a citizen until the period ends.
 	await status('u-tom', 'active', true);
 	expect((await run('game.hello', {}, tom)).hello).toBe('Hello Maia City');
