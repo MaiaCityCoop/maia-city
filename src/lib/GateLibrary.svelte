@@ -5,7 +5,7 @@
 	// gates lead with their numbers: the latest value large beside its limit, and its trend on
 	// main (I-52).
 	import { onMount } from 'svelte';
-	import { chart, formatValue } from './gate-numbers';
+	import GateRow from './GateRow.svelte';
 	import { op, since } from './intents.svelte';
 	import { SKILLS } from './skills';
 
@@ -90,8 +90,18 @@
 						? 'pass'
 						: 'fail';
 
-	const SPARK = { w: 96, h: 24 };
-	const spark = (g: LibraryGate) => chart(g.trend.map(Number), SPARK.w, SPARK.h);
+	/** I-117: what a row says under its title once opened. */
+	const meta = (g: LibraryGate) =>
+		[
+			g.runner,
+			g.scope === 'global' ? 'global' : '',
+			measured(g)
+				? `${g.rule}${g.latest ? ` · ${g.latest.pr_number ? `PR #${g.latest.pr_number}` : 'main'} ${g.latest.commit_sha.slice(0, 7)} · ${since(g.latest.at)}` : ''}`
+				: g.strength,
+			g.required_by ? `${g.required_by} ${g.required_by === 1 ? 'intent' : 'intents'}` : ''
+		]
+			.filter(Boolean)
+			.join(' · ');
 	const measured = (g: LibraryGate) => g.runner === 'test' || g.runner === 'metric';
 
 	onMount(async () => {
@@ -155,45 +165,17 @@
 	<ul class="list">
 		{#each shown as g (g.id)}
 			<li>
-				<button class="row" data-status={status(g)} onclick={() => onOpen(g.name)}>
-					<span class="dot"></span>
-					<span class="name">{g.name}</span>
-					<span class="text">
-						<span class="title">{g.title}</span>
-						<span class="desc">{g.description}</span>
-					</span>
-					<span class="side">
-						{#if measured(g) && g.latest}
-							<span class="numbers">
-								{#if spark(g)}
-									<svg
-										class="spark"
-										viewBox={`-2 -2 ${SPARK.w + 4} ${SPARK.h + 4}`}
-										aria-label={`Trend on main: ${g.trend.map(formatValue).join(', ')}`}
-									>
-										<polyline points={spark(g)?.points} />
-									</svg>
-								{/if}
-								<span class="big">{formatValue(g.latest.value)}</span>
-								<span class="limit">limit {formatValue(g.latest.limit)}</span>
-							</span>
-						{/if}
-						<span class="badges">
-							{#if g.scope === 'global'}<span class="badge">global</span>{/if}
-							<span class="badge">{g.runner}</span>
-							<span class="badge status">{status(g)}</span>
-						</span>
-						<span class="meta">
-							{#if measured(g)}
-								{g.rule}{#if g.latest}
-									· {g.latest.pr_number ? `PR #${g.latest.pr_number}` : 'main'}
-									{g.latest.commit_sha.slice(0, 7)} · {since(g.latest.at)}{/if}
-							{:else}{g.strength}{/if}
-							{#if g.required_by}
-								· {g.required_by} {g.required_by === 1 ? 'intent' : 'intents'}{/if}
-						</span>
-					</span>
-				</button>
+				<GateRow
+					name={g.name}
+					title={g.title}
+					description={g.description}
+					status={status(g)}
+					value={measured(g) && g.latest ? Number(g.latest.value) : null}
+					limit={measured(g) && g.latest ? Number(g.latest.limit) : null}
+					trend={measured(g) ? g.trend : []}
+					meta={meta(g)}
+					{onOpen}
+				/>
 			</li>
 		{:else}
 			{#if loaded}<li class="empty">No gates in {skill}.</li>{/if}
@@ -306,134 +288,5 @@
 	}
 	.list li + li {
 		border-top: 1px solid var(--line);
-	}
-	.row {
-		all: unset;
-		box-sizing: border-box;
-		cursor: pointer;
-		width: 100%;
-		display: grid;
-		grid-template-columns: 0.8rem 3rem minmax(0, 1fr) auto;
-		gap: 0.7rem;
-		align-items: start;
-		padding: 0.65rem 0.2rem;
-	}
-	.row:focus-visible {
-		outline: 2px solid var(--amber);
-		border-radius: 8px;
-	}
-	.dot {
-		width: 0.7rem;
-		height: 0.7rem;
-		margin-top: 0.35rem;
-		border-radius: 50%;
-		border: 2px solid var(--muted);
-		box-sizing: border-box;
-	}
-	[data-status='pass'] .dot {
-		background: var(--green);
-		border-color: var(--green);
-	}
-	[data-status='fail'] .dot {
-		background: var(--red);
-		border-color: var(--red);
-	}
-	[data-status='guideline'] .dot {
-		border-style: dashed;
-	}
-	.name {
-		font-size: 0.78rem;
-		letter-spacing: 0.08em;
-		color: var(--muted);
-		margin-top: 0.1rem;
-	}
-	.text {
-		display: grid;
-		gap: 0.15rem;
-		min-width: 0;
-	}
-	.title {
-		color: var(--ink);
-		font-weight: 500;
-	}
-	.desc {
-		font-size: 0.84rem;
-		color: var(--muted);
-		line-height: 1.4;
-	}
-	.side {
-		display: grid;
-		justify-items: end;
-		gap: 0.25rem;
-	}
-	.badges {
-		display: flex;
-		gap: 0.3rem;
-	}
-	.badge {
-		font-size: 0.6rem;
-		letter-spacing: 0.12em;
-		text-transform: uppercase;
-		padding: 0.12rem 0.5rem;
-		border-radius: 999px;
-		border: 1px solid var(--line);
-		background: var(--card-2);
-		color: var(--muted);
-		white-space: nowrap;
-	}
-	[data-status='pass'] .status {
-		color: var(--green);
-		border-color: currentColor;
-	}
-	[data-status='fail'] .status {
-		color: var(--red);
-		border-color: currentColor;
-	}
-	.numbers {
-		display: flex;
-		align-items: baseline;
-		gap: 0.5rem;
-	}
-	.big {
-		font-size: 1.7rem;
-		font-weight: 600;
-		line-height: 1;
-		color: var(--ink);
-		font-variant-numeric: tabular-nums;
-	}
-	[data-status='fail'] .big {
-		color: var(--red);
-	}
-	.limit {
-		font-size: 0.72rem;
-		color: var(--muted);
-		white-space: nowrap;
-	}
-	.spark {
-		width: 6rem;
-		height: 1.5rem;
-		align-self: center;
-	}
-	.spark polyline {
-		fill: none;
-		stroke: var(--navy);
-		stroke-width: 1.5;
-	}
-	.meta {
-		font-size: 0.72rem;
-		color: var(--muted);
-		white-space: nowrap;
-	}
-	@media (max-width: 760px) {
-		.row {
-			grid-template-columns: 0.8rem minmax(0, 1fr);
-		}
-		.name {
-			display: none;
-		}
-		.side {
-			grid-column: 2;
-			justify-items: start;
-		}
 	}
 </style>

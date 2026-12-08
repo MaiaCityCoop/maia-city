@@ -8,6 +8,7 @@
 	import { seedKey } from './live/seed';
 	import { SCHEMA, seedStore, userKey } from './session';
 	import ResourceChip from './ResourceChip.svelte';
+	import GateRow from './GateRow.svelte';
 	import ProgressBar from './ProgressBar.svelte';
 	import { countsOf, progress } from './progress';
 	import { SKILLS } from './skills';
@@ -228,20 +229,26 @@
 						<ul class="gates">
 							{#each group.gates as g (g.id)}
 								<li class:own={g.required}>
-									<span
-										class="state"
-										class:pass={g.pass}
-										class:fail={g.pass === false}
-										class:guide={!g.required && g.pass == null}
-									></span>
-									<div>
-										<button class="gate" onclick={() => onGate(g.name)}>{g.title}</button>
-										<p class="sub">
-											{g.name} · {g.runner} · {g.strength}{#if g.required}
-												· <strong>this intent</strong>{:else if g.scope === 'global'}
-												· global{/if}
-										</p>
-									</div>
+									<GateRow
+										name={g.name}
+										title={g.title}
+										description={g.description}
+										status={g.pass === true
+											? 'pass'
+											: g.pass === false
+												? 'fail'
+												: g.runner === 'review' || g.runner === 'manual'
+													? 'guideline'
+													: 'not measured'}
+										meta={[
+											g.runner,
+											g.strength,
+											g.required ? 'this intent' : g.scope === 'global' ? 'global' : ''
+										]
+											.filter(Boolean)
+											.join(' · ')}
+										onOpen={onGate}
+									/>
 								</li>
 							{:else}
 								<p class="empty">No gates referenced yet.</p>
@@ -521,17 +528,14 @@
 		font-size: 0.8rem;
 		color: var(--muted);
 	}
-	.gates li.own .gate {
-		font-weight: 600;
-	}
 	.refby {
 		margin: 0.9rem 0 0.4rem;
 	}
 	.gates li {
-		display: flex;
-		gap: 0.6rem;
-		padding: 0.3rem 0;
 		font-size: 0.88rem;
+	}
+	.gates li + li {
+		border-top: 1px solid var(--line);
 	}
 	.gates p,
 	.resources p {
@@ -554,9 +558,6 @@
 		background: var(--red);
 		border-color: var(--red);
 	}
-	.state.guide {
-		border-style: dashed;
-	}
 	.gate {
 		all: unset;
 		cursor: pointer;
@@ -564,11 +565,6 @@
 	}
 	.gate:hover {
 		text-decoration: underline;
-	}
-	.sub {
-		font-size: 0.72rem;
-		letter-spacing: 0.06em;
-		color: var(--muted);
 	}
 	.resources li {
 		display: grid;
