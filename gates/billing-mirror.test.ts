@@ -250,7 +250,7 @@ afterAll(async () => {
 
 test('every 2026-10 event type is registered and stored raw, once per webhook-id', async () => {
 	const { WEBHOOK_EVENTS } = await import('../api/billing/products');
-	expect([...WEBHOOK_EVENTS].sort()).toEqual([...ALL_TYPES].sort());
+	expect([...WEBHOOK_EVENTS].sort() as string[]).toEqual([...ALL_TYPES].sort());
 	for (const type of ALL_TYPES) await post(type, payload(type), `all_${type}`);
 	const rows = await sql(
 		`SELECT webhook_id, type, payload FROM billing_event WHERE webhook_id LIKE 'all_%'`

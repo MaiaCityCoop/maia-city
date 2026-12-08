@@ -58,6 +58,13 @@ const COUNT: Record<Kind, Exclude<keyof Mirrored, 'failed'>> = {
 	benefit_grant: 'grants'
 };
 
+/** One list written into the mirror; how many rows it wrote. */
+async function mirrorList(q: Q, kind: Kind, entities: () => AsyncIterable<unknown>) {
+	let written = 0;
+	for await (const entity of entities()) if (await mirrorEntity(q, kind, entity)) written++;
+	return written;
+}
+
 /**
  * Re-reads every list from Polar and writes the mirror from it. A list that cannot be read is
  * named in failed and changes nothing: a network error never takes anything away.
@@ -72,12 +79,9 @@ export async function backfill(q: Q, polar: Polar): Promise<Mirrored> {
 		failed: []
 	};
 	for (const [kind, list] of LISTS) {
-		try {
-			for await (const entity of list(polar))
-				if (await mirrorEntity(q, kind, entity)) done[COUNT[kind]]++;
-		} catch {
-			done.failed.push(kind);
-		}
+		const written = await mirrorList(q, kind, () => list(polar)).catch(() => null);
+		if (written === null) done.failed.push(kind);
+		else done[COUNT[kind]] += written;
 	}
 	return done;
 }
