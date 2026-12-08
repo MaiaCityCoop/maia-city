@@ -3,7 +3,7 @@
 // agent's voice: every word stored here arrived in an op's input. Beliefs move only by a verdict.
 // Every row records the agent (OAuth client) and person who wrote it.
 import * as z from 'zod';
-import { classify, importance, initialDynamics, searchWords } from '../brain/laws';
+import { classify, importance, initialDynamics } from '../brain/laws';
 import {
 	author,
 	current,
@@ -17,6 +17,7 @@ import {
 	text,
 	tx
 } from './brain-store';
+import { rankRecall } from './brain-recall';
 import { defineOp } from './registry';
 
 export const brainOps = [
@@ -136,7 +137,7 @@ export const brainOps = [
 		role: 'admin',
 		mcp: true,
 		description:
-			'Find memories in the shared brain by their words (memory and impact). Returns { items }, best first, at most limit (default 16, max 50). Every memory returned is reinforced once per session and wakes if it was dormant; those returned together are linked co_activated. Archived memories never come back by words.',
+			'Find memories in the shared brain by their words (memory and impact) and their meaning, fused by rank, with memories linked to them. Returns { items } with activation, words_rank, meaning_rank and similarity, best first, at most limit (default 16, max 50). Every memory returned is reinforced once per session and wakes if it was dormant; those returned together are linked co_activated. Archived memories never come back by words.',
 		input: z.object({
 			query: z.string().min(1).max(4096),
 			limit: z.number().int().min(1).max(50).default(16),
@@ -144,16 +145,14 @@ export const brainOps = [
 		}),
 		run: async (ctx, i) => {
 			await live(ctx);
-			const words = searchWords(i.query);
-			if (!words.length) return { items: [] };
 			return tx(ctx, async (q) => {
-				const items = await q<{ id: string }>(
-					`SELECT ${SHOWN}, ts_rank(m.words, query) AS rank
-					 FROM brain_memory m, to_tsquery('simple', $1) query
-					 WHERE m.words @@ query AND m.state IN ('active', 'dormant')
-					 ORDER BY rank DESC, m.created_at DESC LIMIT $2`,
-					[words.join(' | '), i.limit]
+				const ranked = await rankRecall(q, i.query, i.limit);
+				const rows = await q<{ id: string }>(
+					`SELECT ${SHOWN} FROM brain_memory m WHERE m.id = ANY($1::uuid[])`,
+					[ranked.map((r) => r.id)]
 				);
+				const byId = new Map(rows.map((r) => [r.id, r]));
+				const items = ranked.map((r) => ({ ...byId.get(r.id), ...r }));
 				await reinforce(
 					q,
 					sessionOf(ctx, i.session),
