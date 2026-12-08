@@ -371,14 +371,20 @@
 		background: #e2eedb;
 		color: var(--green);
 	}
+	/* I-104: the tabs never widen the page: past the bar's width they scroll in their own box. */
 	nav {
 		display: flex;
 		gap: 0.3rem;
+		max-width: 100%;
+		min-width: 0;
+		overflow-x: auto;
+		scrollbar-width: none;
 		padding: 0.2rem;
 		border-radius: 999px;
 		background: var(--bg);
 	}
 	nav button {
+		flex: none;
 		border-color: transparent;
 		background: transparent;
 	}
