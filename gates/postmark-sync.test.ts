@@ -8,7 +8,8 @@
 // names them; no secret reaches the log. The deploy hands each environment's POSTMARK_MAIL_KEY to
 // its API as POSTMARK_SERVER_TOKEN. The workflow runs only in the environment of its own branch
 // (next or live; a dispatch may run dry); live writes the DNS before the inbound settings and, while Postmark
-// cannot see the MX yet, sets the rest and leaves inbound to the next run.
+// cannot see the MX yet, sets the rest and leaves inbound to the next run. A push's sync first waits
+// until its environment serves the pushed commit, since Postmark checks a webhook by calling it.
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { postmarkWebhookAuth } from '../api/mail/webhook';
@@ -17,6 +18,7 @@ import { hookUrl } from '../scripts/postmark-state';
 import {
 	hetznerValue,
 	missingSecrets,
+	servedBy,
 	sync,
 	type Dns,
 	type DnsRecord,
@@ -224,4 +226,21 @@ test('live writes the DNS before the inbound settings, and waits for the MX with
 	seenMx = true;
 	await sync({ env: 'live', ...f, mailKey: MAIL_KEY, log: () => {} });
 	expect(f.server.inboundDomain).toBe('maia.city');
+});
+
+test('a push waits until its environment serves the commit before syncing', async () => {
+	const served = ['old', 'old', 'abc1234def'];
+	const asked: string[] = [];
+	const fetch = (async (url: string) => {
+		asked.push(url);
+		return { json: async () => ({ commit: served.shift() }) };
+	}) as unknown as typeof globalThis.fetch;
+	const lines: string[] = [];
+	await servedBy('next', 'abc1234def', { fetch, sleep: async () => {}, log: (l) => lines.push(l) });
+	expect(asked).toEqual(Array(3).fill(`${NEXT_API_URL}/health`));
+	expect(lines).toEqual(['waiting: next serves old yet', 'waiting: next serves old yet']);
+	const main = readFileSync('scripts/postmark-sync.ts', 'utf8');
+	expect(main).toMatch(
+		/if \(process\.env\.GITHUB_SHA && !dryRun\) await servedBy\(env, process\.env\.GITHUB_SHA\)/
+	);
 });
