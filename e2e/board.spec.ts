@@ -319,7 +319,7 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await expect(alice.locator('input, textarea, select')).toHaveCount(0);
 
 	// --- Storage test upload: admins only, on the Members page
-	await alice.getByRole('button', { name: 'Members' }).click();
+	await alice.getByRole('button', { name: 'Members', exact: true }).click();
 	await alice.locator('.test-upload input[type=file]').setInputFiles({
 		name: 'probe.txt',
 		mimeType: 'text/plain',
@@ -366,7 +366,7 @@ test('one account system, roles per environment, live board, storage', async ({ 
 
 	// Admin raises Bob to admin in this environment only
 	await alice.reload();
-	await alice.getByRole('button', { name: 'Members' }).click();
+	await alice.getByRole('button', { name: 'Members', exact: true }).click();
 	await alice.getByLabel(`Role for Bob-${run}`).selectOption('admin');
 	await bob.reload();
 	await roleIs(bob, 'admin');
@@ -460,10 +460,10 @@ test('one account system, roles per environment, live board, storage', async ({ 
 		await expect(main.getByRole('button', { name: tab })).toHaveClass(/\bon\b/);
 		await noSideways(tab);
 	}
-	// I-127: the Content board fits the phone too; its columns scroll inside their own box.
-	await main.getByRole('button', { name: 'Content' }).click();
-	await expect(main.getByRole('button', { name: 'Content' })).toHaveClass(/\bon\b/);
-	await noSideways('Content');
+	// I-127: the Stories board fits the phone too; its columns scroll inside their own box.
+	await main.getByRole('button', { name: 'Stories' }).click();
+	await expect(main.getByRole('button', { name: 'Stories' })).toHaveClass(/\bon\b/);
+	await noSideways('Stories');
 	// I-117: at 390 px a Skill's gate list is compact: one short row per gate, its description
 	// closed, and a trend never drawn over the text or the status beside it.
 	await main.getByRole('button', { name: 'Skills' }).click();
