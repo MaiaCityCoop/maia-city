@@ -8,7 +8,7 @@ import { carryCiPass, recordCiPass } from './ci-pass';
 import { withChanges } from './gate-changes';
 import { plannedGates, RUNNABLE } from './gates';
 import { heldByCommit } from './in-commit';
-import { appendTrace, moveIntent } from './intents';
+import { appendTrace, linkPrByTitle, moveIntent } from './intents';
 import { openWork } from './open-work';
 import { openRelease } from './release';
 import { defineOp, OpError, type OpContext } from './registry';
@@ -26,15 +26,30 @@ type Plan = {
 	gates: Planned[];
 };
 
+/**
+ * The PR's intent. I-161: a PR's first run may start before anyone set pr_number on its intent; then
+ * the PR's title names it ("... (I-123)") and the plan links the two, so the very first run
+ * measures the intent's own proposed gate versions instead of the old ones.
+ */
+async function intentOfPr(ctx: OpContext, pr: number | null) {
+	if (pr == null) return null;
+	const byPr = () =>
+		ctx.db.query<{ id: string; seq: string }>('SELECT id, seq FROM intent WHERE pr_number = $1', [
+			pr
+		]);
+	const [found] = await byPr();
+	if (found) return found;
+	// GitHub unreachable: plan as before, without the link, rather than fail the run.
+	const title = await getForge()
+		?.title?.(pr)
+		.catch(() => null);
+	if (!title || !(await linkPrByTitle(ctx, pr, title))) return null;
+	return (await byPr())[0] ?? null;
+}
+
 /** The gates a run must measure (I-44), computed from what is active now. */
 async function freshPlan(ctx: OpContext, ci: CiClaims): Promise<Plan> {
-	const [intent] =
-		ci.pr != null
-			? await ctx.db.query<{ id: string; seq: string }>(
-					'SELECT id, seq FROM intent WHERE pr_number = $1',
-					[ci.pr]
-				)
-			: [];
+	const intent = await intentOfPr(ctx, ci.pr);
 	const active = (await plannedGates(ctx, intent?.id ?? null)) as Planned[];
 	const planned = await heldByCommit(ctx, ci, active, intent?.id ?? null);
 	const gates = await withChanges(ctx, ci, planned, RUNNABLE);

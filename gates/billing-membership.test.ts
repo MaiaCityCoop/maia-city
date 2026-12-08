@@ -10,6 +10,8 @@
 // buttons only, is fetched when opened and reachable from the wait list. Polar is a fake here.
 // I-146 tightens the checkout: citizenship is invite only, so it needs a verified email and an
 // invite younger than 24 h, and the Polar customer is made by us from that email.
+// I-159: the view offers subscribing only at level 3 while the invite holds, shows the level and
+// the next step otherwise, and leads to the journey; nothing else leads to the checkout.
 import { afterEach, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { ada, useBrain } from '../test/helpers/brain';
@@ -102,7 +104,8 @@ test('a traveler sees their membership and the plans, without Polar', async () =
 		]
 	});
 	expect(b.standing(m)).toBe('Not a citizen yet.');
-	expect(b.actions(m).map((a) => a.kind)).toEqual(['subscribe', 'subscribe']);
+	expect(b.actions(m, true).map((a) => a.kind)).toEqual(['subscribe', 'subscribe']);
+	expect(b.actions(m, false)).toEqual([]);
 	await expect(run('billing.cancel', {}, tom)).rejects.toThrow(/billing_unavailable/);
 	// What you paid for is read from our mirror (I-150), so it answers without Polar too.
 	expect(await run('billing.orders', {}, tom)).toEqual({ orders: [] });
@@ -157,12 +160,12 @@ test('a citizen cancels at period end, keeps it, or changes plan: only their own
 	const calls = await fakePolar();
 	const m = await run('billing.membership', {}, tom);
 	expect(b.standing(m)).toBe('Citizen. Renews on 2027-01-08.');
-	expect(b.actions(m).map((a) => a.kind)).toEqual(['cancel', 'change']);
+	expect(b.actions(m, false).map((a) => a.kind)).toEqual(['cancel', 'change']);
 
 	const cancelled = await run('billing.cancel', {}, tom);
 	expect(cancelled.subscription.cancel_at_period_end).toBe(true);
 	expect(b.standing(cancelled)).toBe('Citizen until 2027-01-08; it will not renew.');
-	expect(b.actions(cancelled).map((a) => a.kind)).toEqual(['resume', 'change']);
+	expect(b.actions(cancelled, false).map((a) => a.kind)).toEqual(['resume', 'change']);
 	expect((await run('billing.resume', {}, tom)).subscription.cancel_at_period_end).toBe(false);
 	const changed = await run('billing.change_plan', { product: 'maia-patron' }, tom);
 	expect(changed.subscription.product).toBe('Maia Patron');
@@ -215,13 +218,15 @@ test('the view has buttons only, is its own chunk, and travelers reach it', () =
 		'billing.invoice',
 		'billing.membership',
 		'billing.orders',
-		'billing.resume'
+		'billing.resume',
+		'onboarding.status'
 	]);
 	const page = readFileSync('src/routes/+page.svelte', 'utf8');
 	expect(page).toMatch(/import\('#lib\/Membership\.svelte'\)/);
 	expect(page).not.toMatch(/import \w+ from '#lib\/Membership\.svelte'/);
-	expect(page).toMatch(/<Waitlist\s+\{me\}\s+onMembership=\{\(\) => go\(\{ v: 'membership' \}\)\}/);
-	expect(readFileSync('src/lib/Waitlist.svelte', 'utf8')).toMatch(
-		/<button[^>]*onclick=\{onMembership\}>Become a citizen<\/button>/
+	// I-159: travelers reach it from the journey; it leads back there until they may pay.
+	expect(page).toMatch(
+		/<Membership onGame=\{\(\) => go\(\{ v: 'game' \}\)\} onJourney=\{\(\) => go\(\{ v: 'journey' \}\)\} \/>/
 	);
+	expect(view).toMatch(/b\.actions\(m, !!step\?\.canPay\)/);
 });

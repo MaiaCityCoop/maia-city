@@ -7,6 +7,7 @@ import * as z from 'zod';
 import { config } from '../config';
 import { sendMail } from '../mail';
 import { inviteValid, levelOf } from '../onboarding/levels';
+import { CITIZEN_SQL } from './citizen';
 import { defineOp, OpError, type OpContext } from './registry';
 
 type Invite = { id: string; inviter_id: string; inviter: string | null; expires_at: string | Date };
@@ -26,17 +27,20 @@ export async function latestInvite(ctx: OpContext): Promise<Invite | null> {
 }
 
 /** For billing.checkout: a verified email and an invite that still holds, or the reason why not. */
-export async function requireRedeemable(ctx: OpContext): Promise<string> {
+export async function requireRedeemable(
+	ctx: OpContext
+): Promise<{ email: string; invite: string }> {
 	if (!ctx.user.email) throw new OpError(400, 'email_required');
 	const invite = await latestInvite(ctx);
 	if (!invite) throw new OpError(400, 'no_invite');
 	if (!inviteValid(invite, new Date())) throw new OpError(400, 'invite_expired');
-	return ctx.user.email;
+	return { email: ctx.user.email, invite: invite.id };
 }
 
+/** I-159: the one citizen rule (api/ops/citizen.ts). */
 async function isCitizen(ctx: OpContext, userId: string) {
 	const rows = await ctx.db.query(
-		`SELECT 1 FROM billing_citizen WHERE user_id = $1 AND status IN ('active', 'trialing')`,
+		`SELECT 1 FROM billing_citizen c WHERE c.user_id = $1 AND ${CITIZEN_SQL('c')}`,
 		[userId]
 	);
 	return rows.length > 0;
@@ -112,13 +116,17 @@ export const onboardingOps = [
 		kind: 'mutation',
 		mcp: true,
 		description:
-			'Invite a person to level 3 (citizens and admins only): by their user id or their email. They get a mail and have 24 hours to become a citizen through the checkout.',
+			'Invite a person to level 3 (citizens and admins only, never yourself: not_yourself): by their user id or their email. They get a mail and have 24 hours to become a citizen through the checkout.',
 		input: z
 			.object({ user: z.string().min(1).max(200).optional(), email: z.email().max(320).optional() })
 			.refine((i) => !!i.user !== !!i.email, 'give user or email'),
 		run: async (ctx, i) => {
 			if (ctx.user.role !== 'admin' && !(await isCitizen(ctx, ctx.user.id)))
 				throw new OpError(403, 'not_allowed');
+			// I-159: admins go through the same onboarding; nobody invites themselves.
+			const own = ctx.user.email?.toLowerCase();
+			if (i.user === ctx.user.id || (own && i.email?.toLowerCase() === own))
+				throw new OpError(400, 'not_yourself');
 			let to = i.email?.toLowerCase() ?? null;
 			if (i.user) {
 				const [m] = await ctx.db.query<{ email: string | null }>(

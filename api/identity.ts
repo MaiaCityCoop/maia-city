@@ -2,6 +2,7 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 import type { MiddlewareHandler } from 'hono';
 import { config, JWT_AUDIENCE } from './config';
 import { getAdapters } from './adapters';
+import { CITIZEN_SQL } from './ops/citizen';
 
 export type Role = 'admin' | 'traveler';
 export type User = {
@@ -63,7 +64,7 @@ async function resolve(authorization: string | undefined, audience: string): Pro
 		 ON CONFLICT (user_id) DO UPDATE SET name = excluded.name, live_role = excluded.live_role,
 		   email = COALESCE(excluded.email, member.email), last_seen = now()
 		 RETURNING role, EXISTS (SELECT 1 FROM billing_citizen c
-		   WHERE c.user_id = member.user_id AND c.status IN ('active', 'trialing')) AS citizen`,
+		   WHERE c.user_id = member.user_id AND ${CITIZEN_SQL('c')}) AS citizen`,
 		[id, name, liveRole, email]
 	);
 	// On live the account's role is authoritative; elsewhere a local override wins.

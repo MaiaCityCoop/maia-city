@@ -54,9 +54,11 @@ export type Action =
 	| { kind: 'cancel' }
 	| { kind: 'resume' }
 	| { kind: 'change'; plan: Plan };
-export function actions(m: Membership): Action[] {
+/** I-159: subscribing is offered only at level 3, while an invite holds (Step.canPay). */
+export function actions(m: Membership, canPay: boolean): Action[] {
 	const s = m.subscription;
-	if (!m.citizen) return m.products.map((plan) => ({ kind: 'subscribe' as const, plan }));
+	if (!m.citizen)
+		return canPay ? m.products.map((plan) => ({ kind: 'subscribe' as const, plan })) : [];
 	const others = m.products
 		.filter((p) => p.id !== s?.product_id)
 		.map((plan) => ({ kind: 'change' as const, plan }));
@@ -69,3 +71,36 @@ export function actions(m: Membership): Action[] {
 /** "2026-12-08 · Maia Citizen · 30.00 EUR · paid". */
 export const orderLine = (o: Order) =>
 	`${day(o.created_at)} · ${o.product} · ${money(o.amount, o.currency)} · ${o.status.replace(/_/g, ' ')}`;
+
+/** Where a person stands in the onboarding, as onboarding.status answers (I-146). */
+export type Onboarding = {
+	level: 1 | 2 | 3;
+	stage: 'traveler' | 'verified' | 'invited' | 'citizen' | 'villager';
+	invite: { by: string; expires_at: string; valid: boolean } | null;
+};
+export type Step = { level: 1 | 2 | 3; text: string; canPay: boolean };
+
+/**
+ * I-159: the one next step for someone who is not a citizen yet, and whether they may pay now:
+ * only at level 3 with an invite that still holds. Null for a citizen.
+ */
+export function nextStep(o: Onboarding, now: Date): Step | null {
+	if (o.stage === 'citizen' || o.stage === 'villager') return null;
+	if (o.stage === 'traveler')
+		return { level: 1, text: 'Add your email to reach level 2.', canPay: false };
+	const left = o.invite ? new Date(o.invite.expires_at).getTime() - now.getTime() : 0;
+	if (o.stage === 'invited' && o.invite?.valid && left > 0) {
+		const hours = Math.floor(left / 3_600_000);
+		const minutes = Math.floor((left % 3_600_000) / 60_000);
+		return {
+			level: 3,
+			text: `${o.invite.by} invited you. Become a citizen within ${hours} h ${minutes} min.`,
+			canPay: true
+		};
+	}
+	return {
+		level: 2,
+		text: 'Level 3 is by invitation: a citizen invites you, then you have 24 hours.',
+		canPay: false
+	};
+}

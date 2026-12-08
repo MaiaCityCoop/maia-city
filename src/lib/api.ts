@@ -73,22 +73,30 @@ export const authClient = createAuthClient({
 
 /** Short-lived JWT from the account system, proving who you are to any environment. */
 let cached: { token: string; exp: number } | null = null;
-async function token(): Promise<string | null> {
-	if (cached && cached.exp - 60 > Date.now() / 1000) return cached.token;
+/** I-159: ops that start together share one token request (the account system rate-limits it). */
+let pending: Promise<string | null> | null = null;
+async function fetchToken(): Promise<string | null> {
 	const res = await authFetch('/api/auth/token');
 	if (!res.ok) return null;
 	const { token } = (await res.json()) as { token: string };
 	cached = { token, exp: JSON.parse(atob(token.split('.')[1])).exp };
 	return token;
 }
+function token(): Promise<string | null> {
+	if (cached && cached.exp - 60 > Date.now() / 1000) return Promise.resolve(cached.token);
+	pending ??= fetchToken().finally(() => (pending = null));
+	return pending;
+}
 
 /** I-146: the next token is fetched anew, so it carries what just changed (a verified email). */
 export function refreshToken() {
 	cached = null;
+	pending = null;
 }
 
 export function clearSession() {
 	cached = null;
+	pending = null;
 	localStorage.removeItem(JAR_KEY);
 }
 
