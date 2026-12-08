@@ -7,7 +7,7 @@ import { WORDING } from '../brain/wording';
 import { config } from '../config';
 import { brainOps } from './brain';
 import { brainLifeOps } from './brain-life';
-import { author, current, sessionOf, tx } from './brain-store';
+import { author, current, forgetChain, sessionOf, tx } from './brain-store';
 import { wakeFor, wakeOps } from './brain-wake';
 import { defineOp, OpError, type Op, type OpContext } from './registry';
 
@@ -68,9 +68,8 @@ const journalOp: Op = {
 	run: async (ctx, i) => {
 		if ((i as { text: string }).text.trim()) return journal.run(ctx, i);
 		const entries = await ctx.db.query(
-			`SELECT j.id, j.text, j.mood, j.created_at AS at, j.agent, j.person, s.model
-			 FROM brain_journal j LEFT JOIN brain_session s ON s.session = j.session
-			 ORDER BY j.seq DESC LIMIT 5`
+			`SELECT id, text, mood, created_at AS at, agent, person, model
+			 FROM brain_journal ORDER BY seq DESC LIMIT 5`
 		);
 		return { entries };
 	}
@@ -79,9 +78,29 @@ const journalOp: Op = {
 const BELIEF = ['hold', 'decline', 'retire', 'not_now'];
 const MEMORY = ['', 'answer', 'skip', 'still_true', 'changed', 'no_longer_true', 'unsure'];
 
+/** An agent's reflection is kept word for word, whatever its verdict (I-111, B8). */
+async function keep(
+	ctx: OpContext,
+	target: string,
+	verdict: string,
+	text: string,
+	session?: string
+) {
+	const who = author(ctx);
+	await ctx.db.query(
+		`INSERT INTO brain_reflection (target_id, verdict, text, session, agent, person)
+		 VALUES ($1, $2, $3, $4, $5, $6)`,
+		[target, verdict, text, sessionOf(ctx, session), who.agent, who.person]
+	);
+}
+
 async function reflectOnMemory(ctx: OpContext, id: string, text: string, verdict: string) {
 	if (verdict === 'still_true') return run('brain.get', ctx, { id });
-	if (verdict === 'no_longer_true') return run('brain.forget', ctx, { id });
+	// The fact is gone; what it taught stays (B9).
+	if (verdict === 'no_longer_true')
+		return tx(ctx, async (q) => ({
+			forgotten: (await forgetChain(q, (await current(q, id)).id, { lessons: false })).length
+		}));
 	if (verdict !== '' && verdict !== 'answer') return { changed: false };
 	const who = author(ctx);
 	const by = ctx.user.agent ? 'agent' : 'person';
@@ -144,6 +163,7 @@ const added = [
 			]);
 			if (!(belief ? BELIEF : MEMORY).includes(i.verdict) && !(belief && i.verdict === ''))
 				throw new OpError(400, 'bad_input: verdict');
+			await keep(ctx, i.target_id, i.verdict, i.text, (i as Written).session);
 			if (!belief) return reflectOnMemory(ctx, i.target_id, i.text, i.verdict);
 			// Without a verdict the question stays open and nothing is formed or retired.
 			if (i.verdict === '') return { belief: i.target_id, changed: false };

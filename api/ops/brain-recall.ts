@@ -13,8 +13,16 @@ import type { Q } from './brain-store';
 export const COMMON = { share: 0.25, from: 100 } as const;
 /** How deep each list is read before fusion. */
 export const DEPTH = { words: 30, dormant: 10 } as const;
-/** How many unindexed memories one recall embeds before ranking. */
-export const INDEX = { perRecall: 8 } as const;
+/**
+ * How much indexing each pass does. A memory is embedded whole or not at all. Recall takes only
+ * memories short enough for its 2 s budget; upkeep, with 20 s, takes the long ones too, so one
+ * long memory never stalls the rest (I-111, B6).
+ */
+export const INDEX = {
+	recall: { memories: 8, passages: 16, budgetMs: 2000 },
+	upkeep: { memories: 64, passages: PASSAGE.max, budgetMs: 20_000 }
+} as const;
+export type IndexLimits = { memories: number; passages: number; budgetMs: number };
 
 configureEmbedder(() => {
 	const { apiKey, baseUrl, model, dims } = config.embed;
@@ -23,51 +31,85 @@ configureEmbedder(() => {
 
 const toVector = (v: number[]) => `[${v.join(',')}]`;
 
+type Row = { id: string; content: string; impact: string; impact_source: string };
+
 /**
- * Embeds the passages of these memories that have no vector of their current words for the
- * embedder's model, and drops vectors of words they no longer have. Never throws: a failure
- * leaves meaning to the next indexing, and words work meanwhile.
+ * Embeds one memory's passages that have no vector of its current words for the embedder's
+ * model, within the time left, and drops vectors of words it no longer has. All of its missing
+ * vectors are written or none: a memory is never half indexed. Returns whether it is complete.
  */
-export async function indexPassages(q: Q, ids: string[]): Promise<number> {
+async function indexOne(q: Q, m: Row, deadline: number): Promise<boolean> {
 	const e = getEmbedder();
-	if (!e || !ids.length) return 0;
+	if (!e) return false;
+	const want = passages(m.content, m.impact_source ? m.impact : '');
+	const have = await q<{ part: number; text_hash: string }>(
+		'SELECT part, text_hash FROM brain_passage WHERE item_id = $1 AND model = $2',
+		[m.id, e.model]
+	);
+	const keep = new Set(want.map((p) => `${p.part}:${p.hash}`));
+	const known = new Set(have.map((h) => `${h.part}:${h.text_hash}`));
+	const missing = want.filter((p) => !known.has(`${p.part}:${p.hash}`));
+	const got = missing.length
+		? await embedAll(
+				missing.map((p) => p.text),
+				deadline - Date.now()
+			)
+		: null;
+	if (missing.length && (!got || got.vectors.some((v) => !v))) return false;
+	for (const h of have.filter((h) => !keep.has(`${h.part}:${h.text_hash}`)))
+		await q('DELETE FROM brain_passage WHERE item_id = $1 AND model = $2 AND part = $3', [
+			m.id,
+			e.model,
+			h.part
+		]);
+	for (const [k, p] of missing.entries()) {
+		const v = got!.vectors[k]!;
+		await q(
+			`INSERT INTO brain_passage (item_id, model, part, text_hash, dims, embedding)
+			 VALUES ($1, $2, $3, $4, $6, $5::vector)
+			 ON CONFLICT (item_id, model, part)
+			 DO UPDATE SET text_hash = EXCLUDED.text_hash, dims = EXCLUDED.dims,
+			   embedding = EXCLUDED.embedding, at = now()`,
+			[m.id, e.model, p.part, p.hash, toVector(v), v.length]
+		);
+	}
+	return true;
+}
+
+/**
+ * Indexes memories whose vectors are missing or of old words, newest first, one at a time within
+ * the budget: those that fit are written, the rest wait for the next pass. Never throws: a failure
+ * leaves meaning to the next pass, and words work meanwhile. Returns how many were indexed.
+ */
+export async function indexPending(
+	q: Q,
+	limits: Partial<IndexLimits> | number = INDEX.recall
+): Promise<number> {
+	const o: IndexLimits = {
+		...INDEX.recall,
+		...(typeof limits === 'number' ? { ...INDEX.upkeep, memories: limits } : limits)
+	};
+	const e = getEmbedder();
+	if (!e) return 0;
+	const deadline = Date.now() + o.budgetMs;
 	await q('SAVEPOINT brain_index');
 	try {
-		const rows = await q<{ id: string; content: string; impact: string; impact_source: string }>(
-			`SELECT id, content, impact, impact_source FROM brain_memory
-			 WHERE id = ANY($1::uuid[]) AND state <> 'archived'`,
-			[ids]
+		const rows = await q<Row>(
+			`SELECT m.id, m.content, m.impact, m.impact_source FROM brain_memory m
+			 WHERE m.state <> 'archived' AND (
+			   NOT EXISTS (SELECT 1 FROM brain_passage p WHERE p.item_id = m.id AND p.model = $1
+			     AND p.part = 0 AND p.text_hash = ${SOURCE_HASH_SQL('m.content')})
+			   OR (m.impact_source <> '' AND m.impact ~ '\\S' AND NOT EXISTS (
+			     SELECT 1 FROM brain_passage p WHERE p.item_id = m.id AND p.model = $1
+			     AND p.part = $3 AND p.text_hash = ${SOURCE_HASH_SQL('m.impact')})))
+			 ORDER BY m.created_at DESC LIMIT $2`,
+			[e.model, o.memories * 4, PASSAGE.lesson]
 		);
-		const have = await q<{ item_id: string; part: number; text_hash: string }>(
-			'SELECT item_id, part, text_hash FROM brain_passage WHERE item_id = ANY($1::uuid[]) AND model = $2',
-			[ids, e.model]
-		);
-		const known = new Set(have.map((h) => `${h.item_id}:${h.part}:${h.text_hash}`));
-		const want = rows.flatMap((m) =>
-			passages(m.content, m.impact_source ? m.impact : '').map((p) => ({ ...p, id: m.id }))
-		);
-		const keep = new Set(want.map((p) => `${p.id}:${p.part}:${p.hash}`));
-		for (const h of have.filter((h) => !keep.has(`${h.item_id}:${h.part}:${h.text_hash}`)))
-			await q('DELETE FROM brain_passage WHERE item_id = $1 AND model = $2 AND part = $3', [
-				h.item_id,
-				e.model,
-				h.part
-			]);
-		const missing = want.filter((p) => !known.has(`${p.id}:${p.part}:${p.hash}`));
-		const got = await embedAll(missing.map((p) => p.text));
 		let n = 0;
-		for (const [k, p] of missing.entries()) {
-			const v = got?.vectors[k];
-			if (!v) continue;
-			await q(
-				`INSERT INTO brain_passage (item_id, model, part, text_hash, dims, embedding)
-				 VALUES ($1, $2, $3, $4, $6, $5::vector)
-				 ON CONFLICT (item_id, model, part)
-				 DO UPDATE SET text_hash = EXCLUDED.text_hash, dims = EXCLUDED.dims,
-				   embedding = EXCLUDED.embedding, at = now()`,
-				[p.id, e.model, p.part, p.hash, toVector(v), v.length]
-			);
-			n++;
+		for (const m of rows) {
+			if (n >= o.memories || Date.now() >= deadline) break;
+			if (passages(m.content, m.impact_source ? m.impact : '').length > o.passages) continue;
+			if (await indexOne(q, m, deadline)) n++;
 		}
 		await q('RELEASE SAVEPOINT brain_index');
 		return n;
@@ -75,29 +117,6 @@ export async function indexPassages(q: Q, ids: string[]): Promise<number> {
 		await q('ROLLBACK TO SAVEPOINT brain_index');
 		return 0;
 	}
-}
-
-/**
- * Memories with no vector yet for the embedder's model, newest first: recall indexes a few of
- * them each time (within the embed budget), so meaning catches up without holding any write.
- */
-export async function indexPending(q: Q, max: number = INDEX.perRecall): Promise<number> {
-	const e = getEmbedder();
-	if (!e) return 0;
-	const rows = await q<{ id: string }>(
-		`SELECT m.id FROM brain_memory m WHERE m.state <> 'archived' AND (
-		   NOT EXISTS (SELECT 1 FROM brain_passage p WHERE p.item_id = m.id AND p.model = $1
-		     AND p.part = 0 AND p.text_hash = ${SOURCE_HASH_SQL('m.content')})
-		   OR (m.impact_source <> '' AND m.impact ~ '\\S' AND NOT EXISTS (
-		     SELECT 1 FROM brain_passage p WHERE p.item_id = m.id AND p.model = $1
-		     AND p.part = $3 AND p.text_hash = ${SOURCE_HASH_SQL('m.impact')})))
-		 ORDER BY m.created_at DESC LIMIT $2`,
-		[e.model, max, PASSAGE.lesson]
-	);
-	return indexPassages(
-		q,
-		rows.map((r) => r.id)
-	);
 }
 
 type Hit = { id: string; best: number; vectors: number };
@@ -143,7 +162,7 @@ async function wordsList(q: Q, query: string, model: string | null): Promise<str
 }
 
 /** The words not held by more than a quarter of live memories (all of them below 100). */
-async function uncommon(q: Q, words: string[]): Promise<string[]> {
+export async function uncommon(q: Q, words: string[]): Promise<string[]> {
 	const [{ n }] = await q<{ n: number }>(
 		`SELECT count(*)::int AS n FROM brain_memory WHERE state IN ('active', 'dormant')`
 	);
