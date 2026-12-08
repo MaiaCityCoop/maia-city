@@ -38,7 +38,10 @@ export default defineConfig({
 				// I-133: Polar's sandbox, next only.
 				POLAR_API_KEY: { value: process.env.POLAR_API_KEY, required: false },
 				POLAR_ORGANIZATION_ID: { value: process.env.POLAR_ORGANIZATION_ID, required: false },
+				POLAR_SERVER: { value: process.env.POLAR_SERVER, required: false },
 				ZERNIO_WEBHOOK_SECRET: { value: process.env.ZERNIO_WEBHOOK_SECRET, required: false },
+				// I-147: the environment's Postmark server token (next sandbox, live production).
+				POSTMARK_SERVER_TOKEN: { value: process.env.POSTMARK_SERVER_TOKEN, required: false },
 				// The deployed commit, reported by /health (I-9).
 				MAIA_COMMIT: { value: process.env.MAIA_COMMIT, required: true }
 			}

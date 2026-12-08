@@ -24,9 +24,11 @@ env:
   # environment get none, so they publish to a fake that cannot post.
   ZERNIO_API_KEY: ${{ github.ref_name == 'live' && secrets.ZERNIO_API_KEY || '' }}
   ZERNIO_WEBHOOK_SECRET: ${{ github.ref_name == 'live' && secrets.ZERNIO_WEBHOOK_SECRET || '' }}
-  # I-133: billing runs against Polar's sandbox on next only; live gets neither.
-  POLAR_API_KEY: ${{ github.ref_name == 'next' && secrets.POLAR_API_KEY || '' }}
-  POLAR_ORGANIZATION_ID: ${{ github.ref_name == 'next' && '894fa220-97a6-4f1c-8c69-6114a0fbe066' || '' }}
+  # I-150: Polar on both environments. Each GitHub environment holds its own POLAR_API_KEY (next:
+  # the sandbox org's token, live: the production org's); the org and the server follow the branch.
+  POLAR_API_KEY: ${{ secrets.POLAR_API_KEY }}
+  POLAR_ORGANIZATION_ID: ${{ github.ref_name == 'live' && 'e1f13412-d5df-477a-8935-6c0abfaf46fb' || '838af8c7-f755-41e6-88e1-4a51d55c5293' }}
+  POLAR_SERVER: ${{ github.ref_name == 'live' && 'production' || 'sandbox' }}
   LIVE_API_URL: https://br-silent-hall-bh3dqkli-api.compute.c-10.eu-central-1.aws.neon.tech
 
 concurrency: deploy-${{ github.ref_name }}
@@ -41,6 +43,10 @@ jobs:
     environment:
       name: ${{ github.ref_name }}
       url: ${{ github.ref_name == 'live' && 'https://maia.city/' || 'https://next.maia.city/' }}
+    env:
+      # I-147: this environment's Postmark server token, an environment secret (next the sandbox
+      # server, live the production server), so it is read in the job; the API sends mail with it.
+      POSTMARK_SERVER_TOKEN: ${{ secrets.POSTMARK_MAIL_KEY }}
     steps:
       - uses: actions/checkout@v4
         with:

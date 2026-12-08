@@ -2,7 +2,8 @@
 // Samuel on I-131: any signed-in person subscribes through a Polar checkout made for them (its
 // customer's external id is their user id) and sees where their membership stands; a citizen
 // cancels at the end of the period, keeps it after all or changes plan; what they paid for, with
-// invoice or receipt, comes from Polar through our ops, never its portal. Cards are not managed in
+// its invoice, comes through our ops, never Polar's portal: what they paid for is read from our
+// mirror of Polar's orders and the invoice is served from our own storage (I-150). Cards are not managed in
 // our UI at all (Samuel, 2026-12-08). Every op
 // acts on the caller's own user id; another person's order is not found. Without Polar (live,
 // PGlite) the Polar ops answer billing_unavailable while the membership still reads. The view has
@@ -40,10 +41,6 @@ async function fakePolar() {
 		current_period_end: '2027-01-08T00:00:00Z',
 		cancel_at_period_end: (body.cancel_at_period_end as boolean) ?? false
 	});
-	const orders: Record<string, object> = {
-		'o-tom': { id: 'o-tom', customer: { external_id: 'u-tom' }, is_invoice_generated: true },
-		'o-eve': { id: 'o-eve', customer: { external_id: 'u-eve' }, is_invoice_generated: false }
-	};
 	const fake = {
 		customers: {
 			getExternal: async (id: string) => {
@@ -63,31 +60,6 @@ async function fakePolar() {
 				calls.push(['update', id, body]),
 				sub(id, body)
 			)
-		},
-		orders: {
-			list: async (q: object) => (
-				calls.push(['orders', q]),
-				{
-					items: [
-						{
-							id: 'o-tom',
-							created_at: '2026-12-08T10:00:00Z',
-							product: { name: 'Maia Citizen' },
-							description: '',
-							total_amount: 3000,
-							currency: 'eur',
-							status: 'paid',
-							is_invoice_generated: true
-						}
-					]
-				}
-			),
-			get: async (id: string) => {
-				if (!orders[id]) throw Object.assign(new Error('not found'), { statusCode: 404 });
-				return orders[id];
-			},
-			invoice: async (id: string) => ({ url: `https://sandbox/invoice/${id}` }),
-			receipt: async (id: string) => ({ url: `https://sandbox/receipt/${id}` })
 		}
 	};
 	await setPolar(fake);
@@ -131,8 +103,9 @@ test('a traveler sees their membership and the plans, without Polar', async () =
 	});
 	expect(b.standing(m)).toBe('Not a citizen yet.');
 	expect(b.actions(m).map((a) => a.kind)).toEqual(['subscribe', 'subscribe']);
-	for (const name of ['billing.orders', 'billing.cancel'])
-		await expect(run(name, {}, tom)).rejects.toThrow(/billing_unavailable/);
+	await expect(run('billing.cancel', {}, tom)).rejects.toThrow(/billing_unavailable/);
+	// What you paid for is read from our mirror (I-150), so it answers without Polar too.
+	expect(await run('billing.orders', {}, tom)).toEqual({ orders: [] });
 });
 
 test('subscribing makes a checkout for you alone, back to this app', async () => {
@@ -205,20 +178,27 @@ test('a citizen cancels at period end, keeps it, or changes plan: only their own
 test('payments and invoices are your own; another person’s order is not found', async () => {
 	await seed();
 	const calls = await fakePolar();
-	const { orders } = await run('billing.orders', {}, tom);
-	expect(b.orderLine(orders[0])).toBe('2026-12-08 · Maia Citizen · 30.00 EUR · paid');
-	expect(calls).toContainEqual([
-		'orders',
-		{ external_customer_id: 'u-tom', sorting: ['-created_at'], limit: 100 }
+	await sql(
+		`INSERT INTO billing_order (polar_id, polar_customer_id, user_id, product_name, status, paid,
+		 total_amount, currency, is_invoice_generated, created_at, data) VALUES
+		 ('o-tom', 'c-tom', 'u-tom', 'Maia Citizen', 'paid', true, 3000, 'eur', true, '2026-12-08T10:00:00Z', '{}'),
+		 ('o-eve', 'c-eve', 'u-eve', 'Maia Citizen', 'paid', true, 3000, 'eur', false, '2026-12-08T11:00:00Z', '{}')`
+	);
+	// Tom's invoice is kept in our blob store (I-150); Eve's is not yet.
+	await sql(`UPDATE billing_order SET invoice_blob = $1 WHERE polar_id = 'o-tom'`, [
+		'b'.repeat(64)
 	]);
-	expect(await run('billing.invoice', { order: 'o-tom' }, tom)).toEqual({
-		url: 'https://sandbox/invoice/o-tom'
-	});
-	expect(await run('billing.invoice', { order: 'o-eve' }, eve)).toEqual({
-		url: 'https://sandbox/receipt/o-eve'
-	});
+	const { orders } = await run('billing.orders', {}, tom);
+	expect(orders.map((o: { id: string }) => o.id)).toEqual(['o-tom']);
+	expect(b.orderLine(orders[0])).toBe('2026-12-08 · Maia Citizen · 30.00 EUR · paid');
+	expect(calls).toEqual([]);
+	expect(decodeURIComponent((await run('billing.invoice', { order: 'o-tom' }, tom)).url)).toContain(
+		`blobs/${'b'.repeat(64)}`
+	);
+	await expect(run('billing.invoice', { order: 'o-eve' }, eve)).rejects.toThrow(/invoice_pending/);
 	await expect(run('billing.invoice', { order: 'o-eve' }, tom)).rejects.toThrow(/not_found/);
 	await expect(run('billing.invoice', { order: 'o-none' }, tom)).rejects.toThrow(/not_found/);
+	expect(calls).toEqual([]);
 });
 
 test('the view has buttons only, is its own chunk, and travelers reach it', () => {

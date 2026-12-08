@@ -103,9 +103,9 @@
 			{#each orders as o (o.id)}
 				<li>
 					<span>{b.orderLine(o)}</span>
-					<button class="small" onclick={() => download(o.id)}>
-						{o.invoice ? 'Invoice' : 'Receipt'}
-					</button>
+					{#if o.invoice}
+						<button class="small" onclick={() => download(o.id)}>Invoice</button>
+					{/if}
 				</li>
 			{/each}
 		</ul>
