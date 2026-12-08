@@ -5,10 +5,13 @@
 import * as z from 'zod';
 import { classify, importance, initialDynamics } from '../brain/laws';
 import {
+	forgetChain,
+	claimOf,
 	author,
 	current,
 	id,
 	live,
+	mayChange,
 	project,
 	reinforce,
 	session,
@@ -94,13 +97,16 @@ export const brainOps = [
 		role: 'admin',
 		mcp: true,
 		description:
-			'One memory, whole, by its memory or note id, with its links (link_list: the other memory, its first 120 characters, relation, weight, direction), the active beliefs resting on it and its earlier versions, newest first. A corrected id names the current version; a forgotten one is not_found. Reading it reinforces it once per session and wakes it.',
+			'One memory, whole, by its memory or note id, with its links (link_list: the other memory, its first 120 characters, relation, weight, direction), the active beliefs resting on it and its earlier versions, newest first. A corrected id names the current version; a forgotten one is not_found. An agent reading it recalls it: once per session it is reinforced and woken. A person reading it (the Brain view) changes nothing (I-108).',
 		input: z.object({ id, session }),
 		run: async (ctx, i) => {
-			await live(ctx);
+			// I-108: only an agent's read is a recall; a person looking changes nothing.
+			if (ctx.user.agent) await live(ctx);
 			return tx(ctx, async (q) => {
 				const m = await current(q, i.id);
-				await reinforce(q, sessionOf(ctx, i.session), [m.id]);
+				// Only an agent's read is a recall (I-108); what was let go stays let go (I-110).
+				if (ctx.user.agent && m.archive_reason !== 'let_go')
+					await reinforce(q, claimOf(ctx, i.session), [m.id]);
 				const [row] = await q(
 					`SELECT ${SHOWN}, m.content_at_encoding, m.strength, m.stability, m.accessibility,
 					 m.lesson, n.id AS note FROM brain_memory m
@@ -155,7 +161,7 @@ export const brainOps = [
 				const items = ranked.map((r) => ({ ...byId.get(r.id), ...r }));
 				await reinforce(
 					q,
-					sessionOf(ctx, i.session),
+					claimOf(ctx, i.session),
 					items.map((m) => m.id)
 				);
 				return { items };
@@ -175,6 +181,7 @@ export const brainOps = [
 			const who = author(ctx);
 			return tx(ctx, async (q) => {
 				const old = await current(q, i.id);
+				mayChange(ctx, old);
 				const impact = i.impact ?? old.impact;
 				const guess = classify(i.text);
 				const [m] = await q<{ id: string }>(
@@ -182,7 +189,7 @@ export const brainOps = [
 					 kind, domain, tags, confidence, salience, strength, stability, accessibility, standing,
 					 supersedes, project, session, agent, person)
 					 SELECT $2, $2, context, $3, CASE WHEN $4 THEN $5 ELSE impact_source END, $6, domain,
-					   tags || '["correction"]'::jsonb, 0.92, greatest(salience, 0.75), strength, stability,
+					   CASE WHEN tags ? 'correction' THEN tags ELSE tags || '["correction"]'::jsonb END, 0.92, greatest(salience, 0.75), strength, stability,
 					   greatest(accessibility, 0.5), standing, id, project, session, $7, $8
 					 FROM brain_memory WHERE id = $1 RETURNING id`,
 					[
@@ -237,31 +244,8 @@ export const brainOps = [
 			await live(ctx);
 			return tx(ctx, async (q) => {
 				const m = await current(q, i.id);
-				const chain = await q<{ id: string }>(
-					`WITH RECURSIVE back AS (
-					   SELECT id, supersedes FROM brain_memory WHERE id = $1
-					   UNION ALL SELECT p.id, p.supersedes FROM brain_memory p JOIN back ON p.id = back.supersedes)
-					 SELECT id FROM back`,
-					[m.id]
-				);
-				const ids = chain.map((c) => c.id);
-				await q(
-					`UPDATE brain_memory SET state = 'archived', archive_reason = 'forgotten',
-					 archived_at = coalesce(archived_at, now()) WHERE id = ANY($1)`,
-					[ids]
-				);
-				await q(`UPDATE brain_note SET status = 'forgotten' WHERE memory_id = ANY($1)`, [ids]);
-				// I-101: a lesson that only these memories taught goes with them.
-				await q(
-					`UPDATE brain_memory s SET state = 'archived', archive_reason = 'forgotten',
-					 archived_at = now() WHERE s.lesson AND s.archive_reason IS DISTINCT FROM 'forgotten'
-					   AND EXISTS (SELECT 1 FROM brain_link l WHERE l.target_id = s.id
-					     AND l.relation = 'distilled_into' AND l.source_id = ANY($1))
-					   AND NOT EXISTS (SELECT 1 FROM brain_link l JOIN brain_memory t ON t.id = l.source_id
-					     WHERE l.target_id = s.id AND l.relation = 'distilled_into'
-					       AND t.archive_reason IS DISTINCT FROM 'forgotten')`,
-					[ids]
-				);
+				mayChange(ctx, m);
+				const ids = await forgetChain(q, m.id, { lessons: true });
 				return { forgotten: ids.length };
 			});
 		}

@@ -30,6 +30,7 @@ test('wake returns structured items, own handoff first, replies once', async () 
 	expect(signed).toEqual({ 'agent rule': null, 'person rule': 'Sam' });
 	expect(wake.changing[0].text).toBe('check twice');
 	expect(wake.replies.map((r: { text: string }) => r.text)).toEqual(['Please keep it short.']);
+	await brain.run('brain.shown', { ids: [wake.replies[0].id] });
 	expect((await brain.run('brain.wake', { session: 's-1', project })).replies).toEqual([]);
 });
 

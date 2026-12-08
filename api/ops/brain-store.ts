@@ -33,6 +33,13 @@ export const author = (ctx: OpContext) => ({
 export const sessionOf = (ctx: OpContext, given?: string) =>
 	given ?? ctx.user.session ?? `user:${ctx.user.id}`;
 
+/**
+ * The once-per-session reinforcement claim. Without a session id the claim lasts a UTC day, not
+ * for ever: a reader with no session is still reinforced again tomorrow (I-111, B10).
+ */
+export const claimOf = (ctx: OpContext, given?: string) =>
+	given ?? ctx.user.session ?? `user:${ctx.user.id}:${new Date().toISOString().slice(0, 10)}`;
+
 /** Every op but maintenance marks today as lived: the brain's clock runs on activity. */
 export const live = (ctx: OpContext) =>
 	ctx.db.query(
@@ -61,6 +68,11 @@ export async function current(q: Q, id: string): Promise<Memory> {
 	return m;
 }
 
+/** I-110: a person's standing rule is theirs; no agent replaces, removes or rewrites it. */
+export function mayChange(ctx: OpContext, m: Memory) {
+	if (ctx.user.agent && m.standing && m.agent === '') throw new OpError(403, 'persons_rule');
+}
+
 export const linkCount = async (q: Q, id: string) =>
 	(
 		await q<{ n: number }>(
@@ -70,8 +82,10 @@ export const linkCount = async (q: Q, id: string) =>
 	)[0].n;
 
 /**
- * Reinforces memories shown to a reader, at most once per session each, wakes them, and links
- * the first 15 of them co_activated (never supports). Writes no version.
+ * Reinforces memories shown to a reader, at most once per session each, and links the first 15
+ * of them co_activated (never supports). Writes no version. Every memory shown wakes, claimed or
+ * not: a dormant or faded (decay) one comes back (I-111, B10). A forgotten or corrected one never
+ * does, even when a forget or correction commits while the reader was being ranked (B12).
  */
 export async function reinforce(q: Q, session: string, ids: string[]) {
 	const claimed: string[] = [];
@@ -87,14 +101,55 @@ export async function reinforce(q: Q, session: string, ids: string[]) {
 		const r = reconsolidate(m, await linkCount(q, id));
 		await q(
 			`UPDATE brain_memory SET strength = $2, stability = $3, accessibility = $4,
-			 reconsolidation_count = $5, access_count = access_count + 1, last_accessed = now(),
-			 state = 'active', archive_reason = NULL, archived_at = NULL WHERE id = $1`,
+			 reconsolidation_count = $5, access_count = access_count + 1, last_accessed = now()
+			 WHERE id = $1 AND (archive_reason IS NULL OR archive_reason = 'decay')`,
 			[id, r.strength, r.stability, r.accessibility, r.reconsolidation_count]
 		);
 	}
+	await q(
+		`UPDATE brain_memory SET state = 'active', archive_reason = NULL, archived_at = NULL,
+		 accessibility = greatest(accessibility, 0.8)
+		 WHERE id = ANY($1::uuid[]) AND (state = 'dormant' OR archive_reason = 'decay')`,
+		[ids]
+	);
 	const together = claimed.slice(0, 15);
 	for (let i = 0; i < together.length; i++)
 		for (const other of together.slice(i + 1)) await coActivate(q, together[i], other);
+}
+
+/**
+ * Forgets a memory and every earlier version of it: archived as forgotten, never back by id or by
+ * words, nothing hard-deleted; their notes go too. With lessons, a lesson that only these
+ * memories taught goes with them (I-101); a verdict of "no longer true" keeps lessons (I-111, B9),
+ * as what the memory taught can outlive the fact. Returns the ids forgotten.
+ */
+export async function forgetChain(q: Q, memory: string, o: { lessons: boolean }) {
+	const chain = await q<{ id: string }>(
+		`WITH RECURSIVE back AS (
+		   SELECT id, supersedes FROM brain_memory WHERE id = $1
+		   UNION ALL SELECT p.id, p.supersedes FROM brain_memory p JOIN back ON p.id = back.supersedes)
+		 SELECT id FROM back`,
+		[memory]
+	);
+	const ids = chain.map((c) => c.id);
+	await q(
+		`UPDATE brain_memory SET state = 'archived', archive_reason = 'forgotten',
+		 archived_at = coalesce(archived_at, now()) WHERE id = ANY($1)`,
+		[ids]
+	);
+	await q(`UPDATE brain_note SET status = 'forgotten' WHERE memory_id = ANY($1)`, [ids]);
+	if (o.lessons)
+		await q(
+			`UPDATE brain_memory s SET state = 'archived', archive_reason = 'forgotten',
+			 archived_at = now() WHERE s.lesson AND s.archive_reason IS DISTINCT FROM 'forgotten'
+			   AND EXISTS (SELECT 1 FROM brain_link l WHERE l.target_id = s.id
+			     AND l.relation = 'distilled_into' AND l.source_id = ANY($1))
+			   AND NOT EXISTS (SELECT 1 FROM brain_link l JOIN brain_memory t ON t.id = l.source_id
+			     WHERE l.target_id = s.id AND l.relation = 'distilled_into'
+			       AND t.archive_reason IS DISTINCT FROM 'forgotten')`,
+			[ids]
+		);
+	return ids;
 }
 
 /** One co_activated link per pair, stored in id order: 0.3 new, +0.1 each time again, cap 1. */

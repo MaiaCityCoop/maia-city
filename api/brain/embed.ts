@@ -34,27 +34,31 @@ export function getEmbedder(): Embedder | null {
 export const modelTag = (model: string, dims: number) => `${model}@${dims}`;
 
 /**
- * An OpenAI-compatible /embeddings endpoint, asked for `dims` dimensions. A model trained for
- * shorter vectors (Matryoshka, as Qwen3 Embedding is) keeps its leading dimensions: when the
+ * An embedder from a function that embeds a batch, asked for `dims` dimensions. A model trained
+ * for shorter vectors (Matryoshka, as Qwen3 Embedding is) keeps its leading dimensions: when the
  * endpoint ignores the request, the vector is cut to `dims` here (and normalised by embedAll).
  */
-export function hosted(baseUrl: string, apiKey: string, model: string, dims: number): Embedder {
-	return {
-		model: modelTag(model, dims),
-		async embed(texts) {
-			const res = await fetch(`${baseUrl.replace(/\/$/, '')}/embeddings`, {
-				method: 'POST',
-				headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
-				body: JSON.stringify({ model, input: texts, dimensions: dims })
-			});
-			if (!res.ok) throw new Error(`embeddings ${res.status}`);
-			const body = (await res.json()) as { data: { index: number; embedding: number[] }[] };
-			return body.data
-				.sort((a, b) => a.index - b.index)
-				.map((d) => (d.embedding.length > dims ? d.embedding.slice(0, dims) : d.embedding));
-		}
-	};
-}
+export const sized = (
+	model: string,
+	dims: number,
+	batch: (texts: string[]) => Promise<number[][]>
+): Embedder => ({
+	model: modelTag(model, dims),
+	embed: async (texts) => (await batch(texts)).map((v) => (v.length > dims ? v.slice(0, dims) : v))
+});
+
+/** A plain OpenAI-compatible /embeddings endpoint (scripts/brain-record.ts records with it). */
+export const hosted = (baseUrl: string, apiKey: string, model: string, dims: number) =>
+	sized(model, dims, async (texts) => {
+		const res = await fetch(`${baseUrl.replace(/\/$/, '')}/embeddings`, {
+			method: 'POST',
+			headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
+			body: JSON.stringify({ model, input: texts, dimensions: dims })
+		});
+		if (!res.ok) throw new Error(`embeddings ${res.status}`);
+		const body = (await res.json()) as { data: { index: number; embedding: number[] }[] };
+		return body.data.sort((a, b) => a.index - b.index).map((d) => d.embedding);
+	});
 
 /** A vector is usable when it has dimensions, is finite and is not zero. */
 export const usable = (v: unknown): v is number[] =>
