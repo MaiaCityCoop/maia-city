@@ -17,23 +17,26 @@ type Delivered = { name: string; sha: string; next: boolean; live: boolean };
 const DELIVERED = ['merged', 'proposal', 'shipping', 'live'];
 const name = z.string().regex(/^I-\d+$/);
 
-/** Proposal and shipping are next's own verdict and a person's signature: kept while on next. */
+/**
+ * Only forward (I-106): a report that says less than the card does is a deploy still running.
+ * Only a revert takes delivered work back.
+ */
 function stateFor(row: Row, git: Delivered) {
 	if (git.live) return 'live';
-	if (git.next && (row.state === 'proposal' || row.state === 'shipping')) return row.state;
-	return 'merged';
+	return DELIVERED.includes(row.state) ? row.state : 'merged';
 }
 
 /** Makes one delivered intent match; true when its state changed. */
 async function deliver(ctx: OpContext, row: Row, git: Delivered) {
 	const to = stateFor(row, git);
 	const checking = to === 'merged' && git.next;
-	if (row.state === to && !row.delegate_to && checking === !!row.next_at) return false;
+	if (row.state === to && !row.delegate_to && (!checking || row.next_at)) return false;
 	// Delivered work is offered to nobody.
 	await ctx.db.query(
 		`UPDATE intent SET merge_sha = $2, delegate_to = NULL, delegated_at = NULL, queued_at = NULL,
-		   next_at = CASE WHEN $3 THEN coalesce(next_at, now()) END, updated_at = now() WHERE id = $1`,
-		[row.id, git.sha, checking]
+		   next_at = CASE WHEN $3 THEN coalesce(next_at, now()) WHEN $4 THEN next_at END,
+		   updated_at = now() WHERE id = $1`,
+		[row.id, git.sha, checking, to === 'merged']
 	);
 	if (row.state === to) return false;
 	await moveIntent(ctx, row.id, row.state, to, `git: ${git.sha.slice(0, 7)} says ${to}`);

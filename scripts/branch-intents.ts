@@ -47,6 +47,12 @@ function counted(commits: Commit[]) {
 	return { held, reverted: [...lost].filter((n) => !held.has(n)) };
 }
 
+/** True when the served commit contains the branch's head: its deploy is done (I-106). */
+export function holds(dir: string, served: string, ref: string): boolean {
+	const p = Bun.spawnSync(['git', 'merge-base', '--is-ancestor', ref, served], { cwd: dir });
+	return p.exitCode === 0;
+}
+
 /** An intent is on next or live only when every one of its commits on main is. */
 export function branchReport(
 	dir: string,
