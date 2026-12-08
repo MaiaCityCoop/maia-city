@@ -41,6 +41,16 @@ export default defineConfig({
 	buckets: {
 		data: { access: 'private' }
 	},
+	// I-101: the shared brain keeps itself. Every 4 hours the API runs what is due: decay, linking
+	// and lessons, deep once a day. The opt-in jobs (dream, own hour, day's work) stay off.
+	triggers: {
+		'brain-upkeep': {
+			type: 'schedule',
+			function: 'api',
+			cron: '7 */4 * * *',
+			functionPath: '/jobs/brain-upkeep'
+		}
+	},
 	branch: (branch) => {
 		if (branch.isDefault) return {};
 		if (!branch.exists) return { ttl: '7d' };

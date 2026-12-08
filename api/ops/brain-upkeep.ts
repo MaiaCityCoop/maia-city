@@ -1,0 +1,269 @@
+// I-101 Brain 5: the shared brain keeps itself. Decay, linking and lessons run when due (every 4
+// hours, deep once a day) under one try-lock, so overlapping calls do the work once. No model and
+// no network: links come from shared words, and a lesson is a faded memory's own agent-written
+// impact, word for word. The opt-in jobs (dream, own hour, day's work) exist switched off; only a
+// person may switch one on, and only with a budget.
+import * as z from 'zod';
+import {
+	distinctive,
+	due,
+	linkable,
+	linkStrength,
+	sameLesson,
+	UPKEEP,
+	writtenLesson,
+	type Depth
+} from '../brain/consolidate';
+import { decayStep, livedHours } from '../brain/laws';
+import type { Memory } from '../brain/types';
+import { tx, type Q } from './brain-store';
+import { defineOp, OpError, type OpContext } from './registry';
+
+const livedDays = async (q: Q) =>
+	new Set(
+		(await q<{ day: string }>(`SELECT day::text AS day FROM brain_lived_day`)).map((d) => d.day)
+	);
+
+/** One decay pass over every active and dormant memory that is not standing (Brain 1's law). */
+export async function decayPass(q: Q, now: Date) {
+	const lived = await livedDays(q);
+	const [last] = await q<{ at: Date | null }>('SELECT max(at) AS at FROM brain_cycle');
+	const windowH = last.at ? livedHours(new Date(last.at), now, lived) : Infinity;
+	const rows = await q<Memory & { links: number }>(
+		`SELECT m.*, (SELECT count(*)::int FROM brain_link l
+		   WHERE l.source_id = m.id OR l.target_id = m.id) AS links
+		 FROM brain_memory m WHERE m.state IN ('active', 'dormant') AND NOT m.standing`
+	);
+	const stats = { seen: rows.length, changed: 0, dormant: 0, archived: 0 };
+	for (const m of rows) {
+		const ageH = livedHours(new Date(m.last_accessed), now, lived);
+		const d = decayStep(m, { ageH, windowH, links: m.links });
+		const same =
+			d.accessibility === m.accessibility &&
+			d.strength === m.strength &&
+			d.stability === m.stability &&
+			d.state === m.state;
+		if (same) continue;
+		stats.changed++;
+		if (d.state !== m.state) stats[d.state as 'dormant' | 'archived']++;
+		await q(
+			`UPDATE brain_memory SET accessibility = $2, strength = $3, stability = $4, state = $5,
+			 archive_reason = CASE WHEN $5 = 'archived' THEN 'decay' END,
+			 archived_at = CASE WHEN $5 = 'archived' THEN now() END WHERE id = $1`,
+			[m.id, d.accessibility, d.strength, d.stability, d.state]
+		);
+	}
+	return stats;
+}
+
+type Row = { id: string; content: string; tags: string[] };
+
+/** Links up to cap active memories with few links to others that share their words. */
+async function linkPass(q: Q, cap: number) {
+	const rows = await q<Row>(
+		`SELECT m.id, m.content, m.tags FROM brain_memory m
+		 WHERE m.state = 'active' AND (SELECT count(*) FROM brain_link l
+		   WHERE l.source_id = m.id OR l.target_id = m.id) < $1
+		 ORDER BY m.created_at DESC LIMIT $2`,
+		[UPKEEP.maxLinks, cap]
+	);
+	let made = 0;
+	for (const m of rows) made += await linkOne(q, m);
+	return made;
+}
+
+async function linkOne(q: Q, m: Row) {
+	const words = distinctive(m.content);
+	if (words.length < UPKEEP.minShared) return 0;
+	const found = await q<Row>(
+		`SELECT c.id, c.content, c.tags FROM brain_memory c
+		 WHERE c.id <> $1 AND c.state = 'active' AND c.words @@ to_tsquery('simple', $2)
+		   AND NOT EXISTS (SELECT 1 FROM brain_link l WHERE (l.source_id = $1 AND l.target_id = c.id)
+		     OR (l.source_id = c.id AND l.target_id = $1))
+		 ORDER BY ts_rank(c.words, to_tsquery('simple', $2)) DESC LIMIT $3`,
+		[m.id, words.join(' | '), UPKEEP.candidates]
+	);
+	const picks = found
+		.filter((c) => linkable(m.content, c.content))
+		.slice(0, UPKEEP.newLinksPerMemory);
+	for (const c of picks)
+		await q(
+			`INSERT INTO brain_link (source_id, target_id, relation, strength, formed_by)
+			 VALUES (least($1::uuid, $2::uuid), greatest($1::uuid, $2::uuid), 'co_activated', $3,
+			   'consolidation') ON CONFLICT DO NOTHING`,
+			[m.id, c.id, linkStrength(m.tags, c.tags)]
+		);
+	return picks.length;
+}
+
+/**
+ * Faded agent memories teach: one with an agent-written impact makes that impact a lesson, or
+ * reinforces the same lesson, once; it then carries a distilled_into link and never teaches again.
+ */
+async function teachPass(q: Q, now: Date, cap: number) {
+	const lived = await livedDays(q);
+	const rows = await q<Memory>(
+		`SELECT m.* FROM brain_memory m
+		 WHERE m.state = 'active' AND NOT m.standing AND NOT m.lesson AND m.agent <> ''
+		   AND m.accessibility < $1 AND NOT EXISTS (SELECT 1 FROM brain_link l
+		     WHERE l.source_id = m.id AND l.relation = 'distilled_into')
+		 ORDER BY m.accessibility, m.created_at LIMIT $2`,
+		[UPKEEP.teachBelow, cap]
+	);
+	const stats = { lessons: 0, reinforced: 0, awaiting_impact: 0 };
+	for (const m of rows) {
+		if (livedHours(new Date(m.created_at), now, lived) < UPKEEP.teachAfterLivedH) continue;
+		if (!m.impact.trim()) stats.awaiting_impact++;
+		if (!writtenLesson(m)) continue;
+		const made = await teach(q, m);
+		stats[made ? 'lessons' : 'reinforced']++;
+	}
+	return stats;
+}
+
+/** Teaches one memory; true when it made a new lesson, false when it reinforced one. */
+async function teach(q: Q, m: Memory) {
+	const lessons = await q<{ id: string; content: string }>(
+		`SELECT id, content FROM brain_memory WHERE lesson AND state <> 'archived'`
+	);
+	const same = lessons.find((l) => sameLesson(l.content, m.impact));
+	let lesson = same?.id;
+	if (lesson)
+		await q(
+			`UPDATE brain_memory SET strength = least(1, strength + 0.1),
+			 stability = least(1, stability + 0.05) WHERE id = $1`,
+			[lesson]
+		);
+	else
+		[{ id: lesson }] = await q<{ id: string }>(
+			`INSERT INTO brain_memory (content, content_at_encoding, impact_source, kind, domain, tags,
+			 confidence, salience, strength, stability, accessibility, lesson, project, agent, person)
+			 SELECT impact, impact, 'agent', 'procedural', domain,
+			   tags || '["lesson", "distilled"]'::jsonb, confidence, salience, 0.8, 0.8, 0.5, true,
+			   project, agent, person
+			 FROM brain_memory WHERE id = $1 RETURNING id`,
+			[m.id]
+		);
+	await q(
+		`INSERT INTO brain_link (source_id, target_id, relation, strength, formed_by)
+		 VALUES ($1, $2, 'distilled_into', $3, 'consolidation')`,
+		[m.id, lesson, same ? 0.85 : 0.9]
+	);
+	return !same;
+}
+
+/**
+ * Runs the cycle that is due (or the one forced), once even when called twice at the same time.
+ * Returns { ran: depth | null, ... stats }. The opt-in jobs never run from here while switched off.
+ */
+export async function upkeep(ctx: OpContext, force?: Depth) {
+	return tx(ctx, async (q) => {
+		const [{ locked }] = await q<{ locked: boolean }>(
+			`SELECT pg_try_advisory_xact_lock(hashtext('brain_upkeep')) AS locked`
+		);
+		if (!locked) return { ran: null, busy: true };
+		const now = new Date();
+		const [last] = await q<{ shallow: Date | null; deep: Date | null }>(
+			`SELECT max(at) FILTER (WHERE depth = 'shallow') AS shallow,
+			   max(at) FILTER (WHERE depth = 'deep') AS deep FROM brain_cycle`
+		);
+		const depth = force ?? due(last.shallow, last.deep, now);
+		if (!depth) return { ran: null };
+		const caps = UPKEEP[depth];
+		const decay = await decayPass(q, now);
+		const linked = await linkPass(q, caps.link);
+		const taught = await teachPass(q, now, caps.teach);
+		const stats = { decay, linked, ...taught, jobs_ran: [] as string[] };
+		await q('INSERT INTO brain_cycle (depth, stats) VALUES ($1, $2)', [
+			depth,
+			JSON.stringify(stats)
+		]);
+		return { ran: depth, ...stats };
+	});
+}
+
+const JOBS = ['dream', 'own_hour', 'days_work'] as const;
+
+export const brainUpkeepOps = [
+	defineOp({
+		name: 'brain.upkeep',
+		kind: 'mutation',
+		role: 'admin',
+		mcp: true,
+		description:
+			"Run the brain's upkeep now: decay on the lived clock, linking by shared words (co_activated, never supports) and lessons from faded agent memories (the memory's own impact, word for word, once). depth shallow or deep (deep looks at more memories); without depth it runs only what is due, as the 4-hourly schedule does. Writes no words of its own and calls no model. Returns { ran, decay, linked, lessons, reinforced, awaiting_impact, jobs_ran }.",
+		input: z.object({ depth: z.enum(['shallow', 'deep']).optional() }),
+		run: (ctx, i) => upkeep(ctx, i.depth)
+	}),
+	defineOp({
+		name: 'brain.jobs',
+		kind: 'query',
+		role: 'admin',
+		mcp: true,
+		description:
+			"The brain's opt-in jobs (dream, own_hour, days_work): whether each is on, its spend limit and what it has spent, in cents. All start off with no budget.",
+		input: z.object({}),
+		run: (ctx) =>
+			ctx.db.query(
+				`SELECT job, enabled, spend_limit_cents, spent_cents, changed_by, changed_at
+				 FROM brain_job ORDER BY job`
+			)
+	}),
+	defineOp({
+		name: 'brain.job_set',
+		kind: 'mutation',
+		role: 'admin',
+		mcp: false,
+		description:
+			'Switch an opt-in brain job on or off and set its spend limit in cents. Only a person may: an agent is refused (person_only). Switching on needs a spend limit above 0.',
+		input: z.object({
+			job: z.enum(JOBS),
+			enabled: z.boolean(),
+			spend_limit_cents: z.number().int().min(0).max(100_000)
+		}),
+		run: async (ctx, i) => {
+			if (ctx.user.agent) throw new OpError(403, 'person_only');
+			if (i.enabled && i.spend_limit_cents <= 0) throw new OpError(400, 'bad_input: spend_limit');
+			await ctx.db.query(
+				`UPDATE brain_job SET enabled = $2, spend_limit_cents = $3, changed_by = $4,
+				 changed_at = now() WHERE job = $1`,
+				[i.job, i.enabled, i.spend_limit_cents, ctx.user.name]
+			);
+			return { job: i.job, enabled: i.enabled, spend_limit_cents: i.spend_limit_cents };
+		}
+	}),
+	defineOp({
+		name: 'brain.checks',
+		kind: 'query',
+		role: 'admin',
+		mcp: true,
+		description:
+			'Read-only health of the shared brain: when upkeep last ran and whether it is overdue (no cycle for 8 hours), memories without their note or notes without their memory, links and beliefs that touch forgotten memories, lessons whose every teacher is forgotten, and which opt-in jobs are on. Changes nothing, not even the lived clock.',
+		input: z.object({}),
+		run: async (ctx) => {
+			const [r] = await ctx.db.query<Record<string, unknown>>(
+				`SELECT
+				  (SELECT max(at) FROM brain_cycle) AS last_cycle_at,
+				  (SELECT count(*)::int FROM brain_memory m WHERE NOT m.lesson
+				     AND NOT EXISTS (SELECT 1 FROM brain_note n WHERE n.memory_id = m.id)) AS broken_pairs,
+				  (SELECT count(*)::int FROM brain_link l JOIN brain_memory m
+				     ON m.id IN (l.source_id, l.target_id) WHERE m.archive_reason = 'forgotten'
+				       AND l.relation <> 'supersedes' AND l.relation <> 'distilled_into') AS links_to_forgotten,
+				  (SELECT count(*)::int FROM brain_belief b JOIN brain_memory m ON m.id = b.rests_on
+				     WHERE b.status = 'active' AND m.archive_reason = 'forgotten') AS beliefs_on_forgotten,
+				  (SELECT count(*)::int FROM brain_memory s WHERE s.lesson AND s.state <> 'archived'
+				     AND NOT EXISTS (SELECT 1 FROM brain_link l JOIN brain_memory t ON t.id = l.source_id
+				       WHERE l.target_id = s.id AND l.relation = 'distilled_into'
+				         AND t.archive_reason IS DISTINCT FROM 'forgotten')) AS orphan_lessons,
+				  (SELECT coalesce(json_agg(job ORDER BY job), '[]') FROM brain_job WHERE enabled) AS jobs_on`
+			);
+			const at = r.last_cycle_at ? new Date(r.last_cycle_at as string) : null;
+			const hours = at ? (Date.now() - at.getTime()) / 3_600_000 : null;
+			return {
+				...r,
+				hours_since_cycle: hours,
+				overdue: hours === null || hours >= UPKEEP.overdueH
+			};
+		}
+	})
+];

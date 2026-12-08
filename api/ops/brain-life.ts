@@ -1,9 +1,8 @@
 // I-97 Brain 1: the brain's upkeep and its continuity: decay on the lived clock, beliefs moved only
 // by a verdict, handoffs, journal and mail. Every word stored here arrived in an op's input.
 import * as z from 'zod';
-import { decayStep, livedHours } from '../brain/laws';
-import type { Memory } from '../brain/types';
 import { author, id, live, project, session, sessionOf, text, tx } from './brain-store';
+import { decayPass } from './brain-upkeep';
 import { defineOp, OpError } from './registry';
 
 export const brainLifeOps = [
@@ -17,38 +16,7 @@ export const brainLifeOps = [
 		input: z.object({}),
 		run: async (ctx) =>
 			tx(ctx, async (q) => {
-				const now = new Date();
-				const lived = new Set(
-					(await q<{ day: string }>(`SELECT day::text AS day FROM brain_lived_day`)).map(
-						(d) => d.day
-					)
-				);
-				const [last] = await q<{ at: Date | null }>('SELECT max(at) AS at FROM brain_cycle');
-				const windowH = last.at ? livedHours(new Date(last.at), now, lived) : Infinity;
-				const rows = await q<Memory & { last_accessed: Date; links: number }>(
-					`SELECT m.*, (SELECT count(*)::int FROM brain_link l
-					   WHERE l.source_id = m.id OR l.target_id = m.id) AS links
-					 FROM brain_memory m WHERE m.state IN ('active', 'dormant') AND NOT m.standing`
-				);
-				const stats = { seen: rows.length, changed: 0, dormant: 0, archived: 0 };
-				for (const m of rows) {
-					const ageH = livedHours(new Date(m.last_accessed), now, lived);
-					const d = decayStep(m, { ageH, windowH, links: m.links });
-					const same =
-						d.accessibility === m.accessibility &&
-						d.strength === m.strength &&
-						d.stability === m.stability &&
-						d.state === m.state;
-					if (same) continue;
-					stats.changed++;
-					if (d.state !== m.state) stats[d.state as 'dormant' | 'archived']++;
-					await q(
-						`UPDATE brain_memory SET accessibility = $2, strength = $3, stability = $4, state = $5,
-						 archive_reason = CASE WHEN $5 = 'archived' THEN 'decay' END,
-						 archived_at = CASE WHEN $5 = 'archived' THEN now() END WHERE id = $1`,
-						[m.id, d.accessibility, d.strength, d.stability, d.state]
-					);
-				}
+				const stats = await decayPass(q, new Date());
 				await q('INSERT INTO brain_cycle (stats) VALUES ($1)', [JSON.stringify(stats)]);
 				return stats;
 			})

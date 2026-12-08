@@ -252,6 +252,17 @@ export const brainOps = [
 					[ids]
 				);
 				await q(`UPDATE brain_note SET status = 'forgotten' WHERE memory_id = ANY($1)`, [ids]);
+				// I-101: a lesson that only these memories taught goes with them.
+				await q(
+					`UPDATE brain_memory s SET state = 'archived', archive_reason = 'forgotten',
+					 archived_at = now() WHERE s.lesson AND s.archive_reason IS DISTINCT FROM 'forgotten'
+					   AND EXISTS (SELECT 1 FROM brain_link l WHERE l.target_id = s.id
+					     AND l.relation = 'distilled_into' AND l.source_id = ANY($1))
+					   AND NOT EXISTS (SELECT 1 FROM brain_link l JOIN brain_memory t ON t.id = l.source_id
+					     WHERE l.target_id = s.id AND l.relation = 'distilled_into'
+					       AND t.archive_reason IS DISTINCT FROM 'forgotten')`,
+					[ids]
+				);
 				return { forgotten: ids.length };
 			});
 		}
