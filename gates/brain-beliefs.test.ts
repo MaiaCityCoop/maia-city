@@ -4,10 +4,11 @@
 // keep their exact prose, one active per project and session, at most 8 per project. Journal
 // entries and notes are verbatim. Spec brain-engine.md sections 7.6, 7.7, 9 and 15.
 import { expect, test } from 'bun:test';
+import type { Belief } from '../api/brain/types';
 import { bob, useBrain } from '../test/helpers/brain';
 
 const { run, sql } = useBrain('beliefs');
-const belief = async (id: string) =>
+const belief = async (id: string): Promise<Belief> =>
 	(await sql('SELECT * FROM brain_belief WHERE id = $1', [id]))[0];
 
 test('hold forms a belief and raises it, never past 0.99, with a revision each time', async () => {
