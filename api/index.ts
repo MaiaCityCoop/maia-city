@@ -13,8 +13,6 @@ import { jobs } from './routes/jobs';
 import { polarWebhook } from './routes/polar';
 import { postmarkWebhook } from './routes/postmark';
 import { zernioWebhook } from './routes/zernio';
-import { members } from './routes/members';
-import { storage } from './routes/storage';
 import { opRoutes } from './routes/ops';
 import { streamRoutes } from './routes/stream';
 
@@ -159,10 +157,8 @@ app.use('/api/*', async (c, next) => {
 });
 app.use('/api/*', requireUser);
 app.get('/api/me', (c) => c.json({ ...c.get('user'), env: config.env }));
-app.route('/api/members', members);
 app.route('/api/op', opRoutes);
 app.route('/api/stream', streamRoutes);
-app.route('/api/storage', storage);
 app.route('/api/voice', voiceRoutes);
 
 app.notFound((c) => c.json({ error: 'not_found' }, 404));
