@@ -87,7 +87,8 @@ test('without the live key the publisher is the fake, and it never reaches Zerni
 	);
 	expect(deploy).toContain(
 		"ZERNIO_WEBHOOK_SECRET: ${{ github.ref_name == 'live' && secrets.ZERNIO_WEBHOOK_SECRET || '' }}"
-	); // Zernio calls the live API function, never the static site at maia.city.
+	);
+	// Zernio calls the live API function, never the static site at maia.city.
 	const { config, LIVE_API_URL } = await import('../api/config');
 	expect(config.zernio.webhookUrl).toBe(`${LIVE_API_URL}/webhooks/zernio`);
 	expect(config.zernio.baseUrl).toBe('https://api.zernio.com/v2');
