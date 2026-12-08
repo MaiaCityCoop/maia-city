@@ -96,6 +96,16 @@
 		width: 100%;
 		max-width: 100vw;
 		overflow-x: clip;
+		/* I-118: long words, paths and code names wrap instead of widening their box. */
+		overflow-wrap: anywhere;
+	}
+	/* I-118: layout boxes may shrink below their content's width, so a grid or flex column never
+	   grows past the screen (clip above would only hide it). Zero specificity: a component can
+	   still give one of its boxes a minimum width. */
+	:global(
+		:where(main div, main section, main article, main aside, main li, main details, main figure)
+	) {
+		min-width: 0;
 	}
 	.page > :global(main) {
 		flex: 1;

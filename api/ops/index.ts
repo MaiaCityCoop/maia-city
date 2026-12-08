@@ -6,6 +6,7 @@ import type { User } from '../identity';
 import { bootOps } from './boot';
 import { fencedForAgents } from '../brain/fence';
 import { agentBrainOps } from './brain-agent';
+import { brainJobOps } from './brain-jobs';
 import { brainUpkeepOps } from './brain-upkeep';
 import { brainViewOps } from './brain-view';
 import { CI_WORKFLOW_OPS, ciOps, stateOps } from './ci';
@@ -41,7 +42,8 @@ export const ops: Op[] = [
 	...harnessOps,
 	...duplicateOps,
 	...[...agentBrainOps, ...(brainViewOps as Op[])].map(fencedForAgents),
-	...brainUpkeepOps
+	...brainUpkeepOps,
+	...brainJobOps
 ] as Op[];
 const byName = new Map(ops.map((op) => [op.name, op]));
 /** True for an op that writes: what avenMAIA's replies report as changed (I-55). */

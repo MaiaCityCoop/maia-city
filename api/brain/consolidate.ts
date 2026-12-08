@@ -11,6 +11,10 @@ export const UPKEEP = {
 	teachBelow: 0.15,
 	teachAfterLivedH: 24,
 	minOverlap: 0.3,
+	/** At capture the source links on less overlap (encoding, spec 3.4). */
+	captureOverlap: 0.2,
+	/** Meaning links: the best passage cosine between two memories (spec 7.2). */
+	meaningFloor: 0.7,
 	minShared: 2,
 	newLinksPerMemory: 5,
 	maxLinks: 10,
@@ -29,16 +33,32 @@ export function due(lastShallow: Date | null, lastDeep: Date | null, now: Date):
 	return last >= UPKEEP.shallowEveryH ? 'shallow' : null;
 }
 
-/** The distinctive words of a text: search words of 4 or more letters, the first 8. */
-export const distinctive = (text: string) =>
-	searchWords(text)
-		.filter((w) => w.length >= 4)
-		.slice(0, 8);
+// Our own list of everyday words too plain to tie two memories together (spec 3.4 links on
+// distinctive words only). Search keeps them; linking skips them, or a shared "never" or "every"
+// would tie unrelated memories and pull them into each other's recall.
+const PLAIN = new Set(
+	(
+		'always never every each ever even still also just only very much many more most less some ' +
+		'such than then that this these those there their them they what when where which while who ' +
+		'whom whose will would should could must might shall have has had been being does done doing ' +
+		'make makes made take takes took give gives gave keep keeps kept want wants need needs come ' +
+		'comes came goes went know knows knew think thinks thought like likes said says tell tells ' +
+		'thing things time times today next last first again once into onto from with without about ' +
+		'after before over under other another same here away back down instead because though ' +
+		'memory memories yourself myself itself'
+	).split(' ')
+);
+
+/** The words two memories can share to be linked: search words of 4 or more letters, not plain. */
+const linkWords = (text: string) => searchWords(text).filter((w) => w.length >= 4 && !PLAIN.has(w));
+
+/** The distinctive words of a text: its link words, the first 8. */
+export const distinctive = (text: string) => linkWords(text).slice(0, 8);
 
 /** Shared distinctive words and the overlap coefficient |A and B| / min(|A|, |B|). */
 export function overlap(a: string, b: string): { shared: number; coefficient: number } {
-	const A = new Set(searchWords(a).filter((w) => w.length >= 4));
-	const B = new Set(searchWords(b).filter((w) => w.length >= 4));
+	const A = new Set(linkWords(a));
+	const B = new Set(linkWords(b));
 	let shared = 0;
 	for (const w of A) if (B.has(w)) shared++;
 	const smaller = Math.min(A.size, B.size);
@@ -46,9 +66,9 @@ export function overlap(a: string, b: string): { shared: number; coefficient: nu
 }
 
 /** May two memories be linked by word overlap alone: two shared words and enough overlap. */
-export const linkable = (a: string, b: string) => {
+export const linkable = (a: string, b: string, min: number = UPKEEP.minOverlap) => {
 	const o = overlap(a, b);
-	return o.shared >= UPKEEP.minShared && o.coefficient >= UPKEEP.minOverlap;
+	return o.shared >= UPKEEP.minShared && o.coefficient >= min;
 };
 
 /** co_activated strength from shared tags (spec 3.4): 0.3, rising 0.1 per shared tag, at most 0.8. */

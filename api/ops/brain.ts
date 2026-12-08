@@ -3,6 +3,7 @@
 // agent's voice: every word stored here arrived in an op's input. Beliefs move only by a verdict.
 // Every row records the agent (OAuth client) and person who wrote it.
 import * as z from 'zod';
+import { UPKEEP } from '../brain/consolidate';
 import { classify, importance, initialDynamics } from '../brain/laws';
 import {
 	forgetChain,
@@ -18,9 +19,12 @@ import {
 	sessionOf,
 	SHOWN,
 	text,
-	tx
+	tx,
+	type Q
 } from './brain-store';
+import { continuity } from './brain-edit';
 import { rankRecall } from './brain-recall';
+import { linkOne } from './brain-upkeep';
 import { defineOp } from './registry';
 
 export const brainOps = [
@@ -90,6 +94,12 @@ export const brainOps = [
 					 RETURNING id`,
 					[m.id, i.text, who.agent, who.person]
 				);
+				// I-112: links form at capture too, on shared words (spec 3.4, without a model).
+				await linkOne(
+					q,
+					{ id: m.id, content: i.text, tags: i.tags },
+					{ min: UPKEEP.captureOverlap, formedBy: 'encoding' }
+				);
 				return { memory: m.id, note: note.id };
 			});
 		}
@@ -146,7 +156,7 @@ export const brainOps = [
 		role: 'admin',
 		mcp: true,
 		description:
-			'Find memories in the shared brain by their words (memory and impact) and their meaning, fused by rank, with memories linked to them. Returns { items } with activation, words_rank, meaning_rank and similarity, best first, at most limit (default 16, max 50). Every memory returned is reinforced once per session and wakes if it was dormant; those returned together are linked co_activated. Archived memories never come back by words.',
+			'Find memories in the shared brain by their words (memory and impact) and their meaning, fused by rank, with memories linked to them. Returns { items } with activation, words_rank, meaning_rank and similarity, best first, at most limit (default 16, max 50). Every memory returned is reinforced once per session and wakes if it was dormant; those returned together are linked co_activated. Archived memories never come back by words. Beside them, handoffs and journal entries that share the words of the query come back as { handoffs, journal }, read only.',
 		input: z.object({
 			query: z.string().min(1).max(4096),
 			limit: z.number().int().min(1).max(50).default(16),
@@ -167,7 +177,8 @@ export const brainOps = [
 					claimOf(ctx, i.session),
 					items.map((m) => m.id)
 				);
-				return { items };
+				// I-112: handoffs and journal entries are found by their words too, read only.
+				return { items, ...(await continuity(q, i.query, i.limit)) };
 			});
 		}
 	}),
