@@ -113,6 +113,16 @@ async function ownSubscription(ctx: OpContext) {
 	return row.subscription_id;
 }
 
+/** Polar answers 404 for a customer it has not seen yet: that person simply has nothing. */
+async function orNothing<T>(call: Promise<T>, nothing: T): Promise<T> {
+	try {
+		return await call;
+	} catch (e) {
+		if ((e as { statusCode?: number }).statusCode === 404) return nothing;
+		throw e;
+	}
+}
+
 export const billingSelfOps = [
 	defineOp({
 		...self,
