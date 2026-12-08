@@ -10,6 +10,7 @@
 	import BrainScreens from './BrainScreens.svelte';
 	import { op, since } from './intents.svelte';
 	import * as b from './brain';
+	import './brain-notebook.css';
 
 	let {
 		kind,
@@ -253,374 +254,19 @@
 {#if memory}<BackButton to="brain" onclick={() => onMemory(null)} />{/if}
 
 <style>
-	/* Mnemos's notebook layout (rail, list, pane) in Maia City's own look: our tokens, type,
-	   radii and shadow. */
-	.notebook {
-		--rail-w: 238px;
-		--pane-w: 424px;
-		--gap: 10px;
-		display: flex;
-		align-items: flex-start;
-		font-size: 0.95rem;
-		color: var(--ink);
-	}
-	button {
-		font: inherit;
-		color: inherit;
-	}
-	/* the rail: on the floor itself, who it is, what it holds, the facts and the way to the mind */
-	.rail {
-		position: sticky;
-		top: 5.5rem;
-		flex: none;
-		width: var(--rail-w);
-		box-sizing: border-box;
-		display: flex;
-		flex-direction: column;
-		padding: 14px 12px 6px 8px;
-	}
-	.house {
-		font-size: 0.72rem;
-		line-height: 1;
-		text-transform: uppercase;
-		color: var(--muted);
-	}
-	.who {
-		margin-top: 16px;
-	}
-	.name {
-		font-family: var(--serif);
-		font-size: 1.5rem;
-		line-height: 1.1;
-		color: var(--ink);
-	}
-	.state-line {
-		display: flex;
-		align-items: flex-start;
-		gap: 8px;
-		margin-top: 6px;
-	}
-	.state {
-		color: var(--text);
-		text-wrap: balance;
-	}
-	.state b {
-		font-weight: 500;
-		color: var(--ink);
-	}
-	.dot {
-		flex: none;
-		margin-top: 6px;
-		width: 8px;
-		height: 8px;
-		border-radius: 50%;
-		background: color-mix(in srgb, var(--amber) calc(25% + 75% * var(--k)), transparent);
-		box-shadow: 0 0 calc(2px + 10px * var(--k)) var(--amber);
-	}
-	.dot.cold {
-		background: transparent;
-		box-shadow: inset 0 0 0 1px var(--muted);
-	}
-	.rooms {
-		display: block;
-		margin: 12px 0 0 -8px;
-		padding: 12px 0 22px;
-	}
-	.room {
-		all: unset;
-		box-sizing: border-box;
-		display: flex;
-		align-items: baseline;
-		gap: 8px;
-		width: 100%;
-		padding: 7px 8px 8px;
-		border-radius: var(--radius-sm);
-		cursor: pointer;
-		font-weight: 450;
-		color: var(--muted);
-		transition:
-			color 0.3s,
-			background 0.16s;
-	}
-	.room small {
-		margin-left: auto;
-		font-size: 0.75rem;
-		color: var(--muted);
-		font-variant-numeric: tabular-nums;
-	}
-	.room:hover:not([aria-current]) {
-		background: var(--card-2);
-		color: var(--ink);
-	}
-	.room[aria-current] {
-		color: var(--ink);
-		background: var(--card);
-		box-shadow: var(--shadow);
-	}
-	.room.apart {
-		margin-top: 12px;
-	}
-	.unread {
-		align-self: center;
-		width: 6px;
-		height: 6px;
-		border-radius: 50%;
-		background: var(--amber);
-	}
-	.verify {
-		display: flex;
-		flex-direction: column;
-		gap: 3px;
-		padding-top: 16px;
-		font-size: 0.75rem;
-		color: var(--muted);
-		font-variant-numeric: tabular-nums;
-	}
-	.verify .flag {
-		color: var(--ink);
-	}
-	.to-mind {
-		all: unset;
-		box-sizing: border-box;
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		min-height: 32px;
-		margin-top: 12px;
-		padding: 0 12px;
-		border-radius: var(--radius-sm);
-		cursor: pointer;
-		background: var(--navy);
-		color: var(--navy-ink);
-		font-size: 0.8rem;
-		font-weight: 500;
-
-		transition: transform 0.46s;
-	}
-	.to-mind:active {
-		transform: scale(0.96);
-		transition: transform 0.07s ease-out;
-	}
-	/* the card and the pane beside it */
-	.desk {
-		flex: 1;
-		min-width: 0;
-		display: flex;
-		align-items: flex-start;
-		gap: var(--gap);
-	}
-	.list,
-	.pane {
-		box-sizing: border-box;
-		border-radius: var(--radius);
-		background: var(--card);
-		box-shadow: var(--shadow);
-	}
-	.list {
-		flex: 1;
-		min-width: 0;
-		min-height: 60vh;
-		padding: 24px 38px 72px;
-	}
-	.pane {
-		position: sticky;
-		top: 5.5rem;
-		flex: none;
-		width: var(--pane-w);
-		max-height: calc(100dvh - 7rem);
-		overflow-y: auto;
-		overscroll-behavior: contain;
-	}
-	.tools {
-		position: sticky;
-		top: 4.5rem;
-		z-index: 2;
-		margin: -12px -12px 0;
-		padding: 12px;
-		background: var(--card);
-	}
-	.chips {
-		display: flex;
-		align-items: center;
-		flex-wrap: wrap;
-		gap: 2px;
-		margin: 0 -8px;
-	}
-	.chips.order {
-		margin-top: 4px;
-	}
-	.chip {
-		all: unset;
-		box-sizing: border-box;
-		flex: none;
-		height: 26px;
-		padding: 4px 8px;
-		border-radius: var(--radius-sm);
-		cursor: pointer;
-		font-size: 0.8rem;
-		color: var(--text);
-		transition:
-			color 0.16s,
-			background 0.16s;
-	}
-	.chips.order .chip {
-		font-size: 0.75rem;
-		color: var(--muted);
-	}
-	.chip:hover {
-		color: var(--ink);
-		background: var(--card-2);
-	}
-	/* pressed as the app's chips are: navy */
-	.chip[aria-pressed='true'] {
-		color: var(--navy-ink);
-		background: var(--navy);
-	}
-	.count {
-		margin-left: auto;
-		padding: 0 8px 0 12px;
-		font-size: 0.75rem;
-		color: var(--muted);
-		font-variant-numeric: tabular-nums;
-	}
-	/* rows: open on the paper, a plate only under the hand; the plate reaches past the grid */
-	.rows {
-		list-style: none;
-		display: grid;
-		gap: 2px;
-		margin: 12px -12px 0;
-		padding: 0;
-	}
-	.rowb {
-		all: unset;
-		box-sizing: border-box;
-		display: grid;
-		gap: 2px;
-		width: 100%;
-		padding: 9px 11px 10px;
-		border: 1px solid transparent;
-		border-radius: var(--radius-sm);
-		cursor: pointer;
-		transition: background 0.16s;
-	}
-	.rowb:hover {
-		background: var(--card-2);
-	}
-	.rowb:focus-visible {
-		border-color: var(--navy);
-	}
-	.rowb[aria-current='true'],
-	.rowb:active {
-		background: color-mix(in srgb, var(--navy) 8%, var(--card));
-	}
-	/* a row's meta line, here and in the pane: date, what it is, how often it came back */
-	.notebook :global(.meta) {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0 10px;
-		font-size: 0.75rem;
-		color: var(--muted);
-		font-variant-numeric: tabular-nums;
-	}
-	.notebook :global(.meta .k) {
-		color: var(--text);
-	}
-	.words {
-		color: var(--ink);
-		display: -webkit-box;
-		-webkit-line-clamp: 2;
-		line-clamp: 2;
-		-webkit-box-orient: vertical;
-		overflow: hidden;
-	}
-	.belief,
-	.entry {
-		display: grid;
-		gap: 4px;
-		padding: 12px 11px 20px;
-	}
-	.statement {
-		font-size: 1.05rem;
-		font-weight: 500;
-		max-width: 60ch;
-	}
-	.held {
-		position: relative;
-		margin-top: 8px;
-		max-width: 120px;
-		height: 2px;
-		border-radius: 1px;
-		background: var(--line);
-	}
-	.held i {
-		position: absolute;
-		inset: 0 auto 0 0;
-		border-radius: 1px;
-		background: var(--muted);
-	}
-	.sign {
-		font-size: 0.75rem;
-		color: var(--muted);
-	}
-	.belief .rowb {
-		margin: 4px -11px 0;
-	}
-	.text {
-		max-width: 66ch;
-		font-size: 1rem;
-		white-space: pre-wrap;
-	}
-	.entry.waiting .meta .k:last-child {
-		color: var(--amber-dark);
-	}
-	.empty {
-		padding: 32px 11px;
-		color: var(--muted);
-	}
-	.more {
-		all: unset;
-		cursor: pointer;
-		margin: 12px 11px;
-		color: var(--navy);
-		font-size: 0.8rem;
-	}
-	.list :global(.list) {
-		background: none;
-		box-shadow: none;
-		padding: 0;
-	}
-	.error {
-		color: var(--red);
-	}
-	/* too tight for the pane beside the list: it floats over the list's right edge */
-	@media (max-width: 1319px) {
-		.desk {
-			position: relative;
-		}
-		.pane {
-			position: fixed;
-			top: 5.5rem;
-			right: max(1.25rem, calc((100vw - 1400px) / 2 + 1.25rem));
-			bottom: 1rem;
-			z-index: 20;
-			max-height: none;
-			background: color-mix(in srgb, var(--card) 94%, transparent);
-			backdrop-filter: blur(26px);
-			box-shadow: var(--shadow);
-		}
-	}
+	/* a phone: one pane at a time (the rest of the look is in brain-notebook.css) */
 	/* a phone: the rail is the name and the rooms in a row, the card runs to the edges, and an
-	   open memory covers the page (back is the round button) */
+		   open memory covers the page (back is the round button) */
 	@media (max-width: 759px) {
 		.notebook {
 			display: block;
 		}
-		.rail {
+		.notebook .rail {
 			position: static;
 			width: auto;
 			padding: 4px 0 0;
 		}
-		.rooms {
+		.notebook .rooms {
 			display: flex;
 			gap: 0;
 			margin: 8px -1.25rem 0;
@@ -628,37 +274,37 @@
 			overflow-x: auto;
 			scrollbar-width: none;
 		}
-		.room {
+		.notebook .room {
 			width: auto;
 			flex: none;
 			white-space: nowrap;
 		}
-		.room small {
+		.notebook .room small {
 			margin-left: 6px;
 		}
-		.room.apart {
+		.notebook .room.apart {
 			margin-top: 0;
 		}
-		.verify {
+		.notebook .verify {
 			flex-direction: row;
 			flex-wrap: wrap;
 			gap: 2px 12px;
 			padding-top: 4px;
 		}
-		.to-mind {
+		.notebook .to-mind {
 			align-self: flex-start;
 		}
-		.desk {
+		.notebook .desk {
 			margin: 12px -1.25rem 0;
 		}
-		.list {
+		.notebook .list {
 			border-radius: var(--radius) var(--radius) 0 0;
 			padding: 16px 1.25rem 72px;
 		}
-		.tools {
+		.notebook .list .tools {
 			top: 4rem;
 		}
-		.pane {
+		.notebook .pane {
 			position: fixed;
 			inset: 0;
 			top: 0;
@@ -669,7 +315,7 @@
 			background: var(--card);
 			backdrop-filter: none;
 		}
-		.reading .list {
+		.notebook.reading .list {
 			display: none;
 		}
 	}
