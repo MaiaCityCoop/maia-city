@@ -13,6 +13,9 @@
 		override: Role | null;
 		role: Role;
 		last_seen: string;
+		citizen: boolean;
+		/** I-159: paying without having finished the onboarding, which is not citizenship. */
+		paid_incomplete: boolean;
 	};
 	let data = $state<{ env: string; isAccountSystem: boolean; members: Member[] } | null>(null);
 	let error = $state<string | null>(null);
@@ -60,6 +63,11 @@
 					<td>
 						{m.name}{#if m.id === me.id}
 							(you){/if}
+						{#if m.citizen}<span class="tag">citizen</span>{:else if m.paid_incomplete}<span
+								class="tag warn"
+							>
+								paid, onboarding incomplete
+							</span>{/if}
 					</td>
 					<td>{m.live_role}</td>
 					<td>
@@ -87,6 +95,14 @@
 {/if}
 
 <style>
+	.tag {
+		margin-left: 0.4rem;
+		font-size: 0.75rem;
+		color: var(--muted);
+	}
+	.tag.warn {
+		color: var(--red, #b42318);
+	}
 	.hint {
 		color: var(--muted);
 	}

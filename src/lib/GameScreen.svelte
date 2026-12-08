@@ -1,6 +1,7 @@
 <script lang="ts">
 	// I-136: the citizens' game screen, a mock for now. game.hello decides on the server who may
-	// see it; anyone else gets the way to become a citizen (I-135). A paid checkout returns here.
+	// see it; anyone else gets the way to become a citizen (I-135), which is the journey (I-159;
+	// onMembership leads there). A paid checkout returns here.
 	import { errorText } from './error-text';
 	import { op } from './intents.svelte';
 
@@ -14,9 +15,9 @@
 		op<{ hello: string; name: string }>('game.hello').then(
 			(r) => (hello = r),
 			(e) => {
-				const text = errorText(e);
-				if (/not_citizen/.test(text)) refused = true;
-				else error = text;
+				// I-159: the refusal's code travels on the error, not in its message.
+				if ((e as { code?: string }).code === 'not_citizen') refused = true;
+				else error = errorText(e);
 			}
 		);
 	});

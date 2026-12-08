@@ -1,19 +1,19 @@
 // I-134 Billing 2: Polar's webhooks keep citizenship in sync, and a reconcile heals what they
 // missed. Citizenship is always recomputed from Polar's customer state, never from an event's
 // verb: an event only says which customer to look at again. Contract: billing-contract.md (I-133).
+// I-159: whether that payment is citizenship is decided by api/ops/citizen.ts (the onboarding).
 // I-150: every event is also kept raw in billing_event and mirrored (billing-mirror.ts), and the
 // reconcile re-reads Polar's lists so the mirror heals as citizenship does.
 import { getPolar } from '../billing/polar';
 import {
-	citizenshipOf,
 	RELEVANT,
 	verifyWebhook,
 	type CustomerState,
 	type WebhookHeaders
 } from '../billing/polar-events';
-import { CITIZEN } from '../billing/products';
 import { webhookSecret } from './billing';
 import { backfill, keepInvoices, mirrorEvent } from './billing-mirror';
+import { writeCitizen } from './citizen';
 import { tx, type Q } from './brain-store';
 import { defineOp, OpError, type OpContext } from './registry';
 import * as z from 'zod';
@@ -42,39 +42,6 @@ export const toState = (s: PolarState): CustomerState => ({
 		cancel_at_period_end: a.cancel_at_period_end ?? false
 	}))
 });
-
-/** The citizen product's Polar id, as billing.sync recorded it; null before the first sync. */
-const citizenProduct = async (q: Q) =>
-	(
-		await q<{ polar_id: string | null }>('SELECT polar_id FROM billing_product WHERE key = $1', [
-			CITIZEN
-		])
-	)[0]?.polar_id ?? null;
-
-/** Writes one user's citizenship from their customer state. Returns whether they are a citizen. */
-export async function applyState(q: Q, state: CustomerState, now = new Date()) {
-	if (!state.external_id) return null;
-	const product = await citizenProduct(q);
-	const c = citizenshipOf(state, product ?? '', now);
-	await q(
-		`INSERT INTO billing_citizen (user_id, polar_customer_id, subscription_id, product_key, status,
-		   current_period_end, cancel_at_period_end, updated_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, now())
-		 ON CONFLICT (user_id) DO UPDATE SET polar_customer_id = $2, subscription_id = $3,
-		   product_key = $4, status = $5, current_period_end = $6, cancel_at_period_end = $7,
-		   updated_at = now()`,
-		[
-			state.external_id,
-			state.id,
-			c.subscription_id,
-			c.citizen ? CITIZEN : null,
-			c.status,
-			c.current_period_end,
-			c.cancel_at_period_end
-		]
-	);
-	return c.citizen;
-}
 
 /** The customer's state now: Polar is asked, so a late or out-of-order event cannot mislead. */
 async function stateOf(externalId: string): Promise<CustomerState | null> {
@@ -134,7 +101,7 @@ export async function handleWebhook(
 		if (!claimed) return { applied: false, duplicate: true };
 		await mirrorEvent(q, type, event.data);
 		if (!relevant) return { applied: false };
-		const citizen = state ? await applyState(q, state, now) : null;
+		const citizen = state ? await writeCitizen(q, state, now) : null;
 		return { applied: state !== null, citizen };
 	});
 	// An order's invoice is generated or kept once the event is stored (I-150); a failure here is
@@ -184,7 +151,7 @@ export async function reconcile(ctx: OpContext, now = new Date(), o: { hourly?: 
 			failed++;
 			continue;
 		}
-		if (await tx(ctx, (q) => applyState(q, state, now))) citizens++;
+		if (await tx(ctx, (q) => writeCitizen(q, state, now))) citizens++;
 	}
 	return { checked: users.size, citizens, failed, mirrored, invoices };
 }
@@ -196,7 +163,7 @@ export const billingEventOps = [
 		role: 'admin',
 		mcp: true,
 		description:
-			"Read every Polar customer's state again and write citizenship from it, healing missed webhooks. Citizen means an active or trialing subscription to the citizen product, kept until the end of a period cancelled at its end. Next only; elsewhere it does nothing. Returns { checked, citizens }.",
+			"Read every Polar customer's state again and write citizenship from it, healing missed webhooks. Citizen means an active or trialing subscription to the citizen product (kept until the end of a period cancelled at its end) held by someone who finished the onboarding (I-159). Next only; elsewhere it does nothing. Returns { checked, citizens }.",
 		input: z.object({}),
 		run: (ctx) => reconcile(ctx)
 	}),
