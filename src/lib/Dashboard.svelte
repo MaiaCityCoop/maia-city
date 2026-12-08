@@ -8,7 +8,8 @@
 	import { COLUMN_LABEL } from './stories-view';
 
 	/** I-139: one card for every view the nav offers (gates/stories-name.test.ts holds to it). */
-	type View = 'intents' | 'resources' | 'gates' | 'brain' | 'stories' | 'members' | 'membership';
+	type View =
+		'intents' | 'resources' | 'gates' | 'brain' | 'stories' | 'members' | 'membership' | 'inbox';
 	let { onGo }: { onGo: (view: View) => void } = $props();
 
 	type Summary = {
@@ -145,6 +146,13 @@
 		<span class="line">
 			Your own membership: where it stands, your plan, and what you paid for.
 		</span>
+		<span class="foot"><span class="go"><Icon name="arrow" size={18} /></span></span>
+	</button>
+
+	<button class="card members" onclick={() => onGo('inbox')} aria-label="Open inbox">
+		<span class="eyebrow">Mail</span>
+		<span class="title">Inbox</span>
+		<span class="line">Every mail Maia City sent or received here, and what became of it.</span>
 		<span class="foot"><span class="go"><Icon name="arrow" size={18} /></span></span>
 	</button>
 </div>

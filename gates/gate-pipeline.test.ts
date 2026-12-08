@@ -1,5 +1,6 @@
 // I-14: a gate change travels with its intent's PR and takes effect when that PR merges.
 import { afterAll, expect, test } from 'bun:test';
+import { closeWork } from '../test/helpers/close-work';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 let stop = async () => {};
@@ -71,6 +72,7 @@ test('a proposed change is measured on its PR only, applied at merge, undone whe
 	await ci('state.merged', { pr: 7 });
 
 	const { openRelease } = await import('../api/ops/release');
+	await closeWork(i.id);
 	await run('intent.move', { intent: i.id, state: 'proposal' });
 	await openRelease(ops.contextFor(admin), sha);
 	const shown = (await run('release.pending')).intents[0].gates.map((g: any) => g.change);

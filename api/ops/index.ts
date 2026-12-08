@@ -21,6 +21,7 @@ import { claimOps } from './claims';
 import { contentOps } from './content';
 import { intentOps } from './intents';
 import { libraryOps } from './library';
+import { mailOps } from './mail';
 import { maiaOps } from './maia';
 import { memberOps } from './members';
 import { onboardingOps } from './onboarding';
@@ -71,7 +72,8 @@ export const ops: Op[] = [
 	...storiesOps,
 	...storiesOps.map(oldName),
 	...billingEventOps,
-	...billingSelfOps
+	...billingSelfOps,
+	...mailOps
 ] as Op[];
 const byName = new Map(ops.map((op) => [op.name, op]));
 /** True for an op that writes: what avenMAIA's replies report as changed (I-55). */
