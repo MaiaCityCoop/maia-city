@@ -8,12 +8,14 @@ import { fencedForAgents } from '../brain/fence';
 import { agentBrainOps } from './brain-agent';
 import { brainJobOps } from './brain-jobs';
 import { brainUpkeepOps } from './brain-upkeep';
+import { contentPublishOps } from './content-publish';
 import { brainViewOps } from './brain-view';
 import { CI_WORKFLOW_OPS, ciOps, stateOps } from './ci';
 import { duplicateOps } from './duplicates';
 import { gateOps } from './gates';
 import { harnessOps } from './harness';
 import { claimOps } from './claims';
+import { contentOps } from './content';
 import { intentOps } from './intents';
 import { libraryOps } from './library';
 import { maiaOps } from './maia';
@@ -29,6 +31,7 @@ export const ops: Op[] = [
 	...bootOps,
 	...intentOps,
 	...claimOps,
+	...contentOps,
 	...gateOps,
 	...libraryOps,
 	...maiaOps,
@@ -43,7 +46,8 @@ export const ops: Op[] = [
 	...duplicateOps,
 	...[...agentBrainOps, ...(brainViewOps as Op[])].map(fencedForAgents),
 	...brainUpkeepOps,
-	...brainJobOps
+	...brainJobOps,
+	...contentPublishOps
 ] as Op[];
 const byName = new Map(ops.map((op) => [op.name, op]));
 /** True for an op that writes: what avenMAIA's replies report as changed (I-55). */

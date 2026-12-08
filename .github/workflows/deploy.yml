@@ -20,6 +20,10 @@ env:
   # I-53: the GitHub App the judge posts its check with: live only.
   MAIA_BOT_APP_ID: ${{ github.ref_name == 'live' && secrets.MAIA_BOT_APP_ID || '' }}
   MAIA_BOT_PRIVATE_KEY: ${{ github.ref_name == 'live' && secrets.MAIA_BOT_PRIVATE_KEY || '' }}
+  # I-128: publishing through Zernio and its webhook secret: live only. next and every other
+  # environment get none, so they publish to a fake that cannot post.
+  ZERNIO_API_KEY: ${{ github.ref_name == 'live' && secrets.ZERNIO_API_KEY || '' }}
+  ZERNIO_WEBHOOK_SECRET: ${{ github.ref_name == 'live' && secrets.ZERNIO_WEBHOOK_SECRET || '' }}
   LIVE_API_URL: https://br-silent-hall-bh3dqkli-api.compute.c-10.eu-central-1.aws.neon.tech
 
 concurrency: deploy-${{ github.ref_name }}
