@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BackButton from './BackButton.svelte';
 	import { errorText } from './error-text';
 	// Every gate, grouped by its Skill (I-69): the law of the system, read-only (I-17). Measured
 	// gates lead with their numbers: the latest value large beside its limit, and its trend on
@@ -138,7 +139,7 @@
 		{/each}
 	</div>
 {:else}
-	<button class="back" onclick={() => onSkill(null)}>All Skills</button>
+	<BackButton to="skills" onclick={() => onSkill(null)} />
 	<section class="hero">
 		<p class="eyebrow">Skill</p>
 		<h2>{skill}</h2>
@@ -251,9 +252,6 @@
 		margin-top: 0.3rem;
 		font-size: 0.82rem;
 		color: var(--muted);
-	}
-	.back {
-		margin-bottom: 0.6rem;
 	}
 	.hero {
 		margin: 0.2rem 0 0.8rem;
