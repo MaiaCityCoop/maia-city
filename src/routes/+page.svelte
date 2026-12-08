@@ -36,8 +36,10 @@
 	/** Where we are, kept in the URL so every view can be linked and reloaded:
 	 *  ?v=home|intents|resources|gates|members, ?i=I-12, ?r=<uuid> (a resource), ?g=G-3,
 	 *  ?s=Security (an open Skill, I-84), ?k=journal&m=<uuid> (the Brain's tab and memory, I-102),
-	 *  ?v=stories&c=<uuid> (an open story, I-127; ?v=content before I-139 lands there too). */
-	type View = 'home' | 'intents' | 'resources' | 'gates' | 'members' | 'brain' | 'stories';
+	 *  ?v=stories&c=<uuid> (an open story, I-127; ?v=content before I-139 lands there too),
+	 *  ?v=membership (anyone signed in, I-135). */
+	type View =
+		'home' | 'intents' | 'resources' | 'gates' | 'members' | 'brain' | 'stories' | 'membership';
 	type Route = {
 		v: View;
 		i: string | null;
@@ -48,7 +50,16 @@
 		m: string | null;
 		c: string | null;
 	};
-	const VIEWS: View[] = ['home', 'intents', 'resources', 'gates', 'members', 'brain', 'stories'];
+	const VIEWS: View[] = [
+		'home',
+		'intents',
+		'resources',
+		'gates',
+		'members',
+		'brain',
+		'stories',
+		'membership'
+	];
 	function readRoute(): Route {
 		const p = new URLSearchParams(location.search);
 		const i = p.get('i');
@@ -202,6 +213,9 @@
 						<button class:on={view === 'stories'} onclick={() => go({ v: 'stories' })}>
 							Stories
 						</button>
+						<button class:on={view === 'membership'} onclick={() => go({ v: 'membership' })}>
+							Citizenship
+						</button>
 						<button class:on={view === 'members'} onclick={() => go({ v: 'members' })}>
 							Members
 						</button>
@@ -220,7 +234,12 @@
 				<button onclick={continueHandoff}>Continue to {handoffTo}</button>
 			</section>
 		{:else if me && !isAdmin}
-			<Waitlist {me} />
+			<!-- I-135: travelers may become citizens here, on the environments that sell it. -->
+			{#if view === 'membership'}
+				{#await import('#lib/Membership.svelte') then { default: Membership }}<Membership />{/await}
+			{:else}
+				<Waitlist {me} onMembership={() => go({ v: 'membership' })} />
+			{/if}
 			<!-- I-71: no account in the top bar; travelers sign out here. -->
 			<p class="leave">
 				Signed in as {me.name} · <strong class={me.role}>{me.role}</strong>
@@ -238,6 +257,8 @@
 					onKind={(k) => go({ v: 'brain', k })}
 					onMemory={(m) => go({ v: 'brain', k: route.k, m })}
 				/>
+			{:else if view === 'membership'}
+				{#await import('#lib/Membership.svelte') then { default: Membership }}<Membership />{/await}
 			{:else if view === 'stories'}
 				<!-- I-127: the Stories view is its own chunk, fetched when opened. -->
 				{#await import('#lib/StoriesView.svelte') then { default: StoriesView }}
