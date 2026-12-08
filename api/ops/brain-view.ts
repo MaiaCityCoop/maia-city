@@ -112,5 +112,28 @@ export const brainViewOps = [
 				next: more ? String(offset + i.limit) : null
 			};
 		}
+	}),
+	defineOp({
+		name: 'brain.graph',
+		kind: 'query',
+		role: 'admin',
+		description:
+			"The shared brain as a graph for the Brain view's map (I-113): every memory that is not archived, the most reachable first, at most limit (default 600, max 2000), with its kind, state, standing, lesson, strength, stability, accessibility, last_accessed and its first words (60 characters, for naming regions); and every link between them (s, t, relation, w). No full content. Reads only.",
+		input: z.object({ limit: z.number().int().min(1).max(2000).default(600) }),
+		run: async (ctx, i) => {
+			const nodes = await ctx.db.query<{ id: string }>(
+				`SELECT m.id, m.kind, m.state, m.standing, m.lesson, m.strength, m.stability,
+				 m.accessibility, m.last_accessed, left(m.content, 60) AS words
+				 FROM brain_memory m WHERE ${NOT_ARCHIVED}
+				 ORDER BY m.accessibility DESC, m.created_at DESC LIMIT $1`,
+				[i.limit]
+			);
+			const links = await ctx.db.query(
+				`SELECT l.source_id AS s, l.target_id AS t, l.relation, l.strength AS w FROM brain_link l
+				 WHERE l.source_id = ANY($1::uuid[]) AND l.target_id = ANY($1::uuid[])`,
+				[nodes.map((n) => n.id)]
+			);
+			return { nodes, links };
+		}
 	})
 ];
