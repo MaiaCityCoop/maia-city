@@ -1,5 +1,6 @@
 // git and gh for the jobs that act with the GitHub App's token (I-22 revert, I-56 promote).
 // No package imports: these jobs never run `bun install`.
+import { retry, type RetryOptions } from './retry';
 
 export function tools(dir: string) {
 	const sh = (cmd: string[]) => {
@@ -46,13 +47,27 @@ export type Sh = (cmd: string[]) => { code: number | null; out: string; err: str
  * I-81: lands a promotion PR. Auto-merge with a merge commit (the train, I-24); a PR that is
  * already green cannot take auto-merge (GitHub: 'clean status'), so it is merged at once.
  */
-export async function landPr(sh: Sh, pr: number): Promise<'auto' | 'merged'> {
-	const auto = sh(['gh', 'pr', 'merge', String(pr), '--auto', '--merge', '--delete-branch']);
-	if (auto.code === 0) return 'auto';
-	if (!/clean status/i.test(auto.err)) throw new Error(`gh pr merge --auto #${pr}: ${auto.err}`);
-	const now = sh(['gh', 'pr', 'merge', String(pr), '--merge', '--delete-branch']);
-	if (now.code !== 0) throw new Error(`gh pr merge #${pr}: ${now.err}`);
-	return 'merged';
+export async function landPr(
+	sh: Sh,
+	pr: number,
+	wait: Partial<RetryOptions> = {}
+): Promise<'auto' | 'merged'> {
+	const merge = (...flags: string[]) =>
+		sh(['gh', 'pr', 'merge', String(pr), ...flags, '--merge', '--delete-branch']);
+	// null: a refusal that waiting cannot change.
+	const attempt = async () => {
+		const auto = merge('--auto');
+		if (auto.code === 0) return { landed: 'auto' as const };
+		// I-96: 'unstable status' (a check still reporting) refuses auto-merge like 'clean status'.
+		if (!/(clean|unstable) status/i.test(auto.err))
+			return { refused: `gh pr merge --auto #${pr}: ${auto.err}` };
+		const now = merge();
+		if (now.code === 0) return { landed: 'merged' as const };
+		throw new Error(`gh pr merge #${pr}: ${now.err}`);
+	};
+	const r = await retry(attempt, { attempts: 6, baseMs: 2_000, maxMs: 15_000, ...wait });
+	if (r.refused) throw new Error(r.refused);
+	return r.landed!;
 }
 
 /** I-81: a promotion an earlier run opened and left open is landed by the next run. */

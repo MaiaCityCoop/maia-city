@@ -9,7 +9,14 @@
 //   --report <out>               with the token, main's checkout only: reports, then gate.finish
 import { blake3 } from '@noble/hashes/blake3.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+	appendFileSync,
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	readdirSync,
+	writeFileSync
+} from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { dirname, join, normalize } from 'node:path';
 import { judgeValue } from '../api/gates/rule';
@@ -189,6 +196,22 @@ const fetchPlan = async () => {
 /** Each gate's hash-locked source, fetched once. */
 const sources = new Map<string, Uint8Array>();
 
+/** I-96: every planned source in one call; an older live without it is asked one by one. */
+async function fetchSources(gates: Gate[]) {
+	const hashes = [...new Set(gates.map((g) => g.source_hash))].filter((h) => !sources.has(h));
+	for (let i = 0; i < hashes.length; i += 100) {
+		const r = await tolerant('gate.sources', () =>
+			call<{ sources: Record<string, string> }>(token, 'gate.sources', {
+				hashes: hashes.slice(i, i + 100)
+			})
+		);
+		for (const [hash, base64] of Object.entries(r?.sources ?? {})) {
+			const bytes = new Uint8Array(Buffer.from(base64, 'base64'));
+			if (bytesToHex(blake3(bytes)) === hash) sources.set(hash, bytes);
+		}
+	}
+}
+
 /** Writes the gate's locked source over the workspace copy; the commit's own copy is never used. */
 async function placeSource(g: Gate) {
 	let bytes = sources.get(g.source_hash);
@@ -222,6 +245,8 @@ async function measured(g: Gate): Promise<Result> {
  */
 async function measureAll(gates: Gate[]): Promise<Result[]> {
 	const placed = new Set<string>();
+	// The measuring job holds no token: its sources came from the plan job.
+	if (token) await fetchSources(gates).catch(() => {});
 	for (const g of gates)
 		await placeSource(g).then(
 			() => placed.add(g.gate_id),
@@ -275,24 +300,60 @@ function afterReuse(gates: Gate[], r: Reuse | null): Gate[] {
 		});
 	return gates.filter((g) => missing.has(g.name));
 }
-async function reportAll(gates: Gate[], get: (g: Gate) => Promise<Result | undefined>) {
-	for (const g of gates) {
-		try {
-			const r = await get(g);
-			if (!r) throw new Error('not measured');
-			const { gate_id, def_hash, value, ms, log } = r;
-			const verdict = await call<Verdict>(token, 'gate.report', {
-				gate_id,
-				def_hash,
-				value,
-				ms,
-				log
-			});
-			results.push({ gate: g, verdict });
-		} catch (e) {
-			results.push({ gate: g, error: e instanceof Error ? e.message : String(e) });
-		}
+
+type Reported = { gate_id: string; verdict?: Verdict; error?: string };
+const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const wire = ({ gate_id, def_hash, value, ms, log }: Result) => ({
+	gate_id,
+	def_hash,
+	value,
+	ms,
+	log: log.slice(-100_000)
+});
+
+/** One gate at a time, for a live that does not serve gate.reports yet. */
+async function reportOne(gate: Gate, r: Result) {
+	await call<Verdict>(token, 'gate.report', wire(r)).then(
+		(verdict) => results.push({ gate, verdict }),
+		(e) => results.push({ gate, error: why(e) })
+	);
+}
+
+async function reportBatch(batch: { gate: Gate; report: Result }[]) {
+	let answer: { results: Reported[] } | null;
+	try {
+		answer = await tolerant('gate.reports', () =>
+			call<{ results: Reported[] }>(token, 'gate.reports', {
+				reports: batch.map((b) => wire(b.report))
+			})
+		);
+	} catch (e) {
+		for (const { gate } of batch) results.push({ gate, error: why(e) });
+		return;
 	}
+	if (!answer) {
+		for (const b of batch) await reportOne(b.gate, b.report);
+		return;
+	}
+	const byId = new Map(answer.results.map((r) => [r.gate_id, r]));
+	for (const { gate } of batch) {
+		const r = byId.get(gate.gate_id);
+		results.push({
+			gate,
+			verdict: r?.verdict,
+			error: r?.verdict ? undefined : (r?.error ?? 'not judged')
+		});
+	}
+}
+async function reportAll(gates: Gate[], get: (g: Gate) => Promise<Result | undefined>) {
+	const measured: { gate: Gate; report: Result }[] = [];
+	for (const g of gates) {
+		const r = await get(g).catch(() => undefined);
+		if (!r) results.push({ gate: g, error: 'not measured' });
+		else measured.push({ gate: g, report: r });
+	}
+	// I-96: twenty to a call; logs are cut to their end, where a failure says why.
+	for (let i = 0; i < measured.length; i += 20) await reportBatch(measured.slice(i, i + 20));
 	for (const { gate, verdict, error } of results)
 		console.log(
 			error
@@ -407,9 +468,14 @@ if (MODE === 'plan') {
 	const r = await reuse();
 	if (r) plan.gates = plan.gates.filter((g) => r.missing.includes(g.name));
 	mkdirSync(join(dir, 'sources'), { recursive: true });
+	await fetchSources(plan.gates);
 	for (const g of plan.gates) {
-		const src = await call<{ base64: string }>(token, 'gate.source', { hash: g.source_hash });
-		writeFileSync(join(dir, 'sources', g.source_hash), Buffer.from(src.base64, 'base64'));
+		let bytes: Uint8Array | undefined = sources.get(g.source_hash);
+		if (!bytes) {
+			const src = await call<{ base64: string }>(token, 'gate.source', { hash: g.source_hash });
+			bytes = Buffer.from(src.base64, 'base64');
+		}
+		writeFileSync(join(dir, 'sources', g.source_hash), bytes);
 	}
 	writeFileSync(join(dir, 'plan.json'), JSON.stringify(plan));
 	if (QUEUED) await queue('queued', []);
@@ -420,9 +486,11 @@ if (MODE === 'measure') {
 	const plan = JSON.parse(readFileSync(join(dir, 'plan.json'), 'utf8')) as Plan;
 	for (const g of plan.gates)
 		sources.set(g.source_hash, new Uint8Array(readFileSync(join(dir, 'sources', g.source_hash))));
-	const measuredAll = await measureAll(plan.gates);
+	// I-96: the matrix splits the plan; each job measures every n-th gate.
+	const [shard, shards] = (process.env.SHARD ?? '1/1').split('/').map(Number) as [number, number];
+	const measuredAll = await measureAll(plan.gates.filter((_, i) => i % shards === shard - 1));
 	mkdirSync(out, { recursive: true });
-	writeFileSync(join(out, 'results.json'), JSON.stringify(measuredAll));
+	writeFileSync(join(out, `results-${shard}.json`), JSON.stringify(measuredAll));
 	process.exit(0);
 }
 if (MODE === 'report') {
@@ -430,8 +498,11 @@ if (MODE === 'report') {
 	const plan = await fetchPlan();
 	// I-66, I-95: the judge, not the plan job's file, says which gates it already judged.
 	const todo = afterReuse(plan.gates, await reuse());
+	const dir = ARGS[0] ?? 'gate-results';
 	const raw = todo.length
-		? JSON.parse(readFileSync(join(ARGS[0] ?? 'gate-results', 'results.json'), 'utf8'))
+		? readdirSync(dir)
+				.filter((f) => f.endsWith('.json'))
+				.flatMap((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')) as Result[])
 		: [];
 	const kept = new Map(acceptResults(todo, raw).map((r) => [r.gate_id, r]));
 	await reportAll(todo, async (g) => kept.get(g.gate_id));

@@ -20,7 +20,9 @@ permissions:
   contents: read
 
 jobs:
-  ci:
+  # I-96: the lanes and the end-to-end test run in two jobs at once; 'ci', the required check,
+  # passes only when both did.
+  lanes:
     runs-on: ubuntu-latest
     # A hung run must not hold the merge queue (I-59).
     timeout-minutes: 30
@@ -35,6 +37,14 @@ jobs:
       # (I-23), unit + adapter contract + MCP tests (PGlite), and the API bundle on Node 24.
       - name: Checks, tests and builds in parallel lanes
         run: bun run ci:lanes
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
       # I-79: no system packages at run time. The browser comes from a cache keyed on the
       # Playwright version; the runner image already carries the libraries Chromium needs.
       - name: Playwright version
@@ -54,6 +64,33 @@ jobs:
       # I-21: the e2e flake did not reproduce in 30 runs; when it fails, keep its trace.
       - name: Upload e2e evidence
         if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-trace
+          path: test-results/
+          retention-days: 1
+
+  ci:
+    needs: [lanes, e2e]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Both passed
+        run: test "$LANES" = success && test "$E2E" = success
+        env:
+          LANES: ${{ needs.lanes.result }}
+          E2E: ${{ needs.e2e.result }}
+      # I-21: a failed end-to-end run leaves its evidence on the required check's job.
+      - name: Collect the e2e evidence
+        if: failure() && needs.e2e.result == 'failure'
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: e2e-trace
+          path: test-results
+      - name: Upload e2e evidence
+        if: failure() && needs.e2e.result == 'failure'
         uses: actions/upload-artifact@v4
         with:
           name: e2e-test-results
