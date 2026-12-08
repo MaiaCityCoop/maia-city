@@ -1,11 +1,12 @@
 // The account system. Only instantiated where config.isAccountSystem (Neon branch "live").
 import { betterAuth } from 'better-auth';
-import { jwt } from 'better-auth/plugins';
+import { emailOTP, jwt } from 'better-auth/plugins';
 import { passkey } from '@better-auth/passkey';
 import { mcp } from '@better-auth/mcp';
 import { config, JWT_AUDIENCE, LOCAL_API_URL, NEXT_API_URL } from './config';
 import { getAdapters } from './adapters';
 import { handoff } from './handoff';
+import { emailClaims, sendCode, sendLevelTwo } from './onboarding/account';
 
 export type Role = 'admin' | 'traveler';
 
@@ -46,6 +47,12 @@ export const auth = betterAuth({
 		];
 	},
 	emailAndPassword: { enabled: false },
+	// I-146: a verified email is level 2; its (mock) budget mail goes out once the code is accepted.
+	emailVerification: {
+		afterEmailVerification: async (user) => {
+			await sendLevelTwo(user);
+		}
+	},
 	rateLimit: { enabled: true, storage: 'database', window: 60, max: 60 },
 	plugins: [
 		passkey({
@@ -66,12 +73,24 @@ export const auth = betterAuth({
 				}
 			}
 		}),
+		// I-146 level 2: the passkey user adds an email on the same account by a code round trip
+		// (request-email-change, then change-email). No sign-in or sign-up by email.
+		emailOTP({
+			sendVerificationOTP: sendCode,
+			changeEmail: { enabled: true },
+			disableSignUp: true,
+			storeOTP: 'hashed'
+		}),
 		jwt({
 			jwt: {
 				issuer: config.apiUrl,
 				audience: JWT_AUDIENCE,
 				expirationTime: '15m',
-				definePayload: async ({ user }) => ({ name: user.name, role: await accountRole(user.id) })
+				definePayload: async ({ user }) => ({
+					name: user.name,
+					role: await accountRole(user.id),
+					...emailClaims(user)
+				})
 			}
 		}),
 		handoff(),
