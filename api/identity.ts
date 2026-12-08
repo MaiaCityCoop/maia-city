@@ -16,6 +16,8 @@ export type User = {
 	session?: string | null;
 	/** I-133: a running subscription in this environment. Not a token claim: live cannot know it. */
 	citizen?: boolean;
+	/** I-146: the verified email live's token carries (level 2); null without one. */
+	email?: string | null;
 };
 export type AppEnv = { Variables: { user: User } };
 
@@ -43,6 +45,10 @@ async function resolve(authorization: string | undefined, audience: string): Pro
 	}
 	const id = String(claims.sub);
 	const name = String(claims.name ?? 'Traveler').slice(0, 40);
+	const email =
+		claims.email_verified === true && typeof claims.email === 'string'
+			? claims.email.toLowerCase().slice(0, 320)
+			: null;
 	const { db } = getAdapters();
 	// In the account system the live role is read fresh; elsewhere it comes from the token.
 	const liveRole = config.isAccountSystem
@@ -53,18 +59,19 @@ async function resolve(authorization: string | undefined, audience: string): Pro
 			)
 		: asRole(claims.role);
 	const rows = await db.query<{ role: Role | null; citizen: boolean }>(
-		`INSERT INTO member (user_id, name, live_role) VALUES ($1, $2, $3)
-		 ON CONFLICT (user_id) DO UPDATE SET name = excluded.name, live_role = excluded.live_role, last_seen = now()
+		`INSERT INTO member (user_id, name, live_role, email) VALUES ($1, $2, $3, $4)
+		 ON CONFLICT (user_id) DO UPDATE SET name = excluded.name, live_role = excluded.live_role,
+		   email = COALESCE(excluded.email, member.email), last_seen = now()
 		 RETURNING role, EXISTS (SELECT 1 FROM billing_citizen c
 		   WHERE c.user_id = member.user_id AND c.status IN ('active', 'trialing')) AS citizen`,
-		[id, name, liveRole]
+		[id, name, liveRole, email]
 	);
 	// On live the account's role is authoritative; elsewhere a local override wins.
 	const role = config.isAccountSystem ? liveRole : (rows[0]?.role ?? liveRole);
 	const agent = claims.agent === true;
 	const citizen = !!rows[0]?.citizen;
 	const client = agent ? await clientName(claims) : null;
-	return { id, name, liveRole, role, agent, client, citizen };
+	return { id, name, liveRole, role, agent, client, citizen, email };
 }
 
 /** The OAuth client's registered name on live (the account system); its id elsewhere. */

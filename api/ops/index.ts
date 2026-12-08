@@ -23,6 +23,7 @@ import { intentOps } from './intents';
 import { libraryOps } from './library';
 import { maiaOps } from './maia';
 import { memberOps } from './members';
+import { onboardingOps } from './onboarding';
 import { prOps } from './prs';
 import { OpError, type Emit, type Op, type OpContext } from './registry';
 import { releaseOps } from './release';
@@ -55,6 +56,7 @@ export const ops: Op[] = [
 	...libraryOps,
 	...maiaOps,
 	...memberOps,
+	...onboardingOps,
 	...storageOps,
 	...ciOps,
 	...stateOps,

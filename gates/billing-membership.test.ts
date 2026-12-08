@@ -7,6 +7,8 @@
 // acts on the caller's own user id; another person's order is not found. Without Polar (live,
 // PGlite) the Polar ops answer billing_unavailable while the membership still reads. The view has
 // buttons only, is fetched when opened and reachable from the wait list. Polar is a fake here.
+// I-146 tightens the checkout: citizenship is invite only, so it needs a verified email and an
+// invite younger than 24 h, and the Polar customer is made by us from that email.
 import { afterEach, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { ada, useBrain } from '../test/helpers/brain';
@@ -43,6 +45,13 @@ async function fakePolar() {
 		'o-eve': { id: 'o-eve', customer: { external_id: 'u-eve' }, is_invoice_generated: false }
 	};
 	const fake = {
+		customers: {
+			getExternal: async (id: string) => {
+				calls.push(['getExternal', id]);
+				throw Object.assign(new Error('not found'), { statusCode: 404 });
+			},
+			create: async (body: object) => (calls.push(['customer', body]), { id: 'c-new' })
+		},
 		checkouts: {
 			create: async (body: object) => (
 				calls.push(['checkout', body]),
@@ -129,10 +138,23 @@ test('a traveler sees their membership and the plans, without Polar', async () =
 test('subscribing makes a checkout for you alone, back to this app', async () => {
 	await seed();
 	const calls = await fakePolar();
-	expect(await run('billing.checkout', { product: 'maia-citizen', origin: ORIGIN }, tom)).toEqual({
-		url: 'https://sandbox/co/1'
-	});
+	await expect(
+		run('billing.checkout', { product: 'maia-citizen', origin: ORIGIN }, tom)
+	).rejects.toThrow(/email_required/);
+	const invitedTom = { ...tom, email: 'tom@example.org' };
+	await expect(
+		run('billing.checkout', { product: 'maia-citizen', origin: ORIGIN }, invitedTom)
+	).rejects.toThrow(/no_invite/);
+	await sql(`DELETE FROM onboarding_invite`);
+	await sql(
+		`INSERT INTO onboarding_invite (inviter_id, invitee_user_id) VALUES ('u-ada', 'u-tom')`
+	);
+	expect(
+		await run('billing.checkout', { product: 'maia-citizen', origin: ORIGIN }, invitedTom)
+	).toEqual({ url: 'https://sandbox/co/1' });
 	expect(calls).toEqual([
+		['getExternal', 'u-tom'],
+		['customer', { email: 'tom@example.org', external_id: 'u-tom', name: 'Tom' }],
 		[
 			'checkout',
 			{
@@ -144,14 +166,14 @@ test('subscribing makes a checkout for you alone, back to this app', async () =>
 		]
 	]);
 	await expect(
-		run('billing.checkout', { product: 'maia-citizen', origin: 'https://evil.example' }, tom)
+		run('billing.checkout', { product: 'maia-citizen', origin: 'https://evil.example' }, invitedTom)
 	).rejects.toThrow(/bad_origin/);
 	await expect(
-		run('billing.checkout', { product: 'old-plan', origin: ORIGIN }, tom)
+		run('billing.checkout', { product: 'old-plan', origin: ORIGIN }, invitedTom)
 	).rejects.toThrow(/not_found/);
 	await citizen('u-tom');
 	await expect(
-		run('billing.checkout', { product: 'maia-citizen', origin: ORIGIN }, tom)
+		run('billing.checkout', { product: 'maia-citizen', origin: ORIGIN }, invitedTom)
 	).rejects.toThrow(/already_citizen/);
 });
 
@@ -218,7 +240,7 @@ test('the view has buttons only, is its own chunk, and travelers reach it', () =
 	const page = readFileSync('src/routes/+page.svelte', 'utf8');
 	expect(page).toMatch(/import\('#lib\/Membership\.svelte'\)/);
 	expect(page).not.toMatch(/import \w+ from '#lib\/Membership\.svelte'/);
-	expect(page).toMatch(/<Waitlist \{me\} onMembership=\{\(\) => go\(\{ v: 'membership' \}\)\}/);
+	expect(page).toMatch(/<Waitlist\s+\{me\}\s+onMembership=\{\(\) => go\(\{ v: 'membership' \}\)\}/);
 	expect(readFileSync('src/lib/Waitlist.svelte', 'utf8')).toMatch(
 		/<button[^>]*onclick=\{onMembership\}>Become a citizen<\/button>/
 	);

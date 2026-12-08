@@ -7,6 +7,7 @@ import {
 } from '$app/env/public';
 import { createAuthClient } from 'better-auth/client';
 import { passkeyClient } from '@better-auth/passkey/client';
+import { emailOTPClient } from 'better-auth/client/plugins';
 import { oauthProviderClient } from '@better-auth/oauth-provider/client';
 import { sseParser } from './sse.ts';
 
@@ -59,7 +60,8 @@ async function authFetch(path: string, init: RequestInit = {}): Promise<Response
 export const authClient = createAuthClient({
 	baseURL: `${AUTH_URL}/api/auth`,
 	// oauthProviderClient: on /login/ and /consent/ it attaches the signed OAuth request to calls.
-	plugins: [passkeyClient(), oauthProviderClient()],
+	// emailOTPClient (I-146): level 2 adds a verified email to the passkey account by a code.
+	plugins: [passkeyClient(), oauthProviderClient(), emailOTPClient()],
 	fetchOptions: {
 		credentials: 'omit',
 		customFetchImpl: (input, init) => {
@@ -78,6 +80,11 @@ async function token(): Promise<string | null> {
 	const { token } = (await res.json()) as { token: string };
 	cached = { token, exp: JSON.parse(atob(token.split('.')[1])).exp };
 	return token;
+}
+
+/** I-146: the next token is fetched anew, so it carries what just changed (a verified email). */
+export function refreshToken() {
+	cached = null;
 }
 
 export function clearSession() {

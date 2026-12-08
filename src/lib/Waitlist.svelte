@@ -3,7 +3,8 @@
 	import type { Me } from './api';
 	import Logo from './Logo.svelte';
 
-	let { me, onMembership }: { me: Me; onMembership: () => void } = $props();
+	let { me, onMembership, onJourney }: { me: Me; onMembership: () => void; onJourney: () => void } =
+		$props();
 </script>
 
 <section class="wait">
@@ -16,6 +17,8 @@
 	</p>
 	<!-- I-135: or become a citizen now. -->
 	<button class="citizen" onclick={onMembership}>Become a citizen</button>
+	<!-- I-146: levels, invite and village. -->
+	<button class="citizen" onclick={onJourney}>Your journey</button>
 </section>
 
 <style>
