@@ -3,5 +3,6 @@ export const BACK = {
 	intents: 'Back to Intents',
 	resources: 'Back to Resources',
 	skills: 'Back to Skills',
-	brain: 'Back to Brain'
+	brain: 'Back to Brain',
+	content: 'Back to Content'
 } as const;

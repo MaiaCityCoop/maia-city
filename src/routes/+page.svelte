@@ -34,8 +34,9 @@
 	let loading = $state(true);
 	/** Where we are, kept in the URL so every view can be linked and reloaded:
 	 *  ?v=home|intents|resources|gates|members, ?i=I-12, ?r=<uuid> (a resource), ?g=G-3,
-	 *  ?s=Security (an open Skill, I-84), ?k=journal&m=<uuid> (the Brain's tab and memory, I-102). */
-	type View = 'home' | 'intents' | 'resources' | 'gates' | 'members' | 'brain';
+	 *  ?s=Security (an open Skill, I-84), ?k=journal&m=<uuid> (the Brain's tab and memory, I-102),
+	 *  ?v=content&c=<uuid> (an open story, I-127). */
+	type View = 'home' | 'intents' | 'resources' | 'gates' | 'members' | 'brain' | 'content';
 	type Route = {
 		v: View;
 		i: string | null;
@@ -44,8 +45,9 @@
 		s: string | null;
 		k: Kind | Screen | null;
 		m: string | null;
+		c: string | null;
 	};
-	const VIEWS: View[] = ['home', 'intents', 'resources', 'gates', 'members', 'brain'];
+	const VIEWS: View[] = ['home', 'intents', 'resources', 'gates', 'members', 'brain', 'content'];
 	function readRoute(): Route {
 		const p = new URLSearchParams(location.search);
 		const i = p.get('i');
@@ -61,17 +63,18 @@
 			g,
 			s,
 			k: brain.kind,
-			m: brain.memory
+			m: brain.memory,
+			c: p.get('c')
 		};
 	}
 	let route = $state<Route>(readRoute());
 
 	function go(next: Partial<Route>) {
-		route = { v: 'home', i: null, r: null, g: null, s: null, k: null, m: null, ...next };
+		route = { v: 'home', i: null, r: null, g: null, s: null, k: null, m: null, c: null, ...next };
 		const url = new URL(location.href);
-		for (const k of ['v', 'i', 'r', 'g', 's', 'k', 'm']) url.searchParams.delete(k);
+		for (const k of ['v', 'i', 'r', 'g', 's', 'k', 'm', 'c']) url.searchParams.delete(k);
 		if (route.v !== 'home') url.searchParams.set('v', route.v);
-		for (const k of ['i', 'r', 'g', 'k', 'm'] as const)
+		for (const k of ['i', 'r', 'g', 'k', 'm', 'c'] as const)
 			if (route[k]) url.searchParams.set(k, route[k]);
 		if (route.s) url.searchParams.set('s', route.s);
 		// I-72: a new release is out, so this navigation loads it instead of staying on old code.
@@ -190,6 +193,9 @@
 						</button>
 						<button class:on={view === 'gates'} onclick={() => go({ v: 'gates' })}>Skills</button>
 						<button class:on={view === 'brain'} onclick={() => go({ v: 'brain' })}>Brain</button>
+						<button class:on={view === 'content'} onclick={() => go({ v: 'content' })}>
+							Content
+						</button>
 						<button class:on={view === 'members'} onclick={() => go({ v: 'members' })}>
 							Members
 						</button>
@@ -226,6 +232,11 @@
 					onKind={(k) => go({ v: 'brain', k })}
 					onMemory={(m) => go({ v: 'brain', k: route.k, m })}
 				/>
+			{:else if view === 'content'}
+				<!-- I-127: the Content view is its own chunk, fetched when opened. -->
+				{#await import('#lib/ContentView.svelte') then { default: ContentView }}
+					<ContentView story={route.c} onStory={(c) => go({ v: 'content', c })} />
+				{/await}
 			{:else if view === 'gates' && route.g}
 				{#key route.g}
 					<GateView
