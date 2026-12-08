@@ -6,8 +6,12 @@
 // cards draw progress() with one line component. The e2e run checks every view at 390 px, at the
 // top and scrolled to the bottom; this gate fails when a view bypasses the container.
 import { expect, test } from 'bun:test';
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { compile } from 'svelte/compiler';
+import { render } from 'svelte/server';
+
+import { countsOf, progress } from '../src/lib/progress';
 
 const root = new URL('../', import.meta.url).pathname;
 const read = (path: string) => readFileSync(join(root, path), 'utf8');
@@ -56,6 +60,35 @@ test('the intent page shows progress as a line, with the component the cards use
 	expect(detail).not.toMatch(/class="ring"|<circle/);
 	expect(markup(read('src/lib/IntentBoard.svelte'))).toMatch(/<ProgressBar[^>]*progress\(/);
 	expect(markup(read('src/lib/ProgressBar.svelte'))).toMatch(/role="progressbar"/);
+});
+
+test('the line draws progress() of the intent, clamped, as an accessible progressbar', async () => {
+	// Compiled and rendered on the server, from the component's own source.
+	const { js } = compile(read('src/lib/ProgressBar.svelte'), {
+		generate: 'server',
+		filename: 'ProgressBar.svelte'
+	});
+	const dir = join(root, 'node_modules/.cache/gate-progress-bar');
+	mkdirSync(dir, { recursive: true });
+	const file = join(dir, `ProgressBar-${process.pid}.js`);
+	writeFileSync(file, js.code);
+	const ProgressBar = (await import(file)).default;
+	const draw = (value: number) => render(ProgressBar, { props: { value } }).body;
+
+	const intent = {
+		gates: [
+			{ required: true, pass: true },
+			{ required: true, pass: null }
+		],
+		todos: [{ done: true }, { done: false }, { done: false }]
+	};
+	const html = draw(progress(countsOf(intent)));
+	expect(html).toContain('role="progressbar"');
+	expect(html).toContain('aria-valuenow="40"');
+	expect(html).toContain('width: 40%');
+	expect(draw(1.7)).toContain('aria-valuenow="100"');
+	expect(draw(-1)).toContain('aria-valuenow="0"');
+	expect(html).not.toMatch(/<svg|<circle/);
 });
 
 test('the e2e run checks every view at 390 px, at the top and scrolled down', () => {
