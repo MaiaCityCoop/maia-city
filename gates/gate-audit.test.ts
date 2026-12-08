@@ -1,6 +1,7 @@
 // I-51: gate.audit says what really measures each gate, from the same query as gate.plan.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { activeGate, retiredGate } from '../test/helpers/active-gate';
+import { closeWork } from '../test/helpers/close-work';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 let ops: any;
@@ -33,6 +34,7 @@ async function gate(title: string, runner = 'test', intentState?: string) {
 		const goal = '## First principles\nKeep.';
 		await run('intent.update', { intent: i.id, goal, research: 'Why.' });
 		await run('todo.add', { intent: i.id, title: 'Ship' });
+		await closeWork(i.id);
 		await run('intent.move', { intent: i.id, state: 'merged' });
 	}
 	return g;

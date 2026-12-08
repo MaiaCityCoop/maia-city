@@ -3,6 +3,7 @@ import { afterAll, expect, test } from 'bun:test';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { closeWork } from '../test/helpers/close-work';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 let stop = async () => {};
@@ -49,6 +50,7 @@ test('states follow the branches, and a second sync changes nothing', async () =
 			source
 		});
 		await run('intent.require', { intent: id, gate: g.id });
+		await closeWork(id);
 		await run('intent.move', { intent: id, state });
 		const name = (await run('intent.list')).find((i: any) => i.id === id).name as string;
 		return { id, name };

@@ -1,0 +1,41 @@
+// I-144: what an intent still owes before it may merge. One rule for the judge's check on the
+// intent's PR (gate.finish) and for intent.move past working: todos neither done nor dropped, and
+// the intent's own gates without a passing verdict.
+import type { CiClaims } from '../ci';
+import type { OpContext } from './registry';
+
+/** v0 runs these runners in CI; review, proof and manual gates are judged elsewhere. */
+export const RUNNABLE = ['test', 'metric'];
+
+/** States an intent reaches only with nothing open, in order after working. */
+export const DELIVERED = ['merged', 'proposal', 'shipping', 'live'] as const;
+
+/**
+ * The open work of an intent, as 'todo: <title>' and 'gate: G-n', in board order. With a run,
+ * a gate counts green only with a passing newest verdict on that run's commit, whichever version
+ * the run measured (a gate CI does not run, such as a review, by its newest verdict anywhere);
+ * without a run, by its newest verdict.
+ */
+export async function openWork(
+	ctx: OpContext,
+	intent: string,
+	run?: Pick<CiClaims, 'sha' | 'ref'>
+): Promise<string[]> {
+	const todos = await ctx.db.query<{ title: string }>(
+		`SELECT t.title FROM ref r JOIN todo t ON t.id = r.to_id
+		 WHERE r.from_id = $1 AND r.rel = 'todo' AND NOT t.done ORDER BY r.position`,
+		[intent]
+	);
+	const gates = await ctx.db.query<{ name: string }>(
+		`SELECT 'G-' || g.seq AS name FROM ref r JOIN gate g ON g.id = r.to_id
+		 WHERE r.from_id = $1 AND r.rel = 'requires' AND g.state <> 'retired'
+		   AND (SELECT v.pass FROM verdict v
+		        WHERE v.gate_id = g.id
+		          AND ($2::text IS NULL OR NOT g.runner = ANY($4::text[])
+		               OR (v.commit_sha = $2 AND v.ref = $3))
+		        ORDER BY v.at DESC, v.xmin::text::bigint DESC LIMIT 1) IS NOT TRUE
+		 ORDER BY g.seq`,
+		[intent, run?.sha ?? null, run?.ref ?? null, RUNNABLE]
+	);
+	return [...todos.map((t) => `todo: ${t.title}`), ...gates.map((g) => `gate: ${g.name}`)];
+}
