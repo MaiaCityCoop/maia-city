@@ -5,6 +5,7 @@
 // environment's server is the one its own POSTMARK_MAIL_KEY belongs to (next: the sandbox server,
 // live: the production server).
 import { LIVE_API_URL, NEXT_API_URL } from '../api/urls';
+import type { DnsRecord } from './hetzner-dns';
 
 export const ZONE = 'maia.city';
 export type Env = 'live' | 'next';
@@ -54,6 +55,6 @@ export function wanted(env: Env) {
 		/** Inbound mail for the whole domain goes to the live server (maia.city had no MX). */
 		mx: inbound ? { name: '@', priority: 10, host: 'inbound.postmarkapp.com' } : null,
 		/** The domain's DMARC policy, kept with the rest of its DNS (I-164). */
-		dmarc: inbound ? { name: '_dmarc', value: DMARC } : null
+		dmarc: inbound ? ({ name: '_dmarc', type: 'TXT', value: DMARC } as DnsRecord) : null
 	};
 }

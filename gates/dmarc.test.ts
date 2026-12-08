@@ -75,7 +75,7 @@ const dmarcOf = (records: DnsRecord[]) => records.filter((r) => r.name === '_dma
 
 test('the policy is p=none with reports to dmarc@maia.city and relaxed alignment, live only', () => {
 	expect(DMARC).toBe(WANT);
-	expect(wanted('live').dmarc).toEqual({ name: '_dmarc', value: WANT });
+	expect(wanted('live').dmarc).toEqual({ name: '_dmarc', type: 'TXT', value: WANT });
 	expect(wanted('next').dmarc).toBeNull();
 });
 

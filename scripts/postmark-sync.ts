@@ -2,8 +2,7 @@
 // makes the server its POSTMARK_MAIL_KEY belongs to match scripts/postmark-state.ts: settings
 // (tracking, inbound domain and hook), stream names, one authenticated webhook per sending stream
 // to that environment's API. For live it also keeps the sending domain maia.city and the Hetzner
-// DNS (DKIM TXT, Return-Path CNAME, MX for inbound, DMARC TXT) and asks Postmark to verify the
-// domain; after applying it checks the zone holds the DMARC record (I-164). It
+// DNS (DKIM, Return-Path, MX for inbound, DMARC: I-164) and asks Postmark to verify the domain. It
 // never creates a server. A second run changes nothing; --dry-run reports the drift and writes
 // nothing; without its secrets it skips and names them. Secrets reach it as env only; it prints
 // names, ids and counts, never a token, a password or a key.
@@ -83,23 +82,20 @@ export function wantedRecords(
 	d: DomainState,
 	returnPath: string,
 	mx: MX | null,
-	dmarc: Dmarc | null = null
-): DnsRecord[] {
-	return [
+	dmarc?: DnsRecord
+) {
+	return <DnsRecord[]>[
 		{ name: relative(d.dkimHost), type: 'TXT', value: d.dkimValue },
 		{ name: relative(returnPath), type: 'CNAME', value: d.returnPathCname },
 		...(mx ? [{ name: mx.name, type: 'MX' as const, value: `${mx.priority} ${mx.host}` }] : []),
-		...(dmarc ? [{ name: dmarc.name, type: 'TXT' as const, value: dmarc.value }] : [])
+		...(dmarc ? [dmarc] : [])
 	];
 }
 type MX = { name: string; priority: number; host: string };
-type Dmarc = { name: string; value: string };
 
 /** I-164: whether the zone holds the wanted DMARC record (null when the environment keeps none). */
-export function hasDmarc(current: DnsRecord[], dmarc: Dmarc | null) {
-	if (!dmarc) return null;
-	return planDns(current, [{ name: dmarc.name, type: 'TXT', value: dmarc.value }]).length === 0;
-}
+export const hasDmarc = (current: DnsRecord[], dmarc: DnsRecord | null) =>
+	dmarc ? planDns(current, [dmarc]).length === 0 : null;
 
 /** The records to write: those missing or different. Nothing else in the zone is touched. */
 export function planDns(current: DnsRecord[], want: DnsRecord[]): DnsRecord[] {
@@ -140,8 +136,7 @@ export function planHooks(current: Hook[], want: Hook[]) {
 export type SyncResult = {
 	changes: string[];
 	verified: { dkim: boolean; returnPath: boolean } | null;
-	/** I-164: the zone holds the DMARC record after applying; null on a dry run or without DNS. */
-	dmarc: boolean | null;
+	dmarc: boolean | null; // I-164: the zone holds _dmarc after applying; null on a dry run
 };
 
 /** Makes one environment's server (and, for live, the domain and DNS) match the state. */
@@ -233,7 +228,7 @@ async function domainAndDns(
 	const dns = o.dns;
 	for (const r of planDns(
 		await dns.list(),
-		wantedRecords(d, domain.returnPath, want.mx, want.dmarc)
+		wantedRecords(d, domain.returnPath, want.mx, want.dmarc ?? undefined)
 	))
 		await change(`dns ${r.name} ${r.type} (${dns.api})`, () => dns.set(r));
 	return d as DomainState;
@@ -395,9 +390,8 @@ if (import.meta.main) {
 	console.log(
 		`done ${env}: ${r.changes.length} change(s)${dryRun ? ' found (dry run)' : ' applied'}`
 	);
-	// I-164: the record was just written; a zone without it is a failed sync, not slow DNS.
 	if (r.dmarc === false) {
-		console.log('::error title=DMARC missing::_dmarc TXT is not in the zone after the sync');
+		console.log('::error title=DMARC missing::_dmarc TXT not in the zone after the sync (I-164)');
 		process.exit(1);
 	}
 	if (r.verified && !(r.verified.dkim && r.verified.returnPath))
