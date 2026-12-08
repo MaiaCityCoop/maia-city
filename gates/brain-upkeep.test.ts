@@ -55,15 +55,18 @@ test('the schedule calls a route that runs only what is due', async () => {
 });
 
 test('linking needs two shared distinctive words, skips archived ones and never writes supports', async () => {
-	const a = (await run('brain.capture', { text: 'Celadon glaze crawls over dusty bisque' })).memory;
-	const b = (await run('brain.capture', { text: 'Dusty bisque makes any glaze crawl badly' }))
-		.memory;
-	const one = (await run('brain.capture', { text: 'Celadon greens come from iron' })).memory;
+	// Archived first, so nothing links to it at capture either (I-112 links at capture too).
 	const gone = (await run('brain.capture', { text: 'Wipe dusty bisque before glaze dipping' }))
 		.memory;
 	await sql(`UPDATE brain_memory SET state = 'archived', archive_reason = 'decay' WHERE id = $1`, [
 		gone
 	]);
+	const a = (await run('brain.capture', { text: 'Celadon glaze crawls over dusty bisque' })).memory;
+	const b = (await run('brain.capture', { text: 'Dusty bisque makes any glaze crawl badly' }))
+		.memory;
+	const one = (await run('brain.capture', { text: 'Celadon greens come from iron' })).memory;
+	// Upkeep links what capture did not: take the capture link away and run a cycle.
+	await sql('DELETE FROM brain_link WHERE source_id IN ($1, $2) AND target_id IN ($1, $2)', [a, b]);
 	await run('brain.upkeep', { depth: 'deep' });
 	expect(await links(a, b)).toEqual([{ relation: 'co_activated', formed_by: 'consolidation' }]);
 	expect(await links(a, one)).toEqual([]);

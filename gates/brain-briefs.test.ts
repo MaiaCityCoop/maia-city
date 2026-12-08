@@ -175,10 +175,11 @@ test('what agents search says what the operations do; optional inputs are option
 	expect(required('brain.capture')).toEqual(['text']);
 	expect(required('brain.wake')).toEqual(['project']);
 	expect(required('brain.reflect')).not.toContain('verdict');
-	// recall finds memories by their words only, and an id is read with brain.get.
+	// recall finds memories by words and meaning, with handoffs and journal entries beside them
+	// (I-112), and an id is read with brain.get.
 	const recall = op('brain.recall').description;
-	expect(recall).toContain('Finds memories only');
-	expect(recall).toContain('words only');
+	expect(recall).toContain('Finds memories by words and meaning');
+	expect(recall).toContain('handoffs and journal entries');
 	expect(recall).toContain('brain.get { id }');
 	expect(op('brain.handoff').description).toContain('Leave session out');
 	await expect(

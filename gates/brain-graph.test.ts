@@ -30,7 +30,8 @@ const link = (s: string, t: string, w = 1): g.GLink => ({ s, t, relation: 'suppo
 test('brain.graph gives memories and their links, first words only, and changes nothing', async () => {
 	const long = 'Ship small steps and keep each change small enough to read in one sitting, always.';
 	const a = (await run('brain.capture', { text: long })).memory;
-	const b = (await run('brain.capture', { text: 'Small steps ship faster' })).memory;
+	// I-112: no words shared with a, so capture does not link them before the test does.
+	const b = (await run('brain.capture', { text: 'Tiny increments land quicker' })).memory;
 	const gone = (await run('brain.capture', { text: 'A forgotten slip' })).memory;
 	await sql(
 		`INSERT INTO brain_link (source_id, target_id, relation, strength, formed_by)

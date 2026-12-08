@@ -103,11 +103,12 @@ export type Belief = {
 	confidence: number;
 	status: 'active' | 'retired';
 	rests_on: string | null;
+	superseded_by: string | null;
 	revisions: {
 		at: string;
 		from: number;
 		to: number;
-		verdict: 'hold' | 'retire';
+		verdict: 'hold' | 'retire' | 'corrected';
 		reason: string;
 		agent: string;
 		person: string;
@@ -125,7 +126,7 @@ export type Handoff = {
 	project: string;
 	session: string;
 	text: string;
-	status: 'active' | 'superseded' | 'retired';
+	status: 'active' | 'superseded' | 'retired' | 'removed';
 	agent: string;
 	person: string;
 	created_at: string;
