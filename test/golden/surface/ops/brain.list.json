@@ -9,7 +9,7 @@
 		"properties": {
 			"kind": {
 				"type": "string",
-				"enum": ["memories", "beliefs", "journal", "notes", "handoffs"]
+				"enum": ["memories", "beliefs", "journal", "notes", "handoffs", "questions", "log", "hours"]
 			},
 			"filter": {
 				"default": "all",
