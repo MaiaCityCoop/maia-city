@@ -113,14 +113,21 @@ const ENV_API: Record<string, string> = {
 	live: LIVE
 };
 
+/**
+ * The commit an environment's /health names, or undefined. I-160: one probe never waits more
+ * than 3 s; a request held by a draining old version is dropped and the next probe goes out.
+ */
+const servedCommit = (env: string) =>
+	fetch(`${ENV_API[env]}/health`, { signal: AbortSignal.timeout(3_000) })
+		.then((r) => r.json() as Promise<{ commit?: string | null }>)
+		.then((h) => h.commit ?? undefined)
+		.catch(() => undefined);
+
 /** Waits until the environment's /health reports this commit: a finished deploy is not yet serving it. */
 async function waitServed(branch: 'next' | 'live') {
 	await retry(
 		async () => {
-			const served = await fetch(`${ENV_API[branch]}/health`)
-				.then((r) => r.json() as Promise<{ commit?: string }>)
-				.then((h) => h.commit)
-				.catch(() => undefined);
+			const served = await servedCommit(branch);
 			if (served !== SHA)
 				throw new Error(
 					`${branch} never served ${SHA.slice(0, 7)} (serves ${served ?? 'unknown'})`
@@ -165,12 +172,7 @@ async function advanceBranch(branch: 'next' | 'live'): Promise<string[]> {
  * and the commits next and live serve. Skipped when either environment does not say.
  */
 async function syncStates() {
-	const served = (env: 'next' | 'live') =>
-		fetch(`${ENV_API[env]}/health`)
-			.then((r) => r.json() as Promise<{ commit?: string }>)
-			.then((h) => h.commit)
-			.catch(() => undefined);
-	const [next, live] = await Promise.all([served('next'), served('live')]);
+	const [next, live] = await Promise.all([servedCommit('next'), servedCommit('live')]);
 	if (!next || !live) return console.log('::warning::next or live names no commit: no state sync');
 	Bun.spawnSync(['git', 'fetch', '-q', 'origin'], { cwd: WS });
 	// I-106: a branch merged but not yet served would be reported as if the work were gone.

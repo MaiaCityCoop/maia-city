@@ -36,16 +36,23 @@ runs:
     - name: Deploy services (neon.ts)
       shell: bash
       run: MAIA_COMMIT=${{ github.sha }} bunx neon@latest deploy --project-id "$NEON_PROJECT_ID" --branch "${{ inputs.neon-branch }}" --env .env.deploy --no-env-pull -y
-    # I-95: done only when /health serves this very commit, checked every 2 s (up to 2 minutes).
+    # I-95: done only when /health serves this very commit, checked every 2 s (up to 3 minutes).
+    # I-160: Neon keeps the old version answering 10-115 s after a deploy completes. Each probe
+    # has its own 3 s limit and runs in the background, so a slow answer never delays the next
+    # probe; the first that sees this commit ends the wait, and the log says the real seconds.
     - name: Health check
       shell: bash
       run: |
-        for i in $(seq 1 60); do
-          served=$(curl -fsS "${{ steps.env.outputs.api }}/health" | jq -r '.commit // empty' || true)
-          if [ "$served" = "${{ github.sha }}" ]; then echo "serves ${served:0:7} after $(( (i - 1) * 2 )) s"; exit 0; fi
+        seen=$(mktemp -u)
+        for i in $(seq 1 90); do
+          ( served=$(curl -fsS -m 3 "${{ steps.env.outputs.api }}/health" | jq -r '.commit // empty' || true)
+            [ "$served" = "${{ github.sha }}" ] && touch "$seen" ) &
+          if [ -e "$seen" ]; then echo "serves ${{ github.sha }} after ${SECONDS} s"; exit 0; fi
           sleep 2
         done
-        echo "::error::/health never served ${{ github.sha }} (last: ${served:-none})"; exit 1
+        wait
+        if [ -e "$seen" ]; then echo "serves ${{ github.sha }} after ${SECONDS} s"; exit 0; fi
+        echo "::error::/health never served ${{ github.sha }} within ${SECONDS} s"; exit 1
     - name: Build app
       shell: bash
       env:
