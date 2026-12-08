@@ -13,6 +13,7 @@ import { ada } from '../test/helpers/brain';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const SECRET = 'polar_whs_mirror';
 const ORG = '838af8c7-f755-41e6-88e1-4a51d55c5293';
+const LIVE_ORG = 'e1f13412-d5df-477a-8935-6c0abfaf46fb';
 let app: any;
 let sql: (q: string, p?: unknown[]) => Promise<any[]>;
 let runOp: (name: string, input: object, user: object) => Promise<any>;
@@ -409,6 +410,10 @@ test('an invoice is generated, fetched once into our store, and served only from
 	await expect(runOp('billing.invoice', { order: 'ord_u-inv_8' }, tom)).rejects.toThrow(
 		/not_found/
 	);
+	// An admin may fetch anyone's invoice, from our storage too.
+	expect(
+		decodeURIComponent((await runOp('billing.invoice', { order: 'ord_u-inv_8' }, ada)).url)
+	).toContain(`blobs/${hash}`);
 	await expect(runOp('billing.invoice', { order: 'ord_u-tom_3' }, tom)).rejects.toThrow(
 		/invoice_pending/
 	);
@@ -536,9 +541,15 @@ test('billing.sync owns one webhook for every event and removes the rest; billin
 	setPolar(null);
 });
 
-test("next's Polar sandbox is the organisation Samuel chose", () => {
+test('each environment syncs its own Polar org: next the sandbox, live production', () => {
 	const deploy = readFileSync('.github/workflows/deploy.yml', 'utf8');
 	expect(deploy).toContain(
-		`POLAR_ORGANIZATION_ID: \${{ github.ref_name == 'next' && '${ORG}' || '' }}`
+		`POLAR_ORGANIZATION_ID: \${{ github.ref_name == 'live' && '${LIVE_ORG}' || '${ORG}' }}`
 	);
+	const flow = readFileSync('.github/workflows/billing-sync.yml', 'utf8');
+	expect(flow).toContain('branches: [next, live]');
+	expect(flow).toMatch(/next\) api="\$NEXT_API_URL"/);
+	expect(flow).toMatch(/live\) api="\$LIVE_API_URL"/);
+	expect(flow).toContain('for op in billing.sync billing.backfill');
+	expect(flow).not.toContain('POLAR_API_KEY');
 });

@@ -233,12 +233,14 @@ export const billingSelfOps = [
 		name: 'billing.invoice',
 		kind: 'mutation',
 		description:
-			'A short-lived download link for the invoice of one of your orders, served from our own storage (I-150). invoice_pending until it has been kept.',
+			'A short-lived download link for the invoice of one of your orders (an admin: any order), served from our own storage (I-150). invoice_pending until it has been kept.',
 		input: z.object({ order: z.string().min(1).max(100) }),
 		run: async (ctx, i) => {
+			// Your own order; an admin may fetch anyone's (I-150).
 			const [order] = await ctx.db.query<{ blob: string | null }>(
-				'SELECT invoice_blob AS blob FROM billing_order WHERE polar_id = $1 AND user_id = $2',
-				[i.order, ctx.user.id]
+				`SELECT invoice_blob AS blob FROM billing_order
+				 WHERE polar_id = $1 AND (user_id = $2 OR $3)`,
+				[i.order, ctx.user.id, ctx.user.role === 'admin']
 			);
 			if (!order) throw new OpError(404, 'not_found');
 			if (!order.blob) throw new OpError(404, 'invoice_pending');
