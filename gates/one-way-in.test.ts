@@ -1,0 +1,101 @@
+// G (I-154) One way in. Samuel 2026-12-08: the top tab bar goes; every app opens from the
+// Dashboard, and the nav pill's home button leads back to it. src/lib/apps.ts is the one registry
+// of the apps: the Dashboard draws a card for each app the person may open, so a new view cannot
+// ship without a way in, and no second menu exists anywhere. Samuel, on the trace: the tiles are
+// compact (icon, title, one count line) in a responsive grid, so many more fit.
+import { expect, test } from 'bun:test';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { APPS, appsFor } from '../src/lib/apps';
+
+const root = new URL('../', import.meta.url).pathname;
+const read = (path: string) => readFileSync(join(root, path), 'utf8');
+const markup = (src: string) =>
+	src.includes('</script>')
+		? src.slice(src.indexOf('</script>'), src.indexOf('<style>') >>> 0)
+		: src;
+const page = read('src/routes/+page.svelte');
+
+/** The views the page routes to: its VIEWS list. */
+function pageViews() {
+	const list = page.slice(
+		page.indexOf('const VIEWS'),
+		page.indexOf('];', page.indexOf('const VIEWS'))
+	);
+	return [...list.matchAll(/'([a-z]+)'/g)].map((m) => m[1]);
+}
+/** Views that are not apps: the Dashboard itself, the citizens' game (reached from Citizenship)
+ *  and the onboarding journey (reached from the wait list). */
+const NOT_APPS = ['home', 'game', 'journey'];
+
+test('no tab bar: the page and its views have no Main nav and no tab buttons', () => {
+	const shown = markup(page);
+	expect(shown).not.toContain('aria-label="Main"');
+	expect(shown).not.toMatch(/class:on=\{view === /);
+	// The header keeps the brand and nothing to navigate with.
+	const header = shown.slice(shown.indexOf('<header>'), shown.indexOf('</header>'));
+	expect(header).not.toMatch(/<nav\b|<button\b|go\(/);
+	// Only the nav pill is a nav (I-30); no other view draws a second menu.
+	for (const f of readdirSync(join(root, 'src/lib')).filter((f) => f.endsWith('.svelte'))) {
+		if (f === 'NavPill.svelte') continue;
+		expect(markup(read(`src/lib/${f}`)), f).not.toMatch(/<nav aria-label="(Main|Apps|Tabs)"/);
+	}
+});
+
+test('every view the page routes to is an app in the registry, or a named exception', () => {
+	const views = pageViews();
+	expect(views.length).toBeGreaterThanOrEqual(8);
+	for (const v of views.filter((v) => !NOT_APPS.includes(v)))
+		expect(
+			APPS.map((a) => a.view as string),
+			`no app for ?v=${v}`
+		).toContain(v);
+	// And every app is routed, so its deep link (?v=<view>) still opens it.
+	for (const a of APPS) expect(views, `?v=${a.view} is not routed`).toContain(a.view);
+});
+
+test('the Dashboard draws one card per app the person may open, for their role', () => {
+	const admin = appsFor('admin').map((a) => a.view);
+	expect(admin).toEqual(APPS.map((a) => a.view));
+	const traveler = appsFor('traveler').map((a) => a.view);
+	expect(traveler).toEqual(['membership']);
+	for (const v of ['members', 'brain', 'intents', 'gates', 'resources', 'stories', 'inbox'])
+		expect(traveler).not.toContain(v);
+	// The cards come from the registry, never a hand-kept list.
+	const dash = read('src/lib/Dashboard.svelte');
+	expect(dash).toContain("from './apps'");
+	expect(markup(dash)).toMatch(/\{#each apps as app \(app\.view\)\}/);
+	expect(markup(dash)).toMatch(/onclick=\{\(\) => onGo\(app\.view\)\}/);
+	expect(dash).toMatch(/appsFor\(role\)/);
+	expect(markup(page)).toMatch(/<Dashboard role=\{me\.role\} onGo=\{\(v\) => go\(\{ v \}\)\} \/>/);
+	// Each title says what the card opens.
+	for (const a of APPS) expect(a.title.length).toBeGreaterThan(2);
+});
+
+test('the home button always leads to the Dashboard; back still works inside an app', () => {
+	const shown = markup(page);
+	expect(shown).toMatch(/<NavPill[\s\S]*?onHome=\{\(\) => go\(\{ v: 'home' \}\)\}/);
+	expect(shown).toMatch(/\{:else if view === 'home'\}\s*<Dashboard /);
+	// An unknown or empty ?v= lands on the Dashboard.
+	expect(page).toMatch(/: 'home',\n/);
+	// The detail views keep their back button to their app.
+	for (const f of ['IntentDetail', 'ResourceView', 'GateView', 'StoryPage'])
+		expect(read(`src/lib/${f}.svelte`), f).toContain('<BackButton ');
+});
+
+test('each registered app has a compact tile: icon, title and one count line', () => {
+	const shown = markup(read('src/lib/Dashboard.svelte'));
+	const tile = shown.slice(shown.indexOf('{#each apps as app'), shown.indexOf('{/each}'));
+	expect(tile).toMatch(/<Icon name=\{app\.icon\}/);
+	expect(tile).toMatch(/<span class="title">\{app\.title\}<\/span>/);
+	expect(tile).toMatch(/<span class="count">\{count\(app\.view, app\.note\)\}<\/span>/);
+	// Nothing else in a tile: no long lines, no per-stage strips.
+	expect(tile.match(/<span class="/g)?.length).toBe(3);
+	expect(new Set(APPS.map((a) => a.view)).size).toBe(APPS.length);
+	for (const a of APPS) {
+		expect(a.icon, a.view).toBeTruthy();
+		expect(a.note.length, a.view).toBeLessThanOrEqual(24);
+	}
+	// A responsive grid: as many tiles a row as the width holds.
+	expect(read('src/lib/Dashboard.svelte')).toMatch(/repeat\(auto-fill, minmax\(/);
+});

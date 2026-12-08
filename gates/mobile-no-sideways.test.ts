@@ -2,7 +2,7 @@
 // 2026-12-08, on an iPhone: after scrolling down the intent page could be panned left and right
 // (the nav tabs and the content were wider than the screen), and the progress ring's label spilled
 // over the ring. Every route is drawn inside one container that is never wider than the screen and
-// clips sideways overflow; the nav tabs scroll inside their own box; the intent page and the board
+// clips sideways overflow; there are no nav tabs to widen it (I-154: the Dashboard's tiles wrap); the intent page and the board
 // cards draw progress() with one line component. The e2e run checks every view at 390 px, at the
 // top and scrolled to the bottom; this gate fails when a view bypasses the container.
 import { expect, test } from 'bun:test';
@@ -48,10 +48,12 @@ test('the container is never wider than the screen and clips sideways overflow',
 	expect(css).toMatch(/\.page > :global\(main\) \{[^}]*min-width:\s*0/);
 });
 
-test('the nav tabs scroll inside their own box, never widening the page', () => {
-	const css = style(read('src/routes/+page.svelte'));
-	expect(css).toMatch(/\n\tnav\s*\{[^}]*max-width:\s*100%/);
-	expect(css).toMatch(/\n\tnav\s*\{[^}]*overflow-x:\s*auto/);
+test('no tab bar widens the page; the Dashboard tiles wrap to the screen', () => {
+	// I-154: the header tabs are gone; the tiles sit in a grid that fits as many as the width holds.
+	expect(markup(read('src/routes/+page.svelte'))).not.toMatch(/<nav\b/);
+	const css = style(read('src/lib/Dashboard.svelte'));
+	expect(css).toMatch(/\n\t\.grid\s*\{[^}]*repeat\(auto-fill, minmax\(min\([^)]+\), 1fr\)\)/);
+	expect(css).toMatch(/\n\t\.tile\s*\{[^}]*min-width:\s*0/);
 });
 
 test('the intent page shows progress as a line, with the component the cards use', () => {
@@ -95,7 +97,8 @@ test('the e2e run checks every view at 390 px, at the top and scrolled down', ()
 	const e2e = read('e2e/board.spec.ts');
 	expect(e2e).toMatch(/setViewportSize\(\{ width: 390/);
 	for (const view of [
-		"'Dashboard', 'Intents', 'Resources', 'Skills', 'Members'",
+		"noSideways('Dashboard')",
+		"['intents', 'resources', 'skills', 'members']",
 		'intent page',
 		'gate page',
 		"'/site-notice/', '/privacy-policy/'"

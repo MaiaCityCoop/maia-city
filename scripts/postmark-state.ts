@@ -9,9 +9,11 @@ import { LIVE_API_URL, NEXT_API_URL } from '../api/urls';
 export const ZONE = 'maia.city';
 export type Env = 'live' | 'next';
 
+/** Each environment's API. */
+export const apiUrl = (env: Env) => (env === 'live' ? LIVE_API_URL : NEXT_API_URL);
+
 /** Where each environment's server sends its events: its own API. */
-export const hookUrl = (env: Env) =>
-	`${env === 'live' ? LIVE_API_URL : NEXT_API_URL}/webhooks/postmark`;
+export const hookUrl = (env: Env) => `${apiUrl(env)}/webhooks/postmark`;
 
 /** Every event of a sending stream. */
 const TRIGGERS = {

@@ -12,7 +12,8 @@
 import { AccountClient, ServerClient } from 'postmark';
 import { postmarkWebhookAuth } from '../api/mail/webhook';
 import { hetznerDns, type Dns, type DnsRecord } from './hetzner-dns';
-import { wanted, ZONE, type Env } from './postmark-state';
+import { apiUrl, wanted, ZONE, type Env } from './postmark-state';
+import { retry } from './retry';
 
 export { hetznerValue, type Dns, type DnsRecord } from './hetzner-dns';
 
@@ -322,6 +323,33 @@ export function postmarkPorts(accountToken: string | null, serverToken: string):
 	};
 }
 
+/**
+ * Postmark checks a new webhook by calling it, so the environment must already serve this push's
+ * commit (its route): a push deploys and syncs at once. Asks /health until it does.
+ */
+export async function servedBy(
+	env: Env,
+	sha: string,
+	o: { fetch?: typeof fetch; sleep?: (ms: number) => Promise<void>; log?: (l: string) => void } = {}
+) {
+	const go = o.fetch ?? fetch;
+	await retry(
+		async () => {
+			const res = await go(`${apiUrl(env)}/health`);
+			const { commit } = (await res.json()) as { commit?: string };
+			if (commit !== sha) throw new Error(`${env} serves ${commit?.slice(0, 7) ?? 'nothing'} yet`);
+		},
+		{
+			attempts: Number.POSITIVE_INFINITY,
+			baseMs: 5_000,
+			maxMs: 5_000,
+			deadlineMs: 20 * 60_000,
+			sleep: o.sleep,
+			onRetry: (_n, e) => (o.log ?? console.log)(`waiting: ${(e as Error).message}`)
+		}
+	);
+}
+
 if (import.meta.main) {
 	const env: Env = process.argv.includes('--env=live') ? 'live' : 'next';
 	const missing = missingSecrets(env, process.env);
@@ -330,6 +358,7 @@ if (import.meta.main) {
 		process.exit(0);
 	}
 	const dryRun = process.argv.includes('--dry-run');
+	if (process.env.GITHUB_SHA && !dryRun) await servedBy(env, process.env.GITHUB_SHA);
 	const v = process.env as Record<string, string>;
 	const r = await sync({
 		env,

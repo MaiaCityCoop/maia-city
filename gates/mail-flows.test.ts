@@ -4,7 +4,7 @@
 // Automations view can never drift from what runs. Every template is reached by a flow and
 // renders with its flow's sample values; each flow shows its numbers from mail_message (I-148);
 // only admins read it; the view is read-only, draws trigger -> condition/wait -> mail, and is
-// its own chunk.
+// its own chunk; since I-154 it is an admins' app in src/lib/apps.ts.
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { ada, useBrain } from '../test/helpers/brain';
@@ -71,10 +71,12 @@ test('mail.flows shows every flow with its mail and its numbers; only admins rea
 	expect(quiet.numbers).toMatchObject({ total: 0, last_sent: null });
 });
 
-test('the Automations view is the admins’, read-only, draws each flow, its own chunk', () => {
+test('the Automations view is the admins’, read-only, draws each flow, its own chunk', async () => {
 	const page = read('src/routes/+page.svelte');
-	const adminNav = page.slice(page.indexOf('{#if isAdmin}'), page.indexOf('</nav>'));
-	expect(adminNav).toMatch(/go\(\{ v: 'automations' \}\)\}>\s*Automations\s*</);
+	// I-154: no tab bar; Automations is an admins' app in the registry, opened from its Dashboard tile.
+	const { appsFor } = await import('../src/lib/apps');
+	expect(appsFor('admin').find((a) => a.view === 'automations')?.title).toBe('Automations');
+	expect(appsFor('traveler').map((a) => a.view)).not.toContain('automations');
 	const traveler = page.slice(
 		page.indexOf('{:else if me && !isAdmin}'),
 		page.indexOf('{:else if me}')
@@ -88,5 +90,4 @@ test('the Automations view is the admins’, read-only, draws each flow, its own
 	expect(view).not.toMatch(/<(input|textarea|select|form)\b|contenteditable|\{@html/);
 	for (const node of ['trigger', 'condition', 'mail'])
 		expect(view).toContain(`class="node ${node}"`);
-	expect(read('src/lib/Dashboard.svelte')).toContain("onGo('automations')");
 });

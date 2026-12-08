@@ -216,34 +216,6 @@
 				<Logo size="2rem" />
 				Maia City <span class="env eyebrow" data-env={ENV_NAME}>{ENV_NAME}</span>
 			</h1>
-			{#if me}
-				{#if isAdmin}
-					<nav aria-label="Main">
-						<button class:on={view === 'home'} onclick={() => go({ v: 'home' })}>Dashboard</button>
-						<button class:on={view === 'intents'} onclick={() => go({ v: 'intents' })}>
-							Intents
-						</button>
-						<button class:on={view === 'resources'} onclick={() => go({ v: 'resources' })}>
-							Resources
-						</button>
-						<button class:on={view === 'gates'} onclick={() => go({ v: 'gates' })}>Skills</button>
-						<button class:on={view === 'brain'} onclick={() => go({ v: 'brain' })}>Brain</button>
-						<button class:on={view === 'stories'} onclick={() => go({ v: 'stories' })}>
-							Stories
-						</button>
-						<button class:on={view === 'membership'} onclick={() => go({ v: 'membership' })}>
-							Citizenship
-						</button>
-						<button class:on={view === 'members'} onclick={() => go({ v: 'members' })}>
-							Members
-						</button>
-						<button class:on={view === 'inbox'} onclick={() => go({ v: 'inbox' })}>Inbox</button>
-						<button class:on={view === 'automations'} onclick={() => go({ v: 'automations' })}>
-							Automations
-						</button>
-					</nav>
-				{/if}
-			{/if}
 		</header>
 
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -286,7 +258,7 @@
 			{#if view === 'members'}
 				<Members {me} />
 			{:else if view === 'home'}
-				<Dashboard onGo={(v) => go({ v })} />
+				<Dashboard role={me.role} onGo={(v) => go({ v })} />
 			{:else if view === 'brain'}
 				<!-- I-145: the Brain notebook is its own chunk, fetched when opened. -->
 				{#await import('#lib/BrainView.svelte') then { default: BrainView }}
@@ -448,7 +420,8 @@
 		display: flex;
 		flex-direction: column;
 	}
-	/* I-40: the bar with the tabs stays in view while the page scrolls; under the nav pill and chat. */
+	/* I-40: the top bar stays in view while the page scrolls; under the nav pill and chat. I-154: it
+	   holds the brand only: every app opens from the Dashboard, reached by the pill's home button. */
 	header {
 		position: sticky;
 		top: 0.5rem;
@@ -480,28 +453,6 @@
 	.env[data-env='live'] {
 		background: #e2eedb;
 		color: var(--green);
-	}
-	/* I-104: the tabs never widen the page: past the bar's width they scroll in their own box. */
-	nav {
-		display: flex;
-		gap: 0.3rem;
-		max-width: 100%;
-		min-width: 0;
-		overflow-x: auto;
-		scrollbar-width: none;
-		padding: 0.2rem;
-		border-radius: 999px;
-		background: var(--bg);
-	}
-	nav button {
-		flex: none;
-		border-color: transparent;
-		background: transparent;
-	}
-	nav button.on {
-		background: var(--card-2);
-		border-color: var(--line);
-		box-shadow: 0 1px 2px rgb(22 41 74 / 8%);
 	}
 	.leave {
 		margin-top: 1.5rem;

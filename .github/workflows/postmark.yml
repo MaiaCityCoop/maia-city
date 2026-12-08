@@ -35,7 +35,8 @@ jobs:
     environment: ${{ github.ref_name }}
     concurrency: postmark-${{ github.ref_name }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Waits for this push's deploy to serve (at most 20 min), then syncs.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
