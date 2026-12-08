@@ -42,7 +42,10 @@ async function isCitizen(ctx: OpContext, userId: string) {
 	return rows.length > 0;
 }
 
-/** Keeps the verified email the token carries, so the person can be invited by user id. */
+/**
+ * Keeps the verified email the token carries, so the person can be invited by user id, and sends
+ * this environment's level 2 mail the first time it sees it (once: level2_mailed_at).
+ */
 async function remember(ctx: OpContext) {
 	if (!ctx.user.email) return;
 	await ctx.db.query(
@@ -50,6 +53,12 @@ async function remember(ctx: OpContext) {
 		 ON CONFLICT (user_id) DO UPDATE SET email = excluded.email`,
 		[ctx.user.id, ctx.user.name, ctx.user.liveRole, ctx.user.email]
 	);
+	const first = await ctx.db.query(
+		`UPDATE member SET level2_mailed_at = now()
+		 WHERE user_id = $1 AND level2_mailed_at IS NULL RETURNING user_id`,
+		[ctx.user.id]
+	);
+	if (first.length) await sendMail(ctx.user.email, 'level-2', { name: ctx.user.name });
 }
 
 async function status(ctx: OpContext) {

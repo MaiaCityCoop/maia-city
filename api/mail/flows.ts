@@ -29,8 +29,8 @@ export const FLOWS = {
 		sample: { otp: '123456' }
 	}),
 	'level-2': flow({
-		trigger: 'The email code is accepted (afterEmailVerification)',
-		conditions: ['the address is a real one, not the passkey placeholder'],
+		trigger: 'This environment first sees the verified email (onboarding.status)',
+		conditions: ['the token carries a verified email', 'not mailed before here'],
 		delay: 0,
 		template: 'level2',
 		stream: 'outbound',

@@ -3,6 +3,8 @@
 
 -- The verified email the live token last carried, so a person can be invited by their user id.
 ALTER TABLE member ADD COLUMN IF NOT EXISTS email text;
+-- When this environment sent the level 2 mail: once, the first time it saw the verified email.
+ALTER TABLE member ADD COLUMN IF NOT EXISTS level2_mailed_at timestamptz;
 
 -- Level 3 is invite only: a citizen or an admin invites a person (by user id or by email), who
 -- has 24 hours to redeem it through the Polar checkout.

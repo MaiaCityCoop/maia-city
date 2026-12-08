@@ -6,7 +6,7 @@ import { mcp } from '@better-auth/mcp';
 import { config, JWT_AUDIENCE, LOCAL_API_URL, NEXT_API_URL } from './config';
 import { getAdapters } from './adapters';
 import { handoff } from './handoff';
-import { emailClaims, sendCode, sendLevelTwo } from './onboarding/account';
+import { emailClaims, sendCode } from './onboarding/account';
 
 export type Role = 'admin' | 'traveler';
 
@@ -47,12 +47,6 @@ export const auth = betterAuth({
 		];
 	},
 	emailAndPassword: { enabled: false },
-	// I-146: a verified email is level 2; its (mock) budget mail goes out once the code is accepted.
-	emailVerification: {
-		afterEmailVerification: async (user) => {
-			await sendLevelTwo(user);
-		}
-	},
 	rateLimit: { enabled: true, storage: 'database', window: 60, max: 60 },
 	plugins: [
 		passkey({

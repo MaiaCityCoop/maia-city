@@ -1,6 +1,7 @@
 // G (I-146) Onboarding: passkey traveler, email for level 2, invite, Polar, village. Decided with
 // Samuel 2026-12-08: a passkey makes a traveler at level 1; a verified email (Better Auth's
-// emailOTP change-email code, on the same live user) is level 2 and sends a mock budget mail;
+// emailOTP change-email code, on the same live user, its code mailed by live) is level 2, and the
+// environment sends its mock budget mail once, the first time it sees the verified email;
 // level 3 is invite only, from a citizen or an admin, mailed to the invited person; the invite is
 // redeemed through the Polar checkout within 24 h, with the Polar customer made by us from the
 // verified email and external_id = user id; an expired invite cannot be redeemed; a citizen joins
@@ -59,6 +60,7 @@ afterEach(() => setPolar(null));
 async function reset() {
 	await sql(`DELETE FROM onboarding_invite`);
 	await sql(`DELETE FROM village_member`);
+	await sql(`UPDATE member SET email = NULL, level2_mailed_at = NULL`);
 	await sql(`DELETE FROM billing_citizen`);
 	await sql(`DELETE FROM billing_product`);
 	await sql(
@@ -116,6 +118,11 @@ test('a passkey traveler is at level 1; a verified email is level 2', async () =
 		stage: 'verified',
 		email: 'tom@example.org'
 	});
+	// This environment's level 2 budget mail goes out once, the first time it sees the email.
+	await run('onboarding.status', {}, tomMail);
+	const sent = (await mail()).outbox();
+	expect(sent.map((m) => [m.to, m.flow])).toEqual([['tom@example.org', 'level-2']]);
+	expect(sent[0].text).toMatch(/level 2/i);
 });
 
 test('only a citizen or an admin invites, and the invite is mailed for 24 hours', async () => {
@@ -142,7 +149,8 @@ test('only a citizen or an admin invites, and the invite is mailed for 24 hours'
 	await expect(run('onboarding.invite', {}, ada)).rejects.toThrow();
 	await run('onboarding.status', {}, eve); // Eve signs in here once: her email is known.
 	await run('onboarding.invite', { user: 'u-eve' }, ada);
-	expect((await mail()).outbox().map((m) => m.to)).toEqual(['eve@example.org', 'eve@example.org']);
+	const invites = (await mail()).outbox().filter((m) => m.flow === 'invite');
+	expect(invites.map((m) => m.to)).toEqual(['eve@example.org', 'eve@example.org']);
 	expect(await run('onboarding.status', {}, eve)).toMatchObject({ level: 3, stage: 'invited' });
 });
 
@@ -203,7 +211,7 @@ test('a citizen joins the village; no one else can', async () => {
 	await expect(run('village.join', { village: 'nope' }, eve)).rejects.toThrow();
 });
 
-test('the account side: verified email claims, code and level 2 mails', async () => {
+test('the account side: verified email claims and the code mail', async () => {
 	await reset();
 	const a = await import('../api/onboarding/account');
 	expect(a.emailClaims({ email: 'u1@passkey.invalid', emailVerified: false })).toEqual({});
@@ -213,26 +221,30 @@ test('the account side: verified email claims, code and level 2 mails', async ()
 		email_verified: true
 	});
 	await a.sendCode({ email: 'x@example.org', otp: '123456', type: 'change-email' });
-	await a.sendLevelTwo({ email: 'x@example.org', name: 'Xu' });
 	const sent = (await mail()).outbox();
-	expect(sent.map((m) => [m.to, m.template])).toEqual([
-		['x@example.org', 'otp'],
-		['x@example.org', 'level2']
+	expect(sent.map((m) => [m.to, m.flow, m.template])).toEqual([
+		['x@example.org', 'email-code', 'otp']
 	]);
 	expect(sent[0].text).toMatch(/123456/);
-	expect(sent[1].text).toMatch(/level 2/i);
 	// api/auth.ts wires them: emailOTP's change-email flow on the signed-in passkey user.
 	const auth = readFileSync('api/auth.ts', 'utf8');
 	expect(auth).toMatch(/emailOTP\(\{[\s\S]*changeEmail: \{ enabled: true/);
 	expect(auth).toMatch(/sendVerificationOTP: sendCode/);
-	expect(auth).toMatch(/afterEmailVerification:[\s\S]*sendLevelTwo/);
 	expect(auth).toMatch(/\.\.\.emailClaims\(user\)/);
 	expect(auth).toMatch(/emailAndPassword: \{ enabled: false \}/);
 	// next reads the verified email from the token.
 	expect(readFileSync('api/identity.ts', 'utf8')).toMatch(/claims\.email_verified === true/);
 });
 
-test('one mail module; Postmark only with a server token, templates are code', () => {
+test('one mail module; every mail through a named flow; Postmark only with a server token', async () => {
+	const { FLOWS } = await import('../api/mail/flows');
+	const { render } = await mail();
+	for (const [name, f] of Object.entries(FLOWS)) {
+		const r = render(f.template, f.sample as never);
+		expect(r.subject.length, name).toBeGreaterThan(0);
+		expect(r.text.length, name).toBeGreaterThan(0);
+	}
+	expect(Object.keys(FLOWS).sort()).toEqual(['email-code', 'invite', 'level-2']);
 	const m = readFileSync('api/mail/index.ts', 'utf8');
 	expect(m).toMatch(/from 'postmark'/);
 	expect(m).toMatch(/POSTMARK_SERVER_TOKEN|config\.mail/);
