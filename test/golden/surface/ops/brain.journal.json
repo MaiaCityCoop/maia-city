@@ -1,0 +1,28 @@
+{
+	"name": "brain.journal",
+	"kind": "mutation",
+	"role": "admin",
+	"mcp": true,
+	"input": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"text": {
+				"type": "string",
+				"maxLength": 16384
+			},
+			"mood": {
+				"default": "",
+				"type": "string",
+				"maxLength": 200
+			},
+			"session": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 256
+			}
+		},
+		"required": ["text", "mood"],
+		"additionalProperties": false
+	}
+}
