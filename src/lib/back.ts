@@ -4,5 +4,5 @@ export const BACK = {
 	resources: 'Back to Resources',
 	skills: 'Back to Skills',
 	brain: 'Back to Brain',
-	content: 'Back to Content'
+	stories: 'Back to Stories'
 } as const;
