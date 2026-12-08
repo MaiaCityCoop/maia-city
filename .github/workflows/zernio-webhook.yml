@@ -1,0 +1,34 @@
+# I-132: CI registers Zernio's webhook, so no one sets it up by hand in Zernio's dashboard. After
+# every successful live deploy, and on dispatch, scripts/zernio-webhook.ts makes sure exactly one
+# Zernio webhook points at the live API's /webhooks/zernio for the post events, signed with the
+# GitHub secret ZERNIO_WEBHOOK_SECRET, then fires Zernio's test delivery and fails unless the live
+# API accepted its signature. Idempotent: a run with nothing to change only fires the test. The
+# secrets reach the script as env only; it prints ids, URLs and status codes, never the secret.
+name: Zernio webhook
+
+on:
+  workflow_run:
+    workflows: [Deploy]
+    types: [completed]
+    branches: [live]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: zernio-webhook
+
+jobs:
+  register:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      # No install: the script imports only node:crypto and two dependency-free files.
+      - name: Ensure the webhook and check its signature
+        env:
+          ZERNIO_API_KEY: ${{ secrets.ZERNIO_API_KEY }}
+          ZERNIO_WEBHOOK_SECRET: ${{ secrets.ZERNIO_WEBHOOK_SECRET }}
+        run: bun scripts/zernio-webhook.ts
