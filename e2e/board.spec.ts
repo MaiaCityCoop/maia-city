@@ -319,7 +319,7 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await expect(alice.locator('input, textarea, select')).toHaveCount(0);
 
 	// --- Storage test upload: admins only, on the Members page
-	await alice.getByRole('button', { name: 'Members' }).click();
+	await alice.getByRole('button', { name: 'Members', exact: true }).click();
 	await alice.locator('.test-upload input[type=file]').setInputFiles({
 		name: 'probe.txt',
 		mimeType: 'text/plain',
@@ -366,7 +366,7 @@ test('one account system, roles per environment, live board, storage', async ({ 
 
 	// Admin raises Bob to admin in this environment only
 	await alice.reload();
-	await alice.getByRole('button', { name: 'Members' }).click();
+	await alice.getByRole('button', { name: 'Members', exact: true }).click();
 	await alice.getByLabel(`Role for Bob-${run}`).selectOption('admin');
 	await bob.reload();
 	await roleIs(bob, 'admin');
