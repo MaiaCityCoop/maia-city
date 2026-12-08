@@ -3,7 +3,7 @@
 	import type { Me } from './api';
 	import Logo from './Logo.svelte';
 
-	let { me }: { me: Me } = $props();
+	let { me, onMembership }: { me: Me; onMembership: () => void } = $props();
 </script>
 
 <section class="wait">
@@ -14,6 +14,8 @@
 		Thank you, {me.name}. Maia City is open to its builders only for now. Your account is ready;
 		we'll let you in as soon as there is room.
 	</p>
+	<!-- I-135: or become a citizen now. -->
+	<button class="citizen" onclick={onMembership}>Become a citizen</button>
 </section>
 
 <style>
@@ -31,6 +33,9 @@
 	}
 	.eyebrow {
 		margin: 0;
+	}
+	.citizen {
+		margin-top: 1.2rem;
 	}
 	h2 {
 		margin: 0.4rem 0 0.8rem;
