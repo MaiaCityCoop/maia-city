@@ -103,6 +103,21 @@ export const config = {
 		get privateKey() {
 			return process.env.MAIA_BOT_PRIVATE_KEY ?? '';
 		}
+	},
+	/**
+	 * I-128: publishing through Zernio. The key and the webhook secret are set on live only; without
+	 * the key every environment publishes to a fake that never leaves the process.
+	 */
+	zernio: {
+		get apiKey() {
+			return process.env.ZERNIO_API_KEY ?? '';
+		},
+		get webhookSecret() {
+			return process.env.ZERNIO_WEBHOOK_SECRET ?? '';
+		},
+		baseUrl: 'https://zernio.com/api/v1',
+		/** How a planned time without an offset is read (ours always carry one). */
+		timezone: 'Europe/Berlin'
 	}
 };
 
