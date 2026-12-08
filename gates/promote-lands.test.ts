@@ -23,14 +23,26 @@ function fakeGh(rules: { match: RegExp; code?: number; out?: string; err?: strin
 	return { calls, sh };
 }
 
+/** I-163: GitHub says the PR still waits on checks. */
+const waiting = { match: /pr view/, out: 'BLOCKED' };
+
 test('a PR that is not green yet gets auto-merge with a merge commit', async () => {
-	const gh = fakeGh([]);
+	const gh = fakeGh([waiting]);
 	expect(await landPr(gh.sh, 204)).toBe('auto');
-	expect(gh.calls).toEqual([['gh', 'pr', 'merge', '204', '--auto', '--merge', '--delete-branch']]);
+	expect(gh.calls.at(-1)).toEqual([
+		'gh',
+		'pr',
+		'merge',
+		'204',
+		'--auto',
+		'--merge',
+		'--delete-branch'
+	]);
 });
 
 test("a PR that is already green ('clean status') is merged at once", async () => {
 	const gh = fakeGh([
+		waiting,
 		{
 			match: /--auto/,
 			code: 1,
@@ -42,12 +54,15 @@ test("a PR that is already green ('clean status') is merged at once", async () =
 });
 
 test('any other refusal still fails the run', async () => {
-	const gh = fakeGh([{ match: /--auto/, code: 1, err: 'GraphQL: Resource not accessible' }]);
+	const gh = fakeGh([
+		waiting,
+		{ match: /--auto/, code: 1, err: 'GraphQL: Resource not accessible' }
+	]);
 	await expect(landPr(gh.sh, 204)).rejects.toThrow(/not accessible/);
 });
 
 test('a promotion an earlier run left open is landed by the next run', async () => {
-	const open = fakeGh([{ match: /pr list/, out: '204' }]);
+	const open = fakeGh([{ match: /pr list/, out: '204' }, waiting]);
 	expect(await landOpen(open.sh, 'promote/next-abc1234')).toEqual({ pr: 204, landed: 'auto' });
 	expect(open.calls[0]).toEqual(
 		expect.arrayContaining(['gh', 'pr', 'list', '--head', 'promote/next-abc1234'])
