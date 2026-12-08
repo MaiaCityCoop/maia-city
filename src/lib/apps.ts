@@ -4,12 +4,20 @@
 // open, in this order.
 
 export type AppView =
-	'intents' | 'resources' | 'gates' | 'brain' | 'stories' | 'members' | 'membership' | 'inbox';
+	| 'intents'
+	| 'resources'
+	| 'gates'
+	| 'brain'
+	| 'stories'
+	| 'members'
+	| 'membership'
+	| 'inbox'
+	| 'automations';
 
 /** The drawn icons a tile may show (each one is an IconName of Icon.svelte). Kept here, not imported,
  *  so plain TypeScript (gates, tests) reads this file without the Svelte compiler. */
 export type AppIcon =
-	'working' | 'file' | 'gauge' | 'memory' | 'story' | 'people' | 'mail' | 'badge';
+	'working' | 'file' | 'gauge' | 'memory' | 'story' | 'people' | 'mail' | 'badge' | 'path';
 
 export type App = {
 	view: AppView;
@@ -29,6 +37,13 @@ export const APPS: readonly App[] = [
 	{ view: 'stories', title: 'Stories', icon: 'story', who: 'admin', note: 'Posts by platform' },
 	{ view: 'members', title: 'Members', icon: 'people', who: 'admin', note: 'People and roles' },
 	{ view: 'inbox', title: 'Inbox', icon: 'mail', who: 'admin', note: 'Every mail in and out' },
+	{
+		view: 'automations',
+		title: 'Automations',
+		icon: 'path',
+		who: 'admin',
+		note: 'Every mail flow'
+	},
 	{
 		view: 'membership',
 		title: 'Citizenship',
