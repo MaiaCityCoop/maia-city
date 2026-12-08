@@ -15,6 +15,7 @@ import { duplicateOps } from './duplicates';
 import { gateOps } from './gates';
 import { harnessOps } from './harness';
 import { claimOps } from './claims';
+import { contentOps } from './content';
 import { intentOps } from './intents';
 import { libraryOps } from './library';
 import { maiaOps } from './maia';
@@ -30,6 +31,7 @@ export const ops: Op[] = [
 	...bootOps,
 	...intentOps,
 	...claimOps,
+	...contentOps,
 	...gateOps,
 	...libraryOps,
 	...maiaOps,
