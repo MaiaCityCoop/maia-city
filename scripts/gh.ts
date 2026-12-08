@@ -43,9 +43,41 @@ export function tools(dir: string) {
 /** Runs a command; the promote job's gh and git, or a stand-in. */
 export type Sh = (cmd: string[]) => { code: number | null; out: string; err: string };
 
+/** GitHub's merge states in which a PR can be merged now (I-163). */
+export const MERGEABLE_NOW = new Set(['CLEAN', 'UNSTABLE', 'HAS_HOOKS']);
+
 /**
- * I-81: lands a promotion PR. Auto-merge with a merge commit (the train, I-24); a PR that is
- * already green cannot take auto-merge (GitHub: 'clean status'), so it is merged at once.
+ * GitHub's mergeStateStatus once it has computed it, or null when it cannot say. A PR opened on a
+ * commit whose checks already ran answers UNKNOWN for a few seconds; that is waited out (I-163).
+ */
+export async function mergeState(
+	sh: Sh,
+	pr: number,
+	wait: Partial<RetryOptions> = {}
+): Promise<string | null> {
+	const read = async () => {
+		const r = sh([
+			'gh',
+			'pr',
+			'view',
+			String(pr),
+			'--json',
+			'mergeStateStatus',
+			'-q',
+			'.mergeStateStatus'
+		]);
+		if (r.code !== 0) return null;
+		if (!r.out || r.out === 'UNKNOWN') throw new Error(`#${pr}: merge state not computed yet`);
+		return r.out;
+	};
+	return retry(read, { attempts: 6, baseMs: 1_000, maxMs: 4_000, ...wait }).catch(() => null);
+}
+
+/**
+ * I-81, I-163: lands a promotion PR with a merge commit (the train, I-24). A PR whose checks are
+ * already green is merged at once: GitHub accepts auto-merge on it while it still computes the
+ * PR's state, and then never fires it, because no check finishes after that (PR #378 sat open
+ * 11 minutes, 2026-12-08). Only a PR still waiting on checks gets auto-merge.
  */
 export async function landPr(
 	sh: Sh,
@@ -54,6 +86,10 @@ export async function landPr(
 ): Promise<'auto' | 'merged'> {
 	const merge = (...flags: string[]) =>
 		sh(['gh', 'pr', 'merge', String(pr), ...flags, '--merge', '--delete-branch']);
+	if (MERGEABLE_NOW.has((await mergeState(sh, pr, wait)) ?? '')) {
+		const now = merge();
+		if (now.code === 0) return 'merged';
+	}
 	// null: a refusal that waiting cannot change.
 	const attempt = async () => {
 		const auto = merge('--auto');
