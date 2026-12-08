@@ -33,6 +33,9 @@ export default defineConfig({
 					value: process.env.MAIA_BOT_PRIVATE_KEY?.replace(/\r?\n/g, '\\n'),
 					required: 'default-branch'
 				},
+				// I-128: Zernio, live only; unset, the API publishes to a fake.
+				ZERNIO_API_KEY: { value: process.env.ZERNIO_API_KEY, required: 'default-branch' },
+				ZERNIO_WEBHOOK_SECRET: { value: process.env.ZERNIO_WEBHOOK_SECRET, required: false },
 				// The deployed commit, reported by /health (I-9).
 				MAIA_COMMIT: { value: process.env.MAIA_COMMIT, required: true }
 			}
@@ -49,6 +52,13 @@ export default defineConfig({
 			function: 'api',
 			cron: '7 */4 * * *',
 			functionPath: '/jobs/brain-upkeep'
+		},
+		// I-128: read scheduled posts back from Zernio (webhooks can be missed).
+		'content-reconcile': {
+			type: 'schedule',
+			function: 'api',
+			cron: '*/10 * * * *',
+			functionPath: '/jobs/content-reconcile'
 		}
 	},
 	branch: (branch) => {
