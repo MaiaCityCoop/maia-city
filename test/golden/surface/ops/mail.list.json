@@ -1,0 +1,22 @@
+{
+	"name": "mail.list",
+	"kind": "query",
+	"role": "admin",
+	"mcp": false,
+	"input": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"direction": {
+				"type": "string",
+				"enum": ["in", "out"]
+			},
+			"limit": {
+				"default": 100,
+				"type": "integer",
+				"minimum": 1,
+				"maximum": 200
+			}
+		}
+	}
+}

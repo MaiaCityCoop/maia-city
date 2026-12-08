@@ -93,7 +93,12 @@ export const config = {
 		get serverToken() {
 			return process.env.POSTMARK_SERVER_TOKEN ?? '';
 		},
-		from: 'Maia City <hello@maia.city>'
+		from: 'Maia City <hello@maia.city>',
+		/**
+		 * I-148: whether the stored copy of a mail keeps its one-time code. Live redacts it; next
+		 * sends through Postmark's sandbox, which never delivers, so testers read the code there.
+		 */
+		keepCodes: env !== 'live'
 	},
 	/** avenMAIA's model behind RedPill's attested gateway (I-29). The key is set on live only. */
 	ai: {
