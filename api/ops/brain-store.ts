@@ -1,0 +1,107 @@
+// I-97 The brain's store helpers: every database call of the brain lives under api/ops (G-34), and
+// later brains (recall, consolidation, wake, view) build on these rather than repeat them.
+import type { Memory } from '../brain/types';
+import { reconsolidate } from '../brain/laws';
+import { OpError, type OpContext } from './registry';
+
+/** A query inside one transaction. */
+export type Q = <R = Record<string, unknown>>(sql: string, params?: unknown[]) => Promise<R[]>;
+
+/** Runs fn in one transaction: a failed write leaves nothing. */
+export async function tx<T>(ctx: OpContext, fn: (q: Q) => Promise<T>): Promise<T> {
+	const client = await ctx.db.pool.connect();
+	const q: Q = async (sql, params) => (await client.query(sql, params)).rows;
+	try {
+		await client.query('BEGIN');
+		const out = await fn(q);
+		await client.query('COMMIT');
+		return out;
+	} catch (e) {
+		await client.query('ROLLBACK');
+		throw e;
+	} finally {
+		client.release();
+	}
+}
+
+/** Who writes: the agent's client and the person it acts for. */
+export const author = (ctx: OpContext) => ({
+	agent: ctx.user.agent ? (ctx.user.client ?? ctx.user.name) : '',
+	person: ctx.user.name
+});
+export const sessionOf = (ctx: OpContext, given?: string) =>
+	given ?? ctx.user.session ?? `user:${ctx.user.id}`;
+
+/** Every op but maintenance marks today as lived: the brain's clock runs on activity. */
+export const live = (ctx: OpContext) =>
+	ctx.db.query(
+		`INSERT INTO brain_lived_day (day) VALUES ((now() AT TIME ZONE 'utc')::date)
+		 ON CONFLICT DO NOTHING`
+	);
+
+export const SHOWN = `m.id, m.content, m.context, m.impact, m.kind, m.domain, m.tags, m.state, m.standing,
+	m.project, m.agent, m.person, m.created_at, m.last_accessed, m.access_count`;
+
+/**
+ * The current memory an id names: a memory or note id, followed along corrections to the live
+ * version. Forgotten ones are not found; faded ones (decay) are.
+ */
+export async function current(q: Q, id: string): Promise<Memory> {
+	const [start] = await q<{ id: string }>(
+		`SELECT id FROM brain_memory WHERE id = $1
+		 UNION ALL SELECT memory_id FROM brain_note WHERE id = $1`,
+		[id]
+	);
+	if (!start) throw new OpError(404, 'not_found');
+	let m: Memory | undefined;
+	for (let next: string | null = start.id; next; next = m.superseded_by)
+		[m] = await q<Memory>('SELECT * FROM brain_memory WHERE id = $1', [next]);
+	if (!m || m.archive_reason === 'forgotten') throw new OpError(404, 'not_found');
+	return m;
+}
+
+export const linkCount = async (q: Q, id: string) =>
+	(
+		await q<{ n: number }>(
+			'SELECT count(*)::int AS n FROM brain_link WHERE source_id = $1 OR target_id = $1',
+			[id]
+		)
+	)[0].n;
+
+/**
+ * Reinforces memories shown to a reader, at most once per session each, wakes them, and links
+ * the first 15 of them co_activated (never supports). Writes no version.
+ */
+export async function reinforce(q: Q, session: string, ids: string[]) {
+	const claimed: string[] = [];
+	for (const id of ids) {
+		const [c] = await q(
+			`INSERT INTO brain_reinforcement (session, memory_id) VALUES ($1, $2)
+			 ON CONFLICT DO NOTHING RETURNING memory_id`,
+			[session, id]
+		);
+		if (!c) continue;
+		claimed.push(id);
+		const [m] = await q<Memory>('SELECT * FROM brain_memory WHERE id = $1', [id]);
+		const r = reconsolidate(m, await linkCount(q, id));
+		await q(
+			`UPDATE brain_memory SET strength = $2, stability = $3, accessibility = $4,
+			 reconsolidation_count = $5, access_count = access_count + 1, last_accessed = now(),
+			 state = 'active', archive_reason = NULL, archived_at = NULL WHERE id = $1`,
+			[id, r.strength, r.stability, r.accessibility, r.reconsolidation_count]
+		);
+	}
+	const together = claimed.slice(0, 15);
+	for (let i = 0; i < together.length; i++)
+		for (const other of together.slice(i + 1)) await coActivate(q, together[i], other);
+}
+
+/** One co_activated link per pair, stored in id order: 0.3 new, +0.1 each time again, cap 1. */
+export const coActivate = (q: Q, a: string, b: string) =>
+	q(
+		`INSERT INTO brain_link (source_id, target_id, relation, strength, formed_by)
+		 VALUES (least($1::uuid, $2::uuid), greatest($1::uuid, $2::uuid), 'co_activated', 0.3, 'retrieval')
+		 ON CONFLICT (source_id, target_id, relation)
+		 DO UPDATE SET strength = least(1, brain_link.strength + 0.1)`,
+		[a, b]
+	);
