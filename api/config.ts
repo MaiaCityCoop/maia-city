@@ -73,13 +73,17 @@ export const config = {
 	mcpUrl: `${self}/mcp`,
 	databaseUrl: required('DATABASE_URL'),
 	bucket: 'data',
-	/** I-133: Polar, sandbox only. The key is set on next alone; without it there is no billing. */
+	/**
+	 * I-133, I-150: Polar. next holds the sandbox org's key, live the production org's; without a key
+	 * there is no billing. The server is production only where POLAR_SERVER says so.
+	 */
 	polar: {
 		get accessToken() {
 			return process.env.POLAR_API_KEY ?? '';
 		},
 		organizationId: process.env.POLAR_ORGANIZATION_ID ?? '',
-		environment: 'sandbox' as const
+		environment: (process.env.POLAR_SERVER === 'production' ? 'production' : 'sandbox') as
+			'production' | 'sandbox'
 	},
 	/**
 	 * I-146: mail through Postmark (codes, invites, level mails). The server token is read from
