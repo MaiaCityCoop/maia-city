@@ -1,4 +1,5 @@
-// I-133: products as code on next's Polar sandbox; the webhook secret stays in next; citizenship.
+// I-133: products as code in each environment's Polar org; the webhook secret stays in that
+// environment's database; citizenship. I-150: Polar on both, next the sandbox, live production.
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { ada, useBrain } from '../test/helpers/brain';
@@ -85,11 +86,14 @@ test('a citizen is an active subscription, shown beside the role', async () => {
 	expect(citizens).toEqual(['u-c']);
 });
 
-test('only next gets the key, and only a workflow from main may sync', () => {
+test('each environment gets its own key and org, and only a workflow from main may sync', () => {
 	const deploy = readFileSync('.github/workflows/deploy.yml', 'utf8');
+	// The key is the GitHub environment's own secret: next's sandbox token, live's production one.
+	expect(deploy).toContain('POLAR_API_KEY: ${{ secrets.POLAR_API_KEY }}');
 	expect(deploy).toContain(
-		"POLAR_API_KEY: ${{ github.ref_name == 'next' && secrets.POLAR_API_KEY || '' }}"
+		"POLAR_SERVER: ${{ github.ref_name == 'live' && 'production' || 'sandbox' }}"
 	);
+	expect(deploy).toMatch(/environment:\s*\n\s*name: \$\{\{ github\.ref_name \}\}/);
 	const flow = readFileSync('.github/workflows/billing-sync.yml', 'utf8');
 	expect(flow).not.toContain('POLAR_API_KEY');
 	expect(readFileSync('api/ci.ts', 'utf8')).toContain('billing-sync.yml@refs/heads/main');

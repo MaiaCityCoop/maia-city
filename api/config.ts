@@ -1,4 +1,4 @@
-import { LIVE_API_URL, ZERNIO_WEBHOOK_URL } from './urls';
+import { LIVE_API_URL, NEXT_API_URL, ZERNIO_WEBHOOK_URL } from './urls';
 
 /**
  * One codebase, two modes:
@@ -13,11 +13,8 @@ export const LIVE_ORIGIN = 'https://maia.city';
 export const STAGING_ORIGIN = 'https://next.maia.city';
 /** Passkeys are bound to maia.city, so they work on maia.city and next.maia.city. */
 export const RP_ID = 'maia.city';
-export { LIVE_API_URL };
+export { LIVE_API_URL, NEXT_API_URL };
 export const JWT_AUDIENCE = 'maia-city';
-/** The next API; its MCP is one of the resources live issues agent tokens for. */
-export const NEXT_API_URL =
-	'https://br-wild-fog-bhxug8xx-api.compute.c-10.eu-central-1.aws.neon.tech';
 /** Local environment API (bun run dev:api) and its MCP. */
 export const LOCAL_API_URL = 'http://localhost:8787';
 
@@ -76,13 +73,17 @@ export const config = {
 	mcpUrl: `${self}/mcp`,
 	databaseUrl: required('DATABASE_URL'),
 	bucket: 'data',
-	/** I-133: Polar, sandbox only. The key is set on next alone; without it there is no billing. */
+	/**
+	 * I-133, I-150: Polar. next holds the sandbox org's key, live the production org's; without a key
+	 * there is no billing. The server is production only where POLAR_SERVER says so.
+	 */
 	polar: {
 		get accessToken() {
 			return process.env.POLAR_API_KEY ?? '';
 		},
 		organizationId: process.env.POLAR_ORGANIZATION_ID ?? '',
-		environment: 'sandbox' as const
+		environment: (process.env.POLAR_SERVER === 'production' ? 'production' : 'sandbox') as
+			'production' | 'sandbox'
 	},
 	/**
 	 * I-146: mail through Postmark (codes, invites, level mails). The server token is read from
@@ -93,7 +94,12 @@ export const config = {
 		get serverToken() {
 			return process.env.POSTMARK_SERVER_TOKEN ?? '';
 		},
-		from: 'Maia City <hello@maia.city>'
+		from: 'Maia City <hello@maia.city>',
+		/**
+		 * I-148: whether the stored copy of a mail keeps its one-time code. Live redacts it; next
+		 * sends through Postmark's sandbox, which never delivers, so testers read the code there.
+		 */
+		keepCodes: env !== 'live'
 	},
 	/** avenMAIA's model behind RedPill's attested gateway (I-29). The key is set on live only. */
 	ai: {

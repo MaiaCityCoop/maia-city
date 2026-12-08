@@ -6,6 +6,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { CiClaims } from '../api/ci';
 import type { User } from '../api/identity';
 import { activeGate } from '../test/helpers/active-gate';
+import { closeWork } from '../test/helpers/close-work';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let run: (name: string, input?: object) => Promise<any>;
@@ -70,6 +71,7 @@ test("a PR measures delivered intents' gates as main does, plus its own", async 
 		research: 'Why.'
 	});
 	await run('todo.add', { intent: delivered.intent, title: 'Ship it' });
+	await closeWork(delivered.intent);
 	await run('intent.move', { intent: delivered.intent, state: 'merged' });
 	const building = await intentWithGate('Building', 502);
 	const other = await intentWithGate('Other idea', 503);

@@ -1,5 +1,5 @@
-// I-40: the dashboard's top bar (brand, the tabs, who is signed in) stays at the top of the
-// viewport while the page scrolls, above the content but below the nav pill and the chat.
+// I-40: the dashboard's top bar stays at the top of the viewport while the page scrolls, above the
+// content but below the nav pill and the chat. I-154: it holds the brand only; the tabs are gone.
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 
@@ -13,8 +13,8 @@ function rule(sel: string) {
 const decl = (body: string, prop: string) =>
 	body.match(new RegExp(`(?:^|\\s)${prop}:\\s*([^;]+);`))?.[1].trim();
 
-test('the header with the tabs is sticky at the top', () => {
-	expect(page).toMatch(/<header>[\s\S]*<nav aria-label="Main">[\s\S]*<\/header>/);
+test('the header is sticky at the top', () => {
+	expect(page).toMatch(/<header>[\s\S]*<h1>[\s\S]*<\/header>/);
 	const h = rule('header');
 	expect(decl(h, 'position')).toBe('sticky');
 	expect(decl(h, 'top')).toBeDefined();

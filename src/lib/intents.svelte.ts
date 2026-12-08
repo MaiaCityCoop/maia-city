@@ -36,7 +36,7 @@ export type ClaimRow = {
 	expires_at: string;
 };
 
-export type Todo = { id: string; title: string; done: boolean };
+export type Todo = { id: string; title: string; done: boolean; dropped?: string | null };
 export type Resource = {
 	id: string;
 	kind: string;

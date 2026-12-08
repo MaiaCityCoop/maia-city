@@ -7,10 +7,13 @@
 // posts that are live.
 // I-143: #325 landed as a merge commit, so this gate never activated; it is proposed again and
 // lands through the pipeline with its own squash-merged PR.
+// I-154: the tab bar is gone; the apps are listed once in src/lib/apps.ts, and the Dashboard draws
+// its tiles from that list, so 'the nav' here is that registry; a tile has one count line.
 import { expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ada, useBrain } from '../test/helpers/brain';
+import { APPS } from '../src/lib/apps';
 import { BACK } from '../src/lib/back';
 import { COLUMNS } from '../src/lib/content';
 import { readStoriesRoute } from '../src/lib/stories-view';
@@ -27,32 +30,27 @@ const CONTENT = /\bContent\b/;
 const { run } = useBrain('stories-name');
 const person = { ...ada, id: 'u-sam', name: 'Sam', agent: false, client: undefined };
 
-/** The nav's views and labels, read from the page: go({ v: 'x' })}>Label<. */
+/** The apps the Dashboard offers, and their titles (I-154: the registry replaced the tab bar). */
 function navViews() {
-	const page = markup(read('src/routes/+page.svelte'));
-	const nav = page.slice(page.indexOf('<nav aria-label="Main">'), page.indexOf('</nav>'));
-	return [...nav.matchAll(/go\(\{ v: '([a-z]+)' \}\)\}>\s*([^<]+?)\s*</g)].map((m) => ({
-		view: m[1],
-		label: m[2]
-	}));
+	return APPS.map((a) => ({ view: a.view as string, label: a.title }));
 }
 
-test('every view in the nav has its Dashboard card', () => {
+test('every app has its Dashboard card', () => {
 	const views = navViews();
 	expect(views.length).toBeGreaterThanOrEqual(6);
-	const dashboard = read('src/lib/Dashboard.svelte');
-	for (const { view } of views.filter((v) => v.view !== 'home'))
-		expect(dashboard, `no Dashboard card for '${view}'`).toContain(`onGo('${view}')`);
+	const dashboard = markup(read('src/lib/Dashboard.svelte'));
+	expect(dashboard).toMatch(/\{#each apps as app \(app\.view\)\}/);
+	expect(dashboard).toMatch(/onclick=\{\(\) => onGo\(app\.view\)\}/);
+	expect(dashboard).toMatch(/aria-label="Open \{app\.title\.toLowerCase\(\)\}"/);
+	expect(dashboard).toMatch(/<span class="title">\{app\.title\}<\/span>/);
 });
 
-test('the app is Stories in the nav, the back button, the card and the route', () => {
+test('the app is Stories in the registry, the back button, the card and the route', () => {
 	expect(navViews()).toContainEqual({ view: 'stories', label: 'Stories' });
 	for (const { label } of navViews()) expect(label).not.toMatch(CONTENT);
+	for (const a of APPS) expect(a.note).not.toMatch(CONTENT);
 	expect(BACK).toHaveProperty('stories', 'Back to Stories');
 	for (const label of Object.values(BACK)) expect(label).not.toMatch(CONTENT);
-	const card = markup(read('src/lib/Dashboard.svelte'));
-	expect(card).toMatch(/onclick=\{\(\) => onGo\('stories'\)\} aria-label="Open stories"/);
-	expect(card).toMatch(/<span class="title">Stories<\/span>/);
 	// The route, and an old link to the Content view, which lands on Stories.
 	expect(readStoriesRoute('?v=stories&c=abc')).toEqual({ story: 'abc' });
 	expect(readStoriesRoute('?v=content&c=abc')).toEqual({ story: 'abc' });
@@ -121,7 +119,8 @@ test('the Stories card counts stories by column and the posts that are live', as
 	expect(s.stories.columns.story).toBe(2);
 	expect(s.stories.columns.approval).toBe(1);
 	expect(s.stories.posted).toBe(0);
-	const card = markup(read('src/lib/Dashboard.svelte'));
-	expect(card).toMatch(/s\?\.stories\.columns\[c\]/);
-	expect(card).toMatch(/s\?\.stories\.posted/);
+	// I-154: the tile is compact: one count line, the stories over all columns and the live posts.
+	const tile = read('src/lib/Dashboard.svelte');
+	expect(tile).toMatch(/sum\(s\.stories\.columns\)/);
+	expect(tile).toMatch(/s\.stories\.posted/);
 });
