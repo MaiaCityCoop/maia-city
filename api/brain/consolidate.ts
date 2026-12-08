@@ -11,6 +11,10 @@ export const UPKEEP = {
 	teachBelow: 0.15,
 	teachAfterLivedH: 24,
 	minOverlap: 0.3,
+	/** At capture the source links on less overlap (encoding, spec 3.4). */
+	captureOverlap: 0.2,
+	/** Meaning links: the best passage cosine between two memories (spec 7.2). */
+	meaningFloor: 0.7,
 	minShared: 2,
 	newLinksPerMemory: 5,
 	maxLinks: 10,
@@ -46,9 +50,9 @@ export function overlap(a: string, b: string): { shared: number; coefficient: nu
 }
 
 /** May two memories be linked by word overlap alone: two shared words and enough overlap. */
-export const linkable = (a: string, b: string) => {
+export const linkable = (a: string, b: string, min: number = UPKEEP.minOverlap) => {
 	const o = overlap(a, b);
-	return o.shared >= UPKEEP.minShared && o.coefficient >= UPKEEP.minOverlap;
+	return o.shared >= UPKEEP.minShared && o.coefficient >= min;
 };
 
 /** co_activated strength from shared tags (spec 3.4): 0.3, rising 0.1 per shared tag, at most 0.8. */

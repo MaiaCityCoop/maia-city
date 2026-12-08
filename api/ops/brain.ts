@@ -3,6 +3,7 @@
 // agent's voice: every word stored here arrived in an op's input. Beliefs move only by a verdict.
 // Every row records the agent (OAuth client) and person who wrote it.
 import * as z from 'zod';
+import { UPKEEP } from '../brain/consolidate';
 import { classify, importance, initialDynamics } from '../brain/laws';
 import {
 	author,
@@ -15,10 +16,46 @@ import {
 	sessionOf,
 	SHOWN,
 	text,
-	tx
+	tx,
+	type Q
 } from './brain-store';
+import { continuity } from './brain-edit';
 import { rankRecall } from './brain-recall';
+import { linkOne } from './brain-upkeep';
 import { defineOp } from './registry';
+
+/** Forgets a memory and every earlier version of it; with lessons, also what only they taught. */
+export async function forgetChain(q: Q, target: string, lessons = true) {
+	const m = await current(q, target);
+	const chain = await q<{ id: string }>(
+		`WITH RECURSIVE back AS (
+		   SELECT id, supersedes FROM brain_memory WHERE id = $1
+		   UNION ALL SELECT p.id, p.supersedes FROM brain_memory p JOIN back ON p.id = back.supersedes)
+		 SELECT id FROM back`,
+		[m.id]
+	);
+	const ids = chain.map((c) => c.id);
+	await q(
+		`UPDATE brain_memory SET state = 'archived', archive_reason = 'forgotten',
+		 archived_at = coalesce(archived_at, now()) WHERE id = ANY($1)`,
+		[ids]
+	);
+	await q(`UPDATE brain_note SET status = 'forgotten' WHERE memory_id = ANY($1)`, [ids]);
+	// I-101: a lesson that only these memories taught goes with them, unless kept (I-112:
+	// an answer that a fact no longer holds forgets the fact, not what it taught).
+	if (lessons)
+		await q(
+			`UPDATE brain_memory s SET state = 'archived', archive_reason = 'forgotten',
+		 archived_at = now() WHERE s.lesson AND s.archive_reason IS DISTINCT FROM 'forgotten'
+		   AND EXISTS (SELECT 1 FROM brain_link l WHERE l.target_id = s.id
+		     AND l.relation = 'distilled_into' AND l.source_id = ANY($1))
+		   AND NOT EXISTS (SELECT 1 FROM brain_link l JOIN brain_memory t ON t.id = l.source_id
+		     WHERE l.target_id = s.id AND l.relation = 'distilled_into'
+		       AND t.archive_reason IS DISTINCT FROM 'forgotten')`,
+			[ids]
+		);
+	return { forgotten: ids.length };
+}
 
 export const brainOps = [
 	defineOp({
@@ -84,6 +121,12 @@ export const brainOps = [
 					 RETURNING id`,
 					[m.id, i.text, who.agent, who.person]
 				);
+				// I-112: links form at capture too, on shared words (spec 3.4, without a model).
+				await linkOne(
+					q,
+					{ id: m.id, content: i.text, tags: i.tags },
+					{ min: UPKEEP.captureOverlap, formedBy: 'encoding' }
+				);
 				return { memory: m.id, note: note.id };
 			});
 		}
@@ -137,7 +180,7 @@ export const brainOps = [
 		role: 'admin',
 		mcp: true,
 		description:
-			'Find memories in the shared brain by their words (memory and impact) and their meaning, fused by rank, with memories linked to them. Returns { items } with activation, words_rank, meaning_rank and similarity, best first, at most limit (default 16, max 50). Every memory returned is reinforced once per session and wakes if it was dormant; those returned together are linked co_activated. Archived memories never come back by words.',
+			'Find memories in the shared brain by their words (memory and impact) and their meaning, fused by rank, with memories linked to them. Returns { items } with activation, words_rank, meaning_rank and similarity, best first, at most limit (default 16, max 50). Every memory returned is reinforced once per session and wakes if it was dormant; those returned together are linked co_activated. Archived memories never come back by words. Beside them, handoffs and journal entries that share the words of the query come back as { handoffs, journal }, read only.',
 		input: z.object({
 			query: z.string().min(1).max(4096),
 			limit: z.number().int().min(1).max(50).default(16),
@@ -158,7 +201,8 @@ export const brainOps = [
 					sessionOf(ctx, i.session),
 					items.map((m) => m.id)
 				);
-				return { items };
+				// I-112: handoffs and journal entries are found by their words too, read only.
+				return { items, ...(await continuity(q, i.query, i.limit)) };
 			});
 		}
 	}),
@@ -235,35 +279,7 @@ export const brainOps = [
 		input: z.object({ id }),
 		run: async (ctx, i) => {
 			await live(ctx);
-			return tx(ctx, async (q) => {
-				const m = await current(q, i.id);
-				const chain = await q<{ id: string }>(
-					`WITH RECURSIVE back AS (
-					   SELECT id, supersedes FROM brain_memory WHERE id = $1
-					   UNION ALL SELECT p.id, p.supersedes FROM brain_memory p JOIN back ON p.id = back.supersedes)
-					 SELECT id FROM back`,
-					[m.id]
-				);
-				const ids = chain.map((c) => c.id);
-				await q(
-					`UPDATE brain_memory SET state = 'archived', archive_reason = 'forgotten',
-					 archived_at = coalesce(archived_at, now()) WHERE id = ANY($1)`,
-					[ids]
-				);
-				await q(`UPDATE brain_note SET status = 'forgotten' WHERE memory_id = ANY($1)`, [ids]);
-				// I-101: a lesson that only these memories taught goes with them.
-				await q(
-					`UPDATE brain_memory s SET state = 'archived', archive_reason = 'forgotten',
-					 archived_at = now() WHERE s.lesson AND s.archive_reason IS DISTINCT FROM 'forgotten'
-					   AND EXISTS (SELECT 1 FROM brain_link l WHERE l.target_id = s.id
-					     AND l.relation = 'distilled_into' AND l.source_id = ANY($1))
-					   AND NOT EXISTS (SELECT 1 FROM brain_link l JOIN brain_memory t ON t.id = l.source_id
-					     WHERE l.target_id = s.id AND l.relation = 'distilled_into'
-					       AND t.archive_reason IS DISTINCT FROM 'forgotten')`,
-					[ids]
-				);
-				return { forgotten: ids.length };
-			});
+			return tx(ctx, (q) => forgetChain(q, i.id));
 		}
 	})
 ];

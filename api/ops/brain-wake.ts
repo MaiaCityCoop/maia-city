@@ -2,7 +2,8 @@
 // renders the text, so every recalled word passes its one quoting function (I-100).
 import * as z from 'zod';
 import { searchWords } from '../brain/laws';
-import { live } from './brain-store';
+import { nextQuestion } from './brain-ask';
+import { live, type Q } from './brain-store';
 import { defineOp, type OpContext } from './registry';
 
 type Row = {
@@ -63,6 +64,9 @@ export async function wakeFor(ctx: OpContext, session: string, project: string |
 		 WHERE created_at > now() - interval '3 days' ORDER BY seq DESC LIMIT 1`
 	);
 	const [handoff = null, ...others] = handoffs;
+	// I-112: the one question the memory has for the agent, if any.
+	const question = await nextQuestion(((sql: string, params?: unknown[]) =>
+		ctx.db.query(sql, params)) as Q);
 	return {
 		person: ctx.user.name,
 		handoff,
@@ -71,7 +75,8 @@ export async function wakeFor(ctx: OpContext, session: string, project: string |
 		changing,
 		standing,
 		replies,
-		journal: journal ?? null
+		journal: journal ?? null,
+		question
 	};
 }
 
@@ -85,7 +90,7 @@ export const wakeOps = [
 		role: 'admin',
 		mcp: true,
 		description:
-			"What a session wakes with, as structured items, never text: its own handoff (else the newest of the project) and other sessions', beliefs, newest impacts, standing rules, the person's unseen replies (returned once) and the latest journal entry. signed_by names a person, never an agent.",
+			"What a session wakes with, as structured items, never text: its own handoff (else the newest of the project) and other sessions', beliefs, newest impacts, standing rules, the person's unseen replies (returned once), the latest journal entry and one open question the memory asks (id is what it is about; answer it with brain.reflect). signed_by names a person, never an agent.",
 		input: z.object({ session, project }),
 		run: (ctx, i) => wakeFor(ctx, i.session, i.project)
 	}),
