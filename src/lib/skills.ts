@@ -8,9 +8,18 @@ export const SKILLS = [
 	'Intent',
 	'Interface',
 	'avenMAIA',
-	'Brain'
+	'Brain',
+	'Stories',
+	'Billing'
 ] as const;
 export type Skill = (typeof SKILLS)[number];
 
-/** I-103: a gate under gates/brain* belongs to Brain, whatever else it guards (one Skill per gate). */
-export const isBrainPath = (path: string) => path.startsWith('gates/brain');
+// I-103, I-130: some Skills own gates by path, whatever else those guard (one Skill per gate).
+const OWNED: [prefix: string, skill: Skill][] = [
+	['gates/brain', 'Brain'],
+	['gates/content', 'Stories'],
+	['gates/stories', 'Stories'],
+	['gates/zernio', 'Stories'],
+	['gates/billing', 'Billing']
+];
+export const owningSkill = (path: string) => OWNED.find(([p]) => path.startsWith(p))?.[1];
