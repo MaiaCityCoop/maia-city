@@ -8,6 +8,7 @@ import * as z from 'zod';
 import { config } from '../config';
 import { getPolar } from '../billing/polar';
 import { isCitizen } from '../billing/products';
+import { requireRedeemable } from './onboarding';
 import { defineOp, OpError, type OpContext } from './registry';
 
 type Citizen = {
@@ -162,13 +163,20 @@ export const billingSelfOps = [
 		name: 'billing.checkout',
 		kind: 'mutation',
 		description:
-			"Start paying for a plan: a Polar checkout for you, returning to this app's game screen when paid. Refused while you are a citizen (change plan instead).",
+			"Become a citizen (I-146: invite only): with a verified email and an invite younger than 24 h, a Polar checkout for you, returning to this app's game screen when paid. Refused while you are a citizen (change plan instead).",
 		input: z.object({ product: key, origin: z.string().url() }),
 		run: async (ctx, i) => {
 			if (!config.isAllowedOrigin(i.origin, '/api/op/')) throw new OpError(400, 'bad_origin');
 			const p = polar();
 			if (isCitizen((await citizenRow(ctx))?.status)) throw new OpError(400, 'already_citizen');
+			// I-146: citizenship is invite only. A verified email and an invite younger than 24 h,
+			// then the Polar customer is ours: that email, external_id = user id.
+			const email = await requireRedeemable(ctx);
 			const product = await productOf(ctx, i.product);
+			await orNothing(p.customers.getExternal(ctx.user.id), null).then(
+				(known) =>
+					known ?? p.customers.create({ email, external_id: ctx.user.id, name: ctx.user.name })
+			);
 			const checkout = await p.checkouts.create({
 				products: [product.polar_id!],
 				external_customer_id: ctx.user.id,
