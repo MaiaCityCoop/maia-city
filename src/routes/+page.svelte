@@ -25,7 +25,6 @@
 	import Members from '#lib/Members.svelte';
 	import ResourceLibrary from '#lib/ResourceLibrary.svelte';
 	import ResourceView from '#lib/ResourceView.svelte';
-	import BrainView from '#lib/BrainView.svelte';
 	import { readBrainRoute, type Kind, type Screen } from '#lib/brain.ts';
 	import { canonicalView } from '#lib/views.ts';
 	import Waitlist from '#lib/Waitlist.svelte';
@@ -267,12 +266,15 @@
 			{:else if view === 'home'}
 				<Dashboard onGo={(v) => go({ v })} />
 			{:else if view === 'brain'}
-				<BrainView
-					kind={route.k ?? 'memories'}
-					memory={route.m}
-					onKind={(k) => go({ v: 'brain', k })}
-					onMemory={(m) => go({ v: 'brain', k: route.k, m })}
-				/>
+				<!-- I-145: the Brain notebook is its own chunk, fetched when opened. -->
+				{#await import('#lib/BrainView.svelte') then { default: BrainView }}
+					<BrainView
+						kind={route.k ?? 'memories'}
+						memory={route.m}
+						onKind={(k) => go({ v: 'brain', k })}
+						onMemory={(m) => go({ v: 'brain', k: route.k, m })}
+					/>
+				{/await}
 			{:else if view === 'membership'}
 				{#await import('#lib/Membership.svelte') then { default: Membership }}
 					<Membership onGame={() => go({ v: 'game' })} />

@@ -9,10 +9,49 @@ export type Kind = (typeof KINDS)[number];
 /** I-114: screens beside the lists: the day-by-day log, an agent's questions, upkeep and settings. */
 export const SCREENS = ['log', 'questions', 'hours', 'settings'] as const;
 export type Screen = (typeof SCREENS)[number];
-export const FILTERS = ['all', 'standing', 'lessons', 'dormant'] as const;
+/** I-145: the notebook's rooms, in Mnemos's order; Shared holds our handoffs. */
+export const ROOMS = [
+	'log',
+	'memories',
+	'handoffs',
+	'beliefs',
+	'questions',
+	'journal',
+	'notes',
+	'hours',
+	'settings'
+] as const;
+export type Room = (typeof ROOMS)[number];
+export const ROOM_LABEL: Record<Room, string> = {
+	log: 'Log',
+	memories: 'Memories',
+	handoffs: 'Shared',
+	beliefs: 'Beliefs',
+	questions: 'Questions',
+	journal: 'Journal',
+	notes: 'Notes',
+	hours: 'Hours',
+	settings: 'Settings'
+};
+export const FILTERS = ['all', 'lessons', 'standing', 'asked', 'dormant'] as const;
 export type Filter = (typeof FILTERS)[number];
-export const SORTS = ['newest', 'strongest', 'connected', 'recalled'] as const;
+export const FILTER_LABEL: Record<Filter, string> = {
+	all: 'All',
+	lessons: 'Lessons',
+	standing: 'Standing',
+	asked: 'Asked about',
+	dormant: 'Gone quiet'
+};
+export const SORTS = ['newest', 'oldest', 'recalled', 'connected', 'easiest', 'strongest'] as const;
 export type Sort = (typeof SORTS)[number];
+export const SORT_LABEL: Record<Sort, string> = {
+	newest: 'Newest',
+	oldest: 'Oldest',
+	recalled: 'Most recalled',
+	connected: 'Most connected',
+	easiest: 'Easiest to reach',
+	strongest: 'Strongest'
+};
 
 export type Summary = {
 	memories: {
@@ -21,6 +60,8 @@ export type Summary = {
 		archived: number;
 		standing: number;
 		lessons: number;
+		/** I-145: memories a question of the brain names. */
+		asked?: number;
 	};
 	links: number;
 	beliefs: number;
@@ -49,6 +90,8 @@ export type Memory = Authored & {
 	stability: number;
 	accessibility: number;
 	links: number;
+	/** I-145: its memory asks about it (a brain_question names it). */
+	asked: boolean;
 };
 export type Belief = Authored & {
 	content: string;
@@ -79,7 +122,16 @@ export type MemoryDetail = Omit<Memory, 'links'> & {
 		weight: number;
 		direction: 'out' | 'in';
 		formed_at: string;
+		/** I-145: the other memory's own measures, to draw it on the stalk. */
+		lesson: boolean;
+		state: string;
+		strength: number;
+		stability: number;
+		accessibility: number;
+		access_count: number;
 	}[];
+	/** I-145: the sessions in which an agent recalled it, newest first. */
+	hours: { session: string; at: string }[];
 	beliefs: { id: string; statement: string; confidence: number }[];
 	versions: { at: string; words: string; impact: string; author_agent: string }[];
 };
@@ -92,18 +144,82 @@ export function kindCount(s: Summary | null, kind: Kind): number {
 	return s[kind];
 }
 
+/** I-145: a room's count in the rail; the log and settings have none. */
+export function roomCount(s: Summary | null, r: Room): number | null {
+	if (r === 'log' || r === 'settings') return null;
+	if (r === 'questions' || r === 'hours') return s?.[r] ?? 0;
+	return kindCount(s, r);
+}
+
 /** A 0..1 reading as a whole percent. */
 export const pct = (x: number) => `${Math.round(Math.max(0, Math.min(1, x)) * 100)}%`;
+/** A 0..1 reading as the instrument reads it: two decimals. */
+export const n2 = (x: number) => Math.max(0, Math.min(1, x || 0)).toFixed(2);
 
-/** The five measurements the detail shows in mono, in a fixed order. */
-export function readings(m: Omit<Memory, 'links'>, links: number): [string, string][] {
+/** The five measurements the detail shows in mono, in a fixed order, as Mnemos reads them. */
+export function readings(m: Omit<Memory, 'links' | 'asked'>, links: number): [string, string][] {
 	return [
-		['strength', pct(m.strength)],
-		['stability', pct(m.stability)],
-		['reach', pct(m.accessibility)],
+		['strength', n2(m.strength)],
+		['stability', n2(m.stability)],
+		['reach', n2(m.accessibility)],
 		['links', String(links)],
-		['recalled', String(m.access_count)]
+		['recalled', `${m.access_count}×`]
 	];
+}
+
+/** 'Oct 30': the day a thing was kept, in the list's short form (UTC, so it reads the same anywhere). */
+export const shortDay = (at: string) =>
+	new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+/** 'Friday, October 30, 9:20 AM UTC': the signed line under a memory. */
+export const longDay = (at: string) =>
+	new Date(at).toLocaleString('en-US', {
+		weekday: 'long',
+		month: 'long',
+		day: 'numeric',
+		hour: 'numeric',
+		minute: '2-digit',
+		timeZone: 'UTC',
+		timeZoneName: 'short'
+	});
+
+/** I-145: a row's meta line: its date, what it is, and how often it came back. */
+export function rowMeta(
+	m: Pick<Memory, 'created_at' | 'lesson' | 'standing' | 'asked' | 'state' | 'access_count'>
+) {
+	return [
+		shortDay(m.created_at),
+		m.lesson ? 'a lesson' : null,
+		m.standing ? 'standing' : null,
+		m.asked ? 'asked about' : null,
+		m.state === 'dormant' ? 'gone quiet' : null,
+		m.access_count ? `recalled ${m.access_count}×` : null
+	].filter((x): x is string => x !== null);
+}
+
+/** I-145: how many memories a filter shows, from the summary's counts. */
+export function filterCount(s: Summary | null, f: Filter): number {
+	if (!s) return 0;
+	if (f === 'all') return s.memories.active + s.memories.dormant;
+	if (f === 'dormant') return s.memories.dormant;
+	return s.memories[f] ?? 0;
+}
+
+/** The list's count: every memory, or how many of them the filter shows. */
+export const countLine = (shown: number, all: number) =>
+	shown === all ? `${all} ${all === 1 ? 'memory' : 'memories'}` : `${shown} of ${all}`;
+
+/** I-145: the life line above the readings: what it is, and where it came from or went. */
+export function lifeLine(d: MemoryDetail) {
+	const from = d.link_list.filter((l) => l.relation === 'distilled_into' && l.direction === 'in');
+	const into = d.link_list.filter((l) => l.relation === 'distilled_into' && l.direction === 'out');
+	if (d.lesson)
+		return from.length
+			? `A lesson, kept from ${from.length} ${from.length === 1 ? 'experience' : 'experiences'}`
+			: 'A lesson';
+	const what = d.state === 'dormant' ? 'An experience, gone quiet' : 'An experience';
+	return into.length
+		? `${what}, kept as ${into.length === 1 ? 'a lesson' : `${into.length} lessons`}`
+		: what;
 }
 
 /** Who wrote a row: the agent, or the person when they wrote it themselves. */

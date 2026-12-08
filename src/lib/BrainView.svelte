@@ -1,12 +1,16 @@
 <script lang="ts">
-	// I-102: the shared brain, read only. Counts, a chip per kind, its list, and the open memory
-	// beside it. Agents write the brain through MCP; nothing here takes input (G-5).
+	// I-145: the shared brain as Mnemos's notebook. A rail with the brain's state, its rooms and
+	// their counts, and 'Open the mind'; one card with the room's list (for memories: the filter
+	// tabs, the order and the count); and a pane beside it with the open memory, drawn as a
+	// specimen. On a phone one pane shows at a time. It only reads; agents write the brain through
+	// MCP, and nothing here takes input (G-5). Loaded only when opened (its own chunk).
 	import BackButton from './BackButton.svelte';
 	import { errorText } from './error-text';
 	import BrainDetail from './BrainDetail.svelte';
 	import BrainScreens from './BrainScreens.svelte';
 	import { op, since } from './intents.svelte';
 	import * as b from './brain';
+	import './brain-notebook.css';
 
 	let {
 		kind,
@@ -25,8 +29,8 @@
 	let next = $state<string | null>(null);
 	let filter = $state<b.Filter>('all');
 	let sort = $state<b.Sort>('newest');
-	/** I-113: the memory map, fetched as its own chunk only when opened. */
-	let map = $state(false);
+	/** I-113: the mind (the memory map), fetched as its own chunk only when opened. */
+	let mind = $state(false);
 	let error = $state<string | null>(null);
 
 	const fail = (e: unknown) => (error = errorText(e));
@@ -64,241 +68,255 @@
 
 	const shown = $derived(kind === 'notes' ? b.waitingFirst(items as b.Note[]) : items);
 	const m = (i: b.Item) => i as b.Memory;
+	/** How warm the brain is: 1 just after a memory was kept, cold after two days. */
+	const warmth = $derived(
+		s?.newest_at ? Math.max(0, 1 - (Date.now() - Date.parse(s.newest_at)) / 172_800_000) : 0
+	);
+	const upkeep = $derived(b.nextUpkeep(s?.last_cycle_at ?? null));
+
+	function open(room: b.Room) {
+		mind = false;
+		onKind(room);
+	}
+	function step(by: -1 | 1) {
+		const at = shown.findIndex((i) => i.id === memory);
+		const to = shown[at + by];
+		if (to && kind === 'memories') onMemory(to.id);
+	}
+	function toMind(id: string | null) {
+		mind = true;
+		if (id) onMemory(id);
+	}
+	function keys(e: KeyboardEvent) {
+		const t = e.target as HTMLElement | null;
+		if (!memory || t?.closest('input, textarea') || t?.isContentEditable) return;
+		if (e.key === 'Escape') onMemory(null);
+		else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+			e.preventDefault();
+			step(e.key === 'ArrowDown' ? 1 : -1);
+		}
+	}
 </script>
 
-<section class="hero">
-	<p class="eyebrow">Maia City · Memory</p>
-	<h2>Brain</h2>
-	<p class="stats">
-		<span><b>{b.kindCount(s, 'memories')}</b> memories</span>
-		<span><b>{s?.links ?? 0}</b> links</span>
-		<span><b>{s?.memories.standing ?? 0}</b> standing</span>
-		<span><b>{s?.notes.waiting ?? 0}</b> waiting on you</span>
-		{#if s?.newest_at}<span class="muted">newest {since(s.newest_at)}</span>{/if}
-	</p>
-</section>
-{#if error}<p class="error" role="alert">{error}</p>{/if}
+<svelte:window onkeydown={keys} />
 
-<div class="chips" role="group" aria-label="What to read">
-	{#each b.KINDS as k (k)}
-		<button class="chip" class:on={kind === k} onclick={() => onKind(k)}>
-			{k} <span>{b.kindCount(s, k)}</span>
-		</button>
-	{/each}
-	<span class="sep"></span>
-	{#each b.SCREENS as k (k)}
-		<button class="chip" class:on={kind === k} onclick={() => onKind(k)}>
-			{k}
-			{#if k === 'questions' || k === 'hours'}<span>{s?.[k] ?? 0}</span>{/if}
-		</button>
-	{/each}
-</div>
-{#if kind === 'memories'}
-	<div class="chips small" role="group" aria-label="Which memories">
-		{#each b.FILTERS as f (f)}
-			<button class="chip" class:on={filter === f} onclick={() => (filter = f)}>{f}</button>
-		{/each}
-		<span class="sep"></span>
-		{#each b.SORTS as o (o)}
-			<button class="chip" class:on={sort === o} onclick={() => (sort = o)}>{o}</button>
-		{/each}
-		<span class="sep"></span>
-		<button class="chip" class:on={map} onclick={() => (map = !map)}>map</button>
-	</div>
-	{#if map}
-		{#await import('./BrainGraph.svelte') then Graph}
-			<Graph.default {memory} onMemory={(id: string) => onMemory(id)} />
-		{/await}
-	{/if}
-{/if}
-
-{#if memory}<BackButton to="brain" onclick={() => onMemory(null)} />{/if}
-<div class="split" class:open={memory}>
-	{#if screen}
-		<div><BrainScreens {screen} {tick} onMemory={(id) => onMemory(id)} /></div>
-	{:else}<ul class="list">
-			{#each shown as i (i.id)}
-				<li>
-					{#if kind === 'memories'}
-						<button class="row" class:on={memory === i.id} onclick={() => onMemory(i.id)}>
-							<span class="meta">
-								{m(i).lesson ? 'lesson' : m(i).kind} · {m(i).domain} · {since(m(i).created_at)}
-								· {b.by(m(i))}
-								{#if m(i).standing}· standing{/if}
-								{#if m(i).state !== 'active'}· {m(i).state}{/if}
-							</span>
-							<span class="text">{m(i).content}</span>
-						</button>
-					{:else if kind === 'beliefs'}
-						{@const x = i as b.Belief}
-						<div class="row">
-							<span class="text strong">{x.content}</span>
-							<span class="bar"><span style:width={b.pct(x.confidence)}></span></span>
-							<span class="meta">Held at {b.pct(x.confidence)} · revised {x.revisions} times</span>
-							{#if x.rests_on}
-								<button class="link" onclick={() => onMemory(x.rests_on!.id)}>
-									Rests on: {x.rests_on.content}
-								</button>
-							{/if}
-						</div>
-					{:else}
-						{@const x = i as b.Journal & b.Note & b.Handoff}
-						<div class="row" class:waiting={x.waiting}>
-							<span class="meta">
-								{b.by(x)} · {since(x.created_at)}
-								{#if x.kind}· {x.kind}{/if}
-								{#if x.mood}· {x.mood}{/if}
-								{#if x.project}· {x.project}{/if}
-							</span>
-							<span class="text full">{x.text}</span>
-						</div>
-					{/if}
-				</li>
-			{:else}
-				<li class="muted empty">Nothing here yet.</li>
+<div class="notebook" class:reading={memory}>
+	<header class="rail">
+		<div class="house">Maia City</div>
+		<div class="who">
+			<div class="name">The shared brain</div>
+			<div class="state-line">
+				<span class="dot" class:cold={warmth === 0} style:--k={warmth} aria-hidden="true"></span>
+				<div class="state">
+					{#if s?.newest_at}<b>{warmth > 0 ? 'Still warm' : 'Gone cold'}</b> · a memory kept {since(
+							s.newest_at
+						)} ago{:else}Reading its memory{/if}
+				</div>
+			</div>
+		</div>
+		<nav class="rooms" aria-label="What it holds">
+			{#each b.ROOMS as r (r)}
+				{@const n = b.roomCount(s, r)}
+				<button
+					class="room"
+					class:apart={r === 'settings'}
+					aria-current={kind === r && !mind ? 'page' : undefined}
+					onclick={() => open(r)}
+				>
+					<span>{b.ROOM_LABEL[r]}</span>
+					{#if r === 'notes' && s?.notes.waiting}<span class="unread" aria-label="waiting on you"
+						></span>{/if}
+					{#if n !== null}<small>{n}</small>{/if}
+				</button>
 			{/each}
-			{#if next}<li><button onclick={() => load(true).catch(fail)}>More</button></li>{/if}
-		</ul>{/if}
-	{#if memory}
-		{#key memory}
-			<BrainDetail id={memory} onClose={() => onMemory(null)} onMemory={(id) => onMemory(id)} />
-		{/key}
-	{/if}
+		</nav>
+		<div class="verify">
+			<span>{s?.links ?? 0} links · {s?.memories.standing ?? 0} standing</span>
+			<span class:flag={s?.notes.waiting}>{s?.notes.waiting ?? 0} waiting on you</span>
+			<span class:flag={upkeep.overdue}>
+				{s?.last_cycle_at
+					? `upkeep ${since(s.last_cycle_at)} ago${upkeep.overdue ? ', overdue' : ''}`
+					: 'upkeep has not run yet'}
+			</span>
+		</div>
+		<button
+			class="to-mind"
+			aria-pressed={mind}
+			onclick={() => (mind ? (mind = false) : toMind(null))}
+		>
+			{mind ? 'Back to the notebook' : 'Open the mind'}
+		</button>
+	</header>
+
+	<div class="desk">
+		<section class="list" aria-label={b.ROOM_LABEL[kind as b.Room]}>
+			{#if error}<p class="error" role="alert">{error}</p>{/if}
+			{#if mind}
+				{#await import('./BrainGraph.svelte') then Graph}
+					<Graph.default {memory} onMemory={(id: string) => onMemory(id)} />
+				{/await}
+			{:else if screen}
+				<BrainScreens {screen} {tick} onMemory={(id) => onMemory(id)} />
+			{:else}
+				{#if kind === 'memories'}
+					<div class="tools">
+						<div class="chips" role="group" aria-label="Which memories">
+							{#each b.FILTERS as f (f)}
+								<button class="chip" aria-pressed={filter === f} onclick={() => (filter = f)}>
+									{b.FILTER_LABEL[f]}
+								</button>
+							{/each}
+							<span class="count">
+								{b.countLine(b.filterCount(s, filter), b.filterCount(s, 'all'))}
+							</span>
+						</div>
+						<div class="chips order" role="group" aria-label="Order">
+							{#each b.SORTS as o (o)}
+								<button class="chip" aria-pressed={sort === o} onclick={() => (sort = o)}>
+									{b.SORT_LABEL[o]}
+								</button>
+							{/each}
+						</div>
+					</div>
+				{/if}
+				<ul class="rows">
+					{#each shown as i (i.id)}
+						<li>
+							{#if kind === 'memories'}
+								<button
+									class="rowb"
+									aria-current={memory === i.id ? 'true' : undefined}
+									onclick={() => onMemory(i.id)}
+								>
+									<span class="meta">
+										{#each b.rowMeta(m(i)) as x, j (x)}<span class:k={j > 0}>{x}</span>{/each}
+									</span>
+									<span class="words">{m(i).content}</span>
+								</button>
+							{:else if kind === 'beliefs'}
+								{@const x = i as b.Belief}
+								<div class="belief">
+									<span class="statement">{x.content}</span>
+									<span class="held"><i style:width={b.pct(x.confidence)}></i></span>
+									<span class="sign">
+										Held at {b.pct(x.confidence)} · revised {x.revisions} times
+									</span>
+									{#if x.rests_on}
+										<button class="rowb" onclick={() => onMemory(x.rests_on!.id)}>
+											<span class="meta"><span>rests on</span></span>
+											<span class="words">{x.rests_on.content}</span>
+										</button>
+									{/if}
+								</div>
+							{:else}
+								{@const x = i as b.Journal & b.Note & b.Handoff}
+								<div class="entry" class:waiting={x.waiting}>
+									<span class="meta">
+										<span>{b.shortDay(x.created_at)}</span>
+										<span class="k">{b.by(x)}</span>
+										{#if x.kind}<span class="k">{x.kind}</span>{/if}
+										{#if x.mood}<span>mood, in its words: {x.mood}</span>{/if}
+										{#if x.project}<span>{x.project}</span>{/if}
+										{#if x.waiting}<span class="k">waiting on you</span>{/if}
+									</span>
+									<span class="text">{x.text}</span>
+								</div>
+							{/if}
+						</li>
+					{:else}
+						<li class="empty">
+							{kind === 'memories' && filter !== 'all'
+								? 'Nothing in its memory matches that.'
+								: 'Nothing here yet.'}
+						</li>
+					{/each}
+					{#if next}<li>
+							<button class="more" onclick={() => load(true).catch(fail)}>More</button>
+						</li>{/if}
+				</ul>
+			{/if}
+		</section>
+		{#if memory}
+			<aside class="pane">
+				{#key memory}
+					<BrainDetail
+						id={memory}
+						onClose={() => onMemory(null)}
+						onMemory={(id) => onMemory(id)}
+						onStep={step}
+						onMind={(id) => toMind(id)}
+					/>
+				{/key}
+			</aside>
+		{/if}
+	</div>
 </div>
+{#if memory}<BackButton to="brain" onclick={() => onMemory(null)} />{/if}
 
 <style>
-	.hero {
-		margin: 0.2rem 0 0.9rem;
-	}
-	.hero .eyebrow {
-		margin: 0;
-	}
-	h2 {
-		margin: 0.1rem 0 0.4rem;
-		font-size: clamp(1.8rem, 3vw, 2.4rem);
-		line-height: 1;
-	}
-	.stats {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: baseline;
-		gap: 0.4rem 1.2rem;
-		margin: 0;
-	}
-	.stats b {
-		font: 1.5rem var(--serif);
-		font-weight: 400;
-		color: var(--ink);
-	}
-	.muted {
-		color: var(--muted);
-	}
-	.error {
-		color: var(--red);
-	}
-	.chips {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.4rem;
-		margin: 0 0 0.6rem;
-		text-transform: capitalize;
-	}
-	.chip span {
-		color: var(--muted);
-	}
-	.chip.on {
-		background: var(--navy);
-		border-color: var(--navy);
-		color: var(--navy-ink);
-	}
-	.chip.on span {
-		color: inherit;
-	}
-	.small .chip {
-		font-size: 0.8rem;
-	}
-	.sep {
-		width: 1px;
-		background: var(--line);
-		margin: 0 0.3rem;
-	}
-	.split {
-		display: grid;
-		gap: 1rem;
-		align-items: start;
-	}
-	.split.open {
-		grid-template-columns: minmax(0, 1fr) minmax(0, 26.5rem);
-	}
-	.list {
-		list-style: none;
-		margin: 0;
-		padding: 0.4rem;
-		border-radius: var(--radius);
-		background: var(--card);
-		box-shadow: var(--shadow);
-	}
-	.row {
-		all: unset;
-		box-sizing: border-box;
-		display: grid;
-		gap: 0.25rem;
-		width: 100%;
-		padding: 0.7rem 0.9rem;
-		border-radius: var(--radius-sm);
-	}
-	button.row {
-		cursor: pointer;
-	}
-	button.row:hover,
-	.row.on {
-		background: var(--card-2);
-	}
-	.row.waiting {
-		box-shadow: inset 3px 0 var(--amber);
-	}
-	.meta {
-		font-size: 0.75rem;
-		color: var(--muted);
-	}
-	.text {
-		display: -webkit-box;
-		-webkit-line-clamp: 2;
-		line-clamp: 2;
-		-webkit-box-orient: vertical;
-		overflow: hidden;
-		color: var(--text);
-	}
-	.text.full {
-		display: block;
-		white-space: pre-wrap;
-	}
-	.strong {
-		font-weight: 500;
-		color: var(--ink);
-	}
-	.bar {
-		width: 7.5rem;
-		height: 2px;
-		background: var(--line);
-	}
-	.bar span {
-		display: block;
-		height: 100%;
-		background: var(--navy);
-	}
-	.link {
-		all: unset;
-		cursor: pointer;
-		font-size: 0.8rem;
-		color: var(--navy);
-	}
-	.empty {
-		padding: 1rem;
-	}
-	@media (max-width: 1100px) {
-		.split.open {
-			grid-template-columns: 1fr;
+	/* a phone: one pane at a time (the rest of the look is in brain-notebook.css) */
+	/* a phone: the rail is the name and the rooms in a row, the card runs to the edges, and an
+		   open memory covers the page (back is the round button) */
+	@media (max-width: 759px) {
+		.notebook {
+			display: block;
+		}
+		.notebook .rail {
+			position: static;
+			width: auto;
+			padding: 4px 0 0;
+		}
+		.notebook .rooms {
+			display: flex;
+			gap: 0;
+			margin: 8px -1.25rem 0;
+			padding: 4px 1.25rem 8px;
+			overflow-x: auto;
+			scrollbar-width: none;
+		}
+		.notebook .room {
+			width: auto;
+			flex: none;
+			white-space: nowrap;
+		}
+		.notebook .room small {
+			margin-left: 6px;
+		}
+		.notebook .room.apart {
+			margin-top: 0;
+		}
+		.notebook .verify {
+			flex-direction: row;
+			flex-wrap: wrap;
+			gap: 2px 12px;
+			padding-top: 4px;
+		}
+		.notebook .to-mind {
+			align-self: flex-start;
+		}
+		.notebook .desk {
+			margin: 12px -1.25rem 0;
+		}
+		.notebook .list {
+			border-radius: var(--radius) var(--radius) 0 0;
+			padding: 16px 1.25rem 72px;
+		}
+		.notebook .list .tools {
+			top: 4rem;
+		}
+		.notebook .pane {
+			position: fixed;
+			inset: 0;
+			top: 0;
+			z-index: 35;
+			width: auto;
+			max-height: none;
+			border-radius: 0;
+			background: var(--card);
+			backdrop-filter: none;
+		}
+		.notebook.reading .list {
+			display: none;
 		}
 	}
 </style>
