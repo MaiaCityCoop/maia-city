@@ -7,6 +7,7 @@
 	import { seedKey } from './live/seed';
 	import { SCHEMA, seedStore, userKey } from './session';
 	import ResourceChip from './ResourceChip.svelte';
+	import ProgressBar from './ProgressBar.svelte';
 	import { countsOf, progress } from './progress';
 	import { SKILLS } from './skills';
 	import TraceItem from './TraceItem.svelte';
@@ -75,9 +76,6 @@
 	const reached = $derived(counts.green + counts.done);
 	const total = $derived(counts.gates + counts.todos);
 	const stage = $derived(intent ? STATES.indexOf(intent.state as (typeof STATES)[number]) : -1);
-	/** Progress as a ring: circumference of r=42. */
-	const C = 2 * Math.PI * 42;
-	const ratio = $derived(intent ? progress(countsOf(intent)) : 0);
 
 	onMount(async () => {
 		// Paint the last version of this intent at once, then the fresh one (I-18).
@@ -135,22 +133,14 @@
 				{/each}
 			</ol>
 		</div>
-		<figure class="ring" aria-label={`${reached} of ${total} gates and todos reached`}>
-			<svg viewBox="0 0 100 100" width="96" height="96">
-				<circle cx="50" cy="50" r="42" class="track" />
-				<circle
-					cx="50"
-					cy="50"
-					r="42"
-					class="fill"
-					stroke-dasharray={C}
-					stroke-dashoffset={C * (1 - ratio)}
-				/>
-			</svg>
-			<figcaption>
-				<span class="big">{reached}/{total}</span><span>gates + todos</span>
-			</figcaption>
-		</figure>
+		<!-- I-104: progress as a line, drawn by the same component as the board cards. -->
+		<div class="progress-line">
+			<ProgressBar
+				value={progress(countsOf(intent))}
+				label={`${reached} of ${total} gates and todos reached`}
+			/>
+			<p><span class="big">{reached}/{total}</span> gates + todos</p>
+		</div>
 	</section>
 
 	<div class="grid">
@@ -310,6 +300,7 @@
 
 	.hero {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
 		gap: 2rem;
@@ -319,6 +310,11 @@
 		padding: 1.3rem 1.6rem;
 		margin-bottom: 0.8rem;
 		box-shadow: var(--shadow);
+	}
+	.hero .lead {
+		flex: 1 1 20rem;
+		min-width: 0;
+		overflow-wrap: anywhere;
 	}
 	.hero .eyebrow {
 		color: rgb(244 238 226 / 70%);
@@ -385,32 +381,15 @@
 	.stepper li.now .dot {
 		background: rgb(22 41 74 / 12%);
 	}
-	.ring {
-		position: relative;
-		margin: 0;
-		flex: none;
+	.progress-line {
+		flex: 1 1 100%;
+		min-width: 0;
+		--progress-height: 6px;
+		--progress-track: rgb(244 238 226 / 14%);
+		--progress-fill: var(--amber);
 	}
-	.ring svg {
-		transform: rotate(-90deg);
-	}
-	.ring circle {
-		fill: none;
-		stroke-width: 7;
-	}
-	.track {
-		stroke: rgb(244 238 226 / 14%);
-	}
-	.fill {
-		stroke: var(--amber);
-		stroke-linecap: round;
-		transition: stroke-dashoffset 0.6s ease;
-	}
-	.ring figcaption {
-		position: absolute;
-		inset: 0;
-		display: grid;
-		place-content: center;
-		text-align: center;
+	.progress-line p {
+		margin: 0.4rem 0 0;
 		font-size: 0.6rem;
 		letter-spacing: 0.14em;
 		text-transform: uppercase;

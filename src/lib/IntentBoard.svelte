@@ -6,6 +6,7 @@
 	import Icon from './Icon.svelte';
 	import SignRelease from './SignRelease.svelte';
 	import { Board, op, since } from './intents.svelte';
+	import ProgressBar from './ProgressBar.svelte';
 	import { progress, type Counts } from './progress';
 	import { COLUMN_HINT, COLUMN_LABEL, COLUMNS, columnOf, type Column } from './stages';
 	import { waitingReason, type PrFacts } from './waiting';
@@ -168,16 +169,7 @@
 								<span class="foot"><span class="meta">PR #{i.pr_number}</span></span>
 							{/if}
 							<!-- I-87: gates and todos reached, the same number as the detail circle. -->
-							<span
-								class="bar"
-								role="progressbar"
-								aria-valuemin={0}
-								aria-valuemax={100}
-								aria-valuenow={Math.round(progress(counts[i.id] ?? NONE) * 100)}
-								aria-label="Gates and todos reached"
-							>
-								<span style:width={`${progress(counts[i.id] ?? NONE) * 100}%`}></span>
-							</span>
+							<ProgressBar class="bar" value={progress(counts[i.id] ?? NONE)} />
 						</button>
 					{/each}
 				{/if}
@@ -368,18 +360,8 @@
 		color: var(--muted);
 	}
 	/* I-87: a thin line under the card, filled as far as gates and todos are reached. */
-	.bar {
-		display: block;
-		height: 3px;
+	.card :global(.bar) {
 		margin-top: 0.35rem;
-		border-radius: 2px;
-		background: var(--line);
-		overflow: hidden;
-	}
-	.bar > span {
-		display: block;
-		height: 100%;
-		background: var(--green);
 	}
 	@media (max-width: 760px) {
 		.board {

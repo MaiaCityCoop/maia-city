@@ -14,6 +14,7 @@
 	<title>Maia City</title>
 </svelte:head>
 
+<!-- I-104: the one container every route is drawn in; it never pans sideways (see .page). -->
 <div class="page">
 	{@render children()}
 	{#if chrome.footer}
@@ -77,14 +78,21 @@
 	:global(a) {
 		color: var(--navy);
 	}
+	/* I-104: never wider than the screen; what would stick out sideways is clipped, so no view
+	   pans left and right on a phone. A wide part (the board's columns, the nav tabs) scrolls in
+	   its own box. clip, not hidden: it makes no scroll container, so sticky headers still work. */
 	.page {
 		min-height: 100vh;
 		display: flex;
 		flex-direction: column;
+		width: 100%;
+		max-width: 100vw;
+		overflow-x: clip;
 	}
 	.page > :global(main) {
 		flex: 1;
 		width: 100%;
+		min-width: 0;
 		box-sizing: border-box;
 	}
 	/* I-48: a view that fits (the board) holds the page to the viewport, so it never scrolls. */
