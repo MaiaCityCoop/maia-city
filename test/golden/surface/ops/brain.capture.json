@@ -65,6 +65,10 @@
 				"type": "string",
 				"minLength": 1,
 				"maxLength": 256
+			},
+			"signed_as": {
+				"type": "string",
+				"maxLength": 256
 			}
 		},
 		"required": ["text", "context", "impact", "tags", "standing"],

@@ -29,6 +29,15 @@
 				"default": "",
 				"type": "string",
 				"maxLength": 16384
+			},
+			"signed_as": {
+				"type": "string",
+				"maxLength": 256
+			},
+			"session": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 256
 			}
 		},
 		"required": ["verdict", "reason"],
