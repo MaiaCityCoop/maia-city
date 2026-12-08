@@ -2,7 +2,8 @@
 // Dashboard, and the nav pill's home button leads back to it. src/lib/apps.ts is the one registry
 // of the apps: the Dashboard draws a card for each app the person may open, so a new view cannot
 // ship without a way in, and no second menu exists anywhere. Samuel, on the trace: the tiles are
-// compact (icon, title, one count line) in a responsive grid, so many more fit.
+// compact (icon, title, one count line) in a responsive grid, so many more fit. I-158: they are
+// bento cards in three sizes, set per app in the registry.
 import { expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -83,19 +84,17 @@ test('the home button always leads to the Dashboard; back still works inside an 
 		expect(read(`src/lib/${f}.svelte`), f).toContain('<BackButton ');
 });
 
-test('each registered app has a compact tile: icon, title and one count line', () => {
+test('each registered app has its card on the grid, sized by the registry', () => {
+	// I-158: the compact uniform tile became a bento card (gates/dashboard-bento.test.ts holds
+	// its look and the grid); this gate keeps every app reachable through exactly one card.
 	const shown = markup(read('src/lib/Dashboard.svelte'));
-	const tile = shown.slice(shown.indexOf('{#each apps as app'), shown.indexOf('{/each}'));
-	expect(tile).toMatch(/<Icon name=\{app\.icon\}/);
-	expect(tile).toMatch(/<span class="title">\{app\.title\}<\/span>/);
-	expect(tile).toMatch(/<span class="count">\{count\(app\.view, app\.note\)\}<\/span>/);
-	// Nothing else in a tile: no long lines, no per-stage strips.
-	expect(tile.match(/<span class="/g)?.length).toBe(3);
+	const card = shown.slice(shown.indexOf('{#each apps as app'), shown.lastIndexOf('{/each}'));
+	expect(card).toMatch(/<Icon name=\{app\.icon\}/);
+	expect(card).toMatch(/<span class="title">\{app\.title\}<\/span>/);
+	expect(card).toMatch(/class="tile \{app\.size\}"/);
 	expect(new Set(APPS.map((a) => a.view)).size).toBe(APPS.length);
 	for (const a of APPS) {
 		expect(a.icon, a.view).toBeTruthy();
-		expect(a.note.length, a.view).toBeLessThanOrEqual(24);
+		expect(['feature', 'wide', 'small'], a.view).toContain(a.size);
 	}
-	// A responsive grid: as many tiles a row as the width holds.
-	expect(read('src/lib/Dashboard.svelte')).toMatch(/repeat\(auto-fill, minmax\(/);
 });
