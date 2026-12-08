@@ -14,7 +14,9 @@ export const memberOps = [
 			isAccountSystem: ctx.isAccountSystem,
 			members: await ctx.db.query(
 				`SELECT user_id AS id, name, live_role, role AS override,
-				        coalesce(role, live_role) AS role, last_seen
+				        coalesce(role, live_role) AS role, last_seen,
+				        EXISTS (SELECT 1 FROM billing_citizen c WHERE c.user_id = member.user_id
+				          AND c.status IN ('active', 'trialing')) AS citizen
 				   FROM member ORDER BY last_seen DESC LIMIT 200`
 			)
 		})
