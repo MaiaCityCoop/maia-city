@@ -137,26 +137,28 @@ export const billingSelfOps = [
 		...self,
 		name: 'billing.orders',
 		kind: 'query',
-		description: 'What you have paid for, newest first, and whether an invoice can be downloaded.',
+		description:
+			'What you have paid for, newest first, and whether its invoice can be downloaded (kept by us).',
 		input: z.object({}),
-		run: async (ctx) => {
-			const page = await polar().orders.list({
-				external_customer_id: ctx.user.id,
-				sorting: ['-created_at'],
-				limit: 100
-			});
-			return {
-				orders: page.items.map((o) => ({
-					id: o.id,
-					created_at: o.created_at,
-					product: o.product?.name ?? o.description,
-					amount: o.total_amount,
-					currency: o.currency,
-					status: o.status,
-					invoice: o.is_invoice_generated
-				}))
-			};
-		}
+		// I-150: from our mirror of Polar's orders, never from Polar itself.
+		run: async (ctx) => ({
+			orders: (
+				await ctx.db.query<{
+					id: string;
+					created_at: string | Date;
+					product: string | null;
+					amount: number;
+					currency: string;
+					status: string;
+					invoice: boolean;
+				}>(
+					`SELECT polar_id AS id, created_at, product_name AS product, total_amount AS amount,
+					   currency, status, invoice_blob IS NOT NULL AS invoice
+					 FROM billing_order WHERE user_id = $1 ORDER BY created_at DESC, polar_id DESC LIMIT 100`,
+					[ctx.user.id]
+				)
+			).map((o) => ({ ...o, created_at: iso(o.created_at) }))
+		})
 	}),
 	defineOp({
 		...self,
@@ -230,16 +232,19 @@ export const billingSelfOps = [
 		...self,
 		name: 'billing.invoice',
 		kind: 'mutation',
-		description: 'A download link for the invoice of one of your orders, or its receipt.',
+		description:
+			'A short-lived download link for the invoice of one of your orders (an admin: any order), served from our own storage (I-150). invoice_pending until it has been kept.',
 		input: z.object({ order: z.string().min(1).max(100) }),
 		run: async (ctx, i) => {
-			const p = polar();
-			const order = await orNothing(p.orders.get(i.order), null);
-			if (order?.customer.external_id !== ctx.user.id) throw new OpError(404, 'not_found');
-			const doc = order.is_invoice_generated
-				? await p.orders.invoice(order.id)
-				: await p.orders.receipt(order.id);
-			return { url: doc.url };
+			// Your own order; an admin may fetch anyone's (I-150).
+			const [order] = await ctx.db.query<{ blob: string | null }>(
+				`SELECT invoice_blob AS blob FROM billing_order
+				 WHERE polar_id = $1 AND (user_id = $2 OR $3)`,
+				[i.order, ctx.user.id, ctx.user.role === 'admin']
+			);
+			if (!order) throw new OpError(404, 'not_found');
+			if (!order.blob) throw new OpError(404, 'invoice_pending');
+			return { url: await ctx.files.downloadUrl(`blobs/${order.blob}`, 60) };
 		}
 	}),
 	defineOp({

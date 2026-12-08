@@ -86,12 +86,21 @@ async function syncProducts(ctx: OpContext, polar: Polar) {
 	return done;
 }
 
+/** Our one endpoint, for every event type; any other endpoint in the org is not ours and goes (I-150). */
 async function syncWebhook(ctx: OpContext, polar: Polar) {
 	const url = `${config.apiUrl}/webhooks/polar`;
 	const events = [...WEBHOOK_EVENTS];
-	const { items } = await polar.webhooks.listWebhookEndpoints({ limit: 100 });
+	const { organizationId } = config.polar;
+	const { items } = await polar.webhooks.listWebhookEndpoints({
+		...(organizationId ? { organization_id: organizationId } : {}),
+		limit: 100
+	});
 	let hook = items.find((h) => h.url === url);
 	let did: 'created' | 'updated' | 'unchanged' = 'unchanged';
+	for (const other of items.filter((h) => h.url !== url)) {
+		await polar.webhooks.deleteWebhookEndpoint(other.id);
+		did = 'updated';
+	}
 	if (!hook) {
 		hook = await polar.webhooks.createWebhookEndpoint({ url, format: 'raw', events });
 		did = 'created';
@@ -124,7 +133,7 @@ export const billingOps = [
 		role: 'ci',
 		mcp: false,
 		description:
-			"Make Polar's products match the products file and register the webhook. Counts only.",
+			"Make Polar's products match the products file and register our one webhook for every event type, removing any other. Counts only.",
 		input: z.object({}),
 		run: async (ctx) => {
 			const polar = getPolar();
