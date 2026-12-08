@@ -16,7 +16,6 @@
 				"maxLength": 100
 			}
 		},
-		"required": ["base64", "contentType"],
-		"additionalProperties": false
+		"required": ["base64"]
 	}
 }

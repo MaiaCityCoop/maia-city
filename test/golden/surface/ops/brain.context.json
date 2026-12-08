@@ -28,8 +28,6 @@
 				"minLength": 1,
 				"maxLength": 256
 			}
-		},
-		"required": ["query", "max_results"],
-		"additionalProperties": false
+		}
 	}
 }

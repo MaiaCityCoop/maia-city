@@ -13,7 +13,6 @@
 				"maximum": 9007199254740991
 			}
 		},
-		"required": ["pr"],
-		"additionalProperties": false
+		"required": ["pr"]
 	}
 }

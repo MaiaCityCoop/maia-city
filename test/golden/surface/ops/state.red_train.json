@@ -26,7 +26,6 @@
 				}
 			}
 		},
-		"required": ["pr", "sha", "checks"],
-		"additionalProperties": false
+		"required": ["pr", "sha", "checks"]
 	}
 }

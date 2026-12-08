@@ -101,6 +101,7 @@ export function catalog(filter?: string) {
 			kind: op.kind,
 			role: op.role,
 			description: op.description,
-			input: z.toJSONSchema(op.input)
+			// I-109: as a caller writes it: a field with a default is optional, not required.
+			input: z.toJSONSchema(op.input, { io: 'input' })
 		}));
 }

@@ -31,7 +31,6 @@
 				"maximum": 9007199254740991
 			}
 		},
-		"required": ["intent", "token"],
-		"additionalProperties": false
+		"required": ["intent", "token"]
 	}
 }

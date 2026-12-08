@@ -21,7 +21,6 @@
 				"type": "string"
 			}
 		},
-		"required": ["name", "contentType", "base64"],
-		"additionalProperties": false
+		"required": ["name", "base64"]
 	}
 }

@@ -26,8 +26,6 @@
 				"type": "string",
 				"maxLength": 256
 			}
-		},
-		"required": ["text", "mood"],
-		"additionalProperties": false
+		}
 	}
 }

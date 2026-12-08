@@ -130,7 +130,7 @@ test("nothing is a standing rule without a person's signature", () => {
 	expect(text).toContain('2 proposed rules are not shown');
 });
 
-test('no memory crosses project scope by default', () => {
+test('no memory crosses project scope; memory of no project is briefed (I-109)', () => {
 	const w: Wake = {
 		handoff: item('Other client handoff', { project: 'client-x' }),
 		beliefs: [
@@ -144,7 +144,7 @@ test('no memory crosses project scope by default', () => {
 	expect(text).toContain('Ours.');
 	expect(text).toContain('Unscoped, signed by a person.');
 	expect(text).not.toContain('Theirs.');
-	expect(text).not.toContain('Unscoped, unsigned.');
+	expect(text).toContain('Unscoped, unsigned.');
 	expect(text).not.toContain('Other client handoff');
 	expect(projectOf('/Users/a/dev/maia.city/.claude/worktrees/jolly-keller-44b61d')).toBe(P);
 	expect(projectOf('/Users/a/dev/maia.city')).toBe(P);
@@ -169,14 +169,14 @@ test('the mod asks brain.wake and is silent while the brain is missing or slow',
 		calls.push(...c);
 		return [{ beliefs: [item('From the brain.')] }];
 	};
-	expect(await wake(ok, s, 'sess-1', P)).toContain('From the brain.');
-	expect(calls).toEqual([{ op: 'brain.wake', input: { session: 'sess-1', project: P } }]);
+	expect(await wake(ok, s, P)).toContain('From the brain.');
+	expect(calls).toEqual([{ op: 'brain.wake', input: { project: P } }]);
 	const missing = async () => {
 		throw new Error('unknown_op');
 	};
-	expect(await wake(missing, newBrainSession(), 'sess-1', P)).toBeNull();
+	expect(await wake(missing, newBrainSession(), P)).toBeNull();
 	const never = () => new Promise<unknown[]>(() => {});
-	expect(await wake(never, newBrainSession(), 'sess-1', P, 20)).toBeNull();
+	expect(await wake(never, newBrainSession(), P, 20)).toBeNull();
 });
 
 test('the mod wires it: the wake is a context block, and a compaction resets the session', () => {

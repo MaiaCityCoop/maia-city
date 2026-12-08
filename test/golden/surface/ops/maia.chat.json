@@ -28,11 +28,9 @@
 							"maxLength": 20000
 						}
 					},
-					"required": ["role", "content"],
-					"additionalProperties": false
+					"required": ["role", "content"]
 				}
 			}
-		},
-		"additionalProperties": false
+		}
 	}
 }

@@ -23,7 +23,6 @@
 				]
 			}
 		},
-		"required": ["id", "role"],
-		"additionalProperties": false
+		"required": ["id", "role"]
 	}
 }

@@ -26,7 +26,6 @@
 				"maxLength": 256
 			}
 		},
-		"required": ["project", "text"],
-		"additionalProperties": false
+		"required": ["project", "text"]
 	}
 }

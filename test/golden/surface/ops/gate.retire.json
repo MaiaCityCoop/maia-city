@@ -39,7 +39,6 @@
 				]
 			}
 		},
-		"required": ["id", "intent"],
-		"additionalProperties": false
+		"required": ["id", "intent"]
 	}
 }

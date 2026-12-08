@@ -10,7 +10,6 @@
 			"archived": {
 				"type": "boolean"
 			}
-		},
-		"additionalProperties": false
+		}
 	}
 }
