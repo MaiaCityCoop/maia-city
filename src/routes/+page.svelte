@@ -39,7 +39,8 @@
 	 *  ?v=membership (anyone signed in, I-135),
 	 *  ?v=game (the citizens' screen, where a paid checkout returns, I-136),
 	 *  ?v=journey (levels, invite, village: the onboarding, I-146),
-	 *  ?v=inbox (every mail in and out, admins only, I-148). */
+	 *  ?v=inbox (every mail in and out, admins only, I-148),
+	 *  ?v=automations (every mail flow, admins only, I-149). */
 	type View =
 		| 'home'
 		| 'intents'
@@ -51,7 +52,8 @@
 		| 'membership'
 		| 'game'
 		| 'journey'
-		| 'inbox';
+		| 'inbox'
+		| 'automations';
 	type Route = {
 		v: View;
 		i: string | null;
@@ -73,7 +75,8 @@
 		'membership',
 		'game',
 		'journey',
-		'inbox'
+		'inbox',
+		'automations'
 	];
 	function readRoute(): Route {
 		const p = new URLSearchParams(location.search);
@@ -273,6 +276,11 @@
 			{:else if view === 'game'}
 				{#await import('#lib/GameScreen.svelte') then { default: GameScreen }}
 					<GameScreen onMembership={() => go({ v: 'membership' })} />
+				{/await}
+			{:else if view === 'automations'}
+				<!-- I-149: every mail flow, admins only; its own chunk, fetched when opened. -->
+				{#await import('#lib/Automations.svelte') then { default: Automations }}
+					<Automations />
 				{/await}
 			{:else if view === 'inbox'}
 				<!-- I-148: every mail, admins only; its own chunk, fetched when opened. -->
