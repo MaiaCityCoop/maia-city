@@ -82,3 +82,35 @@ test('every merge an agent makes into main is a squash; only promotions keep mer
 	// The PR helper says how intent PRs land.
 	expect(read('scripts/pr.ts')).toMatch(/squash/i);
 });
+
+test('every caller of the runner grants each permission its jobs ask for', () => {
+	// 2026-12-08: the main job asked for pull-requests, gates.yml did not grant it, and every
+	// Gates run on main ended in startup_failure.
+	type Wf = {
+		permissions?: Record<string, string>;
+		jobs: Record<string, { uses?: string; permissions?: Record<string, string> }>;
+	};
+	const parse = (f: string) => Bun.YAML.parse(read(f)) as Wf;
+	const rank = (v: string | undefined) => ['none', 'read', 'write'].indexOf(v ?? 'none');
+	const asked = new Map<string, string>();
+	for (const job of Object.values(parse('.github/workflows/gate-runner.yml').jobs))
+		for (const [k, v] of Object.entries(job.permissions ?? {}))
+			if (rank(v) > rank(asked.get(k))) asked.set(k, v);
+	const callers = readdirSync(join(ROOT, '.github/workflows'))
+		.map((f) => `.github/workflows/${f}`)
+		.filter((f) => f !== '.github/workflows/gate-runner.yml');
+	let found = 0;
+	for (const f of callers) {
+		const wf = parse(f);
+		for (const job of Object.values(wf.jobs ?? {})) {
+			if (!job.uses?.includes('gate-runner.yml')) continue;
+			found++;
+			const granted = job.permissions ?? wf.permissions ?? {};
+			for (const [k, v] of asked)
+				expect(`${f} ${k}: ${granted[k] ?? 'none'}`).toBe(
+					`${f} ${k}: ${rank(granted[k]) >= rank(v) ? granted[k] : v}`
+				);
+		}
+	}
+	expect(found).toBeGreaterThan(0);
+});
