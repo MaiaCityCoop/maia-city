@@ -9,7 +9,7 @@
 		"properties": {
 			"job": {
 				"type": "string",
-				"enum": ["dream", "own_hour", "days_work"]
+				"enum": ["own_hour", "days_work"]
 			},
 			"enabled": {
 				"type": "boolean"
