@@ -73,7 +73,10 @@
 			<h4>Its words before</h4>
 			<ul>
 				{#each d.versions as v (v.at)}
-					<li><span class="meta">{since(v.at)} · {v.author_agent}</span><br />{v.words}</li>
+					<li>
+						<span class="meta">{since(v.at)}{v.author_agent ? ` · ${v.author_agent}` : ''}</span><br
+						/>{v.words}
+					</li>
 				{/each}
 			</ul>
 		{/if}

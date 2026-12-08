@@ -139,6 +139,7 @@
 	.stats {
 		display: flex;
 		flex-wrap: wrap;
+		align-items: baseline;
 		gap: 0.4rem 1.2rem;
 		margin: 0;
 	}
