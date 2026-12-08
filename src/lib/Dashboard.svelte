@@ -1,13 +1,15 @@
 <script lang="ts">
 	import { errorText } from './error-text';
-	// The home and the only way into an app (I-154): one compact tile per app the person may open
-	// (icon, title, one count line) in a responsive grid. The tiles come from the one registry,
-	// apps.ts, for the person's role; the nav pill's home button leads back here.
+	// The home and the only way into an app (I-154), as a composed bento grid (I-158): feature
+	// cards span two columns and rows, wide ones two columns, small ones one, as the app registry
+	// (apps.ts) says; the order there packs without holes at every width. Each card: the group as
+	// eyebrow, a serif title, one short line, a live figure and the amber arrow; one card is navy.
 	import { onMount } from 'svelte';
 	import { appsFor, type AppView } from './apps';
 	import Icon from './Icon.svelte';
-	import { op } from './intents.svelte';
-	import type { Column } from './content';
+	import { op, STATE_LABEL, STATES } from './intents.svelte';
+	import { COLUMNS, type Column } from './content';
+	import { COLUMN_LABEL } from './stories-view';
 
 	let { role, onGo }: { role: string; onGo: (view: AppView) => void } = $props();
 	const apps = $derived(appsFor(role));
@@ -28,16 +30,17 @@
 		Object.entries(o ?? {})
 			.filter(([k]) => !keys || keys.includes(k))
 			.reduce((n, [, v]) => n + v, 0);
+	const FLIGHT = ['idea', 'defined', 'working', 'merged', 'proposal', 'shipping'];
 
-	/** The tile's one count line; an app without a count of its own says what it holds. */
-	function count(view: AppView, note: string): string {
-		if (!s) return note;
-		if (view === 'intents')
-			return `${sum(s.intents, ['idea', 'defined', 'working', 'merged', 'proposal', 'shipping'])} in flight`;
-		if (view === 'resources') return `${sum(s.resources)} resources`;
-		if (view === 'gates') return `${s.gates} gates`;
-		if (view === 'stories') return `${sum(s.stories.columns)} stories · ${s.stories.posted} live`;
-		return note;
+	/** The card's live figure: a number and what it counts; null where the app has none yet. */
+	function figure(view: AppView): { n: number; unit: string } | null {
+		if (!s) return null;
+		if (view === 'intents') return { n: sum(s.intents, FLIGHT), unit: 'in flight' };
+		if (view === 'resources') return { n: sum(s.resources), unit: 'resources' };
+		if (view === 'gates') return { n: s.gates, unit: 'gates' };
+		if (view === 'stories')
+			return { n: sum(s.stories.columns), unit: `stories · ${s.stories.posted} live` };
+		return null;
 	}
 
 	onMount(async () => {
@@ -58,15 +61,40 @@
 
 <div class="grid">
 	{#each apps as app (app.view)}
+		{@const f = figure(app.view)}
 		<button
-			class="tile"
+			class="tile {app.size}"
+			class:accent={app.accent}
 			data-app={app.view}
 			onclick={() => onGo(app.view)}
 			aria-label="Open {app.title.toLowerCase()}"
 		>
-			<span class="icon"><Icon name={app.icon} size={22} /></span>
+			<span class="eyebrow"><Icon name={app.icon} size={14} /> {app.group}</span>
 			<span class="title">{app.title}</span>
-			<span class="count">{count(app.view, app.note)}</span>
+			<span class="line">{app.line}</span>
+			{#if app.size === 'feature' && app.view === 'intents'}
+				<span class="strip">
+					{#each STATES as st (st)}
+						<span class="cell" data-state={st}>
+							<span class="n">{s?.intents[st] ?? 0}</span>
+							<span class="lbl">{STATE_LABEL[st]}</span>
+						</span>
+					{/each}
+				</span>
+			{:else if app.size === 'feature' && app.view === 'stories'}
+				<span class="strip">
+					{#each COLUMNS as c (c)}
+						<span class="cell" data-column={c}>
+							<span class="n">{s?.stories.columns[c] ?? 0}</span>
+							<span class="lbl">{COLUMN_LABEL[c]}</span>
+						</span>
+					{/each}
+				</span>
+			{/if}
+			<span class="foot">
+				{#if f}<span class="big">{f.n}</span><span class="unit">{f.unit}</span>{/if}
+				<span class="go"><Icon name="arrow" size={16} /></span>
+			</span>
 		</button>
 	{/each}
 </div>
@@ -86,25 +114,46 @@
 	.error {
 		color: var(--red);
 	}
-	/* As many tiles a row as fit, never narrower than a thumb's reach. */
+	/* Mobile first: one column; the breakpoints are apps.ts's BENTO (tablet 2, desktop 4). Rows
+	   are half a game-home card; on the desktop grid a feature card takes two of them. */
 	.grid {
 		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(min(9.5rem, 100%), 1fr));
-		gap: 0.75rem;
+		grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
+		grid-auto-rows: minmax(9.5rem, auto);
+		gap: 0.9rem;
+	}
+	@media (min-width: 560px) {
+		.grid {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+		.tile.feature,
+		.tile.wide {
+			grid-column: span 2;
+		}
+	}
+	@media (min-width: 900px) {
+		.grid {
+			grid-template-columns: repeat(4, minmax(0, 1fr));
+		}
+		.tile.feature {
+			grid-row: span 2;
+		}
 	}
 	.tile {
 		all: unset;
 		box-sizing: border-box;
 		cursor: pointer;
 		min-width: 0;
-		display: grid;
+		display: flex;
+		flex-direction: column;
 		gap: 0.35rem;
-		align-content: start;
-		padding: 0.9rem 1rem;
+		padding: 1.1rem 1.25rem;
 		border-radius: var(--radius);
 		background: var(--card);
 		box-shadow: var(--shadow);
-		transition: transform 0.15s ease;
+		transition:
+			transform 0.15s ease,
+			box-shadow 0.15s ease;
 	}
 	.tile:hover {
 		transform: translateY(-2px);
@@ -113,25 +162,98 @@
 		outline: 2px solid var(--amber);
 		outline-offset: 3px;
 	}
-	.icon {
-		display: grid;
-		place-items: center;
-		width: 2.4rem;
-		height: 2.4rem;
-		border-radius: 50%;
-		background: var(--amber);
-		color: var(--amber-ink);
+	.eyebrow {
+		display: flex;
+		align-items: center;
+		gap: 0.35rem;
+		margin: 0;
 	}
 	.title {
 		font-family: var(--serif);
-		font-size: 1.35rem;
-		line-height: 1.1;
+		font-size: clamp(1.5rem, 2.2vw, 1.9rem);
+		line-height: 1.05;
 		color: var(--ink);
 		overflow-wrap: anywhere;
 	}
-	.count {
-		font-size: 0.85rem;
-		color: var(--muted);
+	.feature .title {
+		font-size: clamp(1.9rem, 3vw, 2.6rem);
+	}
+	.line {
+		font-size: 0.92rem;
+		line-height: 1.4;
+		color: var(--text);
 		overflow-wrap: anywhere;
+	}
+	.strip {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(4.2rem, 1fr));
+		gap: 0.35rem;
+		margin-top: 0.4rem;
+	}
+	.cell {
+		display: grid;
+		gap: 0.1rem;
+		padding: 0.4rem 0.5rem;
+		border-radius: var(--radius-sm);
+		background: var(--card-2);
+		border: 1px solid var(--line);
+		min-width: 0;
+	}
+	.cell .n {
+		font-family: var(--serif);
+		font-size: 1.25rem;
+		line-height: 1;
+		color: var(--ink);
+	}
+	.lbl {
+		font-size: 0.58rem;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		color: var(--muted);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.foot {
+		margin-top: auto;
+		display: flex;
+		align-items: baseline;
+		gap: 0.4rem;
+		min-width: 0;
+	}
+	.big {
+		font-family: var(--serif);
+		font-size: 2rem;
+		line-height: 1;
+		color: var(--green);
+	}
+	.unit {
+		font-size: 0.85rem;
+		color: var(--text);
+		overflow-wrap: anywhere;
+	}
+	.go {
+		margin-left: auto;
+		align-self: center;
+		flex: none;
+		width: 2.3rem;
+		height: 2.3rem;
+		border-radius: 50%;
+		display: grid;
+		place-items: center;
+		background: var(--amber);
+		color: var(--amber-ink);
+	}
+	.accent {
+		background: var(--navy);
+	}
+	.accent .eyebrow,
+	.accent .line,
+	.accent .unit {
+		color: rgb(244 238 226 / 80%);
+	}
+	.accent .title,
+	.accent .big {
+		color: var(--navy-ink);
 	}
 </style>
