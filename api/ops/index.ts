@@ -21,6 +21,7 @@ import { claimOps } from './claims';
 import { contentOps } from './content';
 import { intentOps } from './intents';
 import { libraryOps } from './library';
+import { mailOps } from './mail';
 import { maiaOps } from './maia';
 import { memberOps } from './members';
 import { onboardingOps } from './onboarding';
@@ -71,7 +72,8 @@ export const ops: Op[] = [
 	...storiesOps,
 	...storiesOps.map(oldName),
 	...billingEventOps,
-	...billingSelfOps
+	...billingSelfOps,
+	...mailOps
 ] as Op[];
 const byName = new Map(ops.map((op) => [op.name, op]));
 /** True for an op that writes: what avenMAIA's replies report as changed (I-55). */
@@ -111,7 +113,7 @@ export async function runCiOp(name: string, rawInput: unknown, ci: CiClaims): Pr
 	if (!op || op.role !== 'ci') throw new OpError(404, 'unknown_op');
 	// I-68: CI's own token reports only its pass; the gate runner's never claims one.
 	// I-133: each narrow runner has its own ops; the gate runner has none of theirs.
-	const narrow = { ci: CI_WORKFLOW_OPS, billing: new Set(['billing.sync']) };
+	const narrow = { ci: CI_WORKFLOW_OPS, billing: new Set(['billing.sync', 'billing.backfill']) };
 	const theirs = Object.entries(narrow).find(([, names]) => names.has(name))?.[0];
 	if (ci.runner !== theirs) throw new OpError(403, 'forbidden');
 	return op.run({ ...contextFor(CI_USER), ci }, parse(op, rawInput));

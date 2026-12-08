@@ -24,6 +24,7 @@ export const APPS: readonly App[] = [
 	{ view: 'brain', title: 'Brain', icon: 'memory', who: 'admin', note: 'What agents remember' },
 	{ view: 'stories', title: 'Stories', icon: 'story', who: 'admin', note: 'Posts by platform' },
 	{ view: 'members', title: 'Members', icon: 'people', who: 'admin', note: 'People and roles' },
+	{ view: 'inbox', title: 'Inbox', icon: 'mail', who: 'admin', note: 'Every mail in and out' },
 	{
 		view: 'membership',
 		title: 'Citizenship',

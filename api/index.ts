@@ -11,6 +11,7 @@ import { releaseStatus } from './ops/release';
 import { voiceRoutes } from './routes/voice';
 import { jobs } from './routes/jobs';
 import { polarWebhook } from './routes/polar';
+import { postmarkWebhook } from './routes/postmark';
 import { zernioWebhook } from './routes/zernio';
 import { members } from './routes/members';
 import { storage } from './routes/storage';
@@ -139,6 +140,8 @@ app.route('/jobs', jobs);
 app.route('/webhooks/zernio', zernioWebhook);
 // I-134: Polar reports a customer's subscriptions; signed, see api/routes/polar.ts.
 app.route('/webhooks/polar', polarWebhook);
+// I-148: Postmark reports mail events and inbound mail; basic auth, see api/routes/postmark.ts.
+app.route('/webhooks/postmark', postmarkWebhook);
 
 // The gate runner: GitHub Actions OIDC tokens only (see api/ci.ts), never a browser or an agent.
 app.post('/ci/:name', async (c) => {

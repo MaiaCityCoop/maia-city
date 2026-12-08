@@ -58,7 +58,8 @@ async function remember(ctx: OpContext) {
 		 WHERE user_id = $1 AND level2_mailed_at IS NULL RETURNING user_id`,
 		[ctx.user.id]
 	);
-	if (first.length) await sendMail(ctx.user.email, 'level-2', { name: ctx.user.name });
+	if (first.length)
+		await sendMail(ctx.user.email, 'level-2', { name: ctx.user.name }, { userId: ctx.user.id });
 }
 
 async function status(ctx: OpContext) {
@@ -133,11 +134,16 @@ export const onboardingOps = [
 				[ctx.user.id, i.user ?? null, to]
 			);
 			const expiresAt = iso(row.expires_at);
-			await sendMail(to!, 'invite', {
-				inviter: ctx.user.name,
-				expiresAt: `${expiresAt.slice(0, 16).replace('T', ' ')} UTC`,
-				url: `${config.siteOrigin}/?v=journey`
-			});
+			await sendMail(
+				to!,
+				'invite',
+				{
+					inviter: ctx.user.name,
+					expiresAt: `${expiresAt.slice(0, 16).replace('T', ' ')} UTC`,
+					url: `${config.siteOrigin}/?v=journey`
+				},
+				{ userId: i.user ?? null }
+			);
 			return { id: row.id, expires_at: expiresAt };
 		}
 	}),

@@ -59,7 +59,7 @@ test('the Dashboard draws one card per app the person may open, for their role',
 	expect(admin).toEqual(APPS.map((a) => a.view));
 	const traveler = appsFor('traveler').map((a) => a.view);
 	expect(traveler).toEqual(['membership']);
-	for (const v of ['members', 'brain', 'intents', 'gates', 'resources', 'stories'])
+	for (const v of ['members', 'brain', 'intents', 'gates', 'resources', 'stories', 'inbox'])
 		expect(traveler).not.toContain(v);
 	// The cards come from the registry, never a hand-kept list.
 	const dash = read('src/lib/Dashboard.svelte');

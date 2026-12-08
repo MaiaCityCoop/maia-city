@@ -6,6 +6,7 @@ import { gateTwins } from './duplicates';
 import { defHash } from '../gates/def-hash';
 import { isLooser, parseRule } from '../gates/rule';
 import { propose } from './gate-changes';
+import { RUNNABLE } from './open-work';
 import { intentId, intentKey, storeBlob } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
 
@@ -37,8 +38,7 @@ async function gateId(ctx: OpContext, key: string): Promise<string> {
 	return row.id;
 }
 
-/** v0 runs these runners in CI; review, proof and manual gates are judged elsewhere. */
-export const RUNNABLE = ['test', 'metric'];
+export { RUNNABLE };
 
 /**
  * The gates a CI run measures: active global gates, gates of delivered intents, and those of

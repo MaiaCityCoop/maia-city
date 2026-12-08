@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { CiClaims } from '../api/ci';
 import type { User } from '../api/identity';
 import { activeGate } from './helpers/active-gate';
+import { closeWork } from './helpers/close-work';
 
 type Run = (name: string, input: unknown, user: User) => Promise<unknown>;
 let runOp: Run;
@@ -84,6 +85,7 @@ test('a PR run is planned, measured and judged; main tightens the ratchet', asyn
 		research: 'Why light.'
 	});
 	await run('todo.add', { intent: intent.id, title: 'Make it light' });
+	await closeWork(intent.id);
 	await run('intent.move', { intent: intent.id, state: 'merged' });
 	expect(
 		(await ci('gate.plan', {}, main(sha('b')))).gates.map((g: { gate_id: string }) => g.gate_id)

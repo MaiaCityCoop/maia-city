@@ -28,7 +28,8 @@
 		| 'memory'
 		| 'story'
 		| 'people'
-		| 'badge';
+		| 'badge'
+		| 'mail';
 </script>
 
 <script lang="ts">
@@ -132,6 +133,9 @@
 	{:else if name === 'badge'}
 		<circle cx="12" cy="9" r="5" />
 		<path d="M9 13.5 8 21l4-2 4 2-1-7.5" />
+	{:else if name === 'mail'}
+		<rect x="3" y="5" width="18" height="14" rx="2" />
+		<path d="m4 7 8 6 8-6" />
 	{:else if name === 'chevron'}
 		<path d="M9 6l6 6-6 6" />
 	{:else if name === 'check'}
