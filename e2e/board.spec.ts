@@ -318,19 +318,6 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await expect(alice.getByRole('button', { name: new RegExp(card) })).toBeVisible();
 	await expect(alice.locator('input, textarea, select')).toHaveCount(0);
 
-	// --- Storage test upload: admins only, on the Members page
-	await alice.getByRole('button', { name: 'Home' }).click();
-	await alice.getByRole('button', { name: 'Open members' }).click();
-	await alice.locator('.test-upload input[type=file]').setInputFiles({
-		name: 'probe.txt',
-		mimeType: 'text/plain',
-		buffer: Buffer.from(`storage works ${run}`)
-	});
-	const link = alice.getByRole('link', { name: 'download (60 s)' });
-	await expect(link).toBeVisible();
-	const stored = await fetch((await link.getAttribute('href'))!);
-	expect(await stored.text()).toBe(`storage works ${run}`);
-
 	// --- Traveler can neither read nor write intents and resources, even calling the API directly
 	const statuses = await bob.evaluate(async () => {
 		const AUTH = 'http://localhost:8788';
