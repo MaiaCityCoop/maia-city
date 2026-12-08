@@ -1,0 +1,32 @@
+{
+	"name": "brain.handoff",
+	"kind": "mutation",
+	"role": "admin",
+	"mcp": true,
+	"input": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"project": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 200
+			},
+			"text": {
+				"type": "string",
+				"maxLength": 16384
+			},
+			"session": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 256
+			},
+			"signed_as": {
+				"type": "string",
+				"maxLength": 256
+			}
+		},
+		"required": ["project", "text"],
+		"additionalProperties": false
+	}
+}

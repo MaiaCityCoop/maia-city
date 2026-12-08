@@ -10,6 +10,7 @@ import type { Register } from 'claude-code';
 
 import type { BoardState, HeldClaim, MediaState, ReadyIntent, WorkerState } from '../types';
 import { boardOf, type ListedIntent } from './board';
+import { compacted, cue, newBrainSession, projectOf, wake } from './brain';
 import { deliverInbox, type InboxStep } from './inbox';
 import { namesIntent, ownerStep, type PrFacts } from './own';
 import {
@@ -45,6 +46,20 @@ const claim = atom({ plugin: 'maia', key: 'claim' } as const, null as HeldClaim 
 const media = atom({ plugin: 'maia', key: 'media' } as const, { on: true } as MediaState, {
 	shape: 'media-1'
 });
+/** I-100: what this conversation was shown from the shared brain, kept across compactions. */
+const brain = newBrainSession();
+
+/** This session's id (its transcript file's name) and project, for the brain. */
+async function brainScope($: Api): Promise<{ session: string; project: string }> {
+	const info = await $.session.info().catch(() => ({ transcriptPath: '' }));
+	const session =
+		(info.transcriptPath ?? '')
+			.split('/')
+			.pop()
+			?.replace(/\.jsonl$/, '') ?? '';
+	return { session, project: projectOf(CWD || (await $.session.cwd().catch(() => ''))) };
+}
+
 /** Bytes and links this session already put on an intent: each goes up once. */
 const sent = new Set<string>();
 
@@ -360,6 +375,34 @@ export const register: Register = (on) => {
 		$.clock.every(POLL_MS, () => void refresh($).then(() => workerTick($)));
 		$.clock.every(HEARTBEAT_MS, () => void keepAlive($));
 		return next(e);
+	});
+
+	// I-100: the wake packet rides as one context block on the first request and again after
+	// each compaction (the engine asks again then); silent while the brain is missing.
+	on('prompt.context', async ($, e, next) => {
+		const r = await next(e);
+		const { session, project } = await brainScope($);
+		const text = await wake((calls) => execute($, calls), brain, session, project).catch(
+			() => null
+		);
+		return text ? { ...r, blocks: [...r.blocks, { name: 'maiaBrain', text }] } : r;
+	});
+
+	// I-100: after a compaction the model no longer holds what it was cued.
+	on('session.compact', async ($, e, next) => {
+		const r = await next(e);
+		if (!e.agentId && !('skip' in r && r.skip)) compacted(brain);
+		return r;
+	});
+
+	// I-100: a person's prompt may carry up to three lines from memory; usually nothing.
+	on('prompt.submit', async ($, e, next) => {
+		if (e.command || e.isMeta) return next(e);
+		const { session, project } = await brainScope($);
+		const line = await cue((calls) => execute($, calls), brain, session, project, e.text).catch(
+			() => null
+		);
+		return next(line ? { ...e, context: [...(e.context ?? []), line] } : e);
 	});
 
 	on('command.run', { command: 'maia' }, async ($) => {

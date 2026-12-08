@@ -1,0 +1,77 @@
+{
+	"name": "brain.capture",
+	"kind": "mutation",
+	"role": "admin",
+	"mcp": true,
+	"input": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"text": {
+				"type": "string",
+				"maxLength": 65536
+			},
+			"context": {
+				"default": "",
+				"type": "string",
+				"maxLength": 32768
+			},
+			"impact": {
+				"default": "",
+				"type": "string",
+				"maxLength": 16384
+			},
+			"importance": {
+				"anyOf": [
+					{
+						"type": "number",
+						"minimum": 0,
+						"maximum": 1
+					},
+					{
+						"type": "string",
+						"enum": ["low", "high"]
+					}
+				]
+			},
+			"kind": {
+				"type": "string",
+				"enum": ["episodic", "semantic", "procedural", "prospective"]
+			},
+			"domain": {
+				"type": "string",
+				"enum": ["foundational", "identity", "recurring", "long-arc", "topical", "situational"]
+			},
+			"tags": {
+				"default": [],
+				"maxItems": 32,
+				"type": "array",
+				"items": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 64
+				}
+			},
+			"standing": {
+				"default": false,
+				"type": "boolean"
+			},
+			"project": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 200
+			},
+			"session": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 256
+			},
+			"signed_as": {
+				"type": "string",
+				"maxLength": 256
+			}
+		},
+		"required": ["text", "context", "impact", "tags", "standing"],
+		"additionalProperties": false
+	}
+}

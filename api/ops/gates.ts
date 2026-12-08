@@ -1,7 +1,7 @@
 // The gate library (I-6): gates are standalone and versioned. Every version is immutable
 // and named by its def_hash; activating a version may never loosen the gate's rule.
 import * as z from 'zod';
-import { SKILLS } from '../../src/lib/skills';
+import { isBrainPath, SKILLS, type Skill } from '../../src/lib/skills';
 import { gateTwins } from './duplicates';
 import { defHash } from '../gates/def-hash';
 import { isLooser, parseRule } from '../gates/rule';
@@ -105,13 +105,31 @@ async function refuseLooser(ctx: OpContext, id: string, next: Def) {
 		throw new OpError(400, 'looser_rule');
 }
 
+/** I-103: is this a Brain intent (titled "Brain <n>: ...")? */
+async function isBrainIntent(ctx: OpContext, intent: string | null): Promise<boolean> {
+	if (!intent) return false;
+	const [r] = await ctx.db.query(
+		`SELECT 1 FROM intent WHERE id = $1 AND title ~ '^Brain [0-9]+:'`,
+		[intent]
+	);
+	return !!r;
+}
+
+/** I-103: a Brain gate sits in Brain and nowhere else; it lands there when no Skill is given. */
+function brainSkill(brain: boolean, skill: Skill | undefined): Skill | undefined {
+	if (!brain) return skill;
+	if (skill && skill !== 'Brain')
+		throw new OpError(400, 'bad_input: a Brain gate belongs to the Skill Brain (I-103)');
+	return 'Brain';
+}
+
 export const gateOps = [
 	defineOp({
 		name: 'gate.define',
 		kind: 'mutation',
 		role: 'admin',
 		description:
-			'Propose a gate, or a new version of one (give id), on an intent: it is measured on that intent\'s PR only and activated by the judge when the PR merges (I-14). There is no other way to make a gate active (I-73); a new gate defined without an intent stays a draft, and a new version needs one. runner: test or metric (CI runs these), or duration (I-67: the wall time of a stage in seconds, reported by the push job; spec.path stage/main, stage/next or stage/live; judged by the median of the last five); spec: { path, name? } where path is where the source is written in the workspace and name filters a test; rule like "== 1" or "<= 180000"; tolerance is the ratchet slack (0.05 = 5%); source is the test or measure script as base64 (or the hash of a stored blob). skill puts it in one of the six Skills (I-84). A new version may not loosen the rule. Measures must be deterministic: no network, clock or unseeded randomness.',
+			'Propose a gate, or a new version of one (give id), on an intent: it is measured on that intent\'s PR only and activated by the judge when the PR merges (I-14). There is no other way to make a gate active (I-73); a new gate defined without an intent stays a draft, and a new version needs one. runner: test or metric (CI runs these), or duration (I-67: the wall time of a stage in seconds, reported by the push job; spec.path stage/main, stage/next or stage/live; judged by the median of the last five); spec: { path, name? } where path is where the source is written in the workspace and name filters a test; rule like "== 1" or "<= 180000"; tolerance is the ratchet slack (0.05 = 5%); source is the test or measure script as base64 (or the hash of a stored blob). skill puts it in one of the Skills (I-84); a gate under gates/brain* or on a Brain intent is in Brain, and goes there when skill is left out (I-103). A new version may not loosen the rule. Measures must be deterministic: no network, clock or unseeded randomness.',
 		input: z.object({
 			id: gateKey.optional(),
 			intent: intentKey.optional(),
@@ -163,6 +181,10 @@ export const gateOps = [
 				throw new OpError(400, 'bad_input: a new version of a gate is proposed on an intent');
 			const intent = g.intent === undefined ? null : await intentId(ctx, g.intent);
 			const id = g.id ? await gateId(ctx, g.id) : crypto.randomUUID();
+			const skill = brainSkill(
+				isBrainPath(g.spec.path) || (!g.id && (await isBrainIntent(ctx, intent))),
+				g.skill
+			);
 			// A proposal leaves an existing gate as it is until its PR merges.
 			if (g.id) await refuseLooser(ctx, id, { ...def, def_hash });
 			else {
@@ -179,7 +201,7 @@ export const gateOps = [
 						g.strength,
 						g.scope ?? 'referenced',
 						ctx.user.name,
-						g.skill ?? null
+						skill ?? null
 					]
 				);
 			}
@@ -243,13 +265,14 @@ export const gateOps = [
 		kind: 'query',
 		role: 'admin',
 		description:
-			'Every gate for the Skills view, global ones first: its Skill (I-69), rule, strength, state, baseline, active def_hash, its latest verdict (pass, value, limit, commit), its trend (the values of its last 20 verdicts on main, oldest first) and how many intents require it.',
+			"Every gate for the Skills view, global ones first: its Skill (I-69) and that Skill's line (I-103: the skill table is the one source), rule, strength, state, baseline, active def_hash, its latest verdict (pass, value, limit, commit), its trend (the values of its last 20 verdicts on main, oldest first) and how many intents require it.",
 		input: z.object({}),
 		run: (ctx) =>
 			ctx.db.query(
 				`SELECT g.id, 'G-' || g.seq AS name, g.title, g.description, g.runner, g.rule, g.strength,
 				        g.scope, g.state, g.baseline, g.def_hash, g.updated_at, g.skill_id,
 				        (SELECT s.name FROM skill s WHERE s.id = g.skill_id) AS skill,
+				        (SELECT s.line FROM skill s WHERE s.id = g.skill_id) AS skill_line,
 				        (SELECT json_build_object('pass', v.pass, 'value', v.value, 'limit', v.limit_value,
 				                  'commit_sha', v.commit_sha, 'pr_number', v.pr_number, 'at', v.at)
 				           FROM verdict v WHERE v.gate_id = g.id ORDER BY v.at DESC, v.xmin::text::bigint DESC LIMIT 1) AS latest,
@@ -270,6 +293,13 @@ export const gateOps = [
 		input: z.object({ gate: gateKey, skill: z.enum(SKILLS) }),
 		run: async (ctx, { gate, skill }) => {
 			const id = await gateId(ctx, gate);
+			const [brain] = await ctx.db.query(
+				`SELECT 1 FROM gate g WHERE g.id = $1 AND (g.spec->>'path' LIKE 'gates/brain%'
+				 OR EXISTS (SELECT 1 FROM ref r JOIN intent i ON i.id = r.from_id
+				            WHERE r.rel = 'requires' AND r.to_id = g.id AND i.title ~ '^Brain [0-9]+:'))`,
+				[id]
+			);
+			brainSkill(!!brain, skill);
 			const [row] = await ctx.db.query<{ id: string; txid: string }>(
 				`UPDATE gate SET skill_id = (SELECT id FROM skill WHERE name = $2), updated_at = now()
 				 WHERE id = $1 RETURNING id, ${TXID}`,
