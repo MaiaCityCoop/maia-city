@@ -10,8 +10,12 @@ export type InboxClaim = { intent: string; name: string; token: number };
 export type InboxMessage = { body: string; sender: string };
 /** The tool call as the hook sees it: which tool, which loop, and the ops of a maia execute. */
 export type InboxStep = { tool: string; agentId?: string; calls?: InboxCall[] };
-/** What a tool.call hook resolves to, as far as this module reads and writes it. */
-export type InboxResult = { deny?: string; context?: readonly string[] };
+/**
+ * What a tool.call hook resolves to, as far as this module reads and writes it. A result carries
+ * more (the tool's own output), which passes through untouched: without the index signature every
+ * field here is optional, and TypeScript refuses a result that shares none of them (I-90).
+ */
+export type InboxResult = { deny?: string; context?: readonly string[]; [key: string]: unknown };
 
 /** The context entry the model reads after the tool's result. */
 export function inboxText(name: string, messages: InboxMessage[]): string {

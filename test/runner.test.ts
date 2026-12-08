@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose';
+import type { CiClaims } from '../api/ci';
 import type { User } from '../api/identity';
 import { activeGate, retiredGate } from './helpers/active-gate';
 
@@ -12,7 +13,7 @@ let runOp: (name: string, input: unknown, user: User) => Promise<unknown>;
 let stop = async () => {};
 let api: ReturnType<typeof Bun.serve>;
 let tokens: ReturnType<typeof Bun.serve>;
-let runCiOp: (name: string, input: unknown, ci: unknown) => Promise<unknown>;
+let runCiOp: (name: string, input: unknown, ci: CiClaims) => Promise<unknown>;
 /** What the stand-in OIDC endpoint signs: a PR run unless a test says otherwise. */
 let claims: Record<string, string> = {
 	event_name: 'pull_request',
@@ -191,7 +192,7 @@ test('a red main blames the PR that broke it and hands its intent back (I-10)', 
 		git(ws, 'commit', '-qm', n === 200 ? 'Start' : `Change ${n} (#${n})`);
 		shas.push(git(ws, 'rev-parse', 'HEAD'));
 	}
-	const push = (sha: string) => ({
+	const push = (sha: string): CiClaims => ({
 		sha,
 		ref: 'refs/heads/main',
 		pr: null,
