@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { errorText } from './error-text';
+	import { chatError } from './maia-errors';
 	import Logo from './Logo.svelte';
 	// Talk to avenMAIA (I-30). The one deliberate text input in the app (G-5 allows exactly this
 	// file): everything she does goes through maia.chat, as you, marked as agent avenMAIA.
@@ -49,12 +49,6 @@
 		return () => clearInterval(tick);
 	});
 
-	const ERRORS: Record<string, string> = {
-		ai_unavailable: 'avenMAIA is not connected in this environment (she runs on live).',
-		unverified_answer: 'An answer failed verification, so nothing was done.',
-		stream_broken: 'The connection dropped while avenMAIA worked; check the board for what she did.'
-	};
-
 	/** Applies one streamed event to the answer being written. */
 	function onEvent(event: string, d: Record<string, unknown>) {
 		const round = Number(d.round ?? 0);
@@ -99,8 +93,13 @@
 			const r = await ask(text);
 			messages = [...messages, { role: 'assistant', content: r.reply, steps: r.steps }];
 		} catch (e) {
-			const code = e instanceof ApiError ? e.code.split(':')[0] : '';
-			error = ERRORS[code] ?? errorText(e);
+			const said = chatError(e instanceof ApiError ? e.code.split(':')[0] : '');
+			error = said.text;
+			// I-121: the message goes back into the field, ready to send again.
+			if (said.keep) {
+				messages = messages.slice(0, -1);
+				draft = text;
+			}
 		} finally {
 			busy = false;
 			rounds = [];

@@ -37,7 +37,7 @@ export const changeNote = (changes: string[]) =>
 
 /** Words that report an action as done. */
 const ACTION =
-	/\b(done|moved|delegated|archived|created|captured|renamed|updated|promoted|sent|added|changed|assigned|handed)\b/i;
+	/\b(done|moved|delegated|archived|created|captured|renamed|updated|promoted|sent|added|changed|assigned|handed|saved|stored|recorded)\b/i;
 /** A sentence with one of these is not a report that something happened. */
 const HEDGE =
 	/\b(not|no|nothing|never|cannot|can't|couldn't|didn't|won't|wasn't|isn't|will|would|shall|should|could|can|may|might|if|want|ask)\b|n't\b/i;
@@ -46,7 +46,11 @@ const HEDGE =
 export const claimsAction = (text: string) =>
 	stripToolLines(text)
 		.split(/(?<=[.!?\n])\s+/)
-		.some((s) => !s.trim().endsWith('?') && ACTION.test(s) && !HEDGE.test(s));
+		.some((s) => {
+			// A title in quotes or brackets is not her words about what happened (I-121).
+			const said = s.replace(/\([^()]*\)|"[^"]*"/g, ' ');
+			return !s.trim().endsWith('?') && ACTION.test(said) && !HEDGE.test(said);
+		});
 
 /** Sent once when she claims an action no call made; her next answer must call a tool. */
 export const NO_CALL_NUDGE =
