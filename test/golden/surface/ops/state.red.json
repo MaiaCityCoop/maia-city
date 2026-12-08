@@ -26,7 +26,6 @@
 				}
 			}
 		},
-		"required": ["pr", "sha", "gates"],
-		"additionalProperties": false
+		"required": ["pr", "sha", "gates"]
 	}
 }

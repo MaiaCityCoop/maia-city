@@ -20,7 +20,6 @@
 				}
 			}
 		},
-		"required": ["status"],
-		"additionalProperties": false
+		"required": ["status"]
 	}
 }

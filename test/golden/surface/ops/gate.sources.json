@@ -16,7 +16,6 @@
 				}
 			}
 		},
-		"required": ["hashes"],
-		"additionalProperties": false
+		"required": ["hashes"]
 	}
 }

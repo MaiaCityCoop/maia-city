@@ -31,7 +31,6 @@
 				"maximum": 3600
 			}
 		},
-		"required": ["intent"],
-		"additionalProperties": false
+		"required": ["intent"]
 	}
 }

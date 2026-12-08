@@ -3,7 +3,7 @@
 import * as z from 'zod';
 import { searchWords } from '../brain/laws';
 import { uncommon } from './brain-recall';
-import { live, type Q } from './brain-store';
+import { live, sessionOf, type Q } from './brain-store';
 import { defineOp, type OpContext } from './registry';
 
 type Row = {
@@ -30,17 +30,26 @@ export async function wakeFor(ctx: OpContext, session: string, project: string |
 	await live(ctx);
 	const read = async (sql: string, params: unknown[] = []) =>
 		(await ctx.db.query<Row>(sql, params)).map(item);
-	// This session's own handoff first, else the newest; then the other sessions' of 72 hours.
-	const handoffs = await read(
+	// This session's own handoff first, else the newest of the project however old (I-109: a
+	// long weekend must not leave a session without one); then the other sessions' of 72 hours.
+	const [first = null] = await read(
 		`SELECT ${COLUMNS}, text, project FROM brain_handoff
 		 WHERE status = 'active' AND (${here})
-		   AND (session = $2 OR created_at > now() - interval '72 hours')
-		 ORDER BY (session = $2) DESC, seq DESC LIMIT 8`,
+		 ORDER BY (session = $2) DESC, seq DESC LIMIT 1`,
 		[project, session]
 	);
+	const recent = await read(
+		`SELECT ${COLUMNS}, text, project FROM brain_handoff
+		 WHERE status = 'active' AND (${here}) AND id IS DISTINCT FROM $2
+		   AND created_at > now() - interval '72 hours'
+		 ORDER BY seq DESC LIMIT 7`,
+		[project, first?.id ?? null]
+	);
+	const handoffs = first ? [first, ...recent] : [];
+	// I-109: forming beliefs too (an agent's start at 0.4); the client marks them still forming.
 	const beliefs = await read(
 		`SELECT ${COLUMNS}, content AS text, NULL AS project, confidence AS weight FROM brain_belief
-		 WHERE status = 'active' AND confidence >= 0.5 ORDER BY confidence DESC LIMIT 6`
+		 WHERE status = 'active' AND confidence > 0 ORDER BY confidence DESC LIMIT 6`
 	);
 	const changing = await read(
 		`SELECT ${COLUMNS}, impact AS text, project FROM brain_memory
@@ -48,9 +57,11 @@ export async function wakeFor(ctx: OpContext, session: string, project: string |
 		 ORDER BY created_at DESC LIMIT 5`,
 		[project]
 	);
+	// I-109: a person's rules first, so newer agent-marked ones never push them out of the briefing.
 	const standing = await read(
 		`SELECT ${COLUMNS}, content AS text, project FROM brain_memory
-		 WHERE standing AND state <> 'archived' AND (${here}) ORDER BY created_at DESC LIMIT 5`,
+		 WHERE standing AND state <> 'archived' AND (${here})
+		 ORDER BY (agent = '') DESC, created_at DESC LIMIT 10`,
 		[project]
 	);
 	const replies = await read(
@@ -74,7 +85,8 @@ export async function wakeFor(ctx: OpContext, session: string, project: string |
 	};
 }
 
-const session = z.string().min(1).max(256);
+/** I-109: left out, the MCP session of the call: the one brain.handoff writes under by default. */
+const session = z.string().min(1).max(256).optional();
 const project = z.string().min(1).max(200);
 
 export const wakeOps = [
@@ -101,9 +113,9 @@ export const wakeOps = [
 		role: 'admin',
 		mcp: true,
 		description:
-			"What a session wakes with, as structured items, never text: its own handoff (else the newest of the project) and other sessions', beliefs, newest impacts, standing rules, the person's unseen replies (until brain.shown marks them) and the latest journal entry. signed_by names a person, never an agent.",
+			"What a session wakes with, as structured items, never text: its own handoff (else the newest of the project) and other sessions', beliefs (forming ones too), newest impacts, standing rules, the person's unseen replies (until brain.shown marks them) and the latest journal entry. Items of the project and items of no project. session defaults to this MCP session, the one brain.handoff writes under. signed_by names a person, never an agent.",
 		input: z.object({ session, project }),
-		run: (ctx, i) => wakeFor(ctx, i.session, i.project)
+		run: (ctx, i) => wakeFor(ctx, sessionOf(ctx, i.session), i.project)
 	}),
 	defineOp({
 		name: 'brain.cue',
@@ -111,7 +123,7 @@ export const wakeOps = [
 		role: 'admin',
 		mcp: true,
 		description:
-			'Memories that may bear on a message, as structured items: at most 10, each sharing at least two uncommon words with it; kind says whether it is a distilled lesson. Nothing is reinforced.',
+			'Memories that may bear on a message, as structured items: at most 10, of the project or of no project, each sharing at least two words with it (no meaning search yet); kind says whether it is a distilled lesson. Nothing is reinforced.',
 		input: z.object({ session, project, prompt: z.string().max(4096) }),
 		run: async (ctx, i) => {
 			await live(ctx);
