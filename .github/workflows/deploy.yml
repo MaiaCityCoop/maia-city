@@ -41,6 +41,10 @@ jobs:
     environment:
       name: ${{ github.ref_name }}
       url: ${{ github.ref_name == 'live' && 'https://maia.city/' || 'https://next.maia.city/' }}
+    env:
+      # I-147: this environment's Postmark server token, an environment secret (next the sandbox
+      # server, live the production server), so it is read in the job; the API sends mail with it.
+      POSTMARK_SERVER_TOKEN: ${{ secrets.POSTMARK_MAIL_KEY }}
     steps:
       - uses: actions/checkout@v4
         with:

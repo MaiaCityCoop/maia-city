@@ -1,0 +1,45 @@
+# I-147: Postmark as code. scripts/postmark-sync.ts makes each environment's Postmark server (the
+# one its own POSTMARK_MAIL_KEY environment secret belongs to: next the sandbox server, live the
+# production server) match scripts/postmark-state.ts; the live job also keeps the sending domain
+# and the Hetzner DNS (DKIM, Return-Path, MX). On main when the state changes, and on dispatch, it
+# applies; every day it runs dry and reports drift as a warning. Without its secrets a job skips
+# and names them. Secrets reach the script as env only and are never printed. CI never creates a
+# server.
+name: Postmark
+
+on:
+  push:
+    branches: [main]
+    paths: [scripts/postmark-state.ts, scripts/postmark-sync.ts, api/mail/webhook.ts]
+  schedule:
+    - cron: '41 5 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only report drift
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [next, live]
+    environment: ${{ matrix.env }}
+    concurrency: postmark-${{ matrix.env }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - name: Make Postmark and the DNS match the state
+        env:
+          POSTMARK_MAIL_KEY: ${{ secrets.POSTMARK_MAIL_KEY }}
+          POSTMARK_API_KEY: ${{ secrets.POSTMARK_API_KEY }}
+          HETZNER_API_KEY: ${{ secrets.HETZNER_API_KEY }}
+        run: bun scripts/postmark-sync.ts --env=${{ matrix.env }} ${{ (github.event_name == 'schedule' || inputs.dry_run) && '--dry-run' || '' }}
