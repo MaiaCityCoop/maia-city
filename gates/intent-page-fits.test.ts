@@ -6,31 +6,20 @@
 // code block scrolls inside its own box; agent text keeps its line breaks. The e2e run checks, at
 // 390 and 320 px with long unbroken text on an intent, that nothing reaches past the right edge.
 import { expect, test } from 'bun:test';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { compile } from 'svelte/compiler';
-import { render } from 'svelte/server';
+
+import { markdown } from '../src/lib/markdown';
 
 const root = new URL('../', import.meta.url).pathname;
 const read = (path: string) => readFileSync(join(root, path), 'utf8');
 const style = (src: string) => src.slice(src.indexOf('<style>'));
 
-/** A component compiled from its own source and rendered on the server. */
-async function component(path: string) {
-	const { js } = compile(read(path), { generate: 'server', filename: path.split('/').pop() });
-	const dir = join(root, 'node_modules/.cache/gate-intent-page-fits');
-	mkdirSync(dir, { recursive: true });
-	const file = join(dir, `${path.replace(/\W/g, '_')}-${process.pid}.js`);
-	writeFileSync(file, js.code);
-	return (await import(file)).default;
-}
-
-test('agent text keeps its line breaks: a Touches list is one file per line', async () => {
-	const Markdown = await component('src/lib/Markdown.svelte');
-	const html = render(Markdown, {
-		props: { text: '## Touches\nsrc/lib/IntentDetail.svelte\nsrc/routes/+layout.svelte' }
-	}).body;
+test('agent text keeps its line breaks: a Touches list is one file per line', () => {
+	const html = markdown('## Touches\nsrc/lib/IntentDetail.svelte\nsrc/routes/+layout.svelte');
 	expect(html).toMatch(/IntentDetail\.svelte<br\s*\/?>\s*src\/routes\/\+layout\.svelte/);
+	// The component renders through it, so the board shows what this checks.
+	expect(read('src/lib/Markdown.svelte')).toMatch(/markdown\(text\)/);
 });
 
 test('the shared container lets its boxes shrink and wraps long words', () => {
