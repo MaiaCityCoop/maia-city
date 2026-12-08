@@ -9,7 +9,6 @@
 // lands through the pipeline with its own squash-merged PR.
 // I-154: the tab bar is gone; the apps are listed once in src/lib/apps.ts, and the Dashboard draws
 // its tiles from that list, so 'the nav' here is that registry; a tile has one count line.
-// I-158: a card shows its group and one line from the registry.
 import { expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -49,7 +48,7 @@ test('every app has its Dashboard card', () => {
 test('the app is Stories in the registry, the back button, the card and the route', () => {
 	expect(navViews()).toContainEqual({ view: 'stories', label: 'Stories' });
 	for (const { label } of navViews()) expect(label).not.toMatch(CONTENT);
-	for (const a of APPS) expect(`${a.group} ${a.line}`).not.toMatch(CONTENT);
+	for (const a of APPS) expect(a.note).not.toMatch(CONTENT);
 	expect(BACK).toHaveProperty('stories', 'Back to Stories');
 	for (const label of Object.values(BACK)) expect(label).not.toMatch(CONTENT);
 	// The route, and an old link to the Content view, which lands on Stories.
