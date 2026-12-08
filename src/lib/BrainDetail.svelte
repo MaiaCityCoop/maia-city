@@ -1,13 +1,11 @@
 <script lang="ts">
 	// I-145: one memory, open in the pane beside the list, as Mnemos opens it: its row's meta and
-	// the steps through the list, the memory engraved as a specimen, its words, what it changed, its
-	// life line, five readings and the signed line; then See it in the mind, what it is tied to, the
-	// beliefs resting on it, the sessions it came back in, its words before, and how to read the
-	// figure. A person reading it changes nothing (brain.get, I-108). Correcting goes through the
-	// chat: no field here.
+	// the steps through the list, then its words (no drawn figure, I-168), what it changed, its life
+	// line, five readings and the signed line; then See it in the mind, what it is tied to, the
+	// beliefs resting on it, the sessions it came back in and its words before. A person reading it
+	// changes nothing (brain.get, I-108). Correcting goes through the chat: no field here.
 	import { errorText } from './error-text';
 	import { op } from './intents.svelte';
-	import BrainSpecimen from './BrainSpecimen.svelte';
 	import * as b from './brain';
 
 	let {
@@ -32,15 +30,6 @@
 			(e) => (error = errorText(e))
 		);
 	});
-	const links = $derived(
-		(d?.link_list ?? []).map((l) => ({
-			id: l.id,
-			relation: l.relation,
-			weight: l.weight,
-			direction: l.direction,
-			partner: { ...l, id: l.id }
-		}))
-	);
 	const signed = $derived(
 		d
 			? [
@@ -109,7 +98,6 @@
 	</div>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if d}
-		<BrainSpecimen memory={d} {links} label={b.lifeLine(d)} />
 		<div class="body">
 			<p class="words">{d.content}</p>
 			{#if d.impact}
@@ -186,27 +174,6 @@
 					</ul>
 				</details>
 			{/if}
-			<details class="also key">
-				<summary><span>How to read the figure</span></summary>
-				<ul>
-					<li>
-						Its size is how strongly it's kept. Round, it's a lesson; a drop is an experience, its
-						front toward what it became.
-					</li>
-					<li>
-						A spine for each link, as long as the link is strong{d.link_list.length > 64
-							? ` (its strongest 64 of ${d.link_list.length})`
-							: ''}. Barred, it supports; barbed, it contradicts. The stalk joins an experience to
-						its lesson.
-					</li>
-					<li>
-						A ring for each doubling of the times it came back. The centre grows as it settles. The
-						threads around it reach as far as it's easy to reach.
-					</li>
-					<li>Drawn dashed and hollow, it has gone quiet.</li>
-					<li>Correct it or let it go by asking avenMAIA in the chat.</li>
-				</ul>
-			</details>
 		</div>
 	{/if}
 </div>

@@ -1,8 +1,8 @@
 <script lang="ts">
 	// I-145: the shared brain as Mnemos's notebook. A rail with the brain's state, its rooms and
 	// their counts, and 'Open the mind'; one card with the room's list (for memories: the filter
-	// tabs, the order and the count); and a pane beside it with the open memory, drawn as a
-	// specimen. On a phone one pane shows at a time. It only reads; agents write the brain through
+	// tabs, the order and the count); and a pane beside it with the open memory, its date and
+	// words first. On a phone one pane shows at a time. It only reads; agents write the brain through
 	// MCP, and nothing here takes input (G-5). Loaded only when opened (its own chunk).
 	import BackButton from './BackButton.svelte';
 	import { errorText } from './error-text';
