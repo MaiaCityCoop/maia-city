@@ -114,9 +114,7 @@ function neighbours(
 		const w = l.strength * relationWeight(l.relation);
 		if (w > (best.get(other) ?? 0)) best.set(other, w);
 	}
-	const kept = [...best]
-		.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-		.slice(0, fanout);
+	const kept = [...best].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, fanout);
 	const total = kept.reduce((s, [, w]) => s + w, 0);
 	return new Map(total > 0 ? kept.map(([id, w]) => [id, w / total]) : []);
 }

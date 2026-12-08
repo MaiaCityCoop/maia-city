@@ -47,7 +47,9 @@ export async function embedAll(
 		if (left <= 0) return null;
 		const got = await within(e.embed(texts.slice(i, i + EMBED.batch)), left);
 		if (!got) return null;
-		vectors.push(...texts.slice(i, i + EMBED.batch).map((_, k) => (usable(got[k]) ? unit(got[k]) : null)));
+		vectors.push(
+			...texts.slice(i, i + EMBED.batch).map((_, k) => (usable(got[k]) ? unit(got[k]) : null))
+		);
 	}
 	return { model: e.model, vectors };
 }
