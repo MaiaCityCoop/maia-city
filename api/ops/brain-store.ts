@@ -68,6 +68,11 @@ export async function current(q: Q, id: string): Promise<Memory> {
 	return m;
 }
 
+/** I-110: a person's standing rule is theirs; no agent replaces, removes or rewrites it. */
+export function mayChange(ctx: OpContext, m: Memory) {
+	if (ctx.user.agent && m.standing && m.agent === '') throw new OpError(403, 'persons_rule');
+}
+
 export const linkCount = async (q: Q, id: string) =>
 	(
 		await q<{ n: number }>(

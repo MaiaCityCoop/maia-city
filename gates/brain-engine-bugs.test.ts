@@ -61,7 +61,7 @@ test("B8: reflect keeps the agent's words whatever the verdict", async () => {
 	]);
 });
 
-test('B9: "no longer true" forgets the memory but keeps the lessons it taught', async () => {
+test('B9: "no longer true" lets the memory go but keeps the lessons it taught', async () => {
 	const m = await capture('Fire the kiln slowly in winter');
 	const [lesson] = await sql(
 		`INSERT INTO brain_memory (content, content_at_encoding, lesson, agent, person)
@@ -75,7 +75,7 @@ test('B9: "no longer true" forgets the memory but keeps the lessons it taught', 
 	await run('brain.reflect', { target_id: m, text: 'We fire fast now', verdict: 'no_longer_true' });
 	const [gone] = await sql(`SELECT archive_reason FROM brain_memory WHERE id = $1`, [m]);
 	const [kept] = await sql(`SELECT state FROM brain_memory WHERE id = $1`, [lesson.id]);
-	expect(gone.archive_reason).toBe('forgotten');
+	expect(gone.archive_reason).toBe('let_go');
 	expect(kept.state).toBe('active');
 });
 

@@ -3,7 +3,8 @@
 // reciprocal rank, activation spreads two hops over links, then results are filtered and cut.
 // Meaning is a rebuildable cache: with no embedder, or a failing one, recall ranks by words.
 import { config } from '../config';
-import { configureEmbedder, embedAll, getEmbedder, hosted } from '../brain/embed';
+import { attestedEmbeddings } from '../ai';
+import { configureEmbedder, embedAll, getEmbedder, sized } from '../brain/embed';
 import { searchWords } from '../brain/laws';
 import { passages, PASSAGE, SOURCE_HASH_SQL } from '../brain/passages';
 import { FUSION, fuse, meaningOrder, order, spread, type Link, type Node } from '../brain/rank';
@@ -25,8 +26,8 @@ export const INDEX = {
 export type IndexLimits = { memories: number; passages: number; budgetMs: number };
 
 configureEmbedder(() => {
-	const { apiKey, baseUrl, model, dims } = config.embed;
-	return apiKey ? hosted(baseUrl, apiKey, model, dims) : null;
+	const { apiKey, model, dims } = config.embed;
+	return apiKey ? sized(model, dims, attestedEmbeddings(apiKey, model, dims)) : null;
 });
 
 const toVector = (v: number[]) => `[${v.join(',')}]`;

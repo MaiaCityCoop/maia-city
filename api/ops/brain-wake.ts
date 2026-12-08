@@ -25,7 +25,7 @@ const item = ({ agent, person, ...row }: Row) => ({
 const COLUMNS = 'id, created_at AS at, agent, person';
 const here = 'project IS NOT DISTINCT FROM coalesce($1, project) OR project IS NULL';
 
-/** The wake of one session. Replies are show-once: returning them marks them delivered. */
+/** The wake of one session. Replies stay waiting until brain.shown says they were shown. */
 export async function wakeFor(ctx: OpContext, session: string, project: string | null) {
 	await live(ctx);
 	const read = async (sql: string, params: unknown[] = []) =>
@@ -54,10 +54,8 @@ export async function wakeFor(ctx: OpContext, session: string, project: string |
 		[project]
 	);
 	const replies = await read(
-		`UPDATE brain_mail SET delivered_at = now()
-		 WHERE id IN (SELECT id FROM brain_mail
-		   WHERE author = 'person' AND delivered_at IS NULL ORDER BY seq LIMIT 3)
-		 RETURNING ${COLUMNS}, text, NULL AS project`
+		`SELECT ${COLUMNS}, text, NULL AS project FROM brain_mail
+		 WHERE author = 'person' AND delivered_at IS NULL ORDER BY seq LIMIT 3`
 	);
 	const [journal] = await read(
 		`SELECT ${COLUMNS}, text, NULL AS project FROM brain_journal
@@ -81,12 +79,29 @@ const project = z.string().min(1).max(200);
 
 export const wakeOps = [
 	defineOp({
+		name: 'brain.shown',
+		kind: 'mutation',
+		role: 'admin',
+		mcp: true,
+		description:
+			"Say which of the person's replies (their ids) you have now shown or read: they stop coming back in the briefing.",
+		input: z.object({ ids: z.array(z.string().uuid()).min(1).max(10) }),
+		run: async (ctx, i) => {
+			const rows = await ctx.db.query(
+				`UPDATE brain_mail SET delivered_at = now()
+				 WHERE id = ANY($1::uuid[]) AND author = 'person' AND delivered_at IS NULL RETURNING id`,
+				[i.ids]
+			);
+			return { shown: rows.length };
+		}
+	}),
+	defineOp({
 		name: 'brain.wake',
 		kind: 'query',
 		role: 'admin',
 		mcp: true,
 		description:
-			"What a session wakes with, as structured items, never text: its own handoff (else the newest of the project) and other sessions', beliefs, newest impacts, standing rules, the person's unseen replies (returned once) and the latest journal entry. signed_by names a person, never an agent.",
+			"What a session wakes with, as structured items, never text: its own handoff (else the newest of the project) and other sessions', beliefs, newest impacts, standing rules, the person's unseen replies (until brain.shown marks them) and the latest journal entry. signed_by names a person, never an agent.",
 		input: z.object({ session, project }),
 		run: (ctx, i) => wakeFor(ctx, i.session, i.project)
 	}),

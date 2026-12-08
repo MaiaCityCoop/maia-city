@@ -11,6 +11,7 @@ import {
 	current,
 	id,
 	live,
+	mayChange,
 	project,
 	reinforce,
 	session,
@@ -96,13 +97,16 @@ export const brainOps = [
 		role: 'admin',
 		mcp: true,
 		description:
-			'One memory, whole, by its memory or note id, with its links (link_list: the other memory, its first 120 characters, relation, weight, direction), the active beliefs resting on it and its earlier versions, newest first. A corrected id names the current version; a forgotten one is not_found. Reading it reinforces it once per session and wakes it.',
+			'One memory, whole, by its memory or note id, with its links (link_list: the other memory, its first 120 characters, relation, weight, direction), the active beliefs resting on it and its earlier versions, newest first. A corrected id names the current version; a forgotten one is not_found. An agent reading it recalls it: once per session it is reinforced and woken. A person reading it (the Brain view) changes nothing (I-108).',
 		input: z.object({ id, session }),
 		run: async (ctx, i) => {
-			await live(ctx);
+			// I-108: only an agent's read is a recall; a person looking changes nothing.
+			if (ctx.user.agent) await live(ctx);
 			return tx(ctx, async (q) => {
 				const m = await current(q, i.id);
-				await reinforce(q, claimOf(ctx, i.session), [m.id]);
+				// Only an agent's read is a recall (I-108); what was let go stays let go (I-110).
+				if (ctx.user.agent && m.archive_reason !== 'let_go')
+					await reinforce(q, claimOf(ctx, i.session), [m.id]);
 				const [row] = await q(
 					`SELECT ${SHOWN}, m.content_at_encoding, m.strength, m.stability, m.accessibility,
 					 m.lesson, n.id AS note FROM brain_memory m
@@ -177,6 +181,7 @@ export const brainOps = [
 			const who = author(ctx);
 			return tx(ctx, async (q) => {
 				const old = await current(q, i.id);
+				mayChange(ctx, old);
 				const impact = i.impact ?? old.impact;
 				const guess = classify(i.text);
 				const [m] = await q<{ id: string }>(
@@ -239,6 +244,7 @@ export const brainOps = [
 			await live(ctx);
 			return tx(ctx, async (q) => {
 				const m = await current(q, i.id);
+				mayChange(ctx, m);
 				const ids = await forgetChain(q, m.id, { lessons: true });
 				return { forgotten: ids.length };
 			});
