@@ -1,6 +1,6 @@
 // What avenMAIA may run (I-12, I-42, I-47): she coordinates, she does not define. Reads, ideas,
 // delegation, messages and trace; archiving an idea or fixing its title and description when the
-// admin asks; goals, research,
+// admin asks; the whole shared brain (I-167); goals, research,
 // todos, gates and moves past idea are written by the Claude sessions and external agents
 // that take the work. Pure, so the rule is tested without a model or a database.
 
@@ -21,12 +21,11 @@ const MAIA_OPS = new Set([
 	'resource.list',
 	'resource.get',
 	'resource.library',
-	'dashboard.summary',
-	// I-122: she reads and writes the shared brain.
-	'brain.recall',
-	'brain.get',
-	'brain.capture'
+	'dashboard.summary'
 ]);
+
+/** I-167: the whole shared brain is hers; each brain op's own guards still apply to her. */
+const isBrainOp = (op: string) => op.startsWith('brain.');
 
 /** True for an intent.move to archived: the only move she may make, and only for an idea. */
 export const isArchive = (c: Call) => c.op === 'intent.move' && c.input?.state === 'archived';
@@ -43,13 +42,12 @@ const needsIdea = (c: Call) => isArchive(c) || isIdeaEdit(c);
 
 /** The call's shape is hers to run; an archive or edit still needs its intent to be an idea. */
 export const allowedShape = (c: Call) =>
-	MAIA_OPS.has(c.op) &&
-	!(c.op === 'intent.move' && !isArchive(c)) &&
-	!(c.op === 'intent.update' && !isIdeaEdit(c)) &&
-	!(c.op === 'intent.create' && c.input?.state !== undefined && c.input.state !== 'idea') &&
-	!(c.op === 'intent.create' && (c.input?.goal || c.input?.research)) &&
-	// I-122: a standing rule is a person's to sign, never hers.
-	!(c.op === 'brain.capture' && c.input?.standing === true);
+	isBrainOp(c.op) ||
+	(MAIA_OPS.has(c.op) &&
+		!(c.op === 'intent.move' && !isArchive(c)) &&
+		!(c.op === 'intent.update' && !isIdeaEdit(c)) &&
+		!(c.op === 'intent.create' && c.input?.state !== undefined && c.input.state !== 'idea') &&
+		!(c.op === 'intent.create' && (c.input?.goal || c.input?.research)));
 
 /**
  * Index of the first call she may not run, or -1. stateOf looks up an intent's state (undefined
@@ -70,4 +68,8 @@ export async function firstRefused(
 
 /** What she says after a refusal: she stops and names it instead of retrying (I-42). */
 export const refusedReply = (op: string) =>
-	`I can't run ${op}: it is not allowed for avenMAIA (not_for_avenmaia), so I stopped. I may only archive ideas or change their title and description; anything past that is for an admin or the working agent.`;
+	`I can't run ${op}: it is not allowed for avenMAIA (not_for_avenmaia), so I stopped.${
+		op.startsWith('intent.')
+			? ' On an intent I may only archive ideas or change their title and description; anything past that is for an admin or the working agent.'
+			: ' It is for an admin or the working agent.'
+	}`;

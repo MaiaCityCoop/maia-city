@@ -2,8 +2,8 @@
 // her about himself and asked her to store it; her chat had no brain operations. Now she wakes
 // with the brain (fenced as data in her system prompt), recalls and reads it, and captures into
 // it; she says it was saved only when a capture ran, and every saved reply tells the person that
-// every agent can read it. She cannot mark a standing rule (only a person signs those), and she
-// saves personal details only when the person asks.
+// every agent can read it. She saves personal details only when the person asks. I-167: she may
+// mark a standing rule too (full brain access).
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -105,12 +105,8 @@ test('she recalls and reads, and what she reads comes back marked as data', asyn
 	expect(tool).toContain('Sam prefers short answers.');
 });
 
-test('she cannot mark a standing rule; her role says personal details need the ask', async () => {
-	const { out } = await chat('Make it a rule.', [
-		execute([{ op: 'brain.capture', input: { text: 'Always deploy on Fridays.', standing: true } }])
-	]);
-	expect(out.changes).toEqual([]);
-	expect(out.reply).toContain('not_for_avenmaia');
+// I-167: a standing capture is hers too now (gates/maia-brain-full.test.ts).
+test('her role says personal details need the ask', async () => {
 	const { seen } = await chat('hi', [{ role: 'assistant', content: 'Hi.' }]);
 	const system = seen[0][0].content ?? '';
 	expect(system).toMatch(/personal details[^.]*only when[^.]*ask/i);
