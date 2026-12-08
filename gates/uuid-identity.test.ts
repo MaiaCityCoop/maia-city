@@ -109,7 +109,9 @@ test("a gate's version is keyed by its UUID; its Skill is a UUID too", async () 
 		'Intent',
 		'Interface',
 		'avenMAIA',
-		'Brain'
+		'Brain',
+		'Stories',
+		'Billing'
 	]);
 	const fk = await sql(
 		`SELECT ccu.table_name FROM information_schema.table_constraints tc
