@@ -1,16 +1,24 @@
-# I-147: Postmark as code. scripts/postmark-sync.ts makes each environment's Postmark server (the
+# I-147: Postmark as code. scripts/postmark-sync.ts makes the environment's Postmark server (the
 # one its own POSTMARK_MAIL_KEY environment secret belongs to: next the sandbox server, live the
-# production server) match scripts/postmark-state.ts; the live job also keeps the sending domain
-# and the Hetzner DNS (DKIM, Return-Path, MX). On main when the state changes, and on dispatch, it
-# applies; every day it runs dry and reports drift as a warning. Without its secrets a job skips
-# and names them. Secrets reach the script as env only and are never printed. CI never creates a
-# server.
+# production server) match scripts/postmark-state.ts; on live it also keeps the sending domain and
+# the Hetzner DNS (DKIM, Return-Path, MX), written before the inbound settings. It runs like the
+# deploy, in the GitHub environment of the branch it runs on (environment next only lets branch
+# next use it): on push to next and live when the state changes, and on dispatch from either
+# branch. Every day a dry run on main reports live's drift as a warning. Without its secrets a job
+# skips and names them. Secrets reach the script as env only and are never printed. CI never
+# creates a server.
 name: Postmark
 
 on:
   push:
-    branches: [main]
-    paths: [scripts/postmark-state.ts, scripts/postmark-sync.ts, api/mail/webhook.ts]
+    branches: [next, live]
+    paths:
+      [
+        scripts/postmark-state.ts,
+        scripts/postmark-sync.ts,
+        scripts/hetzner-dns.ts,
+        api/mail/webhook.ts
+      ]
   schedule:
     - cron: '41 5 * * *'
   workflow_dispatch:
@@ -25,12 +33,9 @@ permissions:
 
 jobs:
   sync:
-    strategy:
-      fail-fast: false
-      matrix:
-        env: [next, live]
-    environment: ${{ matrix.env }}
-    concurrency: postmark-${{ matrix.env }}
+    if: github.event_name == 'schedule' || github.ref_name == 'next' || github.ref_name == 'live'
+    environment: ${{ github.event_name == 'schedule' && 'live' || github.ref_name }}
+    concurrency: postmark-${{ github.event_name == 'schedule' && 'live' || github.ref_name }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -42,4 +47,4 @@ jobs:
           POSTMARK_MAIL_KEY: ${{ secrets.POSTMARK_MAIL_KEY }}
           POSTMARK_API_KEY: ${{ secrets.POSTMARK_API_KEY }}
           HETZNER_API_KEY: ${{ secrets.HETZNER_API_KEY }}
-        run: bun scripts/postmark-sync.ts --env=${{ matrix.env }} ${{ (github.event_name == 'schedule' || inputs.dry_run) && '--dry-run' || '' }}
+        run: bun scripts/postmark-sync.ts --env=${{ github.event_name == 'schedule' && 'live' || github.ref_name }} ${{ (github.event_name == 'schedule' || inputs.dry_run) && '--dry-run' || '' }}

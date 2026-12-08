@@ -6,7 +6,9 @@
 // verifies it, while other records stay. A second run changes nothing; a dry run reports the drift
 // and writes nothing; duplicates of our webhook are removed; without its secrets a job skips and
 // names them; no secret reaches the log. The deploy hands each environment's POSTMARK_MAIL_KEY to
-// its API as POSTMARK_SERVER_TOKEN; the workflow runs per environment, daily dry, applying on main.
+// its API as POSTMARK_SERVER_TOKEN. The workflow runs in the environment of its own branch (next or
+// live), daily dry for live; live writes the DNS before the inbound settings and, while Postmark
+// cannot see the MX yet, sets the rest and leaves inbound to the next run.
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { postmarkWebhookAuth } from '../api/mail/webhook';
@@ -138,7 +140,7 @@ test('a dry run reports the drift and writes nothing', async () => {
 	const f = fakes({ domain: true });
 	const r = await sync({ env: 'live', ...f, mailKey: MAIL_KEY, dryRun: true, log: () => {} });
 	expect(r.changes.join('\n')).toMatch(
-		/server settings[\s\S]*webhook outbound created[\s\S]*dns @ MX/
+		/dns @ MX[\s\S]*server settings[\s\S]*webhook outbound created/
 	);
 	expect(f.writes).toEqual([]);
 	expect(r.verified).toBeNull();
@@ -183,8 +185,12 @@ test('without its secrets a job skips and names them; CI never creates a server'
 
 test('CI wires it per environment; the deploy passes its environment mail key', () => {
 	const wf = readFileSync('.github/workflows/postmark.yml', 'utf8');
-	expect(wf).toMatch(/env: \[next, live\]/);
-	expect(wf).toMatch(/environment: \$\{\{ matrix\.env \}\}/);
+	// Like the deploy: the environment of the branch it runs on (next only lets branch next in).
+	expect(wf).toMatch(/branches: \[next, live\]/);
+	expect(wf).toMatch(
+		/environment: \$\{\{ github\.event_name == 'schedule' && 'live' \|\| github\.ref_name \}\}/
+	);
+	expect(wf).not.toMatch(/matrix/);
 	for (const s of ['POSTMARK_API_KEY', 'POSTMARK_MAIL_KEY', 'HETZNER_API_KEY'])
 		expect(wf).toContain(`\${{ secrets.${s} }}`);
 	expect(wf).toMatch(/schedule:/);
@@ -196,4 +202,27 @@ test('CI wires it per environment; the deploy passes its environment mail key', 
 	expect(readFileSync('neon.ts', 'utf8')).toMatch(
 		/POSTMARK_SERVER_TOKEN: \{ value: process\.env\.POSTMARK_SERVER_TOKEN/
 	);
+});
+
+test('live writes the DNS before the inbound settings, and waits for the MX without failing', async () => {
+	const f = fakes();
+	const order: string[] = [];
+	const edit = f.postmark.editServer;
+	let seenMx = false;
+	f.postmark.editServer = async (p) => {
+		order.push(`server ${Object.keys(p).join(',')}`);
+		if ('inboundDomain' in p && !seenMx)
+			throw Object.assign(new Error('no MX'), { code: 610, statusCode: 422 });
+		return edit(p);
+	};
+	const set = f.dns.set;
+	f.dns.set = async (r) => (order.push(`dns ${r.type}`), set(r));
+	const lines: string[] = [];
+	await sync({ env: 'live', ...f, mailKey: MAIL_KEY, log: (l) => lines.push(l) });
+	expect(order.indexOf('dns MX')).toBeLessThan(order.findIndex((o) => o.startsWith('server')));
+	expect(f.server).toMatchObject({ trackOpens: false, trackLinks: 'None', inboundDomain: '' });
+	expect(lines.join('\n')).toMatch(/inbound waits/);
+	seenMx = true;
+	await sync({ env: 'live', ...f, mailKey: MAIL_KEY, log: () => {} });
+	expect(f.server.inboundDomain).toBe('maia.city');
 });

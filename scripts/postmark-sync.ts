@@ -149,6 +149,10 @@ export async function sync(o: {
 
 	const current = await pm.server();
 	log(`${o.env}: Postmark server ${current.id} (${current.name})`);
+
+	// The domain and its DNS first: Postmark accepts the inbound domain only once its MX exists.
+	const d = await domainAndDns(o, want, change);
+
 	// Postmark's inbound hook takes its basic auth in the URL.
 	let inboundHookUrl = '';
 	if (want.server.inboundHookUrl) {
@@ -159,7 +163,9 @@ export async function sync(o: {
 	}
 	const patch = planServer(current, { ...want.server, inboundHookUrl });
 	if (Object.keys(patch).length)
-		await change(`server settings ${Object.keys(patch).join(', ')}`, () => pm.editServer(patch));
+		await change(`server settings ${Object.keys(patch).join(', ')}`, () =>
+			editServerOrWait(pm, patch, log)
+		);
 
 	const streams = await pm.streams();
 	for (const s of want.streams) {
@@ -179,25 +185,55 @@ export async function sync(o: {
 	for (const id of hooks.remove)
 		await change(`webhook duplicate removed (${id})`, () => pm.deleteHook(id));
 
-	const { domain } = want;
-	if (!domain || !o.dns) return { changes, verified: null };
-	let d = await pm.findDomain(domain.name);
-	if (!d)
-		await change(`domain ${domain.name} created`, async () => {
-			d = await pm.createDomain(domain.name, domain.returnPath);
-		});
-	if (!d) return { changes, verified: null };
-
-	for (const r of planDns(await o.dns.list(), wantedRecords(d, domain.returnPath, want.mx)))
-		await change(`dns ${r.name} ${r.type} (${o.dns.api})`, () => o.dns!.set(r));
-
-	if (o.dryRun) return { changes, verified: null };
+	if (!d || o.dryRun) return { changes, verified: null };
 	const verified =
 		d.dkimVerified && d.returnPathVerified
 			? { dkim: true, returnPath: true }
 			: await pm.verify(d.id);
 	log(`domain verified: DKIM ${verified.dkim}, Return-Path ${verified.returnPath}`);
 	return { changes, verified };
+}
+
+type Change = (what: string, run: () => Promise<void>) => Promise<void>;
+
+/** live: the sending domain and the DNS records Postmark asks for (DKIM, Return-Path, MX). */
+async function domainAndDns(
+	o: { postmark: Postmark; dns: Dns | null },
+	want: ReturnType<typeof wanted>,
+	change: Change
+) {
+	const { domain } = want;
+	if (!domain || !o.dns) return null;
+	const pm = o.postmark;
+	let d = await pm.findDomain(domain.name);
+	if (!d)
+		await change(`domain ${domain.name} created`, async () => {
+			d = await pm.createDomain(domain.name, domain.returnPath);
+		});
+	if (!d) return null;
+	const dns = o.dns;
+	for (const r of planDns(await dns.list(), wantedRecords(d, domain.returnPath, want.mx)))
+		await change(`dns ${r.name} ${r.type} (${dns.api})`, () => dns.set(r));
+	return d as DomainState;
+}
+
+/**
+ * Postmark answers 610 while it cannot see the MX yet (DNS takes time): the other settings go in
+ * now, the inbound domain on a later run.
+ */
+async function editServerOrWait(
+	pm: Postmark,
+	patch: Partial<ServerSettings>,
+	log: (line: string) => void
+) {
+	try {
+		await pm.editServer(patch);
+	} catch (e) {
+		if ((e as { code?: number }).code !== 610) throw e;
+		const { inboundDomain: _d, inboundHookUrl: _h, ...rest } = patch;
+		log('inbound waits: Postmark cannot see the MX yet; the next run sets it');
+		if (Object.keys(rest).length) await pm.editServer(rest);
+	}
 }
 
 /** The official clients, only what the sync needs. */
