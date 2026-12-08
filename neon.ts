@@ -62,6 +62,13 @@ export default defineConfig({
 			function: 'api',
 			cron: '*/10 * * * *',
 			functionPath: '/jobs/content-reconcile'
+		},
+		// I-134: read citizenship back from Polar (webhooks can be missed); next only has a key.
+		'billing-reconcile': {
+			type: 'schedule',
+			function: 'api',
+			cron: '23 * * * *',
+			functionPath: '/jobs/billing-reconcile'
 		}
 	},
 	branch: (branch) => {
