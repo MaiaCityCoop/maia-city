@@ -123,13 +123,16 @@ test('the tab and the open memory come from the URL', () => {
 	expect(readBrainRoute('?v=brain&k=nonsense')).toEqual({ kind: 'memories', memory: null });
 });
 
-test('Brain is a view of its own, reached from the nav and a dashboard card, and only reads', () => {
+test('Brain is a view of its own, reached from its dashboard tile, and only reads', async () => {
 	const page = readFileSync('src/routes/+page.svelte', 'utf8');
 	expect(page).toMatch(/'brain'/);
-	expect(page).toMatch(/go\(\{ v: 'brain' \}\)\}>Brain</);
 	expect(page).toMatch(/<BrainView/);
+	// I-154: no tab bar; its Dashboard tile comes from the app registry, admins only.
+	const { appsFor } = await import('../src/lib/apps');
+	expect(appsFor('admin').find((a) => a.view === 'brain')?.title).toBe('Brain');
+	expect(appsFor('traveler').map((a) => a.view)).not.toContain('brain');
 	const dash = readFileSync('src/lib/Dashboard.svelte', 'utf8');
-	expect(dash).toMatch(/onclick=\{\(\) => onGo\('brain'\)\}/);
+	expect(dash).toMatch(/onclick=\{\(\) => onGo\(app\.view\)\}/);
 	const view = ['src/lib/BrainView.svelte', 'src/lib/BrainDetail.svelte']
 		.map((f) => readFileSync(f, 'utf8'))
 		.join('\n');
