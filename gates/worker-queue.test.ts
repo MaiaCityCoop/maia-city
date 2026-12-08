@@ -13,7 +13,7 @@ const { run, sql } = useBrain('worker-queue');
 const LIMIT = 20_000;
 
 /** What the maia MCP's execute tool answers for these calls, as api/mcp.ts writes it. */
-async function answered(calls: { op: string; input?: object }[]) {
+async function answered(calls: { op: string; input?: Record<string, unknown> }[]) {
 	const { executeOps } = await import('../api/agent-tools');
 	const { ada } = await import('../test/helpers/brain');
 	return JSON.stringify(await executeOps(ada as never, calls), null, 2);

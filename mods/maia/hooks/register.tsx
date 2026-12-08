@@ -80,6 +80,7 @@ async function execute($: Api, calls: Call[]): Promise<unknown[]> {
 	return (body.results ?? []).map((r) => r.result);
 }
 
+/** I-162: the board comes from intent.queue, never 'intent.list', which outgrew the engine's tool-result limit. */
 async function refresh($: Api) {
 	try {
 		const [q] = (await execute($, [{ op: 'intent.queue' }])) as [Queue];
