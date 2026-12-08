@@ -431,6 +431,26 @@ test('one account system, roles per environment, live board, storage', async ({ 
 			expect(Math.max(w.doc, w.body), `${path} at y=${y}`).toBeLessThanOrEqual(w.view);
 		}
 	};
+	// I-118: long unbroken words, paths and code in every card of the intent page.
+	const long = 'mods/maia/hooks/a-very-long-path-without-any-break/' + 'x'.repeat(120) + '.ts';
+	await liveOp(alice, 'intent.update', {
+		intent: id,
+		goal: `## Goal\n\nShip ${long} now.\n\n\`\`\`\n${long} ${long}\n\`\`\`\n\n## First principles\n\nOne migration.\n\n## Touches\nsrc/lib/IntentDetail.svelte\nsrc/routes/+layout.svelte`,
+		research: `Read ${long} and \`${long}\`. ${'Long research. '.repeat(60)}`
+	});
+	await liveOp(alice, 'trace.append', { intent: id, kind: 'note', title: `Checked ${long}` });
+	/** Nothing on the page reaches past the right edge (clipping would hide it from scrollWidth). */
+	const fits = async (where: string) => {
+		const over = await alice.evaluate(() =>
+			[...document.querySelectorAll('main *')]
+				.filter((el) => !el.closest('pre, nav, .board, .stepper'))
+				.map((el) => ({ el, r: el.getBoundingClientRect() }))
+				.filter(({ r }) => r.width > 0 && r.right > innerWidth + 0.5)
+				.map(({ el, r }) => `${el.tagName.toLowerCase()}.${el.className} ${Math.round(r.right)}`)
+				.slice(0, 5)
+		);
+		expect(over, where).toEqual([]);
+	};
 	// One page load, then the app's own navigation: every reload asks live for the session, and
 	// live's sign-in rate limit is one shared bucket in this test.
 	const main = alice.getByRole('navigation', { name: 'Main' });
@@ -472,6 +492,40 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await expect(alice.locator('.hero [role=progressbar]')).toBeVisible();
 	await expect(alice.locator('.ring')).toHaveCount(0);
 	await noSideways('intent page');
+	await expect(alice.getByText('src/routes/+layout.svelte')).toBeVisible();
+	for (const width of [390, 320]) {
+		await alice.setViewportSize({ width, height: 844 });
+		await alice
+			.getByRole('button', { name: 'Read all' })
+			.first()
+			.click({ timeout: 1000 })
+			.catch(() => {});
+		await fits(`intent page at ${width}`);
+	}
+	await alice.setViewportSize({ width: 390, height: 844 });
+	// Touches: one file per line (the second file starts below the first).
+	const tops = await alice.evaluate(
+		(names) => {
+			const walker = document.createTreeWalker(
+				document.querySelector('main')!,
+				NodeFilter.SHOW_TEXT
+			);
+			const top = (name: string) => {
+				for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+					const at = n.textContent!.indexOf(name);
+					if (at < 0) continue;
+					const range = document.createRange();
+					range.setStart(n, at);
+					range.setEnd(n, at + name.length);
+					return range.getBoundingClientRect().top;
+				}
+				return NaN;
+			};
+			return names.map(top);
+		},
+		['src/lib/IntentDetail.svelte', 'src/routes/+layout.svelte']
+	);
+	expect(tops[1]).toBeGreaterThan(tops[0]);
 	// --- I-119: the back button sits at the bottom left, as tall as the nav pill and level with
 	// it, and never covers it, down to a 320 px screen (the back button at 320).
 	const back = alice.getByRole('button', { name: 'Back to Intents' });
