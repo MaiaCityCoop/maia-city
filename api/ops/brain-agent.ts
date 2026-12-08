@@ -7,7 +7,7 @@ import { WORDING } from '../brain/wording';
 import { config } from '../config';
 import { brainOps } from './brain';
 import { brainLifeOps } from './brain-life';
-import { author, current, sessionOf, tx } from './brain-store';
+import { author, current, mayChange, sessionOf, tx } from './brain-store';
 import { wakeFor, wakeOps } from './brain-wake';
 import { defineOp, OpError, type Op, type OpContext } from './registry';
 
@@ -79,14 +79,28 @@ const journalOp: Op = {
 const BELIEF = ['hold', 'decline', 'retire', 'not_now'];
 const MEMORY = ['', 'answer', 'skip', 'still_true', 'changed', 'no_longer_true', 'unsure'];
 
+/** Archived, never deleted: out of recall and the briefing, still read by its id. */
+const letGo = (ctx: OpContext, id: string) =>
+	tx(ctx, async (q) => {
+		const m = await current(q, id);
+		mayChange(ctx, m);
+		await q(
+			`UPDATE brain_memory SET state = 'archived', archive_reason = 'let_go', standing = false,
+			 archived_at = now() WHERE id = $1`,
+			[m.id]
+		);
+		return { memory: m.id, changed: true };
+	});
+
 async function reflectOnMemory(ctx: OpContext, id: string, text: string, verdict: string) {
 	if (verdict === 'still_true') return run('brain.get', ctx, { id });
-	if (verdict === 'no_longer_true') return run('brain.forget', ctx, { id });
+	if (verdict === 'no_longer_true') return letGo(ctx, id);
 	if (verdict !== '' && verdict !== 'answer') return { changed: false };
 	const who = author(ctx);
 	const by = ctx.user.agent ? 'agent' : 'person';
 	const memory = await tx(ctx, async (q) => {
 		const m = await current(q, id);
+		mayChange(ctx, m);
 		await q(
 			`INSERT INTO brain_version (memory_id, num, content, impact, reason, agent, person)
 			 SELECT $1, 1 + coalesce(max(num), 0), $2, $3, 'reflection', $4, $5
@@ -213,7 +227,7 @@ const added = [
 const HERE: Record<string, [keyof typeof WORDING, string]> = {
 	'brain.context': [
 		'context',
-		'Returns structured items (as brain.wake), plus matches for a query; no graph. Pass project (the repository name) to scope handoffs.'
+		'Returns structured items (as brain.wake), plus matches for a query; no graph. Pass project (the repository name) to scope handoffs. Mark replies you have read with brain.shown.'
 	],
 	'brain.handoff': [
 		'handoff',
@@ -235,7 +249,10 @@ const HERE: Record<string, [keyof typeof WORDING, string]> = {
 		'Takes id, text (the corrected words) and impact. Forgetting is brain.forget; there is no query or action.'
 	],
 	'brain.maintain': ['maintain', 'One local cycle; there is no deep option.'],
-	'brain.reflect': ['reflect', 'target_id is a memory or belief id; correct with brain.correct.'],
+	'brain.reflect': [
+		'reflect',
+		"target_id is a memory or belief id; correct with brain.correct. A person's standing rule cannot be changed by an agent."
+	],
 	'brain.introduce': ['introduce', 'The agent and person are already known from your token.'],
 	'brain.health': ['health', 'Returns counts and who you are signed as; no watchdog lines.']
 };

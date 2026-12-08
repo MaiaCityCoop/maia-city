@@ -159,9 +159,10 @@ function body(p: Parts, cap: number): string[] {
 		...(p.unsigned ? [`(${p.unsigned} proposed rules are not shown: no person signed them.)`] : [])
 	];
 	const replies = p.replies.slice(0, MAX.replies);
-	// I-109: only ids an operation can read: memories (brain.get). Handoff, belief, journal and
-	// reply ids have no read by id, so the footer does not offer one.
+	// I-109: only ids an operation takes: memories (brain.get) and replies (brain.shown, I-110).
+	// Handoff, belief and journal ids have no read by id, so the footer offers none.
 	const ids = [...p.changing, ...shown].map((i) => quote(i.id, 80));
+	const replyIds = replies.map((r) => quote(r.id, 80));
 	return [
 		...section(
 			HEADINGS[1],
@@ -184,10 +185,14 @@ function body(p: Parts, cap: number): string[] {
 			HEADINGS[7],
 			replies.map((r) => line(r, 700))
 		),
-		...section(
-			HEADINGS[8],
-			ids.length ? [`memory ids: ${ids.join(', ')}. Read one whole with brain.get { id }.`] : []
-		)
+		...section(HEADINGS[8], [
+			...(ids.length
+				? [`memory ids: ${ids.join(', ')}. Read one whole with brain.get { id }.`]
+				: []),
+			...(replyIds.length
+				? [`reply ids: ${replyIds.join(', ')}. Mark them read with brain.shown { ids }.`]
+				: [])
+		])
 	];
 }
 
@@ -258,6 +263,9 @@ function see(s: BrainSession, i: BrainItem) {
 	s.seen.add(key(i.text));
 }
 
+/** Whether an item's words made it into a packet (its opening, quoted as the packet quotes it). */
+const inPacket = (text: string, i: BrainItem) => text.includes(quote(i.text, 1e6).slice(0, 40));
+
 /** The packet for this session: earlier show-once items kept, everything shown marked seen. */
 export function wakeText(
 	s: BrainSession,
@@ -266,16 +274,17 @@ export function wakeText(
 	now = new Date()
 ): string | null {
 	const w: Wake = { ...(fetched ?? {}) };
-	for (const r of w.replies ?? []) if (inScope(r, project)) s.replies.set(r.id, r);
-	// The newest three stay: a reply delivered after a compaction is never hidden behind old ones.
-	for (const old of [...s.replies.keys()].slice(0, -MAX.replies)) s.replies.delete(old);
-	w.replies = [...s.replies.values()];
+	// Newly fetched replies first (I-110): old ones kept for compaction never push them out.
+	const fresh = (w.replies ?? []).filter((r) => inScope(r, project));
+	const kept = [...s.replies.values()].filter((r) => !fresh.some((f) => f.id === r.id));
+	for (const r of fresh) s.replies.set(r.id, r);
+	w.replies = [...fresh, ...kept];
 	const text = renderWake(w, project, now);
 	if (!text) return null;
 	const all = [w.handoff, ...(w.handoffs ?? []), ...(w.beliefs ?? []), ...(w.changing ?? [])];
 	all.push(...(w.returning ?? []), ...(w.standing ?? []), w.question, ...w.replies, w.journal);
-	// Seen: every item whose words made it into the packet (the footer lists memory ids only).
-	for (const i of all) if (i && text.includes(quote(i.text, 1e6).slice(0, 40))) see(s, i);
+	// Seen: every item whose words made it into the packet (the footer lists only some ids).
+	for (const i of all) if (i && inPacket(text, i)) see(s, i);
 	return text;
 }
 
@@ -355,7 +364,12 @@ export async function wake(
 	ms = 3000
 ): Promise<string | null> {
 	const w = await ask<Wake>(exec, { op: 'brain.wake', input: { project } }, ms);
-	return wakeText(s, w, project);
+	const text = wakeText(s, w, project);
+	// A reply counts as delivered only once its words are in the packet (I-110, I-109: the footer
+	// no longer lists reply ids).
+	const ids = (w?.replies ?? []).filter((r) => text && inPacket(text, r)).map((r) => r.id);
+	if (ids.length) await ask(exec, { op: 'brain.shown', input: { ids } }, 1000);
+	return text;
 }
 
 /** The cue for a prompt; null (silence) for most prompts and whenever the brain is slow. */

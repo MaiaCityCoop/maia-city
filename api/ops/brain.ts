@@ -9,6 +9,7 @@ import {
 	current,
 	id,
 	live,
+	mayChange,
 	project,
 	reinforce,
 	session,
@@ -104,7 +105,9 @@ export const brainOps = [
 			if (ctx.user.agent) await live(ctx);
 			return tx(ctx, async (q) => {
 				const m = await current(q, i.id);
-				if (ctx.user.agent) await reinforce(q, sessionOf(ctx, i.session), [m.id]);
+				// Only an agent's read is a recall (I-108); what was let go stays let go (I-110).
+				if (ctx.user.agent && m.archive_reason !== 'let_go')
+					await reinforce(q, sessionOf(ctx, i.session), [m.id]);
 				const [row] = await q(
 					`SELECT ${SHOWN}, m.content_at_encoding, m.strength, m.stability, m.accessibility,
 					 m.lesson, n.id AS note FROM brain_memory m
@@ -179,6 +182,7 @@ export const brainOps = [
 			const who = author(ctx);
 			return tx(ctx, async (q) => {
 				const old = await current(q, i.id);
+				mayChange(ctx, old);
 				const impact = i.impact ?? old.impact;
 				const guess = classify(i.text);
 				const [m] = await q<{ id: string }>(
@@ -241,6 +245,7 @@ export const brainOps = [
 			await live(ctx);
 			return tx(ctx, async (q) => {
 				const m = await current(q, i.id);
+				mayChange(ctx, m);
 				const chain = await q<{ id: string }>(
 					`WITH RECURSIVE back AS (
 					   SELECT id, supersedes FROM brain_memory WHERE id = $1
