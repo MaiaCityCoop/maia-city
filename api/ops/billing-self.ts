@@ -1,17 +1,19 @@
 // I-135 Billing 3, I-136 Billing 4: a person's own membership, self-served in our UI. Any
 // signed-in person (role traveler) acts only on their own user id: the Polar customer's
 // external_id is our user id (I-133's contract). Who is a citizen comes from this environment's
-// billing_citizen table, written by the webhooks (I-134); these ops never write it. Polar is
+// billing_citizen table, written only by api/ops/citizen.ts under the one rule (I-159). Polar is
 // reached only through I-133's seam, so gates run against a fake and environments without a key
 // answer billing_unavailable.
 import * as z from 'zod';
 import { config } from '../config';
 import { getPolar } from '../billing/polar';
-import { isCitizen } from '../billing/products';
+import type { Q } from './brain-store';
+import { citizenOf, redeem } from './citizen';
 import { requireRedeemable } from './onboarding';
 import { defineOp, OpError, type OpContext } from './registry';
 
 type Citizen = {
+	onboarded: boolean;
 	subscription_id: string | null;
 	product_key: string | null;
 	status: string;
@@ -46,7 +48,7 @@ const polar = () => {
 
 async function citizenRow(ctx: OpContext) {
 	const [row] = await ctx.db.query<Citizen>(
-		`SELECT subscription_id, product_key, status, current_period_end, cancel_at_period_end
+		`SELECT subscription_id, product_key, status, current_period_end, cancel_at_period_end, onboarded
 		 FROM billing_citizen WHERE user_id = $1`,
 		[ctx.user.id]
 	);
@@ -84,7 +86,8 @@ async function membership(ctx: OpContext, fresh?: Sub) {
 			? { ...row, id: row.subscription_id }
 			: null;
 	return {
-		citizen: isCitizen(sub?.status),
+		// I-159: the one rule; a fresh status from Polar still needs the onboarding.
+		citizen: citizenOf(sub && { status: sub.status, onboarded: row?.onboarded }),
 		subscription: sub && {
 			id: sub.id,
 			product_id: product?.key ?? null,
@@ -170,11 +173,16 @@ export const billingSelfOps = [
 		run: async (ctx, i) => {
 			if (!config.isAllowedOrigin(i.origin, '/api/op/')) throw new OpError(400, 'bad_origin');
 			const p = polar();
-			if (isCitizen((await citizenRow(ctx))?.status)) throw new OpError(400, 'already_citizen');
+			const row = await citizenRow(ctx);
+			if (citizenOf(row)) throw new OpError(400, 'already_citizen');
 			// I-146: citizenship is invite only. A verified email and an invite younger than 24 h,
 			// then the Polar customer is ours: that email, external_id = user id.
-			const email = await requireRedeemable(ctx);
+			const { email, invite } = await requireRedeemable(ctx);
 			const product = await productOf(ctx, i.product);
+			// I-159: the invite is redeemed now, while it holds. A payment we already hold (made
+			// before the onboarding) becomes citizenship at once, without paying twice.
+			const q: Q = (sql, params) => ctx.db.query(sql, params) as never;
+			if (await redeem(q, ctx.user.id, invite)) return { url: `${i.origin}/?v=game` };
 			await orNothing(p.customers.getExternal(ctx.user.id), null).then(
 				(known) =>
 					known ?? p.customers.create({ email, external_id: ctx.user.id, name: ctx.user.name })
@@ -255,7 +263,7 @@ export const billingSelfOps = [
 			"The citizens' game screen (I-136). Refused with not_citizen for anyone whose membership is not active or trialing.",
 		input: z.object({}),
 		run: async (ctx) => {
-			if (!isCitizen((await citizenRow(ctx))?.status)) throw new OpError(403, 'not_citizen');
+			if (!citizenOf(await citizenRow(ctx))) throw new OpError(403, 'not_citizen');
 			return { hello: 'Hello Maia City', name: ctx.user.name };
 		}
 	})

@@ -1,54 +1,24 @@
 <script lang="ts">
-	// Travelers have no access yet: they wait until an admin lets them in.
-	import type { Me } from './api';
+	// The home of a signed-in person who is not an admin. I-159: it is the journey at their level
+	// (passed in as children, the Journey's own chunk); the way to citizenship starts there and
+	// nowhere else.
+	import type { Snippet } from 'svelte';
 	import Logo from './Logo.svelte';
 
-	let { me, onMembership, onJourney }: { me: Me; onMembership: () => void; onJourney: () => void } =
-		$props();
+	let { children }: { children: Snippet } = $props();
 </script>
 
-<section class="wait">
+<div class="home">
 	<Logo size="3.4rem" class="mark" />
-	<p class="eyebrow">Maia City · Wait list</p>
-	<h2>You're on the wait list</h2>
-	<p class="line">
-		Thank you, {me.name}. Maia City is open to its builders only for now. Your account is ready;
-		we'll let you in as soon as there is room.
-	</p>
-	<!-- I-135: or become a citizen now. -->
-	<button class="citizen" onclick={onMembership}>Become a citizen</button>
-	<!-- I-146: levels, invite and village. -->
-	<button class="citizen" onclick={onJourney}>Your journey</button>
-</section>
+	{@render children()}
+</div>
 
 <style>
-	.wait {
-		max-width: 40rem;
-		margin: 3rem auto;
-		padding: 2.4rem 2.6rem;
-		border-radius: var(--radius);
-		background: var(--card);
-		box-shadow: var(--shadow);
+	.home {
+		margin-top: 2rem;
 		text-align: center;
 	}
 	:global(.mark) {
-		margin: 0 auto 0.8rem;
-	}
-	.eyebrow {
-		margin: 0;
-	}
-	.citizen {
-		margin-top: 1.2rem;
-	}
-	h2 {
-		margin: 0.4rem 0 0.8rem;
-		font-size: clamp(2rem, 4vw, 2.8rem);
-		line-height: 1.05;
-	}
-	.line {
-		margin: 0;
-		font-size: 1.05rem;
-		line-height: 1.55;
-		color: var(--text);
+		margin: 0 auto -1.6rem;
 	}
 </style>

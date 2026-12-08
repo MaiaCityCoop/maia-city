@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { CITIZEN_SQL, PAID_SQL } from './citizen';
 import { defineOp, OpError } from './registry';
 
 export const memberOps = [
@@ -7,17 +8,18 @@ export const memberOps = [
 		kind: 'query',
 		role: 'admin',
 		description:
-			"Accounts that used this environment, with their live role and this environment's override.",
+			"Accounts that used this environment, with their live role and this environment's override, whether they are a citizen, and paid_incomplete: paying without having finished the onboarding, which is not citizenship (I-159).",
 		input: z.object({}),
 		run: async (ctx) => ({
 			env: ctx.env,
 			isAccountSystem: ctx.isAccountSystem,
 			members: await ctx.db.query(
-				`SELECT user_id AS id, name, live_role, role AS override,
+				`SELECT member.user_id AS id, name, live_role, role AS override,
 				        coalesce(role, live_role) AS role, last_seen,
-				        EXISTS (SELECT 1 FROM billing_citizen c WHERE c.user_id = member.user_id
-				          AND c.status IN ('active', 'trialing')) AS citizen
-				   FROM member ORDER BY last_seen DESC LIMIT 200`
+				        coalesce(${CITIZEN_SQL('c')}, false) AS citizen,
+				        coalesce(${PAID_SQL('c')} AND NOT c.onboarded, false) AS paid_incomplete
+				   FROM member LEFT JOIN billing_citizen c ON c.user_id = member.user_id
+				   ORDER BY last_seen DESC LIMIT 200`
 			)
 		})
 	}),

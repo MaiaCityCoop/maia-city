@@ -191,8 +191,8 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	const bob = await newUser(await browser.newContext());
 	await signUp(bob, `Bob-${run}`);
 	await roleIs(bob, 'traveler');
-	// Travelers have no access yet: they see the wait list and nothing else
-	await expect(bob.getByRole('heading', { name: "You're on the wait list" })).toBeVisible();
+	// I-159: a fresh traveler lands on the journey at level 1, and nothing else
+	await expect(bob.getByRole('heading', { name: 'Level 1 · Traveler' })).toBeVisible();
 	await expect(bob.getByRole('navigation')).toHaveCount(0);
 	await expect(bob.getByText('Found Maia City')).toHaveCount(0);
 	// The UI is read-only: agents (and here the test) write through the ops.
