@@ -1,0 +1,24 @@
+{
+	"name": "brain.wake",
+	"kind": "query",
+	"role": "admin",
+	"mcp": true,
+	"input": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"session": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 256
+			},
+			"project": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 200
+			}
+		},
+		"required": ["session", "project"],
+		"additionalProperties": false
+	}
+}
