@@ -18,8 +18,8 @@ const sam = { ...ada, id: 'u-sam', agent: false, client: undefined };
 const tom = { ...sam, id: 'u-tom', role: 'traveler', liveRole: 'traveler' };
 
 test('every template is reached by a flow and renders with its sample values', () => {
-	const used = new Set(Object.values(FLOWS).map((f) => f.template));
-	expect([...used].sort()).toEqual(Object.keys(templates).sort());
+	const used: string[] = [...new Set(Object.values(FLOWS).map((f) => f.template))];
+	expect(used.sort()).toEqual(Object.keys(templates).sort());
 	for (const [name, f] of Object.entries(FLOWS)) {
 		const r = (templates[f.template] as (v: unknown) => { subject: string; text: string })(
 			f.sample
