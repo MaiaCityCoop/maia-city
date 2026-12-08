@@ -155,19 +155,16 @@ test('forgetting the only teacher takes the lesson; a lesson with two teachers s
 	expect((await run('brain.get', { id: shared })).content).toBe('Fire lids on their pots');
 });
 
+// v2 (I-123): dreaming is always on and no longer a job; own_hour and days_work stay opt-in.
 test('opt-in jobs start off with no budget, and only a person may switch them', async () => {
 	const jobs = await run('brain.jobs', {});
-	expect(jobs.map((j: { job: string }) => j.job).sort()).toEqual([
-		'days_work',
-		'dream',
-		'own_hour'
-	]);
+	expect(jobs.map((j: { job: string }) => j.job).sort()).toEqual(['days_work', 'own_hour']);
 	for (const j of jobs) expect(j).toMatchObject({ enabled: false, spend_limit_cents: 0 });
 	await expect(
-		run('brain.job_set', { job: 'dream', enabled: true, spend_limit_cents: 500 })
+		run('brain.job_set', { job: 'own_hour', enabled: true, spend_limit_cents: 500 })
 	).rejects.toThrow('person_only');
 	await expect(
-		run('brain.job_set', { job: 'dream', enabled: true, spend_limit_cents: 0 }, person)
+		run('brain.job_set', { job: 'own_hour', enabled: true, spend_limit_cents: 0 }, person)
 	).rejects.toThrow('spend_limit');
 	const r = await run('brain.upkeep', { depth: 'deep' });
 	expect(r.jobs_ran).toEqual([]);

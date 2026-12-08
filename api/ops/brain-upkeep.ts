@@ -230,7 +230,8 @@ export async function upkeep(ctx: OpContext, force?: Depth) {
 	return { ...cycle, jobs_ran: [] as string[] };
 }
 
-const JOBS = ['dream', 'own_hour', 'days_work'] as const;
+/** I-123: dreaming is always on and is no job a person switches; these two stay opt-in. */
+const JOBS = ['own_hour', 'days_work'] as const;
 
 export const brainUpkeepOps = [
 	defineOp({
@@ -249,7 +250,7 @@ export const brainUpkeepOps = [
 		role: 'admin',
 		mcp: true,
 		description:
-			"The brain's opt-in jobs (dream, own_hour, days_work): whether each is on, its spend limit and what it has spent, in cents. All start off with no budget.",
+			"The brain's opt-in jobs (own_hour, days_work): whether each is on, its spend limit and what it has spent, in cents. Both start off with no budget. Dreaming is not among them: it is always on (I-123).",
 		input: z.object({}),
 		run: (ctx) =>
 			ctx.db.query(

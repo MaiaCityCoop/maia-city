@@ -1,0 +1,17 @@
+{
+	"name": "brain.dream_claim",
+	"kind": "mutation",
+	"role": "admin",
+	"mcp": true,
+	"input": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"session": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 256
+			}
+		}
+	}
+}
