@@ -25,7 +25,7 @@
 			.map(Number) ?? [22, 41, 74];
 		return {
 			ink: rgb as [number, number, number],
-			paper: css.getPropertyValue('--paper').trim() || '#fff'
+			paper: css.getPropertyValue('--card').trim() || '#fff'
 		};
 	}
 

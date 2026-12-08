@@ -214,8 +214,7 @@
 <style>
 	.detail {
 		padding-bottom: 32px;
-		font-size: 14px;
-		line-height: 20px;
+		font-size: 0.95rem;
 	}
 	.pane-h {
 		position: sticky;
@@ -227,7 +226,7 @@
 		gap: 12px;
 		min-height: 44px;
 		padding: 0 20px;
-		background: var(--paper);
+		background: var(--card);
 	}
 	.acts {
 		flex: none;
@@ -241,20 +240,20 @@
 		place-items: center;
 		width: 28px;
 		height: 28px;
-		border-radius: 7px;
-		color: var(--ink-1);
-		background: var(--btn);
+		border-radius: var(--radius-sm);
+		color: var(--ink);
+		background: var(--card-2);
 		cursor: pointer;
 		transition: background 0.16s;
 	}
 	.icon:hover {
-		background: var(--btn-hover);
+		background: var(--line);
 	}
 	.icon:focus-visible,
 	.rowb:focus-visible,
 	.also-link:focus-visible,
 	summary:focus-visible {
-		outline: 1.5px solid var(--signal);
+		outline: 1.5px solid var(--navy);
 		outline-offset: 2px;
 	}
 	.body,
@@ -264,24 +263,21 @@
 	.words {
 		margin: 0;
 		max-width: 66ch;
-		font-size: 15px;
-		line-height: 24px;
-		letter-spacing: -0.009em;
-		color: var(--ink-1);
+		font-size: 1rem;
+		color: var(--ink);
 		white-space: pre-wrap;
 	}
 	.changed {
 		margin-top: 24px;
 	}
 	.changed span {
-		font-size: 12px;
-		line-height: 16px;
+		font-size: 0.75rem;
 		font-weight: 500;
-		color: var(--ink-3);
+		color: var(--muted);
 	}
 	.changed p {
 		margin: 4px 0 0;
-		color: var(--ink-2);
+		color: var(--text);
 	}
 	.about {
 		display: grid;
@@ -289,9 +285,8 @@
 		margin-top: 24px;
 	}
 	.life {
-		font-size: 13px;
-		line-height: 18px;
-		color: var(--ink-2);
+		font-size: 0.8rem;
+		color: var(--text);
 	}
 	.readings {
 		display: flex;
@@ -299,23 +294,23 @@
 		gap: 12px;
 		max-width: 440px;
 		font:
-			400 13px/18px 'IBM Plex Mono',
+			400 0.85rem 'IBM Plex Mono',
 			ui-monospace,
 			Menlo,
 			monospace;
-		color: var(--ink-1);
+		color: var(--ink);
 	}
 	.readings i {
 		display: block;
 		margin-bottom: 1px;
-		font: 400 12px/16px var(--sans);
+		font-family: var(--sans);
+		font-size: 0.7rem;
 		font-style: normal;
-		color: var(--ink-3);
+		color: var(--muted);
 	}
 	.signed {
-		font-size: 12px;
-		line-height: 16px;
-		color: var(--ink-3);
+		font-size: 0.75rem;
+		color: var(--muted);
 	}
 	.alsos {
 		display: grid;
@@ -330,11 +325,10 @@
 		justify-content: space-between;
 		min-height: 32px;
 		padding: 6px 8px;
-		border-radius: 6px;
+		border-radius: var(--radius-sm);
 		cursor: pointer;
-		color: var(--ink-2);
-		font-size: 13px;
-		line-height: 18px;
+		color: var(--text);
+		font-size: 0.8rem;
 		list-style: none;
 		transition:
 			background 0.16s,
@@ -345,7 +339,7 @@
 	}
 	.also summary .n {
 		margin-left: auto;
-		color: var(--ink-3);
+		color: var(--muted);
 		font-variant-numeric: tabular-nums;
 	}
 	.also summary::after {
@@ -354,8 +348,8 @@
 		width: 5px;
 		height: 5px;
 		margin: 0 2px 0 8px;
-		border-right: 1.5px solid var(--ink-3);
-		border-bottom: 1.5px solid var(--ink-3);
+		border-right: 1.5px solid var(--muted);
+		border-bottom: 1.5px solid var(--muted);
 		transform: rotate(-45deg);
 		transition: transform 0.16s;
 	}
@@ -367,14 +361,14 @@
 		width: 5px;
 		height: 5px;
 		margin-right: 2px;
-		border-right: 1.5px solid var(--ink-3);
-		border-top: 1.5px solid var(--ink-3);
+		border-right: 1.5px solid var(--muted);
+		border-top: 1.5px solid var(--muted);
 		transform: rotate(45deg);
 	}
 	.also summary:hover,
 	.also-link:hover {
-		background: var(--hover);
-		color: var(--ink-1);
+		background: var(--card-2);
+		color: var(--ink);
 	}
 	.rows,
 	.lines,
@@ -395,14 +389,14 @@
 		gap: 2px;
 		width: 100%;
 		padding: 9px 8px 10px;
-		border-radius: 8px;
+		border-radius: var(--radius-sm);
 		cursor: pointer;
 	}
 	.rowb:hover {
-		background: var(--hover);
+		background: var(--card-2);
 	}
 	.row-words {
-		color: var(--ink-1);
+		color: var(--ink);
 		display: -webkit-box;
 		-webkit-line-clamp: 2;
 		line-clamp: 2;
@@ -411,32 +405,30 @@
 	}
 	.lines {
 		gap: 12px;
-		color: var(--ink-2);
+		color: var(--text);
 	}
 	.lines .a {
 		display: block;
-		color: var(--ink-1);
+		color: var(--ink);
 	}
 	.lines .m {
 		display: block;
 		margin-top: 2px;
-		font-size: 12px;
-		line-height: 16px;
-		color: var(--ink-3);
+		font-size: 0.75rem;
+		color: var(--muted);
 	}
 	.key ul {
 		padding-left: 1.1em;
 		list-style: disc;
 		gap: 4px;
 		max-width: 60ch;
-		color: var(--ink-3);
-		font-size: 13px;
-		line-height: 18px;
+		color: var(--muted);
+		font-size: 0.8rem;
 	}
 	.count {
 		margin: 0 8px 12px;
-		font-size: 12px;
-		color: var(--ink-3);
+		font-size: 0.75rem;
+		color: var(--muted);
 	}
 	.error {
 		color: var(--red);

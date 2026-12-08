@@ -253,28 +253,16 @@
 {#if memory}<BackButton to="brain" onclick={() => onMemory(null)} />{/if}
 
 <style>
-	/* Mnemos's reading room (shared/room.css) in our paper and ink: five sizes on a 4px rhythm
-	   (12 labels and dates, 13 support, 14 lists, 15 reading, 16+ statements), three inks, and
-	   structure from space and tone, never divider lines. */
+	/* Mnemos's notebook layout (rail, list, pane) in Maia City's own look: our tokens, type,
+	   radii and shadow. */
 	.notebook {
-		--ink-1: var(--ink);
-		--ink-2: color-mix(in srgb, var(--text) 82%, var(--bg));
-		--ink-3: var(--muted);
-		--paper: var(--card-2);
-		--hover: rgb(22 41 74 / 4%);
-		--selected: rgb(22 41 74 / 7.5%);
-		--btn: rgb(22 41 74 / 7%);
-		--btn-hover: rgb(22 41 74 / 11%);
-		--signal: var(--navy);
 		--rail-w: 238px;
 		--pane-w: 424px;
 		--gap: 10px;
 		display: flex;
 		align-items: flex-start;
-		font-size: 14px;
-		line-height: 20px;
-		letter-spacing: -0.006em;
-		color: var(--ink-1);
+		font-size: 0.95rem;
+		color: var(--ink);
 	}
 	button {
 		font: inherit;
@@ -292,19 +280,19 @@
 		padding: 14px 12px 6px 8px;
 	}
 	.house {
-		font-size: 10px;
+		font-size: 0.72rem;
 		line-height: 1;
-		letter-spacing: 0.18em;
 		text-transform: uppercase;
-		color: var(--ink-3);
+		color: var(--muted);
 	}
 	.who {
 		margin-top: 16px;
 	}
 	.name {
-		font: 400 22px/26px var(--serif);
-		letter-spacing: -0.015em;
-		color: var(--ink-1);
+		font-family: var(--serif);
+		font-size: 1.5rem;
+		line-height: 1.1;
+		color: var(--ink);
 	}
 	.state-line {
 		display: flex;
@@ -313,12 +301,12 @@
 		margin-top: 6px;
 	}
 	.state {
-		color: var(--ink-2);
+		color: var(--text);
 		text-wrap: balance;
 	}
 	.state b {
 		font-weight: 500;
-		color: var(--ink-1);
+		color: var(--ink);
 	}
 	.dot {
 		flex: none;
@@ -326,12 +314,12 @@
 		width: 8px;
 		height: 8px;
 		border-radius: 50%;
-		background: rgb(242 179 61 / calc(0.25 + 0.75 * var(--k)));
-		box-shadow: 0 0 calc(2px + 10px * var(--k)) rgb(242 179 61 / calc(0.5 * var(--k)));
+		background: color-mix(in srgb, var(--amber) calc(25% + 75% * var(--k)), transparent);
+		box-shadow: 0 0 calc(2px + 10px * var(--k)) var(--amber);
 	}
 	.dot.cold {
 		background: transparent;
-		box-shadow: inset 0 0 0 1px var(--ink-3);
+		box-shadow: inset 0 0 0 1px var(--muted);
 	}
 	.rooms {
 		display: block;
@@ -346,29 +334,28 @@
 		gap: 8px;
 		width: 100%;
 		padding: 7px 8px 8px;
-		border-radius: 7px;
+		border-radius: var(--radius-sm);
 		cursor: pointer;
 		font-weight: 450;
-		color: var(--ink-3);
+		color: var(--muted);
 		transition:
 			color 0.3s,
 			background 0.16s;
 	}
 	.room small {
 		margin-left: auto;
-		font-size: 12px;
-		line-height: 16px;
-		color: var(--ink-3);
+		font-size: 0.75rem;
+		color: var(--muted);
 		font-variant-numeric: tabular-nums;
 	}
 	.room:hover:not([aria-current]) {
-		background: var(--hover);
-		color: var(--ink-1);
+		background: var(--card-2);
+		color: var(--ink);
 	}
 	.room[aria-current] {
-		color: var(--ink-1);
-		background: var(--paper);
-		box-shadow: 0 1px 2px rgb(22 41 74 / 12%);
+		color: var(--ink);
+		background: var(--card);
+		box-shadow: var(--shadow);
 	}
 	.room.apart {
 		margin-top: 12px;
@@ -385,13 +372,12 @@
 		flex-direction: column;
 		gap: 3px;
 		padding-top: 16px;
-		font-size: 12px;
-		line-height: 16px;
-		color: var(--ink-3);
+		font-size: 0.75rem;
+		color: var(--muted);
 		font-variant-numeric: tabular-nums;
 	}
 	.verify .flag {
-		color: var(--ink-1);
+		color: var(--ink);
 	}
 	.to-mind {
 		all: unset;
@@ -402,13 +388,13 @@
 		min-height: 32px;
 		margin-top: 12px;
 		padding: 0 12px;
-		border-radius: 8px;
+		border-radius: var(--radius-sm);
 		cursor: pointer;
 		background: var(--navy);
 		color: var(--navy-ink);
-		font-size: 13px;
+		font-size: 0.8rem;
 		font-weight: 500;
-		box-shadow: inset 0 1px 0 rgb(255 255 255 / 24%);
+
 		transition: transform 0.46s;
 	}
 	.to-mind:active {
@@ -426,12 +412,9 @@
 	.list,
 	.pane {
 		box-sizing: border-box;
-		border-radius: 14px;
-		background: var(--paper);
-		box-shadow:
-			0 0 0 0.5px rgb(22 41 74 / 6%),
-			0 1px 3px rgb(22 41 74 / 5%),
-			0 14px 34px rgb(22 41 74 / 5%);
+		border-radius: var(--radius);
+		background: var(--card);
+		box-shadow: var(--shadow);
 	}
 	.list {
 		flex: 1;
@@ -454,7 +437,7 @@
 		z-index: 2;
 		margin: -12px -12px 0;
 		padding: 12px;
-		background: var(--paper);
+		background: var(--card);
 	}
 	.chips {
 		display: flex;
@@ -472,34 +455,32 @@
 		flex: none;
 		height: 26px;
 		padding: 4px 8px;
-		border-radius: 6px;
+		border-radius: var(--radius-sm);
 		cursor: pointer;
-		font-size: 13px;
-		line-height: 18px;
-		color: var(--ink-2);
+		font-size: 0.8rem;
+		color: var(--text);
 		transition:
 			color 0.16s,
 			background 0.16s;
 	}
 	.chips.order .chip {
-		font-size: 12px;
-		color: var(--ink-3);
+		font-size: 0.75rem;
+		color: var(--muted);
 	}
 	.chip:hover {
-		color: var(--ink-1);
-		background: var(--hover);
+		color: var(--ink);
+		background: var(--card-2);
 	}
+	/* pressed as the app's chips are: navy */
 	.chip[aria-pressed='true'] {
-		color: var(--ink-1);
-		background: var(--btn);
-		box-shadow: inset 0 1px 0 rgb(255 255 255 / 50%);
+		color: var(--navy-ink);
+		background: var(--navy);
 	}
 	.count {
 		margin-left: auto;
 		padding: 0 8px 0 12px;
-		font-size: 12px;
-		line-height: 16px;
-		color: var(--ink-3);
+		font-size: 0.75rem;
+		color: var(--muted);
 		font-variant-numeric: tabular-nums;
 	}
 	/* rows: open on the paper, a plate only under the hand; the plate reaches past the grid */
@@ -518,35 +499,34 @@
 		width: 100%;
 		padding: 9px 11px 10px;
 		border: 1px solid transparent;
-		border-radius: 8px;
+		border-radius: var(--radius-sm);
 		cursor: pointer;
 		transition: background 0.16s;
 	}
 	.rowb:hover {
-		background: var(--hover);
+		background: var(--card-2);
 	}
 	.rowb:focus-visible {
-		border-color: var(--signal);
+		border-color: var(--navy);
 	}
 	.rowb[aria-current='true'],
 	.rowb:active {
-		background: var(--selected);
+		background: color-mix(in srgb, var(--navy) 8%, var(--card));
 	}
 	/* a row's meta line, here and in the pane: date, what it is, how often it came back */
 	.notebook :global(.meta) {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 0 10px;
-		font-size: 12px;
-		line-height: 16px;
-		color: var(--ink-3);
+		font-size: 0.75rem;
+		color: var(--muted);
 		font-variant-numeric: tabular-nums;
 	}
 	.notebook :global(.meta .k) {
-		color: var(--ink-2);
+		color: var(--text);
 	}
 	.words {
-		color: var(--ink-1);
+		color: var(--ink);
 		display: -webkit-box;
 		-webkit-line-clamp: 2;
 		line-clamp: 2;
@@ -560,10 +540,8 @@
 		padding: 12px 11px 20px;
 	}
 	.statement {
-		font-size: 16px;
-		line-height: 24px;
+		font-size: 1.05rem;
 		font-weight: 500;
-		letter-spacing: -0.011em;
 		max-width: 60ch;
 	}
 	.held {
@@ -572,27 +550,24 @@
 		max-width: 120px;
 		height: 2px;
 		border-radius: 1px;
-		background: rgb(22 41 74 / 18%);
+		background: var(--line);
 	}
 	.held i {
 		position: absolute;
 		inset: 0 auto 0 0;
 		border-radius: 1px;
-		background: var(--ink-3);
+		background: var(--muted);
 	}
 	.sign {
-		font-size: 12px;
-		line-height: 16px;
-		color: var(--ink-3);
+		font-size: 0.75rem;
+		color: var(--muted);
 	}
 	.belief .rowb {
 		margin: 4px -11px 0;
 	}
 	.text {
 		max-width: 66ch;
-		font-size: 15px;
-		line-height: 24px;
-		letter-spacing: -0.009em;
+		font-size: 1rem;
 		white-space: pre-wrap;
 	}
 	.entry.waiting .meta .k:last-child {
@@ -600,14 +575,14 @@
 	}
 	.empty {
 		padding: 32px 11px;
-		color: var(--ink-3);
+		color: var(--muted);
 	}
 	.more {
 		all: unset;
 		cursor: pointer;
 		margin: 12px 11px;
-		color: var(--signal);
-		font-size: 13px;
+		color: var(--navy);
+		font-size: 0.8rem;
 	}
 	.list :global(.list) {
 		background: none;
@@ -629,11 +604,9 @@
 			bottom: 1rem;
 			z-index: 20;
 			max-height: none;
-			background: color-mix(in srgb, var(--paper) 94%, transparent);
+			background: color-mix(in srgb, var(--card) 94%, transparent);
 			backdrop-filter: blur(26px);
-			box-shadow:
-				0 0 0 1px rgb(22 41 74 / 10%),
-				0 18px 50px rgb(22 41 74 / 14%);
+			box-shadow: var(--shadow);
 		}
 	}
 	/* a phone: the rail is the name and the rooms in a row, the card runs to the edges, and an
@@ -679,7 +652,7 @@
 			margin: 12px -1.25rem 0;
 		}
 		.list {
-			border-radius: 14px 14px 0 0;
+			border-radius: var(--radius) var(--radius) 0 0;
 			padding: 16px 1.25rem 72px;
 		}
 		.tools {
@@ -693,7 +666,7 @@
 			width: auto;
 			max-height: none;
 			border-radius: 0;
-			background: var(--paper);
+			background: var(--card);
 			backdrop-filter: none;
 		}
 		.reading .list {
