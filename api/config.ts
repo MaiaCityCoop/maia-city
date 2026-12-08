@@ -1,3 +1,5 @@
+import { LIVE_API_URL, ZERNIO_WEBHOOK_URL } from './urls';
+
 /**
  * One codebase, two modes:
  *  - account system (Neon branch "live", or AUTH_MODE=provider for local tests):
@@ -11,9 +13,7 @@ export const LIVE_ORIGIN = 'https://maia.city';
 export const STAGING_ORIGIN = 'https://next.maia.city';
 /** Passkeys are bound to maia.city, so they work on maia.city and next.maia.city. */
 export const RP_ID = 'maia.city';
-/** The live API: https://<live branch id>-api<function host suffix>. */
-export const LIVE_API_URL =
-	'https://br-silent-hall-bh3dqkli-api.compute.c-10.eu-central-1.aws.neon.tech';
+export { LIVE_API_URL };
 export const JWT_AUDIENCE = 'maia-city';
 /** The next API; its MCP is one of the resources live issues agent tokens for. */
 export const NEXT_API_URL =
@@ -118,7 +118,7 @@ export const config = {
 		/** API v2 (v1 is legacy, supported until 2027-03-07; new features ship only in v2). */
 		baseUrl: 'https://api.zernio.com/v2',
 		/** Where Zernio sends its webhooks: the live API function, not the static site at maia.city. */
-		webhookUrl: `${LIVE_API_URL}/webhooks/zernio`,
+		webhookUrl: ZERNIO_WEBHOOK_URL,
 		/** How a planned time without an offset is read (ours always carry one). */
 		timezone: 'Europe/Berlin'
 	}
