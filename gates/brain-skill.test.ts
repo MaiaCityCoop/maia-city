@@ -1,3 +1,4 @@
+// v2 (I-130): more Skills follow Brain.
 // G (I-103) A seventh Skill, Brain, holds every Brain gate and guideline. A gate under gates/brain*
 // or required by a Brain intent ("Brain <n>: ...") is in Brain and in no other Skill, the brain's
 // security gates included (one Skill per gate): gate.define puts it there when no Skill is given
@@ -48,8 +49,7 @@ const skillOf = async (id: string) =>
 	(await run('gate.library')).find((g: { id: string }) => g.id === id)?.skill;
 
 test('Brain is the seventh Skill, with its fixed UUID and a line', async () => {
-	expect(SKILLS.at(-1)).toBe('Brain');
-	expect(SKILLS.length).toBe(7);
+	expect(SKILLS[6]).toBe('Brain');
 	const [row] = await sql('SELECT id, position, line FROM skill WHERE name = $1', ['Brain']);
 	expect([row.id, row.position, row.line.length > 20]).toEqual([BRAIN, 7, true]);
 	// The Skills view reads each Skill's line from the table, with its gates.
@@ -86,5 +86,5 @@ test('the migration moves the Brain gates that were there before it', async () =
 	for (const statement of file.split(/;\s*\n/).filter((x) => x.replace(/--.*$/gm, '').trim()))
 		await sql(statement);
 	expect(await skillOf(g.id)).toBe('Brain');
-	expect((await sql('SELECT count(*)::int AS n FROM skill'))[0].n).toBe(7);
+	expect((await sql('SELECT count(*)::int AS n FROM skill'))[0].n).toBe(SKILLS.length);
 });
