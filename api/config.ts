@@ -65,6 +65,13 @@ export const config = {
 	rpID: process.env.RP_ID ?? RP_ID,
 	/** The live app, where agents sign in (/login/) and approve access (/consent/). */
 	appOrigin: process.env.APP_ORIGIN ?? LIVE_ORIGIN,
+	/** I-146: where this environment's own app is opened (links in mails). */
+	siteOrigin:
+		env === 'live'
+			? LIVE_ORIGIN
+			: env === 'next'
+				? STAGING_ORIGIN
+				: (process.env.APP_ORIGIN ?? STAGING_ORIGIN),
 	/** This environment's MCP URL: the audience its agent tokens must carry. */
 	mcpUrl: `${self}/mcp`,
 	databaseUrl: required('DATABASE_URL'),
@@ -76,6 +83,17 @@ export const config = {
 		},
 		organizationId: process.env.POLAR_ORGANIZATION_ID ?? '',
 		environment: 'sandbox' as const
+	},
+	/**
+	 * I-146: mail through Postmark (codes, invites, level mails). The server token is read from
+	 * Postmark by CI at deploy (live and next) and never committed; without it mail stays in an
+	 * in-process outbox (api/mail).
+	 */
+	mail: {
+		get serverToken() {
+			return process.env.POSTMARK_SERVER_TOKEN ?? '';
+		},
+		from: 'Maia City <hello@maia.city>'
 	},
 	/** avenMAIA's model behind RedPill's attested gateway (I-29). The key is set on live only. */
 	ai: {

@@ -12,8 +12,6 @@
         "@better-auth/passkey": "^1.7.29",
         "@electric-sql/pglite": "^0.6.1",
         "@electric-sql/pglite-socket": "^0.3.1",
-        "@fontsource-variable/dm-sans": "^5.3.1",
-        "@fontsource/dm-serif-display": "^5.3.1",
         "@modelcontextprotocol/sdk": "^1.32.2",
         "@neon/realtime": "^0.2.2",
         "@noble/hashes": "^2.5.0",
@@ -28,12 +26,15 @@
         "marked": "^18.4.0",
         "openai": "^7.71.0",
         "pg": "^8.23.1",
+        "postmark": "^5.1.1",
         "zod": "^4.6.7",
       },
       "devDependencies": {
         "@electric-sql/pglite-pgvector": "0.1.2",
         "@fontsource-variable/bricolage-grotesque": "^5.3.1",
+        "@fontsource-variable/dm-sans": "^5.3.1",
         "@fontsource-variable/unbounded": "^5.3.1",
+        "@fontsource/dm-serif-display": "^5.3.1",
         "@fontsource/ibm-plex-mono": "^5.3.2",
         "@neon/config": "^1.14.17",
         "@neon/env": "^2.1.20",
@@ -661,6 +662,8 @@
     "postgres-date": ["postgres-date@1.0.7", "", {}, "sha512-suDmjLVQg78nMK2UZ454hAG+OAW+HQPZ6n++TNDUX+L0+uUlLywnoxJKDou51Zm+zTCjrCl0Nq6J9C5hP9vK/Q=="],
 
     "postgres-interval": ["postgres-interval@1.2.0", "", { "dependencies": { "xtend": "^4.0.0" } }, "sha512-9ZhXKM/rw350N1ovuWHbGxnGh/SNJ4cnxHiM0rxE4VN41wsg8P8zWn9hv/buK00RP4WvlOyr/RBDiptyxVbkZQ=="],
+
+    "postmark": ["postmark@5.1.1", "", {}, "sha512-/ayNIDRbxHxM9CQvPhWmC5KOX17AO/TU7/4LJTtzZ3EcRI/Si54/mSB9BV1yKNFpu9AQWkbngx+9G4fW5ZwbdA=="],
 
     "prettier": ["prettier@3.10.2", "", { "bin": { "prettier": "bin/prettier.cjs" } }, "sha512-VQGIFOC0JNYLvfT57+Tre9wvgpc1Njx0JcnTDwRD6IFQGPTfPMghvi2A7gSwa/I0emKTK4KpBIN4mWYHyCDNDQ=="],
 

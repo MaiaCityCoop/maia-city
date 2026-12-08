@@ -37,7 +37,8 @@
 	 *  ?s=Security (an open Skill, I-84), ?k=journal&m=<uuid> (the Brain's tab and memory, I-102),
 	 *  ?v=stories&c=<uuid> (an open story, I-127; ?v=content before I-139 lands there too),
 	 *  ?v=membership (anyone signed in, I-135),
-	 *  ?v=game (the citizens' screen, where a paid checkout returns, I-136). */
+	 *  ?v=game (the citizens' screen, where a paid checkout returns, I-136),
+	 *  ?v=journey (levels, invite, village: the onboarding, I-146). */
 	type View =
 		| 'home'
 		| 'intents'
@@ -47,7 +48,8 @@
 		| 'brain'
 		| 'stories'
 		| 'membership'
-		| 'game';
+		| 'game'
+		| 'journey';
 	type Route = {
 		v: View;
 		i: string | null;
@@ -67,7 +69,8 @@
 		'brain',
 		'stories',
 		'membership',
-		'game'
+		'game',
+		'journey'
 	];
 	function readRoute(): Route {
 		const p = new URLSearchParams(location.search);
@@ -242,6 +245,11 @@
 				<p>Sign <strong>{handoffTo}</strong> in as <strong>{me.name}</strong>?</p>
 				<button onclick={continueHandoff}>Continue to {handoffTo}</button>
 			</section>
+		{:else if me && view === 'journey'}
+			<!-- I-146: the onboarding, for everyone signed in; its own chunk. -->
+			{#await import('#lib/Journey.svelte') then { default: Journey }}
+				<Journey onGame={() => go({ v: 'game' })} />
+			{/await}
 		{:else if me && !isAdmin}
 			<!-- I-135: travelers may become citizens here, on the environments that sell it. -->
 			{#if view === 'membership'}
@@ -253,7 +261,11 @@
 					<GameScreen onMembership={() => go({ v: 'membership' })} />
 				{/await}
 			{:else}
-				<Waitlist {me} onMembership={() => go({ v: 'membership' })} />
+				<Waitlist
+					{me}
+					onMembership={() => go({ v: 'membership' })}
+					onJourney={() => go({ v: 'journey' })}
+				/>
 			{/if}
 			<!-- I-71: no account in the top bar; travelers sign out here. -->
 			<p class="leave">
