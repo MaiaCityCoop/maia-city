@@ -62,12 +62,17 @@ test('on live it lists every account, also one that never called the API, and ke
 	);
 	await sql(`INSERT INTO "user" (id, name, email, "emailVerified") VALUES
 		('u-sam', 'Samuel', 'sam@example.org', true), ('u-bobo', 'Bobo', 'bobo@example.org', true),
-		('u-pass', 'Passkey', null, false)`);
+		('u-pass', 'Passkey', null, false), ('u-norole', 'No role row', null, false)`);
 	await sql(`INSERT INTO account_role VALUES ('u-sam', 'admin'), ('u-bobo', 'traveler'),
 		('u-pass', 'traveler')`);
 	const listed = ((await onLive('members.list', {})) as any).members as any[];
 	const bobo = listed.find((m) => m.id === 'u-bobo');
 	expect(bobo).toMatchObject({ name: 'Bobo', live_role: 'traveler', stage: 'verified' });
+	// Every account appears, also one with no account_role row (live's Bobo had none on 2026-12-08).
+	expect(listed.map((m) => m.id).sort()).toEqual(
+		expect.arrayContaining(['u-bobo', 'u-norole', 'u-pass', 'u-sam'])
+	);
+	expect(listed.find((m) => m.id === 'u-norole')).toMatchObject({ live_role: 'traveler' });
 	expect(listed.find((m) => m.id === 'u-pass')).toMatchObject({ stage: 'traveler', email: null });
 	await expect(onLive('members.set_role', { id: 'u-sam', role: 'traveler' })).rejects.toThrow(
 		'last_admin'
