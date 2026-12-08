@@ -7,6 +7,7 @@ import * as z from 'zod';
 import { prerequisites } from '../../mods/maia/hooks/board';
 import { names, overlapping, touchesOf } from '../overlaps';
 import { intentTwins } from './duplicates';
+import { recheckTodo } from './judge-check';
 import { DELIVERED, openWork } from './open-work';
 import { defineOp, OpError, type OpContext } from './registry';
 
@@ -807,7 +808,9 @@ export const intentOps = [
 				i.title,
 				ctx.user.id
 			]);
-			return { id, txid: await link(ctx, owner, 'todo', id) };
+			const txid = await link(ctx, owner, 'todo', id);
+			await recheckTodo(ctx, id);
+			return { id, txid };
 		}
 	}),
 	defineOp({
@@ -826,7 +829,7 @@ export const intentOps = [
 			if (i.drop !== undefined && i.done !== undefined)
 				throw new OpError(400, 'bad_input: give done or drop, not both');
 			const done = i.drop !== undefined ? true : (i.done ?? null);
-			return one(
+			const written = one(
 				await ctx.db.query<Write>(
 					`UPDATE todo SET title = coalesce($2, title), done = coalesce($3, done),
 					   dropped = CASE WHEN $4::text IS NOT NULL THEN $4 WHEN $3 IS NOT NULL THEN NULL ELSE dropped END,
@@ -835,6 +838,9 @@ export const intentOps = [
 					[i.id, i.title ?? null, done, i.drop ?? null]
 				)
 			);
+			// I-166: the PR's judge check follows the open work as it changes.
+			await recheckTodo(ctx, i.id);
+			return written;
 		}
 	}),
 	defineOp({
