@@ -230,21 +230,23 @@
 				<Journey onGame={() => go({ v: 'game' })} />
 			{/await}
 		{:else if me && !isAdmin}
-			<!-- I-135: travelers may become citizens here, on the environments that sell it. -->
+			<!-- I-135: travelers see their membership here; I-159: the way to citizenship is the journey. -->
 			{#if view === 'membership'}
 				{#await import('#lib/Membership.svelte') then { default: Membership }}
-					<Membership onGame={() => go({ v: 'game' })} />
+					<Membership onGame={() => go({ v: 'game' })} onJourney={() => go({ v: 'journey' })} />
 				{/await}
 			{:else if view === 'game'}
+				<!-- I-159: "Become a citizen" leads to the journey, never straight to the checkout. -->
 				{#await import('#lib/GameScreen.svelte') then { default: GameScreen }}
-					<GameScreen onMembership={() => go({ v: 'membership' })} />
+					<GameScreen onMembership={() => go({ v: 'journey' })} />
 				{/await}
 			{:else}
-				<Waitlist
-					{me}
-					onMembership={() => go({ v: 'membership' })}
-					onJourney={() => go({ v: 'journey' })}
-				/>
+				<!-- I-159: a signed-in person lands on the journey at their level. -->
+				<Waitlist>
+					{#await import('#lib/Journey.svelte') then { default: Journey }}
+						<Journey onGame={() => go({ v: 'game' })} />
+					{/await}
+				</Waitlist>
 			{/if}
 			<!-- I-71: no account in the top bar; travelers sign out here. -->
 			<p class="leave">
@@ -267,12 +269,13 @@
 					/>
 				{/await}
 			{:else if view === 'membership'}
+				<!-- I-159: admins go through the same onboarding as everyone. -->
 				{#await import('#lib/Membership.svelte') then { default: Membership }}
-					<Membership onGame={() => go({ v: 'game' })} />
+					<Membership onGame={() => go({ v: 'game' })} onJourney={() => go({ v: 'journey' })} />
 				{/await}
 			{:else if view === 'game'}
 				{#await import('#lib/GameScreen.svelte') then { default: GameScreen }}
-					<GameScreen onMembership={() => go({ v: 'membership' })} />
+					<GameScreen onMembership={() => go({ v: 'journey' })} />
 				{/await}
 			{:else if view === 'inbox'}
 				<!-- I-148: every mail, admins only; its own chunk, fetched when opened. -->
