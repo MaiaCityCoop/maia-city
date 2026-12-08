@@ -16,6 +16,7 @@ export type Memory = {
 	stability: number;
 	accessibility: number;
 	state: string;
+	/** decay, corrected, forgotten (never back) or let_go (no longer true; kept, read by id). */
 	archive_reason: string | null;
 	standing: boolean;
 	superseded_by: string | null;
