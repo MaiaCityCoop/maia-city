@@ -1,0 +1,68 @@
+// I-152: Claude Code refuses a mod with two hooks for one event and matcher, so none of it ran.
+// An idle worker claims the next free delegated intent once and skips blocked ones.
+import { expect, mock, test } from 'bun:test';
+
+type F = (...a: any[]) => any; // eslint-disable-line @typescript-eslint/no-explicit-any
+const ids = ['busy', 'waits', 'overlaps', 'open'];
+const list = ids.map((id, n) => ({
+	id,
+	name: `I-${n + 1}`,
+	state: n ? 'idea' : 'working',
+	claim_agent: n ? null : 'x',
+	delegate_to: 'claude',
+	description: id === 'waits' ? 'Needs I-1 first.' : ''
+}));
+
+test('one hook per event and matcher; one poll, one claim of free work', async () => {
+	mock.module('claude-code', () => ({
+		atom: (_: unknown, value: unknown) => ({ value }),
+		read: async (_: unknown, a: { value: unknown }) => a.value,
+		update: async (_: unknown, a: { value: unknown }, f: F) => void (a.value = f(a.value))
+	}));
+	mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: () => null, Fragment: 'f' }));
+	const hooks: Record<string, F> = {};
+	const twice: string[] = [];
+	(await import('../mods/maia/hooks/register?worker' as string)).register(
+		(event: string, a: object | F, b?: F) => {
+			const key = b ? `${event} ${JSON.stringify(a)}` : event;
+			if (hooks[key]) twice.push(key);
+			hooks[key] = b ?? (a as F);
+			return { catch: () => {} };
+		}
+	);
+	expect(twice).toEqual([]);
+
+	const claimed: string[] = [];
+	const prompts: string[] = [];
+	let poll: F = () => {};
+	const answer = (op: string, intent: string) => {
+		if (op === 'intent.list') return list;
+		if (op === 'intent.overlaps')
+			return { overlaps: intent === 'overlaps' ? [{ state: 'working' }] : [] };
+		if (op === 'intent.claim') claimed.push(intent);
+		return { claim: { token: 1 }, brief: {} };
+	};
+	const $: Record<string, unknown> = {
+		mcp: {
+			connect: async () => null,
+			call: async (_: string, __: string, a: { calls: { op: string; input?: any }[] }) => {
+				const results = a.calls.map((c) => ({
+					ok: true,
+					result: answer(c.op, c.input?.intent)
+				}));
+				return { content: [{ type: 'text', text: JSON.stringify({ results }) }] };
+			}
+		},
+		fs: { exists: async (p: string) => p.endsWith('/.maia-worker') },
+		clock: { every: (ms: number, f: F) => ms === 60_000 && (poll = f) },
+		command: { register: async () => {} },
+		ui: { status: () => {}, toast: () => {} },
+		prompt: { submit: async (p: { text: string }) => void prompts.push(p.text) }
+	};
+	await hooks['session.start']($, { cwd: '/w' }, (e: unknown) => e);
+	poll();
+	poll();
+	await new Promise((r) => setTimeout(r, 50));
+	expect(claimed).toEqual(['open']);
+	expect(prompts.join()).toContain('claimed I-4');
+});
