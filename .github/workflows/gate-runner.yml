@@ -121,6 +121,8 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      # I-141: on main, GitHub says which PR landed the pushed commit, whatever the merge method.
+      pull-requests: read
     runs-on: ubuntu-latest
     # Up to 15 minutes on next and live: it waits until the environment serves the pushed commit.
     timeout-minutes: 25
@@ -154,6 +156,8 @@ jobs:
         working-directory: ws
       - name: Measure every gate and report to live's judge
         id: measure
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: bun runner/scripts/gate-runner.ts ws
 
   # I-22: a red main reverts its guilty commit through a PR that merges itself. The GitHub
