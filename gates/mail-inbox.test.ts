@@ -170,10 +170,12 @@ test('inbound mail is stored once as direction in, attachments as metadata only'
 	expect(JSON.stringify(full)).not.toContain('QUJD');
 });
 
-test('the Inbox is the admins’ alone, read-only and its own chunk', () => {
+test('the Inbox is the admins’ alone, read-only and its own chunk', async () => {
 	const page = read('src/routes/+page.svelte');
-	const adminNav = page.slice(page.indexOf('{#if isAdmin}'), page.indexOf('</nav>'));
-	expect(adminNav).toMatch(/go\(\{ v: 'inbox' \}\)\}>Inbox</);
+	// I-154: no tab bar; the Inbox is an admins' app in the registry, opened from its Dashboard tile.
+	const { appsFor } = await import('../src/lib/apps');
+	expect(appsFor('admin').find((a) => a.view === 'inbox')?.title).toBe('Inbox');
+	expect(appsFor('traveler').map((a) => a.view)).not.toContain('inbox');
 	const traveler = page.slice(
 		page.indexOf('{:else if me && !isAdmin}'),
 		page.indexOf('{:else if me}')
@@ -185,5 +187,5 @@ test('the Inbox is the admins’ alone, read-only and its own chunk', () => {
 	const ops = [...inbox.matchAll(/op<[^>]*>\(\s*'([a-z_.]+)'/g)].map((m) => m[1]);
 	expect([...new Set(ops)].sort()).toEqual(['mail.get', 'mail.list']);
 	expect(inbox).not.toMatch(/<(input|textarea|select|form)\b|contenteditable|\{@html/);
-	expect(read('src/lib/Dashboard.svelte')).toContain("onGo('inbox')");
+	expect(read('src/lib/Dashboard.svelte')).toContain('onGo(app.view)');
 });

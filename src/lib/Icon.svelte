@@ -24,7 +24,12 @@
 		| 'pr'
 		| 'path'
 		| 'note'
-		| 'chevron';
+		| 'chevron'
+		| 'memory'
+		| 'story'
+		| 'people'
+		| 'badge'
+		| 'mail';
 </script>
 
 <script lang="ts">
@@ -114,6 +119,23 @@
 		<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
 	{:else if name === 'note'}
 		<path d="M5 5h14M5 10h14M5 15h9" />
+	{:else if name === 'memory'}
+		<path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 0V7a3 3 0 0 0-3-3Z" />
+		<path d="M15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 0" />
+	{:else if name === 'story'}
+		<path d="M4 5h16v11H9l-5 4Z" />
+		<path d="M8 9h8M8 12h5" />
+	{:else if name === 'people'}
+		<circle cx="9" cy="8" r="3" />
+		<path d="M3 20a6 6 0 0 1 12 0" />
+		<circle cx="17" cy="9" r="2.5" />
+		<path d="M16 14a5 5 0 0 1 5 5" />
+	{:else if name === 'badge'}
+		<circle cx="12" cy="9" r="5" />
+		<path d="M9 13.5 8 21l4-2 4 2-1-7.5" />
+	{:else if name === 'mail'}
+		<rect x="3" y="5" width="18" height="14" rx="2" />
+		<path d="m4 7 8 6 8-6" />
 	{:else if name === 'chevron'}
 		<path d="M9 6l6 6-6 6" />
 	{:else if name === 'check'}
