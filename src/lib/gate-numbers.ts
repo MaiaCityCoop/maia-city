@@ -25,3 +25,7 @@ export function formatValue(v: number | string | null | undefined): string {
 	if (!Number.isFinite(n)) return '-';
 	return Number.isInteger(n) ? String(n) : String(+n.toFixed(3));
 }
+
+/** I-117: a trend is drawn only when it shows something: three values or more, not all equal. */
+export const worthDrawing = (values: number[]): boolean =>
+	values.length >= 3 && values.some((v) => v !== values[0]);

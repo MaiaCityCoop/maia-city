@@ -219,6 +219,8 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await liveOp(alice, 'todo.add', { intent: id, title: 'Write the migration' });
 	const { body: gate } = await liveOp(alice, 'gate.define', {
 		title: 'Migration applies',
+		// I-117: a long description, which a row keeps closed until tapped.
+		description: `The migration applies on a fresh database. ${'It is checked line by line. '.repeat(20)}`,
 		runner: 'test',
 		spec: { path: 'gates/migration.test.ts' },
 		rule: '== 1',
@@ -305,7 +307,12 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await expect(alice.getByRole('heading', { name: 'Delivery', level: 2 })).toBeVisible();
 	await alice.getByRole('button', { name: 'Back to Skills' }).click();
 	await alice.getByRole('button', { name: 'Open Delivery' }).click();
-	await alice.locator('.list .row', { hasText: 'Migration applies' }).click();
+	// I-117: a row is its title, status and numbers; the description opens on tap.
+	const row = alice.locator('.list .gate-row', { hasText: 'Migration applies' });
+	await expect(row.locator('.desc')).toBeHidden();
+	await row.locator('summary').click();
+	await expect(row.locator('.desc')).toBeVisible();
+	await row.getByRole('button', { name: 'Open Migration applies' }).click();
 	await expect(alice.getByRole('heading', { name: 'Migration applies' })).toBeVisible();
 	await expect(alice.locator('pre', { hasText: 'test' })).toBeVisible();
 	await expect(alice.getByRole('button', { name: new RegExp(card) })).toBeVisible();
@@ -433,6 +440,33 @@ test('one account system, roles per environment, live board, storage', async ({ 
 		await expect(main.getByRole('button', { name: tab })).toHaveClass(/\bon\b/);
 		await noSideways(tab);
 	}
+	// I-117: at 390 px a Skill's gate list is compact: one short row per gate, its description
+	// closed, and a trend never drawn over the text or the status beside it.
+	await main.getByRole('button', { name: 'Skills' }).click();
+	await alice.getByRole('button', { name: 'Open Delivery' }).click();
+	const rows = alice.locator('.list .gate-row');
+	await expect(rows.first()).toBeVisible();
+	await expect(alice.locator('.list .gate-row .desc').first()).toBeHidden();
+	for (const box of await rows.locator('summary').all())
+		expect((await box.boundingBox())!.height).toBeLessThan(110);
+	const overlaps = await alice.evaluate(() =>
+		[...document.querySelectorAll('.gate-row summary')].flatMap((s) => {
+			const trend = s.querySelector('.trend-box')?.getBoundingClientRect();
+			if (!trend) return [];
+			return [...s.querySelectorAll('.title, .status, .numbers')]
+				.map((t) => t.getBoundingClientRect())
+				.filter(
+					(r) =>
+						r.left < trend.right &&
+						trend.left < r.right &&
+						r.top < trend.bottom &&
+						trend.top < r.bottom
+				)
+				.map(() => s.textContent);
+		})
+	);
+	expect(overlaps).toEqual([]);
+	await noSideways('a Skill');
 	await main.getByRole('button', { name: 'Intents' }).click();
 	await alice.locator('.card', { hasText: card }).click();
 	await expect(alice.locator('.hero [role=progressbar]')).toBeVisible();
@@ -456,6 +490,11 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await expect(async () => {
 		await alice
 			.locator('details.skill')
+			.first()
+			.evaluate((d) => ((d as HTMLDetailsElement).open = true));
+		// I-117: the gate's row is a GateRow too: open it, then its Open button.
+		await alice
+			.locator('details.skill details.gate-row', { hasText: 'Migration applies' })
 			.first()
 			.evaluate((d) => ((d as HTMLDetailsElement).open = true));
 		await alice
