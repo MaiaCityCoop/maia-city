@@ -16,6 +16,7 @@ import {
 } from '../brain/consolidate';
 import { decayStep, livedHours } from '../brain/laws';
 import type { Memory } from '../brain/types';
+import { indexPending, INDEX } from './brain-recall';
 import { tx, type Q } from './brain-store';
 import { defineOp, OpError, type OpContext } from './registry';
 
@@ -173,7 +174,9 @@ export async function upkeep(ctx: OpContext, force?: Depth) {
 		const decay = await decayPass(q, now);
 		const linked = await linkPass(q, caps.link);
 		const taught = await teachPass(q, now, caps.teach);
-		const stats = { decay, linked, ...taught, jobs_ran: [] as string[] };
+		// Meaning catches up here too, long memories included: recall takes only short ones (B6).
+		const indexed = await indexPending(q, INDEX.upkeep);
+		const stats = { decay, linked, ...taught, indexed, jobs_ran: [] as string[] };
 		await q('INSERT INTO brain_cycle (depth, stats) VALUES ($1, $2)', [
 			depth,
 			JSON.stringify(stats)

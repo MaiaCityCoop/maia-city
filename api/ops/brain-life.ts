@@ -2,7 +2,7 @@
 // by a verdict, handoffs, journal and mail. Every word stored here arrived in an op's input.
 import * as z from 'zod';
 import { author, id, live, project, session, sessionOf, text, tx } from './brain-store';
-import { decayPass } from './brain-upkeep';
+import { upkeep } from './brain-upkeep';
 import { defineOp, OpError } from './registry';
 
 export const brainLifeOps = [
@@ -12,14 +12,9 @@ export const brainLifeOps = [
 		role: 'admin',
 		mcp: true,
 		description:
-			'One maintenance cycle: decay on the lived clock. Accessibility falls as exp(-0.01 * e^(-3 * stability) * linkFactor * lived hours) over the hours since the last cycle; below 0.05 a memory goes dormant, below 0.01 it is archived (decay). Standing memories never fade. Writes no words and moves no beliefs; does not count as a lived day. Returns its stats.',
+			'One shallow maintenance cycle now, the same as brain.upkeep with depth shallow and under its lock (so two never apply the same decay window twice): decay on the lived clock (below 0.05 accessibility a memory goes dormant, below 0.01 it fades), linking by shared words and lessons from faded agent memories. Standing memories never fade. Writes no words of its own and moves no beliefs; does not count as a lived day. Returns its stats.',
 		input: z.object({}),
-		run: async (ctx) =>
-			tx(ctx, async (q) => {
-				const stats = await decayPass(q, new Date());
-				await q('INSERT INTO brain_cycle (stats) VALUES ($1)', [JSON.stringify(stats)]);
-				return stats;
-			})
+		run: (ctx) => upkeep(ctx, 'shallow')
 	}),
 	defineOp({
 		name: 'brain.believe',
@@ -117,8 +112,9 @@ export const brainLifeOps = [
 			await live(ctx);
 			const who = author(ctx);
 			const [j] = await ctx.db.query<{ id: string }>(
-				`INSERT INTO brain_journal (text, mood, session, agent, person)
-				 VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+				`INSERT INTO brain_journal (text, mood, session, agent, person, model)
+				 VALUES ($1, $2, $3, $4, $5, (SELECT model FROM brain_session WHERE session = $3))
+				 RETURNING id`,
 				[i.text, i.mood, sessionOf(ctx, i.session), who.agent, who.person]
 			);
 			return { journal: j.id };
