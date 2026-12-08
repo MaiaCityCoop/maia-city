@@ -3,6 +3,7 @@
 // replaces the pair and leaves one live version; a forget leaves no words reachable; every row
 // keeps who wrote it. Spec brain-engine.md section 15, "Capture pairs, correction, forget".
 import { expect, test } from 'bun:test';
+import type { Memory, Note } from '../api/brain/types';
 import { bob, useBrain } from '../test/helpers/brain';
 
 const { run, sql } = useBrain('store');
@@ -13,8 +14,8 @@ test('empty words are refused', async () => {
 
 test('a capture is a memory and its note, written by the agent and person who sent it', async () => {
 	const c = await run('brain.capture', { text: 'The kiln fires at dawn', project: 'clay' });
-	const [m] = await sql('SELECT * FROM brain_memory WHERE id = $1', [c.memory]);
-	const [n] = await sql('SELECT * FROM brain_note WHERE id = $1', [c.note]);
+	const [m]: Memory[] = await sql('SELECT * FROM brain_memory WHERE id = $1', [c.memory]);
+	const [n]: Note[] = await sql('SELECT * FROM brain_note WHERE id = $1', [c.note]);
 	expect(m.content).toBe('The kiln fires at dawn');
 	expect(m.content_at_encoding).toBe(m.content);
 	expect(n.memory_id).toBe(c.memory);
