@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { errorText } from './error-text';
 	// The admin home: one card per area, in the style of the Maia City home page.
 	import { onMount } from 'svelte';
 	import Icon from './Icon.svelte';
@@ -29,7 +30,7 @@
 		try {
 			s = await op<Summary>('dashboard.summary');
 		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+			error = errorText(e);
 		}
 	});
 </script>

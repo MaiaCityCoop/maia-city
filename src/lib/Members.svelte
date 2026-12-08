@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { errorText } from './error-text';
 	import { onMount } from 'svelte';
 	import { apiJson, type Me, type Role } from './api';
 	import TestUpload from './TestUpload.svelte';
@@ -20,7 +21,7 @@
 		try {
 			data = await apiJson('/api/members');
 		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+			error = errorText(e);
 		}
 	}
 
@@ -33,7 +34,7 @@
 			});
 			await load();
 		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+			error = errorText(e);
 		}
 	}
 

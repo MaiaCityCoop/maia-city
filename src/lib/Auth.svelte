@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { errorText } from './error-text';
 	import '@fontsource-variable/bricolage-grotesque';
 	import '@fontsource-variable/unbounded';
 	import '@fontsource/ibm-plex-mono/400.css';
@@ -19,7 +20,7 @@
 			if (res.error) throw new Error(res.error.message ?? 'That did not work. Try again.');
 			onSignedIn();
 		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+			error = errorText(e);
 		} finally {
 			busy = false;
 		}

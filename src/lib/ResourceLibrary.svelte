@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { errorText } from './error-text';
 	// Every resource, stored blob or link, as the same card. Read-only; filter by chips.
 	import { onMount } from 'svelte';
 	import Icon, { type IconName } from './Icon.svelte';
@@ -49,7 +50,7 @@
 		try {
 			all = await op<LibraryResource[]>('resource.library');
 		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+			error = errorText(e);
 		} finally {
 			loaded = true;
 		}
