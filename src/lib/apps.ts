@@ -2,15 +2,19 @@
 // nav pill's home button leads back to the Dashboard. This list is the one registry of the apps:
 // the Dashboard draws a compact tile (icon, title, one count line) for each app the person may
 // open, in this order.
-import type { IconName } from './Icon.svelte';
 
 export type AppView =
 	'intents' | 'resources' | 'gates' | 'brain' | 'stories' | 'members' | 'membership' | 'inbox';
 
+/** The drawn icons a tile may show (each one is an IconName of Icon.svelte). Kept here, not imported,
+ *  so plain TypeScript (gates, tests) reads this file without the Svelte compiler. */
+export type AppIcon =
+	'working' | 'file' | 'gauge' | 'memory' | 'story' | 'people' | 'mail' | 'badge';
+
 export type App = {
 	view: AppView;
 	title: string;
-	icon: IconName;
+	icon: AppIcon;
 	/** Who may open it: admins only, or anyone signed in. */
 	who: 'admin' | 'anyone';
 	/** The tile's line when the app has no count of its own. */
