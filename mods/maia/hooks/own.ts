@@ -10,7 +10,12 @@ export type OwnerStep =
 /** States in which the work is merged (or dropped): the claim has nothing left to do. */
 const DONE = new Set(['merged', 'proposal', 'shipping', 'live', 'archived']);
 
-/** True when a `gh pr create` command names the intent in its title, body or branch (I-64, i-64). */
+/** True when a command opens a PR: scripts/pr.ts (I-124, as avenMAIA) or, still, gh's own create. */
+export function opensPr(command: string): boolean {
+	return /\bscripts\/pr\.ts\b|\bgh\s+pr\s+create\b/.test(command);
+}
+
+/** True when a PR-opening command names the intent in its title, body or branch (I-64, i-64). */
 export function namesIntent(command: string, name: string): boolean {
 	const n = name.replace(/^i-/i, '');
 	return new RegExp(`\\bi-${n}(?!\\d)`, 'i').test(command);

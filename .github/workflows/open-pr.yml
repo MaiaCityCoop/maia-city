@@ -1,0 +1,50 @@
+# I-124: agents' pull requests are opened by avenMAIA, the GitHub App, not by the person whose
+# login an agent uses (who was mailed for every merge). An agent runs scripts/pr.ts, which
+# dispatches this workflow; it mints the App's short-lived token here in CI, so no App key is ever
+# on an agent machine, and opens or updates the PR of the given branch. Runs main's own scripts.
+name: Open PR
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: The branch to open the PR from
+        required: true
+      title:
+        description: The PR title (name the intent, e.g. "... (I-124)")
+        required: true
+      body:
+        description: The PR body
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency: open-pr-${{ inputs.branch }}
+
+jobs:
+  open:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Mint the App token
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.MAIA_BOT_APP_ID }}
+          private-key: ${{ secrets.MAIA_BOT_PRIVATE_KEY }}
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          repository: MaiaCityCoop/maia.city
+          ref: main
+          token: ${{ steps.app.outputs.token }}
+      - uses: oven-sh/setup-bun@v2
+      - name: Open or update the PR as avenMAIA
+        run: bun scripts/open-pr.ts .
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          BRANCH: ${{ inputs.branch }}
+          TITLE: ${{ inputs.title }}
+          BODY: ${{ inputs.body }}
