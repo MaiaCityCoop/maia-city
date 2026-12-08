@@ -37,6 +37,8 @@ test('one hook per event and matcher; one poll, one claim of free work', async (
 	let poll: F = () => {};
 	const answer = (op: string, intent: string) => {
 		if (op === 'intent.list') return list;
+		// I-162: the mod reads the small queue; the same rows answer it.
+		if (op === 'intent.queue') return { intents: list, pending: ['I-1'] };
 		if (op === 'intent.overlaps')
 			return { overlaps: intent === 'overlaps' ? [{ state: 'working' }] : [] };
 		if (op === 'intent.claim') claimed.push(intent);

@@ -2,7 +2,8 @@ export type ReadyIntent = {
 	id: string;
 	name: string;
 	title: string;
-	description: string;
+	/** Left out by intent.queue (I-162): the board does not need it. */
+	description?: string;
 	state: string;
 };
 export type HeldClaim = {

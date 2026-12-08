@@ -1,6 +1,6 @@
 {
 	"name": "maia",
-	"version": "0.11.0",
+	"version": "0.12.0",
 	"description": "Maia City board in Claude Code: take an intent, keep its claim alive, report progress and the PR back (I-31); every session is briefed from the shared brain (I-100, I-109).",
 	"types": "./types/index.d.ts",
 	"homepage": "https://maia.city",
