@@ -438,14 +438,24 @@ if (pushed === 'next') {
 		(e: Error) => (console.log(`::warning::ci.carry failed: ${e.message}`), null)
 	);
 	if (ci) console.log(`maia ci on next: ${ci.pass ? 'carried' : 'no CI pass for this tree'}`);
-	// I-24: next must pass its smoke check before its train moves on.
+	// I-153: measuring needs only the tree, so it runs while next deploys and settles. Its error,
+	// if any, surfaces where it is awaited; nothing is proposed before every gate is green.
+	const measuring = measureGates();
+	measuring.catch(() => {});
+	// I-24: next must pass its smoke check before its train moves on. Neon keeps the old version
+	// answering for up to a minute after a deploy: look again every 2 s, not with a growing backoff.
 	await waitServed('next');
-	const failed = await smoke(ENV_API.next, SHA, { attempts: 4, log: console.log });
+	const failed = await smoke(ENV_API.next, SHA, {
+		attempts: 30,
+		waitMs: 2_000,
+		maxWaitMs: 2_000,
+		log: console.log
+	});
 	if (!failed.length) {
 		console.log(`next passes its smoke check at ${SHA.slice(0, 7)}`);
 		const carried = await advanceBranch('next');
 		// I-56: next measures every gate; all green, the carried intents wait for a signature.
-		const measuredOnNext = await measureGates();
+		const measuredOnNext = await measuring;
 		if (!measuredOnNext.every((r) => r.verdict?.pass)) {
 			console.log(`::error::gates red on next at ${SHA.slice(0, 7)}: nothing is proposed`);
 			await exitStage(1);
@@ -457,6 +467,7 @@ if (pushed === 'next') {
 	console.log(`::error::next is red at ${SHA.slice(0, 7)}: ${failed.join(', ')}`);
 	// Only a blamed intent is held back; without one the whole train waits.
 	if (await blameTrain(failed)) await advanceBranch('next');
+	await measuring.catch(() => []);
 	await exitStage(1);
 }
 if (pushed) {

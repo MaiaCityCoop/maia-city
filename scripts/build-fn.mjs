@@ -1,5 +1,7 @@
-// Builds the Neon Function bundles we deploy (neon.ts uses bundler: "none"):
-// unminified, with inline source maps, so the smoke test loads exactly what ships.
+// Builds the Neon Function bundles we deploy (neon.ts uses bundler: "none"), so the smoke test
+// loads exactly what ships. Unminified, so stack traces stay readable (esbuild marks each source
+// file), and without a source map: an inline map was 3/4 of a 39 MB bundle, an 8 MB upload and a
+// second of cold start on every deploy (I-153).
 import { build } from 'esbuild';
 
 const banner =
@@ -13,7 +15,6 @@ for (const [entry, out] of [['api/fn.ts', 'dist/fn/index.mjs']]) {
 		format: 'esm',
 		platform: 'node',
 		target: 'node24',
-		sourcemap: 'inline',
 		external: ['pg-native'],
 		banner: { js: banner },
 		logLevel: 'error'

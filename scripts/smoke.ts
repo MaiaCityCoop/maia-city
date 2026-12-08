@@ -45,15 +45,22 @@ const CHECKS: Check[] = [
 /**
  * The names of the checks that failed. A deployed environment may still be settling (an
  * instance starting, or one still serving the old commit), so `attempts` > 1 re-runs a failed
- * check with backoff and jitter (first wait up to `waitMs`) and counts it failed only if it never
- * passes. Reasons go to `log`.
+ * check with backoff and jitter (first wait up to `waitMs`, never more than `maxWaitMs`) and counts
+ * it failed only if it never passes. Reasons go to `log`.
  */
 export async function smoke(
 	url: string,
 	sha: string,
-	opts: { attempts?: number; waitMs?: number; log?: (m: string) => void } = {}
+	opts: {
+		attempts?: number;
+		waitMs?: number;
+		maxWaitMs?: number;
+		log?: (m: string) => void;
+		/** Injected in tests; the retry helper's own otherwise. */
+		sleep?: (ms: number) => Promise<void>;
+	} = {}
 ): Promise<string[]> {
-	const { attempts = 1, waitMs = 10_000, log = () => {} } = opts;
+	const { attempts = 1, waitMs = 10_000, maxWaitMs = 4 * waitMs, log = () => {}, sleep } = opts;
 	const failed: string[] = [];
 	for (const c of CHECKS) {
 		const passed = await retry(
@@ -63,7 +70,7 @@ export async function smoke(
 				log(`smoke ${c.name} failed (attempt ${n}/${attempts}): ${r}`);
 				throw new Error(r);
 			},
-			{ attempts, baseMs: waitMs, maxMs: 4 * waitMs }
+			{ attempts, baseMs: waitMs, maxMs: maxWaitMs, sleep }
 		).catch(() => false);
 		if (!passed) failed.push(c.name);
 	}
