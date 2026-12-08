@@ -18,7 +18,6 @@ import { decayStep, livedHours } from '../brain/laws';
 import type { Memory } from '../brain/types';
 import { getEmbedder } from '../brain/embed';
 import { askPass } from './brain-ask';
-import { runJobs } from './brain-jobs';
 import { indexPassages } from './brain-recall';
 import { tx, type Q } from './brain-store';
 import { defineOp, OpError, type OpContext } from './registry';
@@ -228,10 +227,9 @@ export async function upkeep(ctx: OpContext, force?: Depth) {
 		]);
 		return { ran: depth as Depth, ...stats };
 	});
-	if (cycle.ran !== 'deep') return { ...cycle, jobs_ran: [] as string[] };
-	// I-112: the opt-in jobs run after the cycle commits (model calls never hold the lock), only
-	// while a person keeps them on, and only within their budget.
-	return { ...cycle, jobs_ran: await runJobs(ctx) };
+	// I-112: the server runs no job and calls no model; dreaming and quiet hours happen in a
+	// dedicated Claude session (the Dreamer), which reads brain.dream_material.
+	return { ...cycle, jobs_ran: [] as string[] };
 }
 
 const JOBS = ['dream', 'own_hour', 'days_work'] as const;
@@ -243,7 +241,7 @@ export const brainUpkeepOps = [
 		role: 'admin',
 		mcp: true,
 		description:
-			"Run the brain's upkeep now: decay on the lived clock, linking by shared words (co_activated, never supports) and lessons from faded agent memories (the memory's own impact, word for word, once). depth shallow or deep (deep looks at more memories); without depth it runs only what is due, as the 4-hourly schedule does. It also asks questions the agent answers with brain.reflect, and links by meaning when an embedder is set. Writes no words of its own. A deep cycle then runs the opt-in jobs a person has switched on, within their budget. Returns { ran, decay, linked, lessons, reinforced, awaiting_impact, asked, jobs_ran }.",
+			"Run the brain's upkeep now: decay on the lived clock, linking by shared words (co_activated, never supports) and lessons from faded agent memories (the memory's own impact, word for word, once). depth shallow or deep (deep looks at more memories); without depth it runs only what is due, as the 4-hourly schedule does. It also asks questions the agent answers with brain.reflect, and links by meaning when an embedder is set. Writes no words of its own and calls no model; the opt-in jobs run in a dedicated Claude session (the Dreamer), not here. Returns { ran, decay, linked, lessons, reinforced, awaiting_impact, asked, jobs_ran }.",
 		input: z.object({ depth: z.enum(['shallow', 'deep']).optional() }),
 		run: (ctx, i) => upkeep(ctx, i.depth)
 	}),

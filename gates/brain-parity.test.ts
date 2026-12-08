@@ -4,7 +4,7 @@
 // held again; the wake shows one question, and the answer's words are kept on it whatever the
 // verdict. Recall also finds handoffs and journal entries. Links form at capture and, at
 // upkeep, by meaning. A handoff can be removed and a belief corrected. The opt-in jobs run
-// through the model only while a person has switched them on, and never past their budget.
+// in a dedicated Claude session (the Dreamer), never on the server: it only reads their material.
 import { afterAll, expect, test } from 'bun:test';
 import type { Memory } from '../api/brain/types';
 import { ada, days, useBrain } from '../test/helpers/brain';
@@ -167,51 +167,29 @@ test('links form at capture by shared words, and at upkeep by meaning', async ()
 	setEmbedder(null);
 });
 
-test('jobs call the model only when a person switched them on, and never past the budget', async () => {
+test('the server calls no model for the jobs; the Dreamer reads their material', async () => {
 	const { setAiGateway } = await import('../api/ai');
 	let calls = 0;
 	setAiGateway({
 		chat: async () => {
 			calls++;
-			return calls === 1
-				? {
-						verified: true,
-						message: {
-							role: 'assistant',
-							content: null,
-							tool_calls: [
-								{
-									id: 't1',
-									type: 'function',
-									function: {
-										name: 'brain_journal',
-										arguments: JSON.stringify({ text: 'A quiet hour among the glazes.' })
-									}
-								}
-							]
-						}
-					}
-				: { verified: true, message: { role: 'assistant', content: 'Done.' } };
+			return { verified: true, message: { role: 'assistant', content: 'Done.' } };
 		}
 	});
-	await run('brain.upkeep', { depth: 'deep' });
-	expect(calls).toBe(0);
-	await run('brain.job_set', { job: 'dream', enabled: true, spend_limit_cents: 1 }, person);
+	const off = await run('brain.dream_material', { job: 'dream' });
+	expect(off.enabled).toBe(false);
+	await run('brain.job_set', { job: 'dream', enabled: true, spend_limit_cents: 100 }, person);
 	await sql(`UPDATE brain_cycle SET at = at - interval '1 day'`);
 	const r = await run('brain.upkeep', { depth: 'deep' });
-	expect(r.jobs_ran).toEqual(['dream']);
-	// One cent buys one call: the second turn is never asked for.
-	expect(calls).toBe(1);
-	const [job] = await sql(`SELECT spent_cents FROM brain_job WHERE job = 'dream'`);
-	expect(job.spent_cents).toBe(1);
-	const journal = await sql(
-		`SELECT text, agent FROM brain_journal WHERE text LIKE 'A quiet hour%'`
-	);
-	expect(journal).toEqual([{ text: 'A quiet hour among the glazes.', agent: 'avenMAIA' }]);
-	// Spent out, it does not run again.
-	await sql(`UPDATE brain_job SET last_run_at = now() - interval '2 days'`);
-	await run('brain.upkeep', { depth: 'deep' });
-	expect(calls).toBe(1);
+	expect(r.jobs_ran).toEqual([]);
+	expect(calls).toBe(0);
+	// Switched on, the job is the Dreamer's: it reads the material and acts through brain ops.
+	const on = await run('brain.dream_material', { job: 'dream' });
+	expect(on.enabled).toBe(true);
+	expect(Object.keys(on.material).sort()).toEqual(['beliefs', 'changes', 'fading', 'questions']);
+	const day = await run('brain.dream_material', { job: 'days_work' });
+	expect(Object.keys(day.material)).toEqual(['today']);
+	await run('brain.job_set', { job: 'dream', enabled: false, spend_limit_cents: 0 }, person);
 });
 
 test('tool texts promise only what is here', async () => {

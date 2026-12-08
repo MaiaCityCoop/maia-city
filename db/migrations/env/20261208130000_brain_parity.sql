@@ -1,5 +1,4 @@
--- I-112 Brain parity: the memory asks, the opt-in jobs can run, a handoff can be removed and a
--- belief corrected.
+-- I-112 Brain parity: the memory asks, a handoff can be removed and a belief corrected.
 
 -- Questions the brain asks the agent. The words of an answer are kept here whatever the verdict.
 CREATE TABLE brain_question (
@@ -26,7 +25,3 @@ ALTER TABLE brain_handoff ADD CONSTRAINT brain_handoff_status_check
 
 -- A corrected belief names the belief that replaced it.
 ALTER TABLE brain_belief ADD COLUMN superseded_by uuid REFERENCES brain_belief (id);
-
--- What one model call costs a job, and when each job last ran.
-ALTER TABLE brain_job ADD COLUMN cents_per_call int NOT NULL DEFAULT 1 CHECK (cents_per_call > 0);
-ALTER TABLE brain_job ADD COLUMN last_run_at timestamptz;
