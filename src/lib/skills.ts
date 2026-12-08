@@ -6,7 +6,8 @@ export const SKILLS = [
 	'Coding',
 	'Intent',
 	'Interface',
-	'avenMAIA'
+	'avenMAIA',
+	'Brain'
 ] as const;
 export type Skill = (typeof SKILLS)[number];
 
@@ -17,5 +18,10 @@ export const SKILL_LINES: Record<Skill, string> = {
 	Coding: 'How the code is written: Bun and TypeScript, seams, one source of truth.',
 	Intent: 'How work is defined, claimed, recorded and handed back on the board.',
 	Interface: 'What people see: read-only views, the board, the numbers.',
-	avenMAIA: "avenMAIA's chat, model, memory and what she may do."
+	avenMAIA: "avenMAIA's chat, model, memory and what she may do.",
+	Brain:
+		'The shared brain: what it keeps, how it forgets, what it tells agents and what people see of it.'
 };
+
+/** I-103: a gate under gates/brain* belongs to Brain, whatever else it guards (one Skill per gate). */
+export const isBrainPath = (path: string) => path.startsWith('gates/brain');

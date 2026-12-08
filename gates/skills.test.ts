@@ -1,6 +1,6 @@
 // G (I-69) Gates are grouped into Skills, and the Gates view becomes Skills. Samuel, 2026-12-07:
 // about 90 gates and guidelines in one flat list; he approved six Skills (Security, Delivery,
-// Coding, Intent, Interface, avenMAIA). Every gate belongs to exactly one, set with gate.skill
+// Coding, Intent, Interface, avenMAIA); v2 (I-103) adds a seventh, Brain. Every gate belongs to exactly one, set with gate.skill
 // (a grouping: no new version); gate.audit names active gates without one; the nav, dashboard
 // and view say Skills and list gates by Skill.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
@@ -39,14 +39,15 @@ async function gate(title: string) {
 	return g as { id: string; def_hash: string };
 }
 
-test('the six Skills, in order', () => {
+test('the seven Skills, in order', () => {
 	expect([...SKILLS]).toEqual([
 		'Security',
 		'Delivery',
 		'Coding',
 		'Intent',
 		'Interface',
-		'avenMAIA'
+		'avenMAIA',
+		'Brain'
 	]);
 });
 
@@ -64,7 +65,7 @@ test('a gate belongs to exactly one Skill, set without a new version', async () 
 	expect(audit.no_skill).not.toContain(audit.gates.find((x: { id: string }) => x.id === g.id).name);
 });
 
-test('a Skill outside the six is refused', async () => {
+test('a Skill outside the seven is refused', async () => {
 	const g = await gate('unskilled');
 	await expect(run('gate.skill', { gate: g.id, skill: 'Misc' })).rejects.toThrow(/bad_input/);
 });
