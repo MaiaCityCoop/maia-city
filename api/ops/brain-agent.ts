@@ -7,7 +7,7 @@ import { WORDING } from '../brain/wording';
 import { config } from '../config';
 import { brainOps } from './brain';
 import { brainLifeOps } from './brain-life';
-import { author, current, sessionOf } from './brain-store';
+import { author, current, sessionOf, tx } from './brain-store';
 import { wakeFor, wakeOps } from './brain-wake';
 import { defineOp, OpError, type Op, type OpContext } from './registry';
 
@@ -83,20 +83,24 @@ async function reflectOnMemory(ctx: OpContext, id: string, text: string, verdict
 	if (verdict === 'still_true') return run('brain.get', ctx, { id });
 	if (verdict === 'no_longer_true') return run('brain.forget', ctx, { id });
 	if (verdict !== '' && verdict !== 'answer') return { changed: false };
-	const m = await current((sql, params) => ctx.db.query(sql, params), id);
 	const who = author(ctx);
-	await ctx.db.query(
-		`INSERT INTO brain_version (memory_id, num, content, impact, reason, agent, person)
-		 SELECT $1, 1 + coalesce(max(num), 0), $2, $3, 'reflection', $4, $5
-		 FROM brain_version WHERE memory_id = $1`,
-		[m.id, m.content, m.impact, who.agent, who.person]
-	);
-	await ctx.db.query('UPDATE brain_memory SET impact = $2, impact_source = $3 WHERE id = $1', [
-		m.id,
-		text,
-		ctx.user.agent ? 'agent' : 'person'
-	]);
-	return { memory: m.id, changed: true };
+	const by = ctx.user.agent ? 'agent' : 'person';
+	const memory = await tx(ctx, async (q) => {
+		const m = await current(q, id);
+		await q(
+			`INSERT INTO brain_version (memory_id, num, content, impact, reason, agent, person)
+			 SELECT $1, 1 + coalesce(max(num), 0), $2, $3, 'reflection', $4, $5
+			 FROM brain_version WHERE memory_id = $1`,
+			[m.id, m.content, m.impact, who.agent, who.person]
+		);
+		await q('UPDATE brain_memory SET impact = $2, impact_source = $3 WHERE id = $1', [
+			m.id,
+			text,
+			by
+		]);
+		return m.id;
+	});
+	return { memory, changed: true };
 }
 
 const added = [

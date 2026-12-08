@@ -97,7 +97,11 @@ test('cue needs two shared words and reinforces nothing', async () => {
 	});
 	const cue = (prompt: string) => brain.run('brain.cue', { session: 's-3', project, prompt });
 	const { items } = await cue('how do we deploy staging before the release train leaves');
-	expect(items[0]).toMatchObject({ kind: 'lesson', text: 'Never deploy staging by hand.' });
+	expect(items[0]).toMatchObject({
+		kind: 'memory',
+		text: 'Deploys to staging happen through the release train.',
+		signed_by: null
+	});
 	expect((await cue('tell me about the weather and the staging')).items).toEqual([]);
 	const [{ n }] = await brain.sql(
 		"SELECT count(*)::int AS n FROM brain_reinforcement WHERE session = 's-3'"

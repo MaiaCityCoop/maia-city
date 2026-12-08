@@ -2,6 +2,7 @@
 // renders the text, so every recalled word passes its one quoting function (I-100).
 import * as z from 'zod';
 import { searchWords } from '../brain/laws';
+import { live } from './brain-store';
 import { defineOp, type OpContext } from './registry';
 
 type Row = {
@@ -25,6 +26,7 @@ const here = 'project IS NOT DISTINCT FROM coalesce($1, project) OR project IS N
 
 /** The wake of one session. Replies are show-once: returning them marks them delivered. */
 export async function wakeFor(ctx: OpContext, session: string, project: string | null) {
+	await live(ctx);
 	const read = async (sql: string, params: unknown[] = []) =>
 		(await ctx.db.query<Row>(sql, params)).map(item);
 	// This session's own handoff first, else the newest; then the other sessions' of 72 hours.
@@ -41,18 +43,19 @@ export async function wakeFor(ctx: OpContext, session: string, project: string |
 	);
 	const changing = await read(
 		`SELECT ${COLUMNS}, impact AS text, project FROM brain_memory
-		 WHERE state = 'active' AND impact <> '' AND NOT standing AND (${here})
+		 WHERE state <> 'archived' AND impact <> '' AND (${here})
 		 ORDER BY created_at DESC LIMIT 5`,
 		[project]
 	);
 	const standing = await read(
 		`SELECT ${COLUMNS}, content AS text, project FROM brain_memory
-		 WHERE standing AND state <> 'archived' AND (${here}) ORDER BY created_at DESC`,
+		 WHERE standing AND state <> 'archived' AND (${here}) ORDER BY created_at DESC LIMIT 5`,
 		[project]
 	);
 	const replies = await read(
 		`UPDATE brain_mail SET delivered_at = now()
-		 WHERE author = 'person' AND delivered_at IS NULL
+		 WHERE id IN (SELECT id FROM brain_mail
+		   WHERE author = 'person' AND delivered_at IS NULL ORDER BY seq LIMIT 3)
 		 RETURNING ${COLUMNS}, text, NULL AS project`
 	);
 	const [journal] = await read(
@@ -92,15 +95,15 @@ export const wakeOps = [
 		role: 'admin',
 		mcp: true,
 		description:
-			'Memories that may bear on a message, as structured items: at most 10, each sharing at least two uncommon words with it; a memory with a written impact comes as its lesson. Nothing is reinforced.',
+			'Memories that may bear on a message, as structured items: at most 10, each sharing at least two uncommon words with it; kind says whether it is a distilled lesson. Nothing is reinforced.',
 		input: z.object({ session, project, prompt: z.string().max(4096) }),
 		run: async (ctx, i) => {
+			await live(ctx);
 			const words = searchWords(i.prompt);
 			if (words.length < 4) return { items: [] };
 			const rows = await ctx.db.query<Row & { kind: string; standing: boolean }>(
-				`SELECT ${COLUMNS}, project, standing,
-				   CASE WHEN impact <> '' THEN impact ELSE content END AS text,
-				   CASE WHEN impact <> '' THEN 'lesson' ELSE 'memory' END AS kind
+				`SELECT ${COLUMNS}, project, standing, content AS text,
+				   CASE WHEN lesson THEN 'lesson' ELSE 'memory' END AS kind
 				 FROM (SELECT *, (SELECT count(*) FROM unnest($2::text[]) w
 				         WHERE m.words @@ to_tsquery('simple', w)) AS hits
 				       FROM brain_memory m WHERE state IN ('active', 'dormant')) m
