@@ -69,6 +69,14 @@ export const config = {
 	mcpUrl: `${self}/mcp`,
 	databaseUrl: required('DATABASE_URL'),
 	bucket: 'data',
+	/** I-133: Polar, sandbox only. The key is set on next alone; without it there is no billing. */
+	polar: {
+		get accessToken() {
+			return process.env.POLAR_API_KEY ?? '';
+		},
+		organizationId: process.env.POLAR_ORGANIZATION_ID ?? '',
+		environment: 'sandbox' as const
+	},
 	/** avenMAIA's model behind RedPill's attested gateway (I-29). The key is set on live only. */
 	ai: {
 		get apiKey() {

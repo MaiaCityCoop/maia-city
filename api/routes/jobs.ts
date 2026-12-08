@@ -5,6 +5,7 @@ import { Hono } from 'hono';
 import type { User } from '../identity';
 import { contextFor } from '../ops';
 import { upkeep } from '../ops/brain-upkeep';
+import { reconcile as billingReconcile } from '../ops/billing-events';
 import { reconcile } from '../ops/content-publish';
 
 /** The schedule acts as no one: not an agent, not a person who could switch a paid job on. */
@@ -23,4 +24,9 @@ jobs.on(['GET', 'POST'], '/brain-upkeep', async (c) => c.json(await upkeep(conte
 // I-128: posts Zernio holds are read back, in case a webhook was missed; counts out.
 jobs.on(['GET', 'POST'], '/content-reconcile', async (c) =>
 	c.json(await reconcile(contextFor(SCHEDULE)))
+);
+
+// I-134: citizenship read back from Polar, in case a webhook was missed (next only); counts out.
+jobs.on(['GET', 'POST'], '/billing-reconcile', async (c) =>
+	c.json(await billingReconcile(contextFor(SCHEDULE), new Date(), { hourly: true }))
 );

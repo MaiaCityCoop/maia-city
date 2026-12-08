@@ -14,11 +14,11 @@
         "@electric-sql/pglite-socket": "^0.3.1",
         "@fontsource-variable/dm-sans": "^5.3.1",
         "@fontsource/dm-serif-display": "^5.3.1",
-        "@hono/node-server": "^2.1.11",
         "@modelcontextprotocol/sdk": "^1.32.2",
         "@neon/realtime": "^0.2.2",
         "@noble/hashes": "^2.5.0",
         "@phala/aci-verifier": "^0.11.1",
+        "@polar-sh/sdk": "1.6.0",
         "@simplewebauthn/browser": "^13.3.0",
         "@simplewebauthn/server": "^13.3.3",
         "better-auth": "^1.7.29",
@@ -293,6 +293,8 @@
     "@phala/dcap-qvl": ["@phala/dcap-qvl@0.7.3", "", { "dependencies": { "@peculiar/asn1-schema": "^2.3.13", "@peculiar/asn1-x509": "^2.3.13", "asn1.js": "^5.4.1", "bn.js": "^5.2.2", "buffer": "^6.0.3", "elliptic": "^6.6.1", "hash.js": "^1.1.7" }, "bin": { "test_case": "test_case.js" } }, "sha512-dRZh7Diihcwv0xlFbJOg13FZR1IyY/djh64TURBBFiF4wgVqV71dv95Sj3/N65M7HQDdZvTRwxKLPz8lvW3bUg=="],
 
     "@playwright/test": ["@playwright/test@1.65.2", "", { "dependencies": { "playwright": "1.65.2" }, "bin": { "playwright": "cli.js" } }, "sha512-YCNiTHPXCL7V3SOXfjAW27WcmwhqtInvsSbz8by1nRKZ7n6/GGgZfXtEx2ALLs+yUpiMptPFCT9V4HskTVw8Tg=="],
+
+    "@polar-sh/sdk": ["@polar-sh/sdk@1.6.0", "", { "peerDependencies": { "@opentelemetry/api": "^1.9.1", "@opentelemetry/otlp-transformer": "^0.223.0", "@opentelemetry/resources": "^2.12.0", "@opentelemetry/sdk-metrics": "^2.12.0", "@opentelemetry/sdk-trace": "^2.12.0", "ioredis": "^5.11.0" }, "optionalPeers": ["@opentelemetry/api", "@opentelemetry/otlp-transformer", "@opentelemetry/resources", "@opentelemetry/sdk-metrics", "@opentelemetry/sdk-trace", "ioredis"] }, "sha512-JVwhBzBYYiqxYzsaC4qx1wF6DwV8UnYm5H0NGFdGKJXY2Lf+R9RLtsFhalVmBYz3tLS2Pzj2kG5NG/h4a1pN0g=="],
 
     "@polka/url": ["@polka/url@1.0.0-next.29", "", {}, "sha512-wwQAWhWSuHaag8c4q/KN/vCoeOJYshAIvMQwD4GpSb3OiZklFfvAgmj0VCBBImRpuF/aFgIRzllXlVX93Jevww=="],
 
