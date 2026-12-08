@@ -5,6 +5,7 @@
 // A delivered intent's gates are what main measures; they change only through a merged proposal.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { activeGate } from '../test/helpers/active-gate';
+import { closeWork } from '../test/helpers/close-work';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 let ops: any;
@@ -52,6 +53,7 @@ async function delivered(title: string) {
 	});
 	await run('todo.add', { intent: i.id, title: 'Ship' });
 	await run('intent.require', { intent: i.id, gate: g.id });
+	await closeWork(i.id);
 	await run('intent.move', { intent: i.id, state: 'merged' });
 	return { intent: i.id as string, gate: g.id as string };
 }

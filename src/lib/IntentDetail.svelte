@@ -204,7 +204,10 @@
 							<span class="box">
 								{#if t.done}<Icon name="check" size={13} />{/if}
 							</span>
-							{t.title}
+							<span>
+								{t.title}
+								{#if t.dropped}<span class="dropped">Dropped: {t.dropped}</span>{/if}
+							</span>
 						</li>
 					{:else}
 						<li class="empty">No todos yet.</li>
@@ -504,6 +507,11 @@
 	.todos li.done {
 		color: var(--muted);
 		text-decoration: line-through;
+	}
+	/* inline-block: the done line-through does not cross the reason. */
+	.todos .dropped {
+		display: inline-block;
+		font-size: 0.8rem;
 	}
 	.todos li.done .box {
 		background: var(--green);
