@@ -1,4 +1,4 @@
-// I-135 Billing 3: a person's own membership, self-served in our UI. Any
+// I-135 Billing 3, I-136 Billing 4: a person's own membership, self-served in our UI. Any
 // signed-in person (role traveler) acts only on their own user id: the Polar customer's
 // external_id is our user id (I-133's contract). Who is a citizen comes from this environment's
 // billing_citizen table, written by the webhooks (I-134); these ops never write it. Polar is
@@ -232,6 +232,18 @@ export const billingSelfOps = [
 				? await p.orders.invoice(order.id)
 				: await p.orders.receipt(order.id);
 			return { url: doc.url };
+		}
+	}),
+	defineOp({
+		...self,
+		name: 'game.hello',
+		kind: 'query',
+		description:
+			"The citizens' game screen (I-136). Refused with not_citizen for anyone whose membership is not active or trialing.",
+		input: z.object({}),
+		run: async (ctx) => {
+			if (!isCitizen((await citizenRow(ctx))?.status)) throw new OpError(403, 'not_citizen');
+			return { hello: 'Hello Maia City', name: ctx.user.name };
 		}
 	})
 ];
