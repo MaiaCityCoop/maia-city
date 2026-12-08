@@ -93,13 +93,14 @@ export const brainOps = [
 		role: 'admin',
 		mcp: true,
 		description:
-			'One memory, whole, by its memory or note id, with its links (link_list: the other memory, its first 120 characters, relation, weight, direction), the active beliefs resting on it and its earlier versions, newest first. A corrected id names the current version; a forgotten one is not_found. Reading it reinforces it once per session and wakes it.',
+			'One memory, whole, by its memory or note id, with its links (link_list: the other memory, its first 120 characters, relation, weight, direction), the active beliefs resting on it and its earlier versions, newest first. A corrected id names the current version; a forgotten one is not_found. An agent reading it reinforces it once per session and wakes it; a person reading it changes nothing.',
 		input: z.object({ id, session }),
 		run: async (ctx, i) => {
 			await live(ctx);
 			return tx(ctx, async (q) => {
 				const m = await current(q, i.id);
-				await reinforce(q, sessionOf(ctx, i.session), [m.id]);
+				// Only an agent's read is a recall; a person looking in the Brain view changes nothing.
+				if (ctx.user.agent) await reinforce(q, sessionOf(ctx, i.session), [m.id]);
 				const [row] = await q(
 					`SELECT ${SHOWN}, m.content_at_encoding, m.strength, m.stability, m.accessibility,
 					 m.lesson, n.id AS note FROM brain_memory m
