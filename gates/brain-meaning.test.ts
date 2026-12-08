@@ -7,7 +7,7 @@
 // share a direction, so the gate needs no network.
 import { afterAll, expect, test } from 'bun:test';
 import { setEmbedder, type Embedder } from '../api/brain/embed';
-import { useBrain } from '../test/helpers/brain';
+import { ada, useBrain } from '../test/helpers/brain';
 
 const { run, sql } = useBrain('meaning');
 afterAll(() => setEmbedder(null));
@@ -110,7 +110,16 @@ test('vectors of words a memory no longer has are replaced', async () => {
 
 test('with meaning and 100+ memories, a word most of them hold is cut', async () => {
 	setEmbedder(null);
-	for (let i = 0; i < 110; i++) await run('brain.capture', { text: `Batch ${i} of studio notes` });
+	// Writes are limited to 60 a minute per account (I-99): the batch comes from three accounts.
+	for (let i = 0; i < 110; i++)
+		await run(
+			'brain.capture',
+			{ text: `Batch ${i} of studio notes` },
+			{
+				...ada,
+				id: `u-batch-${i % 3}`
+			}
+		);
 	const target = (await run('brain.capture', { text: 'Studio glaze shelf is full' })).memory;
 	const plain = await recall('studio', 50);
 	expect(plain.items.length).toBeGreaterThan(10);
