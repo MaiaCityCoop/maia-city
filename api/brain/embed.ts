@@ -30,19 +30,28 @@ export function getEmbedder(): Embedder | null {
 	return installed;
 }
 
-/** An OpenAI-compatible /embeddings endpoint. */
-export function hosted(baseUrl: string, apiKey: string, model: string): Embedder {
+/** The vectors a model gives for these texts, as one name: the model and its size. */
+export const modelTag = (model: string, dims: number) => `${model}@${dims}`;
+
+/**
+ * An OpenAI-compatible /embeddings endpoint, asked for `dims` dimensions. A model trained for
+ * shorter vectors (Matryoshka, as Qwen3 Embedding is) keeps its leading dimensions: when the
+ * endpoint ignores the request, the vector is cut to `dims` here (and normalised by embedAll).
+ */
+export function hosted(baseUrl: string, apiKey: string, model: string, dims: number): Embedder {
 	return {
-		model,
+		model: modelTag(model, dims),
 		async embed(texts) {
 			const res = await fetch(`${baseUrl.replace(/\/$/, '')}/embeddings`, {
 				method: 'POST',
 				headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
-				body: JSON.stringify({ model, input: texts })
+				body: JSON.stringify({ model, input: texts, dimensions: dims })
 			});
 			if (!res.ok) throw new Error(`embeddings ${res.status}`);
 			const body = (await res.json()) as { data: { index: number; embedding: number[] }[] };
-			return body.data.sort((a, b) => a.index - b.index).map((d) => d.embedding);
+			return body.data
+				.sort((a, b) => a.index - b.index)
+				.map((d) => (d.embedding.length > dims ? d.embedding.slice(0, dims) : d.embedding));
 		}
 	};
 }

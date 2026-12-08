@@ -48,10 +48,7 @@ export function replay(r: Recording): Embedder {
 	};
 }
 
-type Run = (
-	op: string,
-	input: object
-) => Promise<{ items: { id: string }[] } & Record<string, unknown>>;
+type Run = (op: string, input: object) => Promise<unknown>;
 
 /**
  * Captures every memory of the set (impact as the agent's own), then asks every query once and
@@ -60,14 +57,16 @@ type Run = (
 export async function score(run: Run, set: RecallSet = loadSet()) {
 	const ids = new Map<string, string>();
 	for (const m of set.memories) {
-		const c = (await run('brain.capture', { text: m.text, impact: m.impact })) as unknown as {
+		const c = (await run('brain.capture', { text: m.text, impact: m.impact })) as {
 			memory: string;
 		};
 		ids.set(m.key, c.memory);
 	}
 	const misses: string[] = [];
 	for (const [k, q] of set.queries.entries()) {
-		const r = await run('brain.recall', { query: q.q, limit: set.top, session: `set-${k}` });
+		const r = (await run('brain.recall', { query: q.q, limit: set.top, session: `set-${k}` })) as {
+			items: { id: string }[];
+		};
 		const got = new Set(r.items.map((i) => i.id));
 		if (!q.hits.some((h) => got.has(ids.get(h)!))) misses.push(q.q);
 	}

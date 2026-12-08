@@ -17,8 +17,8 @@ export const DEPTH = { words: 30, dormant: 10 } as const;
 export const INDEX = { perRecall: 8 } as const;
 
 configureEmbedder(() => {
-	const { apiKey, baseUrl, model } = config.embed;
-	return apiKey && baseUrl && model ? hosted(baseUrl, apiKey, model) : null;
+	const { apiKey, baseUrl, model, dims } = config.embed;
+	return apiKey ? hosted(baseUrl, apiKey, model, dims) : null;
 });
 
 const toVector = (v: number[]) => `[${v.join(',')}]`;

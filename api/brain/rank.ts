@@ -49,7 +49,10 @@ export type Scored = { id: string; best: number; vectors: number };
  * Orders items by meaning: the best passage's cosine minus lambda * ln(vectors scored). The
  * penalty only reorders; the floor is held against the best cosine itself.
  */
-export function meaningOrder(items: Scored[], o: Partial<typeof MEANING> = {}): Scored[] {
+export function meaningOrder(
+	items: Scored[],
+	o: { floor?: number; lambda?: number; top?: number } = {}
+): Scored[] {
 	const { floor, lambda, top } = { ...MEANING, ...o };
 	const key = (s: Scored) => s.best - lambda * Math.log(Math.max(1, s.vectors));
 	return items
@@ -71,7 +74,7 @@ export function spread(
 	seeds: Map<string, number>,
 	links: Link[],
 	nodes: Map<string, Node>,
-	o: Partial<typeof SPREAD> = {}
+	o: { [K in keyof typeof SPREAD]?: number } = {}
 ): Map<string, number> {
 	const { hops, decay, fire, land, fanout } = { ...SPREAD, ...o };
 	const reached = new Set(seeds.keys());

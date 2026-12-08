@@ -80,15 +80,19 @@ export const config = {
 		asrModel: process.env.AVENMAIA_ASR_MODEL ?? 'qwen/qwen3-asr-1.7b'
 	},
 	/**
-	 * The brain's embedding model (I-98): any OpenAI-compatible /embeddings endpoint. Without a
-	 * key the brain has no meaning and recall ranks by words alone.
+	 * The brain's embedding model (I-98): Qwen3 Embedding 8B in RedPill's TEE, on the same key as
+	 * avenMAIA (Samuel, 2026-12-08: the best quality RedPill offers). Asked for 1024 of its 4096
+	 * dimensions. Without a key the brain has no meaning and recall ranks by words alone. PGlite
+	 * (dev, tests) never borrows avenMAIA's key: it embeds only with BRAIN_EMBED_KEY.
 	 */
 	embed: {
 		get apiKey() {
-			return process.env.BRAIN_EMBED_KEY ?? '';
+			return process.env.BRAIN_EMBED_KEY ?? (isPglite ? '' : (process.env.REDPILL_API_KEY ?? ''));
 		},
-		baseUrl: process.env.BRAIN_EMBED_URL ?? '',
-		model: process.env.BRAIN_EMBED_MODEL ?? ''
+		baseUrl:
+			process.env.BRAIN_EMBED_URL ?? process.env.REDPILL_BASE_URL ?? 'https://tee.redpill.ai/v1',
+		model: process.env.BRAIN_EMBED_MODEL ?? 'qwen/qwen3-embedding-8b',
+		dims: Number(process.env.BRAIN_EMBED_DIMS ?? 1024)
 	},
 	/** The GitHub App the judge posts its check with (I-53). Set on live only. */
 	github: {
