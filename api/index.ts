@@ -10,6 +10,7 @@ import { contextFor, OpError, runCiOp } from './ops';
 import { releaseStatus } from './ops/release';
 import { voiceRoutes } from './routes/voice';
 import { jobs } from './routes/jobs';
+import { polarWebhook } from './routes/polar';
 import { zernioWebhook } from './routes/zernio';
 import { members } from './routes/members';
 import { storage } from './routes/storage';
@@ -136,6 +137,8 @@ app.all('/mcp', async (c) => {
 app.route('/jobs', jobs);
 // I-128: Zernio reports what happened to a post; signed, see api/routes/zernio.ts.
 app.route('/webhooks/zernio', zernioWebhook);
+// I-134: Polar reports a customer's subscriptions; signed, see api/routes/polar.ts.
+app.route('/webhooks/polar', polarWebhook);
 
 // The gate runner: GitHub Actions OIDC tokens only (see api/ci.ts), never a browser or an agent.
 app.post('/ci/:name', async (c) => {

@@ -35,6 +35,9 @@ export default defineConfig({
 				},
 				// I-128: Zernio, live only; unset, the API publishes to a fake.
 				ZERNIO_API_KEY: { value: process.env.ZERNIO_API_KEY, required: 'default-branch' },
+				// I-133: Polar's sandbox, next only.
+				POLAR_API_KEY: { value: process.env.POLAR_API_KEY, required: false },
+				POLAR_ORGANIZATION_ID: { value: process.env.POLAR_ORGANIZATION_ID, required: false },
 				ZERNIO_WEBHOOK_SECRET: { value: process.env.ZERNIO_WEBHOOK_SECRET, required: false },
 				// The deployed commit, reported by /health (I-9).
 				MAIA_COMMIT: { value: process.env.MAIA_COMMIT, required: true }
@@ -59,6 +62,13 @@ export default defineConfig({
 			function: 'api',
 			cron: '*/10 * * * *',
 			functionPath: '/jobs/content-reconcile'
+		},
+		// I-134: read citizenship back from Polar (webhooks can be missed); next only has a key.
+		'billing-reconcile': {
+			type: 'schedule',
+			function: 'api',
+			cron: '23 * * * *',
+			functionPath: '/jobs/billing-reconcile'
 		}
 	},
 	branch: (branch) => {
