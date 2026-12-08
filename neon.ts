@@ -16,7 +16,7 @@ export default defineConfig({
 	functions: {
 		api: {
 			name: 'Maia City API',
-			// Our own bundle (bun run build:fn): unminified with source maps, and the exact
+			// Our own bundle (bun run build:fn): unminified, without a source map (I-153), and the exact
 			// file CI's smoke test loads. Run build:fn before neon deploy.
 			source: './dist/fn',
 			bundler: 'none',
