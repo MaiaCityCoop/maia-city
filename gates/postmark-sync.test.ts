@@ -6,8 +6,8 @@
 // verifies it, while other records stay. A second run changes nothing; a dry run reports the drift
 // and writes nothing; duplicates of our webhook are removed; without its secrets a job skips and
 // names them; no secret reaches the log. The deploy hands each environment's POSTMARK_MAIL_KEY to
-// its API as POSTMARK_SERVER_TOKEN. The workflow runs in the environment of its own branch (next or
-// live), daily dry for live; live writes the DNS before the inbound settings and, while Postmark
+// its API as POSTMARK_SERVER_TOKEN. The workflow runs only in the environment of its own branch
+// (next or live; a dispatch may run dry); live writes the DNS before the inbound settings and, while Postmark
 // cannot see the MX yet, sets the rest and leaves inbound to the next run.
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
@@ -187,13 +187,12 @@ test('CI wires it per environment; the deploy passes its environment mail key', 
 	const wf = readFileSync('.github/workflows/postmark.yml', 'utf8');
 	// Like the deploy: the environment of the branch it runs on (next only lets branch next in).
 	expect(wf).toMatch(/branches: \[next, live\]/);
-	expect(wf).toMatch(
-		/environment: \$\{\{ github\.event_name == 'schedule' && 'live' \|\| github\.ref_name \}\}/
-	);
+	expect(wf).toMatch(/environment: \$\{\{ github\.ref_name \}\}/);
+	// Environments next and live accept only their own branch (I-151): nothing runs from main.
+	expect(wf).not.toMatch(/schedule:/);
 	expect(wf).not.toMatch(/matrix/);
 	for (const s of ['POSTMARK_API_KEY', 'POSTMARK_MAIL_KEY', 'HETZNER_API_KEY'])
 		expect(wf).toContain(`\${{ secrets.${s} }}`);
-	expect(wf).toMatch(/schedule:/);
 	expect(wf).toMatch(/--dry-run/);
 	const deploy = readFileSync('.github/workflows/deploy.yml', 'utf8');
 	expect(deploy).toMatch(
