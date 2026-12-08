@@ -4,6 +4,7 @@ import { getAdapters } from '../adapters';
 import type { CiClaims } from '../ci';
 import type { User } from '../identity';
 import { bootOps } from './boot';
+import { fencedForAgents } from '../brain/fence';
 import { agentBrainOps } from './brain-agent';
 import { brainUpkeepOps } from './brain-upkeep';
 import { brainViewOps } from './brain-view';
@@ -39,8 +40,7 @@ export const ops: Op[] = [
 	...syncOps,
 	...harnessOps,
 	...duplicateOps,
-	...agentBrainOps,
-	...brainViewOps,
+	...[...agentBrainOps, ...(brainViewOps as Op[])].map(fencedForAgents),
 	...brainUpkeepOps
 ] as Op[];
 const byName = new Map(ops.map((op) => [op.name, op]));

@@ -266,8 +266,11 @@ export function wakeText(
 	now = new Date()
 ): string | null {
 	const w: Wake = { ...(fetched ?? {}) };
-	for (const r of w.replies ?? []) if (inScope(r, project)) s.replies.set(r.id, r);
-	w.replies = [...s.replies.values()];
+	// Newly fetched replies first (I-110): old ones kept for compaction never push them out.
+	const fresh = (w.replies ?? []).filter((r) => inScope(r, project));
+	const kept = [...s.replies.values()].filter((r) => !fresh.some((f) => f.id === r.id));
+	for (const r of fresh) s.replies.set(r.id, r);
+	w.replies = [...fresh, ...kept];
 	const text = renderWake(w, project, now);
 	if (!text) return null;
 	const all = [w.handoff, ...(w.handoffs ?? []), ...(w.beliefs ?? []), ...(w.changing ?? [])];
@@ -350,7 +353,11 @@ export async function wake(
 	ms = 3000
 ): Promise<string | null> {
 	const w = await ask<Wake>(exec, { op: 'brain.wake', input: { session, project } }, ms);
-	return wakeText(s, w, project);
+	const text = wakeText(s, w, project);
+	// A reply counts as delivered only once it is in the packet (I-110).
+	const ids = (w?.replies ?? []).filter((r) => text?.includes(r.id)).map((r) => r.id);
+	if (ids.length) await ask(exec, { op: 'brain.shown', input: { ids } }, 1000);
+	return text;
 }
 
 /** The cue for a prompt; null (silence) for most prompts and whenever the brain is slow. */

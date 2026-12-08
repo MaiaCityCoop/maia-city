@@ -81,16 +81,14 @@ export const config = {
 	},
 	/**
 	 * The brain's embedding model (I-98): Qwen3 Embedding 8B in RedPill's TEE, on the same key as
-	 * avenMAIA (Samuel, 2026-12-08: the best quality RedPill offers). Asked for 1024 of its 4096
-	 * dimensions. Without a key the brain has no meaning and recall ranks by words alone. PGlite
+	 * avenMAIA (Samuel, 2026-12-08: the best quality RedPill offers), through its own attested
+	 * connection to config.ai.baseUrl. Asked for 1024 of its 4096 dimensions. Without a key the brain has no meaning and recall ranks by words alone. PGlite
 	 * (dev, tests) never borrows avenMAIA's key: it embeds only with BRAIN_EMBED_KEY.
 	 */
 	embed: {
 		get apiKey() {
 			return process.env.BRAIN_EMBED_KEY ?? (isPglite ? '' : (process.env.REDPILL_API_KEY ?? ''));
 		},
-		baseUrl:
-			process.env.BRAIN_EMBED_URL ?? process.env.REDPILL_BASE_URL ?? 'https://tee.redpill.ai/v1',
 		model: process.env.BRAIN_EMBED_MODEL ?? 'qwen/qwen3-embedding-8b',
 		dims: Number(process.env.BRAIN_EMBED_DIMS ?? 1024)
 	},

@@ -87,7 +87,7 @@ test('the memory asks, the wake shows one question, and the answer keeps its wor
 	expect(b.answer).toBe('Mostly, I think');
 });
 
-test('no_longer_true forgets the memory but keeps the lessons it taught', async () => {
+test('no_longer_true lets the memory go and keeps the lessons it taught', async () => {
 	const m = await faded('Glaze A cures at cone 6');
 	await run('brain.reflect', { target_id: m, text: 'Ramp to cone 6 slowly.', verdict: 'answer' });
 	await run('brain.upkeep', { depth: 'shallow' });
@@ -100,7 +100,8 @@ test('no_longer_true forgets the memory but keeps the lessons it taught', async 
 		text: 'We changed the glaze',
 		verdict: 'no_longer_true'
 	});
-	await expect(run('brain.get', { id: m })).rejects.toThrow('not_found');
+	// Let go, not forgotten (I-110): out of recall, what it taught stays.
+	expect(await row(m)).toMatchObject({ state: 'archived', archive_reason: 'let_go' });
 	expect((await run('brain.get', { id: lesson })).content).toBe('Ramp to cone 6 slowly.');
 });
 
