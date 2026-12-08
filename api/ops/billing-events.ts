@@ -42,8 +42,11 @@ export const toState = (s: PolarState): CustomerState => ({
 
 /** The citizen product's Polar id, as billing.sync recorded it; null before the first sync. */
 const citizenProduct = async (q: Q) =>
-	(await q<{ polar_id: string | null }>('SELECT polar_id FROM billing_product WHERE key = $1', [CITIZEN]))[0]
-		?.polar_id ?? null;
+	(
+		await q<{ polar_id: string | null }>('SELECT polar_id FROM billing_product WHERE key = $1', [
+			CITIZEN
+		])
+	)[0]?.polar_id ?? null;
 
 /** Writes one user's citizenship from their customer state. Returns whether they are a citizen. */
 export async function applyState(q: Q, state: CustomerState, now = new Date()) {
@@ -84,8 +87,7 @@ const userOf = (e: Event) => {
 	const d = e.data ?? {};
 	if (e.type === 'customer.state_changed') return (d.external_id as string | null) ?? null;
 	return ((d.customer as { external_id?: string | null } | undefined)?.external_id ?? null) as
-		| string
-		| null;
+		string | null;
 };
 
 /**
@@ -93,7 +95,12 @@ const userOf = (e: Event) => {
  * webhook-id. customer.state_changed carries the state itself; a subscription event makes us ask
  * Polar for the customer's state. Every other event is acknowledged and changes nothing.
  */
-export async function handleWebhook(ctx: OpContext, h: WebhookHeaders, raw: string, now = new Date()) {
+export async function handleWebhook(
+	ctx: OpContext,
+	h: WebhookHeaders,
+	raw: string,
+	now = new Date()
+) {
 	const secret = await webhookSecret(ctx);
 	if (!secret || !verifyWebhook(secret, h, raw, Math.floor(now.getTime() / 1000)))
 		return { status: 401 as const, body: { error: 'bad_signature' } };
@@ -138,7 +145,9 @@ export async function reconcile(ctx: OpContext, now = new Date(), o: { hourly?: 
 		if (!claimed) return { checked: 0, citizens: 0, skipped: 'ran_this_hour' };
 	}
 	const users = new Set(
-		(await ctx.db.query<{ user_id: string }>('SELECT user_id FROM billing_citizen')).map((r) => r.user_id)
+		(await ctx.db.query<{ user_id: string }>('SELECT user_id FROM billing_citizen')).map(
+			(r) => r.user_id
+		)
 	);
 	for await (const c of polar.customers.iterList({ limit: 100 }))
 		if (c.external_id) users.add(c.external_id);

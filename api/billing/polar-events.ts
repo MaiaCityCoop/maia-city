@@ -10,10 +10,19 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 
 export const TOLERANCE_S = 5 * 60;
 
-export type WebhookHeaders = { id: string | null; timestamp: string | null; signature: string | null };
+export type WebhookHeaders = {
+	id: string | null;
+	timestamp: string | null;
+	signature: string | null;
+};
 
 /** True only for a request Polar signed with this secret, within five minutes of `nowS`. */
-export function verifyWebhook(secret: string, h: WebhookHeaders, raw: string, nowS: number): boolean {
+export function verifyWebhook(
+	secret: string,
+	h: WebhookHeaders,
+	raw: string,
+	nowS: number
+): boolean {
 	if (!secret || !h.id || !h.timestamp || !h.signature) return false;
 	const ts = Number(h.timestamp);
 	if (!Number.isInteger(ts) || Math.abs(nowS - ts) > TOLERANCE_S) return false;
@@ -82,4 +91,5 @@ export function citizenshipOf(state: CustomerState, productId: string, now: Date
 }
 
 /** The events that can change citizenship; every other Polar event is acknowledged and ignored. */
-export const RELEVANT = /^(customer\.state_changed|subscription\.(created|updated|active|canceled|uncanceled|revoked))$/;
+export const RELEVANT =
+	/^(customer\.state_changed|subscription\.(created|updated|active|canceled|uncanceled|revoked))$/;

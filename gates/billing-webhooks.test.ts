@@ -22,7 +22,10 @@ const sign = (secret: string, id: string, ts: number, body: string) =>
 	`v1,${createHmac('sha256', Buffer.from(secret, 'utf8')).update(`${id}.${ts}.${body}`).digest('base64')}`;
 const now = () => Math.floor(Date.now() / 1000);
 let n = 0;
-async function post(event: object, o: { secret?: string; ts?: number; id?: string; body?: string } = {}) {
+async function post(
+	event: object,
+	o: { secret?: string; ts?: number; id?: string; body?: string } = {}
+) {
 	const body = JSON.stringify(event);
 	const id = o.id ?? `msg_${++n}`;
 	const ts = o.ts ?? now();
@@ -104,22 +107,34 @@ test('the signature law: raw body, the stored secret, five minutes', () => {
 	expect(verifyWebhook(SECRET, h(`v1,AAAA ${sign(SECRET, 'm1', ts, body)}`), body, ts)).toBe(true);
 	expect(verifyWebhook(SECRET, h(sign('other', 'm1', ts, body)), body, ts)).toBe(false);
 	expect(verifyWebhook(SECRET, h(sign(SECRET, 'm1', ts, body)), `${body} `, ts)).toBe(false);
-	expect(verifyWebhook(SECRET, h(sign(SECRET, 'm1', ts - 400, body), ts - 400), body, ts)).toBe(false);
+	expect(verifyWebhook(SECRET, h(sign(SECRET, 'm1', ts - 400, body), ts - 400), body, ts)).toBe(
+		false
+	);
 	expect(verifyWebhook('', h(sign('', 'm1', ts, body)), body, ts)).toBe(false);
 });
 
 test('the citizenship law: active or trialing to the citizen product, until the period ends', () => {
 	const at = new Date();
-	const st = (subs: object[]) => ({ id: 'c', external_id: 'u', active_subscriptions: subs as never });
+	const st = (subs: object[]) => ({
+		id: 'c',
+		external_id: 'u',
+		active_subscriptions: subs as never
+	});
 	expect(citizenshipOf(st([sub('s1')]), PRODUCT, at).citizen).toBe(true);
 	expect(citizenshipOf(st([sub('s1', { status: 'trialing' })]), PRODUCT, at).citizen).toBe(true);
-	expect(citizenshipOf(st([sub('s1', { cancel_at_period_end: true })]), PRODUCT, at)).toMatchObject({
-		citizen: true,
-		cancel_at_period_end: true
-	});
+	expect(citizenshipOf(st([sub('s1', { cancel_at_period_end: true })]), PRODUCT, at)).toMatchObject(
+		{
+			citizen: true,
+			cancel_at_period_end: true
+		}
+	);
 	const ended = new Date(Date.now() - 86_400_000).toISOString();
-	expect(citizenshipOf(st([sub('s1', { current_period_end: ended })]), PRODUCT, at).citizen).toBe(false);
-	expect(citizenshipOf(st([sub('s1', { product_id: 'prod_other' })]), PRODUCT, at).citizen).toBe(false);
+	expect(citizenshipOf(st([sub('s1', { current_period_end: ended })]), PRODUCT, at).citizen).toBe(
+		false
+	);
+	expect(citizenshipOf(st([sub('s1', { product_id: 'prod_other' })]), PRODUCT, at).citizen).toBe(
+		false
+	);
 	expect(citizenshipOf(st([sub('s1', { status: 'past_due' })]), PRODUCT, at).citizen).toBe(false);
 	expect(citizenshipOf(st([]), PRODUCT, at).citizen).toBe(false);
 });
@@ -130,7 +145,9 @@ test('a bad signature, a changed body or a stale timestamp is refused and writes
 	expect((await post(e, { body: JSON.stringify(stateEvent('u-bad', [])) })).status).toBe(401);
 	expect((await post(e, { ts: now() - 3600 })).status).toBe(401);
 	expect(await citizen('u-bad')).toBeNull();
-	expect((await sql(`SELECT count(*)::int AS n FROM billing_event WHERE user_id = 'u-bad'`))[0].n).toBe(0);
+	expect(
+		(await sql(`SELECT count(*)::int AS n FROM billing_event WHERE user_id = 'u-bad'`))[0].n
+	).toBe(0);
 });
 
 test('customer.state_changed grants citizenship, once per webhook-id', async () => {
@@ -147,17 +164,25 @@ test('customer.state_changed grants citizenship, once per webhook-id', async () 
 test('cancelled at period end keeps citizenship until the end; revoked removes it', async () => {
 	await post(stateEvent('u-2', [sub('s-2', { cancel_at_period_end: true })]));
 	expect(await isCitizen('u-2')).toBe(true);
-	const [row] = await sql('SELECT cancel_at_period_end FROM billing_citizen WHERE user_id = $1', ['u-2']);
+	const [row] = await sql('SELECT cancel_at_period_end FROM billing_citizen WHERE user_id = $1', [
+		'u-2'
+	]);
 	expect(row.cancel_at_period_end).toBe(true);
 	// A subscription event makes us ask Polar; Polar now holds no active subscription.
 	states['u-2'] = { id: 'cus_u-2', external_id: 'u-2', active_subscriptions: [] };
-	await post({ type: 'subscription.revoked', data: { id: 's-2', customer: { external_id: 'u-2' } } });
+	await post({
+		type: 'subscription.revoked',
+		data: { id: 's-2', customer: { external_id: 'u-2' } }
+	});
 	expect(await isCitizen('u-2')).toBe(false);
 });
 
 test('the event name never decides: an "active" event for a customer Polar holds nothing for grants nothing', async () => {
 	states['u-3'] = { id: 'cus_u-3', external_id: 'u-3', active_subscriptions: [] };
-	await post({ type: 'subscription.active', data: { id: 's-3', customer: { external_id: 'u-3' } } });
+	await post({
+		type: 'subscription.active',
+		data: { id: 's-3', customer: { external_id: 'u-3' } }
+	});
 	expect(await isCitizen('u-3')).toBe(false);
 	// Another product's subscription is no citizenship either.
 	await post(stateEvent('u-3', [sub('s-x', { product_id: 'prod_other' })]));

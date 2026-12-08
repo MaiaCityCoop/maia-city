@@ -7,7 +7,13 @@ import { contextFor } from '../ops';
 import { handleWebhook } from '../ops/billing-events';
 
 /** Polar, as the writer of what it reports: no person, no agent, no role to act with. */
-const POLAR: User = { id: 'polar', name: 'Polar', role: 'traveler', liveRole: 'traveler', agent: false };
+const POLAR: User = {
+	id: 'polar',
+	name: 'Polar',
+	role: 'traveler',
+	liveRole: 'traveler',
+	agent: false
+};
 
 export const polarWebhook = new Hono();
 
