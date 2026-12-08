@@ -51,10 +51,14 @@ export function replay(r: Recording): Embedder {
 type Run = (op: string, input: object) => Promise<unknown>;
 
 /**
- * Captures every memory of the set (impact as the agent's own), then asks every query once and
- * counts a hit when any expected memory is in the top. Returns the share of queries hit.
+ * Captures every memory of the set (impact as the agent's own), lets `ready` index them, then
+ * asks every query once and counts a hit when any expected memory is in the top. Returns the share of queries hit.
  */
-export async function score(run: Run, set: RecallSet = loadSet()) {
+export async function score(
+	run: Run,
+	ready: () => Promise<void> = async () => {},
+	set: RecallSet = loadSet()
+) {
 	const ids = new Map<string, string>();
 	for (const m of set.memories) {
 		const c = (await run('brain.capture', { text: m.text, impact: m.impact })) as {
@@ -62,6 +66,7 @@ export async function score(run: Run, set: RecallSet = loadSet()) {
 		};
 		ids.set(m.key, c.memory);
 	}
+	await ready();
 	const misses: string[] = [];
 	for (const [k, q] of set.queries.entries()) {
 		const r = (await run('brain.recall', { query: q.q, limit: set.top, session: `set-${k}` })) as {

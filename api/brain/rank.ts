@@ -4,8 +4,12 @@
 /** Reciprocal rank fusion: score(id) = sum of weight / (k + rank), rank from 1. */
 export const FUSION = { k: 60, words: 0.3, meaning: 0.5 } as const;
 
-/** Meaning: a floor on the best passage's cosine, and a small penalty for many passages. */
-export const MEANING = { floor: 0.35, lambda: 0.02, top: 30 } as const;
+/**
+ * Meaning: a floor on the best passage's cosine, and a small penalty for many passages. The floor
+ * is the highest that loses no hit on the recall set (scripts/brain-calibrate.ts, Qwen3 Embedding
+ * 8B at 1024 dimensions, 2026-12-08); mnemos' 0.35 was calibrated on MiniLM.
+ */
+export const MEANING = { floor: 0.325, lambda: 0.02, top: 30 } as const;
 
 /** Spreading activation over links: two hops, halving each hop. */
 export const SPREAD = { hops: 2, decay: 0.5, fire: 0.1, land: 0.05, fanout: 5 } as const;

@@ -1,13 +1,22 @@
 // G (I-98) Recall ranks by words and meaning. Spec brain-engine.md sections 5 and 6 and the
 // "Ranking" gates of section 15: rank fusion with words 0.3 and meaning 0.5 at k = 60; meaning
-// held to a 0.35 floor on the best passage, the length penalty reorders but never drops; two
-// hops of spreading activation, both directions, strongest five, summed before the floor;
-// dormant memories receive but never relay; a lit memory never outranks the best seed; passage
-// windows; a slow or failing embedder never holds anything.
+// held to a floor on the best passage (0.325, calibrated on the recall set for Qwen3 Embedding
+// 8B), the length penalty reorders but never drops; two hops of spreading activation, both
+// directions, strongest five, summed before the floor; dormant memories receive but never
+// relay; a lit memory never outranks the best seed; passage windows; a slow or failing embedder
+// never holds anything.
 import { expect, test } from 'bun:test';
 import { embedAll, setEmbedder } from '../api/brain/embed';
 import { passages, PASSAGE, sentences } from '../api/brain/passages';
-import { fuse, meaningOrder, order, spread, type Link, type Node } from '../api/brain/rank';
+import {
+	fuse,
+	MEANING,
+	meaningOrder,
+	order,
+	spread,
+	type Link,
+	type Node
+} from '../api/brain/rank';
 
 test('fusion: words 0.3 and meaning 0.5 over k + rank, each list counted once per id', () => {
 	const s = fuse([
@@ -21,11 +30,12 @@ test('fusion: words 0.3 and meaning 0.5 over k + rank, each list counted once pe
 });
 
 test('meaning: floor on the best cosine, the penalty reorders and never drops', () => {
+	expect(MEANING.floor).toBe(0.325);
 	const items = [
 		{ id: 'long', best: 0.6, vectors: 100 },
 		{ id: 'short', best: 0.58, vectors: 1 },
-		{ id: 'edge', best: 0.35, vectors: 160 },
-		{ id: 'under', best: 0.349, vectors: 1 }
+		{ id: 'edge', best: MEANING.floor, vectors: 160 },
+		{ id: 'under', best: MEANING.floor - 0.001, vectors: 1 }
 	];
 	const ids = meaningOrder(items).map((s) => s.id);
 	expect(ids).toEqual(['short', 'long', 'edge']);
