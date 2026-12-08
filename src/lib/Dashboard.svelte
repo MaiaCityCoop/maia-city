@@ -9,7 +9,15 @@
 
 	/** I-139: one card for every view the nav offers (gates/stories-name.test.ts holds to it). */
 	type View =
-		'intents' | 'resources' | 'gates' | 'brain' | 'stories' | 'members' | 'membership' | 'inbox';
+		| 'intents'
+		| 'resources'
+		| 'gates'
+		| 'brain'
+		| 'stories'
+		| 'members'
+		| 'membership'
+		| 'inbox'
+		| 'automations';
 	let { onGo }: { onGo: (view: View) => void } = $props();
 
 	type Summary = {
@@ -153,6 +161,15 @@
 		<span class="eyebrow">Mail</span>
 		<span class="title">Inbox</span>
 		<span class="line">Every mail Maia City sent or received here, and what became of it.</span>
+		<span class="foot"><span class="go"><Icon name="arrow" size={18} /></span></span>
+	</button>
+
+	<button class="card members" onclick={() => onGo('automations')} aria-label="Open automations">
+		<span class="eyebrow">Mail</span>
+		<span class="title">Automations</span>
+		<span class="line">
+			Every mail flow: what starts it, when it sends, what it says, how it went.
+		</span>
 		<span class="foot"><span class="go"><Icon name="arrow" size={18} /></span></span>
 	</button>
 </div>
