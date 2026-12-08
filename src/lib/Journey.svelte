@@ -163,21 +163,21 @@
 		color: var(--ink);
 	}
 	h2 {
-		margin: 0.4rem 0 0.8rem;
+		margin: 0.3rem 0 0.7rem;
 		font-size: clamp(1.8rem, 5vw, 2.6rem);
-		line-height: 1.05;
+		line-height: 1.1;
 		overflow-wrap: anywhere;
 	}
-	.line {
+	.line,
+	.sandbox {
 		color: var(--muted);
 		overflow-wrap: anywhere;
 	}
 	.sandbox {
 		margin: 1rem auto;
 		padding: 2.4rem 1rem;
-		border-radius: var(--radius);
 		border: 1px dashed var(--muted);
-		color: var(--muted);
+		border-radius: var(--radius);
 	}
 	.villages {
 		margin: 1rem 0 0;
@@ -186,17 +186,17 @@
 	}
 	.villages li {
 		display: flex;
+		gap: 1rem;
 		align-items: center;
 		justify-content: space-between;
-		gap: 1rem;
 	}
-	.primary {
+	button.primary {
 		margin-top: 1rem;
+		color: var(--ink);
 		background: var(--amber);
 		border-color: var(--amber);
-		color: var(--ink);
 	}
-	.error {
+	p.error {
 		color: var(--red);
 	}
 </style>

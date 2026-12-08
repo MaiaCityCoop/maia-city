@@ -14,11 +14,11 @@ export function emailClaims(user: { email?: string | null; emailVerified?: boole
 
 /** emailOTP's sender: the code goes out by the mail module. */
 export async function sendCode(data: { email: string; otp: string; type: string }) {
-	await sendMail(data.email, 'otp', { otp: data.otp });
+	await sendMail(data.email, 'email-code', { otp: data.otp });
 }
 
 /** After the code round trip: level 2, and its (mock) budget mail. */
 export async function sendLevelTwo(user: { email: string; name: string }) {
 	if (PLACEHOLDER.test(user.email)) return;
-	await sendMail(user.email, 'level2', { name: user.name });
+	await sendMail(user.email, 'level-2', { name: user.name });
 }

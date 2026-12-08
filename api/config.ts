@@ -93,8 +93,7 @@ export const config = {
 		get serverToken() {
 			return process.env.POSTMARK_SERVER_TOKEN ?? '';
 		},
-		from: 'Maia City <hello@maia.city>',
-		stream: 'outbound'
+		from: 'Maia City <hello@maia.city>'
 	},
 	/** avenMAIA's model behind RedPill's attested gateway (I-29). The key is set on live only. */
 	ai: {

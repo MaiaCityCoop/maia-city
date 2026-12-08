@@ -246,6 +246,11 @@
 				<p>Sign <strong>{handoffTo}</strong> in as <strong>{me.name}</strong>?</p>
 				<button onclick={continueHandoff}>Continue to {handoffTo}</button>
 			</section>
+		{:else if me && view === 'journey'}
+			<!-- I-146: the onboarding, for everyone signed in; its own chunk. -->
+			{#await import('#lib/Journey.svelte') then { default: Journey }}
+				<Journey onGame={() => go({ v: 'game' })} />
+			{/await}
 		{:else if me && !isAdmin}
 			<!-- I-135: travelers may become citizens here, on the environments that sell it. -->
 			{#if view === 'membership'}
@@ -255,11 +260,6 @@
 			{:else if view === 'game'}
 				{#await import('#lib/GameScreen.svelte') then { default: GameScreen }}
 					<GameScreen onMembership={() => go({ v: 'membership' })} />
-				{/await}
-			{:else if view === 'journey'}
-				<!-- I-146: the onboarding, its own chunk. -->
-				{#await import('#lib/Journey.svelte') then { default: Journey }}
-					<Journey onGame={() => go({ v: 'game' })} />
 				{/await}
 			{:else}
 				<Waitlist
@@ -292,11 +292,6 @@
 			{:else if view === 'game'}
 				{#await import('#lib/GameScreen.svelte') then { default: GameScreen }}
 					<GameScreen onMembership={() => go({ v: 'membership' })} />
-				{/await}
-			{:else if view === 'journey'}
-				<!-- I-146: the onboarding, its own chunk. -->
-				{#await import('#lib/Journey.svelte') then { default: Journey }}
-					<Journey onGame={() => go({ v: 'game' })} />
 				{/await}
 			{:else if view === 'stories'}
 				<!-- I-127: the Stories view is its own chunk, fetched when opened. -->
