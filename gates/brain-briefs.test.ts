@@ -82,7 +82,9 @@ beforeAll(async () => {
 	stop = local.stop;
 	const ops = await import('../api/ops');
 	run = (name, input, user = agent) => ops.runOp(name, input, user);
-	const { register } = await import('../mods/maia/hooks/register');
+	// By a path in a variable: the mod's TSX is the engine's to check, not this workspace's tsc.
+	const mod = '../mods/maia/hooks/register';
+	const { register } = (await import(mod)) as { register: (on: never) => void };
 	register(((event: string, a: object | Hook, b?: Hook) => {
 		hooks.push({ event, matcher: b ? (a as object) : null, fn: (b ?? a) as Hook });
 		return { catch: () => ({}) };
