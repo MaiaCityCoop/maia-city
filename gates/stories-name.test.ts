@@ -5,6 +5,8 @@
 // release, each saying which name replaces it). The Dashboard has a card for every view the nav
 // offers, so a new view cannot ship without one; the Stories card counts stories by column and the
 // posts that are live.
+// I-143: #325 landed as a merge commit, so this gate never activated; it is proposed again and
+// lands through the pipeline with its own squash-merged PR.
 import { expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
