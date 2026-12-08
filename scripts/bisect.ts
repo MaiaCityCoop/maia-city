@@ -1,6 +1,7 @@
-// I-10: find the commit that turned main red. main is squash-merged, so its first-parent
-// history is one commit per PR (one per intent) and each subject ends in "(#PR)".
+// I-10: find the commit that turned main red. main's first-parent history is one commit per PR
+// (one per intent); its subject names the PR, squashed "(#PR)" or merged (I-141: landed-pr).
 // Binary search between the last green commit and the red one, in about log2(n) checks.
+import { prOfSubject } from './landed-pr';
 
 export type Guilty = { sha: string; subject: string; pr: number | null };
 
@@ -42,6 +43,5 @@ export async function findGuilty(opts: {
 	}
 	const sha = range[hi];
 	const subject = git(dir, 'log', '-1', '--format=%s', sha);
-	const pr = /\(#(\d+)\)\s*$/.exec(subject)?.[1];
-	return { sha, subject, pr: pr ? Number(pr) : null };
+	return { sha, subject, pr: prOfSubject(subject) };
 }

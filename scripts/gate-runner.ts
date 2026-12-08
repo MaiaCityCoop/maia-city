@@ -37,6 +37,7 @@ import { smoke } from './smoke';
 import { trainRange } from './train';
 import { OpCallError, tolerant } from './state-sync';
 import { branchReport, holds } from './branch-intents';
+import { githubLookup, landedPr } from './landed-pr';
 
 const MODE = /^--(plan|measure|report)$/.exec(process.argv[2] ?? '')?.[1] ?? null;
 const ARGS = MODE ? process.argv.slice(3) : process.argv.slice(2);
@@ -515,25 +516,31 @@ if (MODE === 'report') {
 	process.exit(results.every((r) => r.verdict?.pass) ? 0 : 1);
 }
 
-// On main: the squash title names the PR that landed.
+// On main: GitHub says which PR landed this commit, whatever the merge method (I-141).
 const subject = Bun.spawnSync(['git', 'log', '-1', '--format=%s'], { cwd: WS })
 	.stdout.toString()
 	.trim();
-const pr = /\(#(\d+)\)\s*$/.exec(subject)?.[1];
+const pr =
+	REF === 'refs/heads/main'
+		? landedPr({
+				sha: SHA,
+				subject,
+				lookup: githubLookup(process.env.GITHUB_REPOSITORY ?? 'MaiaCityCoop/maia.city')
+			})
+		: null;
 // I-14: the merge activates the gate changes its intent proposed, before main is planned.
-if (REF === 'refs/heads/main' && pr)
-	await tolerant('gate.apply', () => call(token, 'gate.apply', { pr: Number(pr) }));
+if (pr) await tolerant('gate.apply', () => call(token, 'gate.apply', { pr }));
 
 await measureGates();
 // Its intent becomes merged (I-9).
 if (REF === 'refs/heads/main') {
 	if (pr) {
 		const r = await tolerant('state.merged', () =>
-			call<{ moved: string[] }>(token, 'state.merged', { pr: Number(pr) })
+			call<{ moved: string[] }>(token, 'state.merged', { pr })
 		);
 		if (r)
 			console.log(`PR #${pr} landed: ${r.moved.join(', ') || 'no intent in working'} -> merged`);
-	} else console.log(`No PR number in "${subject}"; no intent moved.`);
+	} else console.log(`::error::No PR landed ${SHA.slice(0, 7)} "${subject}"; no intent moved.`);
 	const red = results.filter((r) => r.verdict && !r.verdict.pass);
 	if (red.length) await blame(red.map((r) => ({ gate: r.gate, limit: r.verdict!.limit })));
 	else await syncStates();
