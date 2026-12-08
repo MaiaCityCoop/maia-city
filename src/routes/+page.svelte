@@ -25,6 +25,8 @@
 	import Members from '#lib/Members.svelte';
 	import ResourceLibrary from '#lib/ResourceLibrary.svelte';
 	import ResourceView from '#lib/ResourceView.svelte';
+	import BrainView from '#lib/BrainView.svelte';
+	import { readBrainRoute, type Kind } from '#lib/brain.ts';
 	import Waitlist from '#lib/Waitlist.svelte';
 	import { shouldReload } from '#lib/release.ts';
 
@@ -32,16 +34,18 @@
 	let loading = $state(true);
 	/** Where we are, kept in the URL so every view can be linked and reloaded:
 	 *  ?v=home|intents|resources|gates|members, ?i=I-12, ?r=<uuid> (a resource), ?g=G-3,
-	 *  ?s=Security (an open Skill, I-84). */
-	type View = 'home' | 'intents' | 'resources' | 'gates' | 'members';
+	 *  ?s=Security (an open Skill, I-84), ?k=journal&m=<uuid> (the Brain's tab and memory, I-102). */
+	type View = 'home' | 'intents' | 'resources' | 'gates' | 'members' | 'brain';
 	type Route = {
 		v: View;
 		i: string | null;
 		r: string | null;
 		g: string | null;
 		s: string | null;
+		k: Kind | null;
+		m: string | null;
 	};
-	const VIEWS: View[] = ['home', 'intents', 'resources', 'gates', 'members'];
+	const VIEWS: View[] = ['home', 'intents', 'resources', 'gates', 'members', 'brain'];
 	function readRoute(): Route {
 		const p = new URLSearchParams(location.search);
 		const i = p.get('i');
@@ -49,22 +53,26 @@
 		const g = p.get('g');
 		const s = p.get('s');
 		const v = p.get('v') as View | null;
+		const brain = readBrainRoute(location.search);
 		return {
 			v: v && VIEWS.includes(v) ? v : i ? 'intents' : r ? 'resources' : g || s ? 'gates' : 'home',
 			i,
 			r,
 			g,
-			s
+			s,
+			k: brain.kind,
+			m: brain.memory
 		};
 	}
 	let route = $state<Route>(readRoute());
 
 	function go(next: Partial<Route>) {
-		route = { v: 'home', i: null, r: null, g: null, s: null, ...next };
+		route = { v: 'home', i: null, r: null, g: null, s: null, k: null, m: null, ...next };
 		const url = new URL(location.href);
-		for (const k of ['v', 'i', 'r', 'g', 's']) url.searchParams.delete(k);
+		for (const k of ['v', 'i', 'r', 'g', 's', 'k', 'm']) url.searchParams.delete(k);
 		if (route.v !== 'home') url.searchParams.set('v', route.v);
-		for (const k of ['i', 'r', 'g'] as const) if (route[k]) url.searchParams.set(k, route[k]);
+		for (const k of ['i', 'r', 'g', 'k', 'm'] as const)
+			if (route[k]) url.searchParams.set(k, route[k]);
 		if (route.s) url.searchParams.set('s', route.s);
 		// I-72: a new release is out, so this navigation loads it instead of staying on old code.
 		if (shouldReload({ updated: updated.current, hidden: false, navigating: true, busy: chatOpen }))
@@ -181,6 +189,7 @@
 							Resources
 						</button>
 						<button class:on={view === 'gates'} onclick={() => go({ v: 'gates' })}>Skills</button>
+						<button class:on={view === 'brain'} onclick={() => go({ v: 'brain' })}>Brain</button>
 						<button class:on={view === 'members'} onclick={() => go({ v: 'members' })}>
 							Members
 						</button>
@@ -210,6 +219,13 @@
 				<Members {me} />
 			{:else if view === 'home'}
 				<Dashboard onGo={(v) => go({ v })} />
+			{:else if view === 'brain'}
+				<BrainView
+					kind={route.k ?? 'memories'}
+					memory={route.m}
+					onKind={(k) => go({ v: 'brain', k })}
+					onMemory={(m) => go({ v: 'brain', k: route.k, m })}
+				/>
 			{:else if view === 'gates' && route.g}
 				{#key route.g}
 					<GateView

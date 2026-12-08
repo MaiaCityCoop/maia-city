@@ -7,6 +7,8 @@ export type RetryOptions = {
 	/** Delay cap of the first retry; doubles per retry up to maxMs. */
 	baseMs: number;
 	maxMs?: number;
+	/** Never wait less than this; asked before each retry (I-105: GitHub's request limit). */
+	minMs?: () => number;
 	/** Stop retrying after this many milliseconds in all. */
 	deadlineMs?: number;
 	/** Seeded or injected in tests. */
@@ -29,7 +31,7 @@ export async function retry<T>(fn: (attempt: number) => Promise<T>, o: RetryOpti
 		try {
 			return await fn(attempt);
 		} catch (e) {
-			const delay = backoffDelay(attempt, o);
+			const delay = Math.max(o.minMs?.() ?? 0, backoffDelay(attempt, o));
 			const late = o.deadlineMs !== undefined && Date.now() - started + delay > o.deadlineMs;
 			if (attempt >= o.attempts || late) throw e;
 			o.onRetry?.(attempt, e, delay);

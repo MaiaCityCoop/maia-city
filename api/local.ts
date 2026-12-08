@@ -3,6 +3,7 @@
 import { mkdir } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 import { live } from '@electric-sql/pglite/live';
+import { vector } from '@electric-sql/pglite-pgvector';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 
 export async function startLocal(opts: {
@@ -12,7 +13,7 @@ export async function startLocal(opts: {
 	log?: (m: string) => void;
 }) {
 	if (!opts.dataDir.startsWith('memory://')) await mkdir(opts.dataDir, { recursive: true });
-	const pglite = await PGlite.create({ dataDir: opts.dataDir, extensions: { live } });
+	const pglite = await PGlite.create({ dataDir: opts.dataDir, extensions: { live, vector } });
 	const socket = new PGLiteSocketServer({
 		db: pglite,
 		port: 0,
