@@ -1,15 +1,16 @@
 <script lang="ts">
 	import { errorText } from './error-text';
-	// The admin home: one card per area, in the style of the Maia City home page.
+	// The home: one card per app, in the style of the Maia City home page. I-154: the only way into
+	// an app; the cards come from the one registry (apps.ts), for the person's role.
 	import { onMount } from 'svelte';
+	import { appsFor, type AppView } from './apps';
 	import Icon from './Icon.svelte';
 	import { op, STATE_LABEL, STATES } from './intents.svelte';
 	import { COLUMNS, type Column } from './content';
 	import { COLUMN_LABEL } from './stories-view';
 
-	/** I-139: one card for every view the nav offers (gates/stories-name.test.ts holds to it). */
-	type View = 'intents' | 'resources' | 'gates' | 'brain' | 'stories' | 'members' | 'membership';
-	let { onGo }: { onGo: (view: View) => void } = $props();
+	let { role, onGo }: { role: string; onGo: (view: AppView) => void } = $props();
+	const apps = $derived(appsFor(role));
 
 	type Summary = {
 		intents: Record<string, number>;
@@ -49,104 +50,63 @@
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 
 <div class="grid">
-	<button class="card intents" onclick={() => onGo('intents')} aria-label="Open intents">
-		<span class="eyebrow">Work</span>
-		<span class="title">Intents</span>
-		<span class="line">
-			Every piece of work from the first idea to live, with its goal, gates and trace.
-		</span>
-		<span class="stages">
-			{#each STATES as st (st)}
-				<span class="stage" data-state={st}>
-					<span class="n">{s?.intents[st] ?? 0}</span>
-					<span class="lbl"><Icon name={st} size={12} /> {STATE_LABEL[st]}</span>
+	{#each apps as app (app.view)}
+		<button
+			class="card {app.look}"
+			onclick={() => onGo(app.view)}
+			aria-label="Open {app.title.toLowerCase()}"
+		>
+			<span class="eyebrow">{app.eyebrow}</span>
+			<span class="title">{app.title}</span>
+			<span class="line">{app.line}</span>
+			{#if app.view === 'intents'}
+				<span class="stages">
+					{#each STATES as st (st)}
+						<span class="stage" data-state={st}>
+							<span class="n">{s?.intents[st] ?? 0}</span>
+							<span class="lbl"><Icon name={st} size={12} /> {STATE_LABEL[st]}</span>
+						</span>
+					{/each}
 				</span>
-			{/each}
-		</span>
-		<span class="foot">
-			<span class="big">{inFlight}</span><span class="unit">in flight</span>
-			<span class="small">{s?.trace ?? 0} trace records · {s?.gates ?? 0} gates</span>
-			<span class="go"><Icon name="arrow" size={18} /></span>
-		</span>
-	</button>
-
-	<button class="card resources" onclick={() => onGo('resources')} aria-label="Open resources">
-		<span class="eyebrow">Library</span>
-		<span class="title">Resources</span>
-		<span class="line">
-			Everything the work rests on: files we store and links elsewhere, read the same way.
-		</span>
-		<span class="kinds">
-			<span><span class="n">{s?.resources.file ?? 0}</span> files stored</span>
-			<span><span class="n">{s?.resources.link ?? 0}</span> links</span>
-			<span><span class="n">{s?.resources.intent ?? 0}</span> intents</span>
-		</span>
-		<span class="foot">
-			<span class="big">{resources}</span><span class="unit">resources</span>
-			<span class="go"><Icon name="arrow" size={18} /></span>
-		</span>
-	</button>
-
-	<button class="card gates" onclick={() => onGo('gates')} aria-label="Open skills">
-		<span class="eyebrow">Law</span>
-		<span class="title">Skills</span>
-		<span class="line">
-			What must be true before work counts as done, by Skill: tests, metrics and guidelines, judged
-			on live.
-		</span>
-		<span class="foot">
-			<span class="big">{s?.gates ?? 0}</span><span class="unit">gates</span>
-			<span class="go"><Icon name="arrow" size={18} /></span>
-		</span>
-	</button>
-
-	<button class="card gates" onclick={() => onGo('brain')} aria-label="Open brain">
-		<span class="eyebrow">Memory</span>
-		<span class="title">Brain</span>
-		<span class="line">
-			What every agent here remembers and believes, its journal and its notes to you. Agents write
-			it; you read it.
-		</span>
-		<span class="foot"><span class="go"><Icon name="arrow" size={18} /></span></span>
-	</button>
-
-	<button class="card stories" onclick={() => onGo('stories')} aria-label="Open stories">
-		<span class="eyebrow">Voice</span>
-		<span class="title">Stories</span>
-		<span class="line">
-			What happened, told on each platform: agents draft the posts, you approve them, Zernio
-			publishes.
-		</span>
-		<span class="stages">
-			{#each COLUMNS as c (c)}
-				<span class="stage" data-column={c}>
-					<span class="n">{s?.stories.columns[c] ?? 0}</span>
-					<span class="lbl">{COLUMN_LABEL[c]}</span>
+				<span class="foot">
+					<span class="big">{inFlight}</span><span class="unit">in flight</span>
+					<span class="small">{s?.trace ?? 0} trace records · {s?.gates ?? 0} gates</span>
+					<span class="go"><Icon name="arrow" size={18} /></span>
 				</span>
-			{/each}
-		</span>
-		<span class="foot">
-			<span class="big">{s?.stories.posted ?? 0}</span><span class="unit">posts live</span>
-			<span class="small">{stories} stories</span>
-			<span class="go"><Icon name="arrow" size={18} /></span>
-		</span>
-	</button>
-
-	<button class="card members" onclick={() => onGo('members')} aria-label="Open members">
-		<span class="eyebrow">People</span>
-		<span class="title">Members</span>
-		<span class="line">Who is in Maia City and with which role, and who waits to join.</span>
-		<span class="foot"><span class="go"><Icon name="arrow" size={18} /></span></span>
-	</button>
-
-	<button class="card members" onclick={() => onGo('membership')} aria-label="Open citizenship">
-		<span class="eyebrow">Yours</span>
-		<span class="title">Citizenship</span>
-		<span class="line">
-			Your own membership: where it stands, your plan, and what you paid for.
-		</span>
-		<span class="foot"><span class="go"><Icon name="arrow" size={18} /></span></span>
-	</button>
+			{:else if app.view === 'resources'}
+				<span class="kinds">
+					<span><span class="n">{s?.resources.file ?? 0}</span> files stored</span>
+					<span><span class="n">{s?.resources.link ?? 0}</span> links</span>
+					<span><span class="n">{s?.resources.intent ?? 0}</span> intents</span>
+				</span>
+				<span class="foot">
+					<span class="big">{resources}</span><span class="unit">resources</span>
+					<span class="go"><Icon name="arrow" size={18} /></span>
+				</span>
+			{:else if app.view === 'gates'}
+				<span class="foot">
+					<span class="big">{s?.gates ?? 0}</span><span class="unit">gates</span>
+					<span class="go"><Icon name="arrow" size={18} /></span>
+				</span>
+			{:else if app.view === 'stories'}
+				<span class="stages stories">
+					{#each COLUMNS as c (c)}
+						<span class="stage" data-column={c}>
+							<span class="n">{s?.stories.columns[c] ?? 0}</span>
+							<span class="lbl">{COLUMN_LABEL[c]}</span>
+						</span>
+					{/each}
+				</span>
+				<span class="foot">
+					<span class="big">{s?.stories.posted ?? 0}</span><span class="unit">posts live</span>
+					<span class="small">{stories} stories</span>
+					<span class="go"><Icon name="arrow" size={18} /></span>
+				</span>
+			{:else}
+				<span class="foot"><span class="go"><Icon name="arrow" size={18} /></span></span>
+			{/if}
+		</button>
+	{/each}
 </div>
 
 <style>
@@ -278,13 +238,11 @@
 	.resources {
 		background: var(--navy);
 	}
-	.card.gates,
-	.card.stories,
-	.card.members {
+	.card.wide {
 		grid-column: 1 / -1;
 		min-height: 11rem;
 	}
-	.stories .stages {
+	.stages.stories {
 		grid-template-columns: repeat(6, minmax(0, 1fr));
 	}
 	.resources .eyebrow,
@@ -305,7 +263,7 @@
 		.stages {
 			grid-template-columns: repeat(4, minmax(0, 1fr));
 		}
-		.stories .stages {
+		.stages.stories {
 			grid-template-columns: repeat(3, minmax(0, 1fr));
 		}
 	}

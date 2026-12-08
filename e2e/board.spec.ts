@@ -453,20 +453,29 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	};
 	// One page load, then the app's own navigation: every reload asks live for the session, and
 	// live's sign-in rate limit is one shared bucket in this test.
-	const main = alice.getByRole('navigation', { name: 'Main' });
+	// I-154: no tab bar; every app opens from its Dashboard card, and the pill's home button leads back.
+	const home = alice
+		.getByRole('navigation', { name: 'Quick' })
+		.getByRole('button', { name: 'Home' });
+	const open = async (app: string) => {
+		await home.click();
+		await alice.getByRole('button', { name: `Open ${app}` }).click();
+	};
 	await alice.goto(`${LIVE}/`);
-	for (const tab of ['Dashboard', 'Intents', 'Resources', 'Skills', 'Members']) {
-		await main.getByRole('button', { name: tab }).click();
-		await expect(main.getByRole('button', { name: tab })).toHaveClass(/\bon\b/);
-		await noSideways(tab);
+	await expect(alice.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
+	await noSideways('Dashboard');
+	for (const app of ['intents', 'resources', 'skills', 'members']) {
+		await open(app);
+		await expect(alice.getByRole('button', { name: `Open ${app}` })).toHaveCount(0);
+		await expect(alice.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
+		await noSideways(app);
 	}
 	// I-127: the Stories board fits the phone too; its columns scroll inside their own box.
-	await main.getByRole('button', { name: 'Stories' }).click();
-	await expect(main.getByRole('button', { name: 'Stories' })).toHaveClass(/\bon\b/);
+	await open('stories');
 	await noSideways('Stories');
 	// I-117: at 390 px a Skill's gate list is compact: one short row per gate, its description
 	// closed, and a trend never drawn over the text or the status beside it.
-	await main.getByRole('button', { name: 'Skills' }).click();
+	await open('skills');
 	await alice.getByRole('button', { name: 'Open Delivery' }).click();
 	const rows = alice.locator('.list .gate-row');
 	await expect(rows.first()).toBeVisible();
@@ -491,7 +500,7 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	);
 	expect(overlaps).toEqual([]);
 	await noSideways('a Skill');
-	await main.getByRole('button', { name: 'Intents' }).click();
+	await open('intents');
 	await alice.locator('.card', { hasText: card }).click();
 	await expect(alice.locator('.hero [role=progressbar]')).toBeVisible();
 	await expect(alice.locator('.ring')).toHaveCount(0);
