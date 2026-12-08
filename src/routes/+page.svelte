@@ -38,7 +38,8 @@
 	 *  ?v=stories&c=<uuid> (an open story, I-127; ?v=content before I-139 lands there too),
 	 *  ?v=membership (anyone signed in, I-135),
 	 *  ?v=game (the citizens' screen, where a paid checkout returns, I-136),
-	 *  ?v=journey (levels, invite, village: the onboarding, I-146). */
+	 *  ?v=journey (levels, invite, village: the onboarding, I-146),
+	 *  ?v=inbox (every mail in and out, admins only, I-148). */
 	type View =
 		| 'home'
 		| 'intents'
@@ -49,7 +50,8 @@
 		| 'stories'
 		| 'membership'
 		| 'game'
-		| 'journey';
+		| 'journey'
+		| 'inbox';
 	type Route = {
 		v: View;
 		i: string | null;
@@ -70,7 +72,8 @@
 		'stories',
 		'membership',
 		'game',
-		'journey'
+		'journey',
+		'inbox'
 	];
 	function readRoute(): Route {
 		const p = new URLSearchParams(location.search);
@@ -231,6 +234,7 @@
 						<button class:on={view === 'members'} onclick={() => go({ v: 'members' })}>
 							Members
 						</button>
+						<button class:on={view === 'inbox'} onclick={() => go({ v: 'inbox' })}>Inbox</button>
 					</nav>
 				{/if}
 			{/if}
@@ -294,6 +298,11 @@
 			{:else if view === 'game'}
 				{#await import('#lib/GameScreen.svelte') then { default: GameScreen }}
 					<GameScreen onMembership={() => go({ v: 'membership' })} />
+				{/await}
+			{:else if view === 'inbox'}
+				<!-- I-148: every mail, admins only; its own chunk, fetched when opened. -->
+				{#await import('#lib/Inbox.svelte') then { default: Inbox }}
+					<Inbox />
 				{/await}
 			{:else if view === 'stories'}
 				<!-- I-127: the Stories view is its own chunk, fetched when opened. -->
