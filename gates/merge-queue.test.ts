@@ -112,8 +112,9 @@ test('CI and the gates run on merge_group', () => {
 });
 
 test('a hung end-to-end run times out instead of holding the queue', () => {
-	const job = wf('ci.yml').jobs.ci;
-	expect(job['timeout-minutes']).toBeLessThanOrEqual(30);
-	const e2e = job.steps.find((s) => (s.run ?? '').includes('test:e2e'));
-	expect(e2e?.['timeout-minutes']).toBeLessThanOrEqual(15);
+	// I-96: the lanes and the end-to-end test are two jobs; both end by themselves.
+	const { lanes, e2e } = wf('ci.yml').jobs;
+	for (const job of [lanes, e2e]) expect(job['timeout-minutes']).toBeLessThanOrEqual(30);
+	const step = e2e.steps.find((s) => (s.run ?? '').includes('test:e2e'));
+	expect(step?.['timeout-minutes']).toBeLessThanOrEqual(15);
 });

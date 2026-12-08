@@ -3,16 +3,11 @@
 import * as z from 'zod';
 import type { CiClaims } from '../ci';
 import { CHECK_NAME, getForge } from '../forge';
-import {
-	applyGateChanges,
-	carryCiPass,
-	judgeReport,
-	recordCiPass,
-	restoreGateChanges,
-	reuseVerdicts
-} from '../judge';
+import { applyGateChanges, judgeReport, restoreGateChanges, reuseVerdicts } from '../judge';
+import { carryCiPass, recordCiPass } from './ci-pass';
 import { withChanges } from './gate-changes';
 import { plannedGates, RUNNABLE } from './gates';
+import { heldByCommit } from './in-commit';
 import { appendTrace, moveIntent } from './intents';
 import { openRelease } from './release';
 import { defineOp, OpError, type OpContext } from './registry';
@@ -39,7 +34,8 @@ async function freshPlan(ctx: OpContext, ci: CiClaims): Promise<Plan> {
 					[ci.pr]
 				)
 			: [];
-	const planned = (await plannedGates(ctx, intent?.id ?? null)) as Planned[];
+	const active = (await plannedGates(ctx, intent?.id ?? null)) as Planned[];
+	const planned = await heldByCommit(ctx, ci, active, intent?.id ?? null);
 	const gates = await withChanges(ctx, ci, planned, RUNNABLE);
 	return {
 		commit: ci.sha,
@@ -116,7 +112,65 @@ async function finish(ctx: OpContext, ci: CiClaims, headSha: string) {
 	return { conclusion, missing, failing, posted: !!forge };
 }
 
+const sha64 = z.string().regex(/^[0-9a-f]{64}$/);
+const report = z.object({
+	gate_id: z.uuid(),
+	def_hash: sha64,
+	value: z.number(),
+	ms: z.number().int().min(0).optional(),
+	log: z.string().max(2_000_000).optional()
+});
+
+/** A gate version's source by its hash, as base64; only hashes some version names. */
+async function sourceOf(ctx: OpContext, hash: string) {
+	const [known] = await ctx.db.query('SELECT 1 FROM gate_def WHERE source_hash = $1', [hash]);
+	if (!known) throw new OpError(404, 'not_found');
+	const bytes = await ctx.files.get(`blobs/${hash}`);
+	if (!bytes) throw new OpError(404, 'not_found');
+	return Buffer.from(bytes).toString('base64');
+}
+
+/** I-96: each report judged as gate.report would; one refusal does not lose the others. */
+async function judgeAll(ctx: OpContext, reports: z.infer<typeof report>[]) {
+	const results = [];
+	for (const r of reports)
+		results.push(
+			await judgeReport(ctx, ctx.ci!, r).then(
+				(verdict) => ({ gate_id: r.gate_id, verdict }),
+				(e: unknown) => {
+					if (!(e instanceof OpError)) throw e;
+					return { gate_id: r.gate_id, error: e.message };
+				}
+			)
+		);
+	return { results };
+}
+
 export const ciOps = [
+	defineOp({
+		name: 'gate.sources',
+		kind: 'query',
+		role: 'ci',
+		mcp: false,
+		description: "I-96: many gate versions' sources in one call, by hash, as base64.",
+		input: z.object({ hashes: z.array(sha64).max(500) }),
+		run: async (ctx, { hashes }) => {
+			const found = await Promise.all(
+				hashes.map(async (h) => [h, await sourceOf(ctx, h)] as const)
+			);
+			return { sources: Object.fromEntries(found) };
+		}
+	}),
+	defineOp({
+		name: 'gate.reports',
+		kind: 'mutation',
+		role: 'ci',
+		mcp: false,
+		description:
+			"I-96: several gates' measurements for the token's commit in one call; each is judged on its own, and the answer holds a verdict or the refusal per gate.",
+		input: z.object({ reports: z.array(report).max(100) }),
+		run: (ctx, { reports }) => judgeAll(ctx, reports)
+	}),
 	// I-68: CI runs once per tree; promotions to next and live carry its pass.
 	defineOp({
 		name: 'ci.passed',
@@ -170,14 +224,8 @@ export const ciOps = [
 		role: 'ci',
 		mcp: false,
 		description: "A gate version's source, by its hash, as base64.",
-		input: z.object({ hash: z.string().regex(/^[0-9a-f]{64}$/) }),
-		run: async (ctx, { hash }) => {
-			const [known] = await ctx.db.query('SELECT 1 FROM gate_def WHERE source_hash = $1', [hash]);
-			if (!known) throw new OpError(404, 'not_found');
-			const bytes = await ctx.files.get(`blobs/${hash}`);
-			if (!bytes) throw new OpError(404, 'not_found');
-			return { hash, base64: Buffer.from(bytes).toString('base64') };
-		}
+		input: z.object({ hash: sha64 }),
+		run: async (ctx, { hash }) => ({ hash, base64: await sourceOf(ctx, hash) })
 	}),
 	defineOp({
 		name: 'gate.report',
@@ -186,13 +234,7 @@ export const ciOps = [
 		mcp: false,
 		description:
 			"Report one gate's measurement for the token's commit; the judge returns the verdict.",
-		input: z.object({
-			gate_id: z.uuid(),
-			def_hash: z.string().regex(/^[0-9a-f]{64}$/),
-			value: z.number(),
-			ms: z.number().int().min(0).optional(),
-			log: z.string().max(2_000_000).optional()
-		}),
+		input: report,
 		run: (ctx, r) => judgeReport(ctx, ctx.ci!, r)
 	}),
 	defineOp({
@@ -285,7 +327,7 @@ export const stateOps = [
 			const stage = pushedBranch(ctx.ci);
 			if (!stage) throw new OpError(400, 'push_only');
 			const gates = await ctx.db.query<{ gate_id: string; def_hash: string }>(
-				`SELECT g.id AS gate_id, g.def_hash FROM gate g JOIN gate_def d ON d.def_hash = g.def_hash
+				`SELECT g.id AS gate_id, g.def_hash FROM gate g JOIN gate_def d ON d.gate_id = g.id AND d.def_hash = g.def_hash
 				 WHERE g.state = 'active' AND d.runner = 'duration' AND d.spec->>'path' = $1 ORDER BY g.seq`,
 				[`stage/${stage}`]
 			);

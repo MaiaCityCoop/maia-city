@@ -5,6 +5,7 @@ import { blake3 } from '@noble/hashes/blake3.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import * as z from 'zod';
 import { names, overlapping, touchesOf } from '../overlaps';
+import { intentTwins } from './duplicates';
 import { defineOp, OpError, type OpContext } from './registry';
 
 /** Every write returns the id of its transaction, so clients can wait until it has synced. */
@@ -46,6 +47,9 @@ export const REQUIRES_SQL = `SELECT from_id, to_id FROM ref WHERE rel = 'require
 /** I-8: held claims for the board. No now() in a live query: the client compares expires_at. */
 export const CLAIMS_SQL = `SELECT intent_id, agent, actor, claimed_at, expires_at FROM claim
 	WHERE holder IS NOT NULL ORDER BY intent_id`;
+/** Whether a gate's newest verdict passed (null when never measured): one rule for intent.get and intent.progress. */
+const newestPass = (gate: string) =>
+	`(SELECT v.pass FROM verdict v WHERE v.gate_id = ${gate} ORDER BY v.at DESC LIMIT 1)`;
 const MAX_BLOB = 5 * 1024 * 1024;
 
 const state = z.enum(STATES);
@@ -87,6 +91,18 @@ async function link(ctx: OpContext, from: string, rel: string, to: string) {
 	return now.txid;
 }
 
+/**
+ * I-91: a delivered intent's gates are measured by every run (plannedGates), so unlinking one
+ * would drop it outside the intent pipeline. Such a gate goes by a retirement merged on an intent.
+ */
+async function refuseDelivered(ctx: OpContext, intent: string) {
+	const [row] = await ctx.db.query(
+		`SELECT 1 FROM intent WHERE id = $1 AND state IN ('merged', 'proposal', 'shipping', 'live')`,
+		[intent]
+	);
+	if (row) throw new OpError(403, 'gate_pipeline: retire the gate on an intent instead');
+}
+
 /** A resource to create: exactly one target (url, blob_hash or target_id). */
 type ResourceIn = {
 	kind: string;
@@ -97,13 +113,45 @@ type ResourceIn = {
 	target_id?: string;
 };
 
-async function createResource(ctx: OpContext, r: ResourceIn): Promise<Write> {
+/**
+ * I-88: things that already are records (an intent, a gate) are never copied into resources;
+ * a reference points at the record's own UUID.
+ */
+export const RECORDS = `SELECT id, 'intent' AS kind, 'I-' || seq AS name, 'I-' || seq || ' ' || title AS title,
+	created_at FROM intent
+	UNION ALL SELECT id, 'gate' AS kind, 'G-' || seq AS name, 'G-' || seq || ' ' || title AS title,
+	created_at FROM gate`;
+
+/** The rows a resource reference shows: stored resources and the records it points at. */
+const REFERENCED = (
+	from: string
+) => `SELECT s.id, s.kind, s.title, s.note, s.url, s.locator, s.blob_hash,
+	        s.target_id, x.position FROM ref x JOIN resource s ON s.id = x.to_id
+	 WHERE x.from_id = ${from} AND x.rel = 'resource'
+	 UNION ALL
+	 SELECT k.id, k.kind, k.title, '' AS note, NULL AS url, NULL AS locator, NULL AS blob_hash,
+	        k.id AS target_id, x.position FROM ref x JOIN (${RECORDS}) k ON k.id = x.to_id
+	 WHERE x.from_id = ${from} AND x.rel = 'resource'`;
+
+/** Attaches what a reference names to `owner`: a record by its UUID, else a new resource row. */
+async function attach(ctx: OpContext, owner: string | null, r: ResourceIn): Promise<Write> {
 	const targets = [r.url, r.blob_hash, r.target_id].filter((v) => v !== undefined);
 	if (targets.length !== 1)
 		throw new OpError(400, 'bad_input: give exactly one of url, blob_hash, target_id');
+	if (r.target_id) {
+		const [record] = await ctx.db.query(`SELECT 1 FROM (${RECORDS}) k WHERE k.id = $1`, [
+			r.target_id
+		]);
+		if (!record) throw new OpError(404, 'not_found: target_id names no intent or gate');
+		if (!owner)
+			throw new OpError(400, 'bad_input: a record is referenced from an intent or entity');
+		return { id: r.target_id, txid: await link(ctx, owner, 'resource', r.target_id) };
+	}
+	if (r.kind === 'intent')
+		throw new OpError(400, 'bad_input: an intent is referenced by target_id');
 	const [w] = await ctx.db.query<Write>(
-		`INSERT INTO resource (id, kind, title, note, url, blob_hash, target_id, created_by)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, ${TXID}`,
+		`INSERT INTO resource (id, kind, title, note, url, blob_hash, created_by)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, ${TXID}`,
 		[
 			crypto.randomUUID(),
 			r.kind,
@@ -111,11 +159,11 @@ async function createResource(ctx: OpContext, r: ResourceIn): Promise<Write> {
 			r.note ?? '',
 			r.url ?? null,
 			r.blob_hash ?? null,
-			r.target_id ?? null,
 			ctx.user.id
 		]
 	);
-	return w;
+	if (!owner) return w;
+	return { id: w.id, txid: await link(ctx, owner, 'resource', w.id) };
 }
 
 /** Who holds a claim (I-8): an agent's MCP session, else the account. */
@@ -229,10 +277,7 @@ export async function appendTrace(
 		]
 	);
 	let txid = row.txid;
-	for (const r of t.resources ?? []) {
-		const res = await createResource(ctx, r);
-		txid = await link(ctx, id, 'resource', res.id);
-	}
+	for (const r of t.resources ?? []) txid = (await attach(ctx, id, r)).txid;
 	return { id, txid };
 }
 
@@ -352,6 +397,37 @@ export const intentOps = [
 		input: z.object({}),
 		run: (ctx) => ctx.live.expose({ sql: CLAIMS_SQL, params: [] })
 	}),
+	// I-87: the board card's progress bar, polled with the board's tick.
+	defineOp({
+		name: 'intent.progress',
+		kind: 'query',
+		role: 'admin',
+		mcp: false,
+		description:
+			"Each open intent's progress counts by id: its own gates, how many of them are green (newest verdict passed), its todos and how many are done. The board draws them with the same rule as the detail page.",
+		input: z.object({}),
+		run: async (ctx) => {
+			const rows = await ctx.db.query<{
+				id: string;
+				gates: number;
+				green: number;
+				todos: number;
+				done: number;
+			}>(
+				`SELECT i.id,
+				        (SELECT count(*)::int FROM ref r JOIN gate g ON g.id = r.to_id
+				          WHERE r.from_id = i.id AND r.rel = 'requires') AS gates,
+				        (SELECT count(*)::int FROM ref r JOIN gate g ON g.id = r.to_id
+				          WHERE r.from_id = i.id AND r.rel = 'requires' AND ${newestPass('g.id')} IS TRUE) AS green,
+				        (SELECT count(*)::int FROM ref r JOIN todo t ON t.id = r.to_id
+				          WHERE r.from_id = i.id AND r.rel = 'todo') AS todos,
+				        (SELECT count(*)::int FROM ref r JOIN todo t ON t.id = r.to_id
+				          WHERE r.from_id = i.id AND r.rel = 'todo' AND t.done) AS done
+				 FROM intent i WHERE i.state <> 'archived'`
+			);
+			return Object.fromEntries(rows.map(({ id, ...c }) => [id, c]));
+		}
+	}),
 	defineOp({
 		name: 'intent.get',
 		kind: 'query',
@@ -363,7 +439,7 @@ export const intentOps = [
 			const id = await intentId(ctx, input.intent);
 			const [intent] = await ctx.db.query<Intent>('SELECT * FROM intent WHERE id = $1', [id]);
 			if (!intent) throw new OpError(404, 'not_found');
-			const [todos, resources, trace, gates, [claim]] = await Promise.all([
+			const [todos, resources, trace, gates, [claim], referenced_by] = await Promise.all([
 				ctx.db.query(
 					`SELECT t.id, t.title, t.done FROM ref r JOIN todo t ON t.id = r.to_id
 					 WHERE r.from_id = $1 AND r.rel = 'todo' ORDER BY r.position`,
@@ -372,26 +448,25 @@ export const intentOps = [
 				ctx.db.query(
 					`SELECT s.id, s.kind, s.title, s.note, s.url, s.locator, s.blob_hash, s.target_id,
 					        b.size::int AS blob_size, b.content_type AS blob_type
-					 FROM ref r JOIN resource s ON s.id = r.to_id LEFT JOIN blob b ON b.hash = s.blob_hash
-					 WHERE r.from_id = $1 AND r.rel = 'resource' ORDER BY r.position`,
+					 FROM (${REFERENCED('$1')}) s LEFT JOIN blob b ON b.hash = s.blob_hash ORDER BY s.position`,
 					[id]
 				),
 				ctx.db.query(
 					`SELECT t.id, t.kind, t.title, t.description, t.summary, t.outcome, t.session, t.actor, t.agent, t.at,
 					        coalesce((SELECT json_agg(json_build_object('id', s.id, 'kind', s.kind, 'title', s.title,
 					                    'note', s.note, 'url', s.url, 'locator', s.locator, 'blob_hash', s.blob_hash,
-					                    'target_id', s.target_id) ORDER BY x.position)
-					                  FROM ref x JOIN resource s ON s.id = x.to_id
-					                  WHERE x.from_id = t.id AND x.rel = 'resource'), '[]') AS resources
+					                    'target_id', s.target_id) ORDER BY s.position)
+					                  FROM (${REFERENCED('t.id')}) s), '[]') AS resources
 					 FROM ref r JOIN trace t ON t.id = r.from_id
 					 WHERE r.to_id = $1 AND r.rel = 'about' ORDER BY t.at DESC, t.seq DESC LIMIT 500`,
 					[id]
 				),
 				ctx.db.query(
 					`SELECT g.id, 'G-' || g.seq AS name, g.title, g.description, g.runner, g.spec, g.rule,
-					        g.strength, g.scope, g.baseline, g.skill,
+					        g.strength, g.scope, g.baseline,
+					        (SELECT s.name FROM skill s WHERE s.id = g.skill_id) AS skill,
 					        EXISTS (SELECT 1 FROM ref r WHERE r.from_id = $1 AND r.rel = 'requires' AND r.to_id = g.id) AS required,
-					        (SELECT v.pass FROM verdict v WHERE v.gate_id = g.id ORDER BY v.at DESC LIMIT 1) AS pass
+					        ${newestPass('g.id')} AS pass
 					 FROM gate g
 					 WHERE (g.scope = 'global' AND g.state = 'active')
 					    OR g.id IN (SELECT to_id FROM ref WHERE from_id = $1 AND rel = 'requires')
@@ -403,6 +478,15 @@ export const intentOps = [
 					`SELECT holder AS session, agent, actor, token::int AS token, claimed_at, expires_at
 					 FROM claim WHERE intent_id = $1 AND holder IS NOT NULL AND expires_at > now()`,
 					[id]
+				),
+				// I-88: the other side of a reference: intents that name this one, directly or in
+				// one of their trace records.
+				ctx.db.query(
+					`SELECT DISTINCT i.id, 'I-' || i.seq AS name, i.title, i.seq FROM ref r
+					 JOIN intent i ON i.id = r.from_id
+					   OR i.id IN (SELECT a.to_id FROM ref a WHERE a.from_id = r.from_id AND a.rel = 'about')
+					 WHERE r.to_id = $1 AND r.rel = 'resource' AND i.id <> $1 ORDER BY i.seq`,
+					[id]
 				)
 			]);
 			return {
@@ -412,7 +496,8 @@ export const intentOps = [
 				todos,
 				resources,
 				trace,
-				gates
+				gates,
+				referenced_by
 			};
 		}
 	}),
@@ -432,8 +517,8 @@ export const intentOps = [
 			research: markdown.optional(),
 			state: state.optional()
 		}),
-		run: async (ctx, i) =>
-			one(
+		run: async (ctx, i) => {
+			const w = one(
 				await ctx.db.query<Write>(
 					`INSERT INTO intent (id, title, description, goal, research, state, position, created_by)
 					 VALUES ($1, $2, $3, $4, $5, $6, (SELECT coalesce(max(position), 0) + 1 FROM intent), $7)
@@ -448,7 +533,10 @@ export const intentOps = [
 						ctx.user.id
 					]
 				)
-			)
+			);
+			// I-86: an intent with the same title already open is reported for reuse, not merged.
+			return { ...w, duplicates: await intentTwins(ctx, w.id, i.title) };
+		}
 	}),
 	defineOp({
 		name: 'intent.update',
@@ -681,9 +769,7 @@ export const intentOps = [
 		input: resourceIn.extend({ intent: intentKey.optional(), about: uuid.optional() }),
 		run: async (ctx, { intent, about, ...r }) => {
 			const owner = about ?? (intent !== undefined ? await intentId(ctx, intent) : null);
-			const w = await createResource(ctx, r);
-			if (!owner) return w;
-			return { id: w.id, txid: await link(ctx, owner, 'resource', w.id) };
+			return attach(ctx, owner, r);
 		}
 	}),
 	defineOp({
@@ -720,13 +806,15 @@ export const intentOps = [
 		name: 'ref.remove',
 		kind: 'mutation',
 		role: 'admin',
-		description: 'Remove a link between two entities. The entities themselves stay.',
+		description:
+			"Remove a link between two entities. The entities themselves stay. A delivered intent's requires (merged, proposal, shipping, live) are what main measures, so they are refused (gate_pipeline): retire the gate on an intent instead (I-91).",
 		input: z.object({
 			from: uuid,
 			rel: z.enum(['todo', 'resource', 'requires', 'about']),
 			to: uuid
 		}),
 		run: async (ctx, i) => {
+			if (i.rel === 'requires') await refuseDelivered(ctx, i.from);
 			const [row] = await ctx.db.query<{ txid: string }>(
 				`DELETE FROM ref WHERE from_id = $1 AND rel = $2 AND to_id = $3 RETURNING ${TXID}`,
 				[i.from, i.rel, i.to]

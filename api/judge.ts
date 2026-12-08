@@ -1,7 +1,7 @@
 // The judge (I-1): the only code that writes verdicts and baselines. CI reports a
 // measurement; the judge checks it against the active gate version and decides.
 import type { CiClaims } from './ci';
-import { CI_CHECK_NAME, getForge } from './forge';
+import { getForge } from './forge';
 import { improves, judgeValue } from './gates/rule';
 import { proposedChanges } from './ops/gate-changes';
 import { appendTrace, storeBlob } from './ops/intents';
@@ -38,6 +38,17 @@ async function recentValues(ctx: OpContext, gateId: string) {
 		[gateId, WINDOW - 1]
 	);
 	return rows.map((x) => Number(x.value));
+}
+
+/** Whether the judge handed this version to this run (run_plan, I-76). */
+async function inRunPlan(ctx: OpContext, ci: CiClaims, gate: string, def_hash: string) {
+	const [row] = await ctx.db.query(
+		`SELECT 1 FROM run_plan p, jsonb_array_elements(p.plan->'gates') g
+		 WHERE p.run_id = $1 AND p.commit_sha = $2 AND p.ref = $3
+		   AND g->>'gate_id' = $4 AND g->>'def_hash' = $5`,
+		[ci.runId, ci.sha, ci.ref, gate, def_hash]
+	);
+	return !!row;
 }
 
 export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
@@ -88,15 +99,19 @@ export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
 		(await proposedChanges(ctx, ci)).some(
 			(c) => c.gate_id === gate.id && c.def_hash === r.def_hash
 		);
-	if (!proposed && gate.state !== 'active') return reject('inactive');
-	if (!proposed && gate.def_hash !== r.def_hash) return reject('stale_def');
+	// I-94: or the version pinned into its plan, which a merge may have replaced meanwhile, or
+	// which is the one its commit's code goes with.
+	const pinned = proposed || (await inRunPlan(ctx, ci, gate.id, r.def_hash));
+	if (!pinned && gate.state !== 'active') return reject('inactive');
+	if (!pinned && gate.def_hash !== r.def_hash) return reject('stale_def');
+	const current = gate.def_hash === r.def_hash;
 	if (!Number.isFinite(r.value)) return reject('bad_value');
 
 	const [def] = await ctx.db.query<{ tolerance: number; rule: string; runner: string }>(
-		'SELECT tolerance, rule, runner FROM gate_def WHERE def_hash = $1',
-		[r.def_hash]
+		'SELECT tolerance, rule, runner FROM gate_def WHERE gate_id = $1 AND def_hash = $2',
+		[r.gate_id, r.def_hash]
 	);
-	if (proposed) gate.rule = def.rule;
+	if (pinned) gate.rule = def.rule;
 	// I-67: a stage's time is noisy; its gate holds the median of the last WINDOW times.
 	const duration = def?.runner === 'duration';
 	const judged = duration ? median([r.value, ...(await recentValues(ctx, gate.id))]) : r.value;
@@ -140,6 +155,7 @@ export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
 	if (
 		ci.event === 'push' &&
 		(ci.ref === 'refs/heads/main' || duration) &&
+		current &&
 		pass &&
 		improves(gate.rule, judged, baseline)
 	) {
@@ -222,26 +238,22 @@ async function newest(ctx: OpContext, gates: Planned[], shas: string[], ref?: st
 }
 
 /**
- * I-66: a tree is measured once. The judge alone decides, from verdicts it recorded itself: when
- * a commit with the same git tree (asked of GitHub, never of the run) has, for every planned gate
- * at its active version, a newest verdict that still passes against today's baseline, those values
- * are judged again for this run's commit and ref and nothing needs measuring. A new or changed
- * gate, a failed or missing verdict, or a tighter baseline means measuring again.
+ * I-66: a tree is measured once. The judge alone decides, from verdicts it recorded itself: each
+ * planned gate whose newest verdict on a commit with the same git tree (asked of GitHub, never of
+ * the run), at its active version, still passes against today's baseline is judged again for this
+ * run's commit and ref. I-95: per gate, so one new or changed gate, a failed or missing verdict or a
+ * tighter baseline means measuring that gate only; `missing` names the gates left to measure.
  */
 export async function reuseVerdicts(ctx: OpContext, ci: CiClaims, gates: Planned[]) {
-	const no = (missing: string[]) => ({
-		reused: false,
-		from: [] as string[],
-		missing,
-		verdicts: []
-	});
-	if (!gates.length) return no([]);
+	const key = (g: { gate_id: string; def_hash: string }) => `${g.gate_id} ${g.def_hash}`;
+	// Gates this run's own commit and ref already passed need nothing more.
 	const own = await newest(ctx, gates, [ci.sha], ci.ref);
-	if (gates.every((g) => own.get(`${g.gate_id} ${g.def_hash}`)?.pass))
-		return { reused: true, from: [ci.sha], missing: [], verdicts: [] };
+	const todo = gates.filter((g) => !own.get(key(g))?.pass);
+	if (!todo.length) return { reused: true, from: [ci.sha], missing: [], verdicts: [] };
 	const shas = await sameTree(ctx, ci);
-	if (!shas.length) return no(gates.map((g) => g.name));
-	const earlier = await newest(ctx, gates, shas);
+	const earlier = shas.length
+		? await newest(ctx, todo, shas)
+		: new Map<string, Earlier & { pass: boolean }>();
 	const rules = await ctx.db.query<{
 		id: string;
 		rule: string;
@@ -250,89 +262,30 @@ export async function reuseVerdicts(ctx: OpContext, ci: CiClaims, gates: Planned
 	}>(
 		`SELECT g.id, g.rule, d.tolerance,
 		        (SELECT b.value FROM baseline b WHERE b.gate_id = g.id ORDER BY b.at DESC LIMIT 1) AS baseline
-		 FROM gate g JOIN gate_def d ON d.def_hash = g.def_hash WHERE g.id = ANY($1::uuid[])`,
-		[gates.map((g) => g.gate_id)]
+		 FROM gate g JOIN gate_def d ON d.gate_id = g.id AND d.def_hash = g.def_hash WHERE g.id = ANY($1::uuid[])`,
+		[todo.map((g) => g.gate_id)]
 	);
 	const ruleOf = new Map(rules.map((r) => [r.id, r]));
 	const stillPasses = (g: Planned) => {
-		const v = earlier.get(`${g.gate_id} ${g.def_hash}`);
+		const v = earlier.get(key(g));
 		const r = ruleOf.get(g.gate_id);
 		if (!v || !v.pass || !r) return false;
 		const base = r.baseline == null ? null : Number(r.baseline);
 		return judgeValue(r.rule, Number(v.value), base, Number(r.tolerance ?? 0)).pass;
 	};
-	const missing = gates.filter((g) => !stillPasses(g)).map((g) => g.name);
-	if (missing.length) return no(missing);
 	const verdicts = [];
-	for (const g of gates) {
-		const v = earlier.get(`${g.gate_id} ${g.def_hash}`)!;
+	const from = new Set<string>();
+	for (const g of todo.filter(stillPasses)) {
+		const v = earlier.get(key(g))!;
+		from.add(v.commit_sha);
 		const log = `Reused: verdict ${v.id} on ${v.commit_sha}, the same tree (I-66).`;
 		verdicts.push({
 			gate_id: g.gate_id,
 			...(await judgeReport(ctx, ci, { ...g, value: Number(v.value), log, reusedFrom: v.id }))
 		});
 	}
-	return {
-		reused: true,
-		from: [...new Set([...earlier.values()].map((v) => v.commit_sha))],
-		missing,
-		verdicts
-	};
-}
-
-/** The commit's git tree, asked of GitHub; never taken from the run. */
-async function treeOf(sha: string): Promise<string> {
-	const forge = getForge();
-	if (!forge?.commit) throw new OpError(400, 'no_forge');
-	const c = await forge.commit(sha).catch(() => null);
-	if (!c) throw new OpError(404, 'unknown_commit');
-	return c.tree;
-}
-
-/** Posts 'maia ci' on a commit, through the App (I-68). */
-async function postCi(sha: string, pass: boolean, summary: string) {
-	await getForge()?.check({
-		sha,
-		name: CI_CHECK_NAME,
-		conclusion: pass ? 'success' : 'failure',
-		title: pass ? 'CI passed this tree on main' : 'CI has not passed this tree',
-		summary
-	});
-}
-
-/**
- * I-68: CI passed on a push to main. The judge records the commit with the tree GitHub names for
- * it and posts 'maia ci' on it: the next promotion PR's head is exactly this commit.
- */
-export async function recordCiPass(ctx: OpContext, ci: CiClaims) {
-	const tree = await treeOf(ci.sha);
-	await ctx.db.query(
-		`INSERT INTO ci_pass (commit_sha, tree_sha, run_id) VALUES ($1, $2, $3)
-		 ON CONFLICT (commit_sha) DO NOTHING`,
-		[ci.sha, tree, ci.runId]
-	);
-	await postCi(ci.sha, true, `CI run ${ci.runId} passed ${ci.sha} on main (tree ${tree}).`);
-	return { commit: ci.sha, tree };
-}
-
-/**
- * I-68: a push to next. When CI passed a main commit with the same tree, the judge posts 'maia ci'
- * success on this next commit (the live promotion PR's head); otherwise failure, with why.
- */
-export async function carryCiPass(ctx: OpContext, ci: CiClaims) {
-	const tree = await treeOf(ci.sha);
-	const [hit] = await ctx.db.query<{ commit_sha: string }>(
-		'SELECT commit_sha FROM ci_pass WHERE tree_sha = $1 ORDER BY at DESC LIMIT 1',
-		[tree]
-	);
-	await postCi(
-		ci.sha,
-		!!hit,
-		hit
-			? `Same tree as ${hit.commit_sha}, which CI passed on main.`
-			: `No CI pass on main has tree ${tree}.`
-	);
-	return { commit: ci.sha, tree, pass: !!hit, from: hit?.commit_sha ?? null };
+	const missing = todo.filter((g) => !stillPasses(g)).map((g) => g.name);
+	return { reused: !missing.length, from: [...from], missing, verdicts };
 }
 
 /**
@@ -357,9 +310,9 @@ export async function applyGateChanges(ctx: OpContext, pr: number) {
 	for (const c of changes) {
 		await setVersion(ctx, c.gate_id, c.def_hash, c.def_hash ? 'active' : 'retired');
 		await ctx.db.query(
-			`UPDATE gate_change SET applied_at = now(), prev_def_hash = $3, prev_state = $4
-			 WHERE intent_id = $1 AND gate_id = $2`,
-			[c.intent_id, c.gate_id, c.prev_def_hash, c.prev_state]
+			`UPDATE gate_change SET applied_at = now(), prev_def_hash = $3, prev_state = $4,
+			   applied_sha = $5 WHERE intent_id = $1 AND gate_id = $2`,
+			[c.intent_id, c.gate_id, c.prev_def_hash, c.prev_state, ctx.ci?.sha ?? null]
 		);
 		await appendTrace(ctx, {
 			about: [c.intent_id, c.gate_id],

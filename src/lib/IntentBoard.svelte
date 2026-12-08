@@ -1,10 +1,12 @@
 <script lang="ts">
+	import { errorText } from './error-text';
 	// Read-only but for one button: agents write through the MCP; people read, and sign the
 	// Proposal column for live (I-11).
 	import { onDestroy, onMount } from 'svelte';
 	import Icon from './Icon.svelte';
 	import SignRelease from './SignRelease.svelte';
 	import { Board, op, since } from './intents.svelte';
+	import { progress, type Counts } from './progress';
 	import { COLUMN_HINT, COLUMN_LABEL, COLUMNS, columnOf, type Column } from './stages';
 	import { waitingReason, type PrFacts } from './waiting';
 
@@ -15,25 +17,24 @@
 		intents: { id: string; name: string; title: string; question: string }[];
 	};
 	let decisions = $state<Decisions>({ intents: [] });
-	const loadDecisions = () =>
-		op<Decisions>('decision.list')
-			.then((d) => (decisions = d))
-			.catch(() => {});
-
-	/** I-61: what each open PR waits on, asked with the same tick. */
+	/** I-61: what each open PR waits on; I-87: each card's progress (gates and todos together). */
 	let prs = $state<Record<string, PrFacts>>({});
-	const loadPrs = () =>
-		op<Record<string, PrFacts>>('intent.pr_status')
-			.then((p) => (prs = p))
-			.catch(() => {});
+	let counts = $state<Record<string, Counts>>({});
+	/** Asks an op and keeps its answer; a failed ask keeps the last one. All three share the tick. */
+	const into = <T,>(name: string, keep: (v: T) => void) => op<T>(name).then(keep, () => {});
+	const loadAll = () => {
+		into<Decisions>('decision.list', (d) => (decisions = d));
+		into<Record<string, PrFacts>>('intent.pr_status', (p) => (prs = p));
+		into<Record<string, Counts>>('intent.progress', (c) => (counts = c));
+	};
+	const NONE: Counts = { gates: 0, green: 0, todos: 0, done: 0 };
 
 	const board = new Board();
 	let error = $state<string | null>(null);
 	let now = $state(Date.now());
 	const tick = setInterval(() => {
 		now = Date.now();
-		loadDecisions();
-		loadPrs();
+		loadAll();
 	}, 30_000);
 
 	/** I-70: Live folds into a narrow strip; collapsed unless this browser remembers it open. */
@@ -50,12 +51,11 @@
 
 	onMount(() => {
 		liveOpen = localStorage.getItem(LIVE_KEY) === 'open';
-		loadDecisions();
-		loadPrs();
+		loadAll();
 		try {
 			board.start();
 		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+			error = errorText(e);
 		}
 	});
 	onDestroy(() => {
@@ -133,7 +133,6 @@
 						>
 							<span class="eyebrow">I-{i.seq} · {since(i.state_since, now)}</span>
 							<span class="title">{i.title}</span>
-							{#if i.description}<span class="desc">{i.description}</span>{/if}
 							{#if i.state === 'merged' && i.next_at}
 								<span class="claim" title="On next; it moves to Proposal once next's checks pass">
 									being checked on next · {since(i.next_at, now)}
@@ -165,12 +164,19 @@
 									{c.agent ?? c.actor} · {since(c.claimed_at, now)}
 								</span>
 							{/if}
-							<span class="foot">
-								<span class="meta">
-									{board.gatesOf(i.id)}
-									{board.gatesOf(i.id) === 1 ? 'gate' : 'gates'}{#if i.pr_number}
-										· PR #{i.pr_number}{/if}
-								</span>
+							{#if i.pr_number}
+								<span class="foot"><span class="meta">PR #{i.pr_number}</span></span>
+							{/if}
+							<!-- I-87: gates and todos reached, the same number as the detail circle. -->
+							<span
+								class="bar"
+								role="progressbar"
+								aria-valuemin={0}
+								aria-valuemax={100}
+								aria-valuenow={Math.round(progress(counts[i.id] ?? NONE) * 100)}
+								aria-label="Gates and todos reached"
+							>
+								<span style:width={`${progress(counts[i.id] ?? NONE) * 100}%`}></span>
 							</span>
 						</button>
 					{/each}
@@ -351,17 +357,6 @@
 		-webkit-box-orient: vertical;
 		overflow: hidden;
 	}
-	.desc {
-		margin: 0.15rem 0 0;
-		font-size: 0.72rem;
-		line-height: 1.35;
-		color: var(--muted);
-		display: -webkit-box;
-		-webkit-line-clamp: 1;
-		line-clamp: 1;
-		-webkit-box-orient: vertical;
-		overflow: hidden;
-	}
 	.foot {
 		display: flex;
 		align-items: center;
@@ -371,6 +366,20 @@
 	.meta {
 		font-size: 0.66rem;
 		color: var(--muted);
+	}
+	/* I-87: a thin line under the card, filled as far as gates and todos are reached. */
+	.bar {
+		display: block;
+		height: 3px;
+		margin-top: 0.35rem;
+		border-radius: 2px;
+		background: var(--line);
+		overflow: hidden;
+	}
+	.bar > span {
+		display: block;
+		height: 100%;
+		background: var(--green);
 	}
 	@media (max-width: 760px) {
 		.board {

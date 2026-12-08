@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { errorText } from './error-text';
 	import Logo from './Logo.svelte';
 	// Talk to avenMAIA (I-30). The one deliberate text input in the app (G-5 allows exactly this
 	// file): everything she does goes through maia.chat, as you, marked as agent avenMAIA.
@@ -99,7 +100,7 @@
 			messages = [...messages, { role: 'assistant', content: r.reply, steps: r.steps }];
 		} catch (e) {
 			const code = e instanceof ApiError ? e.code.split(':')[0] : '';
-			error = ERRORS[code] ?? (e instanceof Error ? e.message : String(e));
+			error = ERRORS[code] ?? errorText(e);
 		} finally {
 			busy = false;
 			rounds = [];

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { errorText } from './error-text';
 	// Every resource, stored blob or link, as the same card. Read-only; filter by chips.
 	import { onMount } from 'svelte';
 	import Icon, { type IconName } from './Icon.svelte';
@@ -11,7 +12,11 @@
 		type ResourceGroup
 	} from './intents.svelte';
 
-	let { onOpen }: { onOpen: (id: string) => void } = $props();
+	// I-88: a referenced intent or gate opens as itself (onRecord), not as a resource copy.
+	let {
+		onOpen,
+		onRecord = () => {}
+	}: { onOpen: (id: string) => void; onRecord?: (name: string) => void } = $props();
 
 	let all = $state<LibraryResource[]>([]);
 	let loaded = $state(false);
@@ -45,7 +50,7 @@
 		try {
 			all = await op<LibraryResource[]>('resource.library');
 		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+			error = errorText(e);
 		} finally {
 			loaded = true;
 		}
@@ -69,7 +74,11 @@
 
 <div class="grid">
 	{#each shown as r (r.id)}
-		<button class="card" data-group={resourceGroup(r)} onclick={() => onOpen(r.id)}>
+		<button
+			class="card"
+			data-group={resourceGroup(r)}
+			onclick={() => (r.target_name ? onRecord(r.target_name) : onOpen(r.id))}
+		>
 			<span class="tile">
 				<Icon name={r.blob_hash ? 'file' : (KIND_ICON[r.kind] ?? 'link')} size={20} />
 				<span class="type">{r.blob_type ?? r.kind}</span>

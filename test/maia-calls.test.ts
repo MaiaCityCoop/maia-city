@@ -1,6 +1,6 @@
 // The chat names the real ops avenMAIA runs, with a short summary of each input (from I-38).
 import { expect, test } from 'bun:test';
-import { describeCall } from '../src/lib/maia-calls.ts';
+import { describeCall } from '../src/lib/maia-calls';
 
 test('an execute shows each op with its input', () => {
 	const args = JSON.stringify({
