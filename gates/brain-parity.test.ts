@@ -176,20 +176,22 @@ test('the server calls no model for the jobs; the Dreamer reads their material',
 			return { verified: true, message: { role: 'assistant', content: 'Done.' } };
 		}
 	});
-	const off = await run('brain.dream_material', { job: 'dream' });
+	// v2 (I-123): dreaming is always on; own_hour is still a person's switch.
+	const off = await run('brain.dream_material', { job: 'own_hour' });
 	expect(off.enabled).toBe(false);
-	await run('brain.job_set', { job: 'dream', enabled: true, spend_limit_cents: 100 }, person);
+	await run('brain.job_set', { job: 'own_hour', enabled: true, spend_limit_cents: 100 }, person);
 	await sql(`UPDATE brain_cycle SET at = at - interval '1 day'`);
 	const r = await run('brain.upkeep', { depth: 'deep' });
 	expect(r.jobs_ran).toEqual([]);
 	expect(calls).toBe(0);
 	// Switched on, the job is the Dreamer's: it reads the material and acts through brain ops.
+	expect((await run('brain.dream_material', { job: 'own_hour' })).enabled).toBe(true);
 	const on = await run('brain.dream_material', { job: 'dream' });
 	expect(on.enabled).toBe(true);
 	expect(Object.keys(on.material).sort()).toEqual(['beliefs', 'changes', 'fading', 'questions']);
 	const day = await run('brain.dream_material', { job: 'days_work' });
 	expect(Object.keys(day.material)).toEqual(['today']);
-	await run('brain.job_set', { job: 'dream', enabled: false, spend_limit_cents: 0 }, person);
+	await run('brain.job_set', { job: 'own_hour', enabled: false, spend_limit_cents: 0 }, person);
 });
 
 test('tool texts promise only what is here', async () => {

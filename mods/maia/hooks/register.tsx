@@ -11,6 +11,7 @@ import type { Register } from 'claude-code';
 import type { BoardState, HeldClaim, MediaState, ReadyIntent, WorkerState } from '../types';
 import { boardOf, type ListedIntent } from './board';
 import { compacted, cue, newBrainSession, projectOf, wake } from './brain';
+import { DREAM_EVERY_MS, dreamBrief, type DreamClaim } from './dream';
 import { deliverInbox, type InboxStep } from './inbox';
 import { namesIntent, ownerStep, type PrFacts } from './own';
 import {
@@ -181,6 +182,19 @@ async function workerTick($: Api) {
 			// Another worker took it first: try the next one.
 		}
 	}
+}
+
+/** When this session last asked for a dream: the brain decides, this only keeps it from asking often. */
+let askedDream = 0;
+
+/** I-123: after a turn, a session holding no intent asks for a due dream and, if one is, dreams. */
+async function dreamTick($: Api) {
+	if (Date.now() - askedDream < DREAM_EVERY_MS / 4 || (await read($, claim))) return;
+	askedDream = Date.now();
+	const [r] = (await execute($, [{ op: 'brain.dream_claim', input: {} }]).catch(() => [null])) as [
+		(DreamClaim & { due: boolean }) | null
+	];
+	if (r?.due) await $.prompt.submit({ text: dreamBrief(r) });
 }
 
 /** The reason the held intent's PR was last handed back, so each new reason is sent once. */
@@ -431,7 +445,7 @@ export const register: Register = (on) => {
 		const answer = (e as unknown as { answer?: string }).answer ?? '';
 		await reportTurn($, answer);
 		await keepAlive($);
-		void workerTick($);
+		void workerTick($).then(() => dreamTick($));
 		return done;
 	});
 
