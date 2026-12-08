@@ -1,0 +1,26 @@
+{
+	"name": "brain.job_set",
+	"kind": "mutation",
+	"role": "admin",
+	"mcp": false,
+	"input": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"job": {
+				"type": "string",
+				"enum": ["dream", "own_hour", "days_work"]
+			},
+			"enabled": {
+				"type": "boolean"
+			},
+			"spend_limit_cents": {
+				"type": "integer",
+				"minimum": 0,
+				"maximum": 100000
+			}
+		},
+		"required": ["job", "enabled", "spend_limit_cents"],
+		"additionalProperties": false
+	}
+}

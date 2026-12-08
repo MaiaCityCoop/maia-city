@@ -9,6 +9,7 @@ import { requireUser, resolveAgent, type AppEnv, type User } from './identity';
 import { contextFor, OpError, runCiOp } from './ops';
 import { releaseStatus } from './ops/release';
 import { voiceRoutes } from './routes/voice';
+import { jobs } from './routes/jobs';
 import { members } from './routes/members';
 import { storage } from './routes/storage';
 import { opRoutes } from './routes/ops';
@@ -129,6 +130,9 @@ app.all('/mcp', async (c) => {
 	const { handleMcp } = await import('./mcp');
 	return handleMcp(c.req.raw, user);
 });
+
+// Scheduled jobs (I-101): due-only, input-free, counts out; see api/routes/jobs.ts.
+app.route('/jobs', jobs);
 
 // The gate runner: GitHub Actions OIDC tokens only (see api/ci.ts), never a browser or an agent.
 app.post('/ci/:name', async (c) => {

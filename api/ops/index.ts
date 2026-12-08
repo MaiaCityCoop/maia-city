@@ -5,6 +5,7 @@ import type { CiClaims } from '../ci';
 import type { User } from '../identity';
 import { bootOps } from './boot';
 import { agentBrainOps } from './brain-agent';
+import { brainUpkeepOps } from './brain-upkeep';
 import { brainViewOps } from './brain-view';
 import { CI_WORKFLOW_OPS, ciOps, stateOps } from './ci';
 import { duplicateOps } from './duplicates';
@@ -39,7 +40,8 @@ export const ops: Op[] = [
 	...harnessOps,
 	...duplicateOps,
 	...agentBrainOps,
-	...brainViewOps
+	...brainViewOps,
+	...brainUpkeepOps
 ] as Op[];
 const byName = new Map(ops.map((op) => [op.name, op]));
 /** True for an op that writes: what avenMAIA's replies report as changed (I-55). */
