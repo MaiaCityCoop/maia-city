@@ -1,6 +1,7 @@
 // avenMAIA's model (I-29), behind one seam. On live it is RedPill's attested gateway: the
 // connection verifies the TEE attestation and pins its TLS key, and every answer's signed
 // receipt is verified before anything acts on it. Tests install a scripted gateway instead.
+import { firstFree } from './busy';
 import { config } from './config';
 
 export type ToolCall = {
@@ -91,15 +92,22 @@ function redpill(): AiGateway {
 			const { aci, client } = await connection();
 			// Streamed (I-33): the verifier hashes the raw SSE bytes as they pass, so the receipt
 			// checked after the last chunk covers exactly what was streamed.
-			const stream = await client.chat.completions.create({
-				model: config.ai.model,
-				// eslint-disable-next-line @typescript-eslint/no-explicit-any
-				messages: messages as any,
-				// eslint-disable-next-line @typescript-eslint/no-explicit-any
-				tools: tools as any,
-				...(toolChoice ? { tool_choice: toolChoice } : {}),
-				stream: true
-			});
+			// I-121: a busy model is waited out, then the second private model answers. Only the
+			// request is retried, before any text; the SDK's own retries are off.
+			const stream = await firstFree([config.ai.model, config.ai.fallbackModel], (model) =>
+				client.chat.completions.create(
+					{
+						model,
+						// eslint-disable-next-line @typescript-eslint/no-explicit-any
+						messages: messages as any,
+						// eslint-disable-next-line @typescript-eslint/no-explicit-any
+						tools: tools as any,
+						...(toolChoice ? { tool_choice: toolChoice } : {}),
+						stream: true
+					},
+					{ maxRetries: 0 }
+				)
+			);
 			const message = await collect(stream, onDelta);
 			const audit = await aci.verifyReceipt();
 			return {
