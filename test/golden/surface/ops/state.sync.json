@@ -28,8 +28,7 @@
 							"type": "boolean"
 						}
 					},
-					"required": ["name", "sha", "next", "live"],
-					"additionalProperties": false
+					"required": ["name", "sha", "next", "live"]
 				}
 			},
 			"reverted": {
@@ -41,7 +40,6 @@
 				}
 			}
 		},
-		"required": ["intents", "reverted"],
-		"additionalProperties": false
+		"required": ["intents", "reverted"]
 	}
 }

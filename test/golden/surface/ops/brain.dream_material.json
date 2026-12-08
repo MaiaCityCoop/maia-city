@@ -12,7 +12,6 @@
 				"enum": ["dream", "own_hour", "days_work"]
 			}
 		},
-		"required": ["job"],
-		"additionalProperties": false
+		"required": ["job"]
 	}
 }

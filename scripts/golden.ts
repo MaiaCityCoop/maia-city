@@ -42,7 +42,7 @@ export async function surface(): Promise<Surface> {
 					kind: o.kind,
 					role: o.role,
 					mcp: o.mcp !== false,
-					input: z.toJSONSchema(o.input)
+					input: z.toJSONSchema(o.input, { io: 'input' })
 				}))
 				.sort((a, b) => a.name.localeCompare(b.name)),
 			routes: [...new Set(app.routes.map((r) => `${r.method} ${r.path}`))].sort()

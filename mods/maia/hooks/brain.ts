@@ -76,10 +76,16 @@ export function quote(text: string, cap: number): string {
 	return cut(inert(text.replace(/\s+/g, ' ').trim()), cap);
 }
 
-/** The project's own memory; an unscoped one only when a person signed it. */
+/**
+ * The project's own memory, and memory that belongs to no project (beliefs, journal lines and
+ * captures made without one, I-109); another project's memory never crosses over.
+ */
 export function inScope(item: BrainItem, project: string): boolean {
-	return item.project === project || (item.project == null && !!item.signed_by);
+	return item.project == null || item.project === project;
 }
+
+/** I-109: prompts leave this machine for a cue only from these repositories, until Samuel decides. */
+export const CUE_PROJECTS: readonly string[] = ['maia.city'];
 
 /** The session's folder as a project: a worktree counts as its repository. */
 export function projectOf(cwd: string): string {
@@ -153,21 +159,16 @@ function body(p: Parts, cap: number): string[] {
 		...(p.unsigned ? [`(${p.unsigned} proposed rules are not shown: no person signed them.)`] : [])
 	];
 	const replies = p.replies.slice(0, MAX.replies);
-	const ids = [
-		p.handoff,
-		...p.handoffs,
-		...p.beliefs,
-		...p.changing,
-		...p.returning,
-		...shown,
-		p.question,
-		...replies,
-		p.journal
-	].flatMap((i) => (i ? [quote(i.id, 80)] : []));
+	// I-109: only ids an operation takes: memories (brain.get) and replies (brain.shown, I-110).
+	// Handoff, belief and journal ids have no read by id, so the footer offers none.
+	const ids = [...p.changing, ...shown].map((i) => quote(i.id, 80));
+	const replyIds = replies.map((r) => quote(r.id, 80));
 	return [
 		...section(
 			HEADINGS[1],
-			p.beliefs.map((b) => line(b, cap))
+			p.beliefs.map((b) =>
+				(b.weight ?? 1) < 0.5 ? line(b, cap).replace(/^- /, '- still forming, ') : line(b, cap)
+			)
 		),
 		...section(HEADINGS[2], where),
 		...section(
@@ -184,10 +185,14 @@ function body(p: Parts, cap: number): string[] {
 			HEADINGS[7],
 			replies.map((r) => line(r, 700))
 		),
-		...section(
-			HEADINGS[8],
-			ids.length ? [`ids: ${ids.join(', ')}. Read one whole with brain.recall.`] : []
-		)
+		...section(HEADINGS[8], [
+			...(ids.length
+				? [`memory ids: ${ids.join(', ')}. Read one whole with brain.get { id }.`]
+				: []),
+			...(replyIds.length
+				? [`reply ids: ${replyIds.join(', ')}. Mark them read with brain.shown { ids }.`]
+				: [])
+		])
 	];
 }
 
@@ -258,6 +263,9 @@ function see(s: BrainSession, i: BrainItem) {
 	s.seen.add(key(i.text));
 }
 
+/** Whether an item's words made it into a packet (its opening, quoted as the packet quotes it). */
+const inPacket = (text: string, i: BrainItem) => text.includes(quote(i.text, 1e6).slice(0, 40));
+
 /** The packet for this session: earlier show-once items kept, everything shown marked seen. */
 export function wakeText(
 	s: BrainSession,
@@ -275,7 +283,8 @@ export function wakeText(
 	if (!text) return null;
 	const all = [w.handoff, ...(w.handoffs ?? []), ...(w.beliefs ?? []), ...(w.changing ?? [])];
 	all.push(...(w.returning ?? []), ...(w.standing ?? []), w.question, ...w.replies, w.journal);
-	for (const i of all) if (i && text.includes(i.id)) see(s, i);
+	// Seen: every item whose words made it into the packet (the footer lists only some ids).
+	for (const i of all) if (i && inPacket(text, i)) see(s, i);
 	return text;
 }
 
@@ -344,18 +353,21 @@ async function ask<T>(exec: BrainExec, call: BrainCall, ms: number): Promise<T |
 	}
 }
 
-/** The wake for this session; null while the brain is missing, slow or failing. */
+/**
+ * The wake for this session; null while the brain is missing, slow or failing. No session id is
+ * sent: the server keys on the MCP session the agent's own brain.handoff writes under (I-109).
+ */
 export async function wake(
 	exec: BrainExec,
 	s: BrainSession,
-	session: string,
 	project: string,
 	ms = 3000
 ): Promise<string | null> {
-	const w = await ask<Wake>(exec, { op: 'brain.wake', input: { session, project } }, ms);
+	const w = await ask<Wake>(exec, { op: 'brain.wake', input: { project } }, ms);
 	const text = wakeText(s, w, project);
-	// A reply counts as delivered only once it is in the packet (I-110).
-	const ids = (w?.replies ?? []).filter((r) => text?.includes(r.id)).map((r) => r.id);
+	// A reply counts as delivered only once its words are in the packet (I-110, I-109: the footer
+	// no longer lists reply ids).
+	const ids = (w?.replies ?? []).filter((r) => text && inPacket(text, r)).map((r) => r.id);
 	if (ids.length) await ask(exec, { op: 'brain.shown', input: { ids } }, 1000);
 	return text;
 }
@@ -364,13 +376,12 @@ export async function wake(
 export async function cue(
 	exec: BrainExec,
 	s: BrainSession,
-	session: string,
 	project: string,
 	prompt: string,
 	ms = 700
 ): Promise<string | null> {
-	if (!cueGate(prompt)) return null;
-	const input = { session, project, prompt: prompt.slice(0, 4096) };
+	if (!CUE_PROJECTS.includes(project) || !cueGate(prompt)) return null;
+	const input = { project, prompt: prompt.slice(0, 4096) };
 	const r = await ask<{ items?: CueItem[] }>(exec, { op: 'brain.cue', input }, ms);
 	return r?.items?.length ? cueText(s, r.items, project) : null;
 }

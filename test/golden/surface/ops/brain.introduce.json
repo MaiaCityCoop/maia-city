@@ -27,7 +27,6 @@
 				"maxLength": 256
 			}
 		},
-		"required": ["agent_model", "agent_name"],
-		"additionalProperties": false
+		"required": ["agent_model"]
 	}
 }

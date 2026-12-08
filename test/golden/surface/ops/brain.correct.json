@@ -30,7 +30,6 @@
 				"maxLength": 256
 			}
 		},
-		"required": ["id", "text"],
-		"additionalProperties": false
+		"required": ["id", "text"]
 	}
 }

@@ -26,7 +26,7 @@
 	import ResourceLibrary from '#lib/ResourceLibrary.svelte';
 	import ResourceView from '#lib/ResourceView.svelte';
 	import BrainView from '#lib/BrainView.svelte';
-	import { readBrainRoute, type Kind } from '#lib/brain.ts';
+	import { readBrainRoute, type Kind, type Screen } from '#lib/brain.ts';
 	import Waitlist from '#lib/Waitlist.svelte';
 	import { shouldReload } from '#lib/release.ts';
 
@@ -42,7 +42,7 @@
 		r: string | null;
 		g: string | null;
 		s: string | null;
-		k: Kind | null;
+		k: Kind | Screen | null;
 		m: string | null;
 	};
 	const VIEWS: View[] = ['home', 'intents', 'resources', 'gates', 'members', 'brain'];

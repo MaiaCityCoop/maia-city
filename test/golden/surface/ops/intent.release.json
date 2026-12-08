@@ -35,7 +35,6 @@
 				"maxLength": 200
 			}
 		},
-		"required": ["intent", "token"],
-		"additionalProperties": false
+		"required": ["intent", "token"]
 	}
 }

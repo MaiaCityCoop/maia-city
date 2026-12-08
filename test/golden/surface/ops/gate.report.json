@@ -29,7 +29,6 @@
 				"maxLength": 2000000
 			}
 		},
-		"required": ["gate_id", "def_hash", "value"],
-		"additionalProperties": false
+		"required": ["gate_id", "def_hash", "value"]
 	}
 }

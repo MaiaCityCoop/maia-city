@@ -13,7 +13,6 @@
 				"maximum": 86400
 			}
 		},
-		"required": ["seconds"],
-		"additionalProperties": false
+		"required": ["seconds"]
 	}
 }

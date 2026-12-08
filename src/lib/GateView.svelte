@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BackButton from './BackButton.svelte';
 	import { errorText } from './error-text';
 	// One gate: what it demands, its source, the ratchet, its verdicts and who requires it (I-17).
 	// Measured gates lead with latest, limit and baseline as large numbers over their trend (I-52).
@@ -115,7 +116,7 @@
 	}
 </script>
 
-<button class="back" onclick={onClose}><Icon name="back" size={16} /> Gates</button>
+<BackButton to="skills" onclick={onClose} />
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 
 {#if g}
@@ -291,12 +292,6 @@
 {/if}
 
 <style>
-	.back {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.4rem;
-		margin-bottom: 0.8rem;
-	}
 	.error {
 		color: var(--red);
 	}

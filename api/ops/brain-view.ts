@@ -22,8 +22,18 @@ const SORT = {
 	connected: 'links DESC, m.created_at DESC',
 	recalled: 'm.access_count DESC, m.created_at DESC'
 };
-/** Agent notes nobody answered yet wait on a person. */
-const WAITING = `a.author = 'agent' AND NOT EXISTS (SELECT 1 FROM brain_mail r WHERE r.in_reply_to = a.id)`;
+/** I-114: what waits on a person is an agent's question nobody has answered yet, not every note. */
+const WAITING = `a.author = 'agent' AND a.kind = 'question'
+	AND NOT EXISTS (SELECT 1 FROM brain_mail r WHERE r.in_reply_to = a.id)`;
+/** I-114: the day-by-day log: what the brain kept, wrote, believed and handed on, and its upkeep. */
+const LOG = `SELECT * FROM (
+	SELECT created_at AS at, CASE WHEN lesson THEN 'lesson' ELSE 'memory' END AS kind, id, left(content, 160) AS text, agent, person FROM brain_memory
+	UNION ALL SELECT created_at, 'journal', id, left(text, 160), agent, person FROM brain_journal
+	UNION ALL SELECT created_at, 'note', id, left(text, 160), agent, person FROM brain_mail
+	UNION ALL SELECT created_at, 'handoff', id, left(text, 160), agent, person FROM brain_handoff
+	UNION ALL SELECT coalesce(last_revised, created_at), 'belief', id, left(content, 160), agent, person FROM brain_belief
+	UNION ALL SELECT at, 'upkeep', id, stats::text, '', '' FROM brain_cycle
+) e ORDER BY at DESC, id`;
 const LIST = {
 	memories: (f: keyof typeof FILTER, s: keyof typeof SORT) =>
 		`SELECT ${MEMORY} FROM brain_memory m WHERE ${FILTER[f]} ORDER BY ${SORT[s]}`,
@@ -38,9 +48,20 @@ const LIST = {
 	notes: () =>
 		`SELECT a.id, a.kind, a.text, a.author, a.in_reply_to, a.agent, a.person, a.created_at,
 		 a.read_at, ${WAITING} AS waiting FROM brain_mail a ORDER BY a.seq DESC`,
+	// I-114: the list shows what the count counts: active handoffs.
 	handoffs: () =>
 		`SELECT id, project, session, text, status, agent, person, created_at FROM brain_handoff
-		 ORDER BY (status = 'active') DESC, seq DESC`
+		 WHERE status = 'active' ORDER BY seq DESC`,
+	// I-114: an agent's questions, open ones first, each with the person's answer once given.
+	questions: () =>
+		`SELECT a.id, a.text, a.agent, a.person, a.created_at, r.text AS answer, r.created_at AS answered_at
+		 FROM brain_mail a LEFT JOIN LATERAL (SELECT text, created_at FROM brain_mail
+		   WHERE in_reply_to = a.id ORDER BY seq LIMIT 1) r ON true
+		 WHERE a.author = 'agent' AND a.kind = 'question'
+		 ORDER BY (r.text IS NULL) DESC, a.seq DESC`,
+	log: () => LOG,
+	// I-114: the brain's quiet hours: every upkeep cycle and what it did.
+	hours: () => `SELECT id, at, stats FROM brain_cycle ORDER BY at DESC`
 };
 
 export const brainViewOps = [
@@ -49,7 +70,7 @@ export const brainViewOps = [
 		kind: 'query',
 		role: 'admin',
 		description:
-			"The shared brain's counts for the Brain view: memories by state (active, dormant, archived) and how many are standing and lessons, links, active beliefs, journal entries, notes (and how many wait on a person: an agent's note nobody answered), active handoffs, the newest memory's time and the last upkeep cycle. Reads only.",
+			"The shared brain's counts for the Brain view: memories by state (active, dormant, archived) and how many are standing and lessons, links, active beliefs, journal entries, notes (and how many wait on a person: an agent's question nobody answered, I-114), active handoffs, the newest memory's time and the last upkeep cycle. Reads only.",
 		input: z.object({}),
 		run: async (ctx) => {
 			const [r] = await ctx.db.query<Record<string, number | string | null>>(
@@ -63,6 +84,8 @@ export const brainViewOps = [
 				 (SELECT count(*) FROM brain_belief WHERE status = 'active')::int AS beliefs,
 				 (SELECT count(*) FROM brain_journal)::int AS journal,
 				 (SELECT count(*) FROM brain_mail)::int AS notes,
+				 (SELECT count(*) FROM brain_mail WHERE author = 'agent' AND kind = 'question')::int AS questions,
+				 (SELECT count(*) FROM brain_cycle)::int AS hours,
 				 (SELECT count(*) FROM brain_mail a WHERE ${WAITING})::int AS waiting,
 				 (SELECT count(*) FROM brain_handoff WHERE status = 'active')::int AS handoffs,
 				 (SELECT max(created_at) FROM brain_memory) AS newest_at,
@@ -80,6 +103,8 @@ export const brainViewOps = [
 				beliefs: r.beliefs,
 				journal: r.journal,
 				notes: { total: r.notes, waiting: r.waiting },
+				questions: r.questions,
+				hours: r.hours,
 				handoffs: r.handoffs,
 				newest_at: r.newest_at,
 				last_cycle_at: r.last_cycle_at
@@ -91,9 +116,18 @@ export const brainViewOps = [
 		kind: 'query',
 		role: 'admin',
 		description:
-			'One page of the shared brain for the Brain view: memories (not archived; filter all, standing, lessons or dormant; sort newest, strongest, connected or recalled; content cut to 280 characters, with its link count), active beliefs (with the memory each rests on), journal, notes (newest first, waiting marks an agent note nobody answered) or handoffs (active first). Returns { kind, items, next }; pass next back as cursor for the following page. Reads only.',
+			'One page of the shared brain for the Brain view: memories (not archived; filter all, standing, lessons or dormant; sort newest, strongest, connected or recalled; content cut to 280 characters, with its link count), active beliefs (with the memory each rests on), journal, notes (newest first, waiting marks an agent question nobody answered), handoffs (active ones), questions (open ones first, with the answer), log (every memory, lesson, journal entry, note, handoff, belief and upkeep cycle, newest first) or hours (upkeep cycles with their stats). Returns { kind, items, next }; pass next back as cursor for the following page. Reads only.',
 		input: z.object({
-			kind: z.enum(['memories', 'beliefs', 'journal', 'notes', 'handoffs']),
+			kind: z.enum([
+				'memories',
+				'beliefs',
+				'journal',
+				'notes',
+				'handoffs',
+				'questions',
+				'log',
+				'hours'
+			]),
 			filter: z.enum(['all', 'standing', 'lessons', 'dormant']).default('all'),
 			sort: z.enum(['newest', 'strongest', 'connected', 'recalled']).default('newest'),
 			limit: z.number().int().min(1).max(200).default(60),
