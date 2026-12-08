@@ -151,8 +151,29 @@ function workBrief(name: string, brief: Record<string, unknown>) {
 	].join('\n\n');
 }
 
-/** A free worker claims the next intent delegated to Claude and starts on it. */
+/** One tick at a time: the clock and a finished turn may ask together, and one claim is wanted. */
+let ticking = false;
+
 async function workerTick($: Api) {
+	if (ticking) return;
+	ticking = true;
+	try {
+		await tick($);
+	} finally {
+		ticking = false;
+	}
+}
+
+/** True while the intent's ## Touches overlap work that is being built (I-62, I-152). */
+async function touchesWorkInFlight($: Api, id: string) {
+	const [r] = (await execute($, [{ op: 'intent.overlaps', input: { intent: id } }]).catch(() => [
+		null
+	])) as [{ overlaps?: { state: string }[] } | null];
+	return !!r?.overlaps?.some((o) => o.state === 'working');
+}
+
+/** A free worker claims the next intent delegated to Claude and starts on it. */
+async function tick($: Api): Promise<void> {
 	// A '.maia-worker' file in the session's folder makes it a worker, however it was started.
 	if (!(await read($, worker)).on) {
 		const marked = CWD ? await $.fs.exists(`${CWD}/.maia-worker`).catch(() => false) : false;
@@ -164,6 +185,7 @@ async function workerTick($: Api) {
 	if (held) return ownTick($, held);
 	await refresh($);
 	for (const i of (await read($, board)).delegated) {
+		if (await touchesWorkInFlight($, i.id)) continue;
 		try {
 			const [r] = (await execute($, [{ op: 'intent.claim', input: { intent: i.id } }])) as [
 				{ claim: { token: number; expires_at: string }; brief: Record<string, unknown> }
@@ -201,7 +223,7 @@ async function dreamTick($: Api) {
 let handedBack: string | null = null;
 
 /** I-64: the worker owns its intent until the PR is merged; conflicts and red checks come back as work. */
-async function ownTick($: Api, held: HeldClaim) {
+async function ownTick($: Api, held: HeldClaim): Promise<void> {
 	const [list, status] = (await execute($, [
 		{ op: 'intent.list' },
 		{ op: 'intent.pr_status' }
@@ -220,7 +242,7 @@ async function ownTick($: Api, held: HeldClaim) {
 	if (step.do === 'release') {
 		handedBack = null;
 		await release($, step.why);
-		return workerTick($);
+		return tick($);
 	}
 	handedBack = step.reason;
 	await $.prompt.submit({ text: step.prompt });
@@ -369,6 +391,44 @@ async function sentFile($: Api, path: string): Promise<MediaItem | null> {
 	return { base64, mediaType, title };
 }
 
+/**
+ * I-54: pasted images go on the held intent. The bytes are read while the prompt is in flight and
+ * uploaded after, so the prompt is not held up.
+ */
+async function keepPasted(
+	$: Api,
+	attachments: readonly { id?: string; type: string; filename?: string }[]
+) {
+	const ids = attachments.filter((a) => a.id && a.type !== 'audio');
+	if (!ids.length || !(await read($, claim)) || !(await read($, media)).on) return;
+	const items: MediaItem[] = [];
+	for (const a of ids) {
+		const got = await pasted($, a.id!).catch(() => null);
+		if (got) items.push({ ...got, title: a.filename ?? `Pasted ${a.type}` });
+	}
+	void attach($, items).catch((err: Error) => $.ui.toast(`maia: upload failed: ${err.message}`));
+}
+
+/** I-54: screenshots in a tool's result and artifacts it published go on the held intent. */
+function keepShown($: Api, tool: string, ran: unknown) {
+	if (tool === 'mcp__maia__execute' || 'deny' in (ran as object)) return;
+	const shots = findImages(ran).map((i) => ({ ...i, title: `Screenshot from ${tool}` }));
+	const links = artifactLinks(tool, ran);
+	void attach($, shots)
+		.then(() => attachLinks($, links))
+		.catch((err: Error) => $.ui.toast(`maia: upload failed: ${err.message}`));
+}
+
+/** The first message 'maia worker' makes this session a worker; Claude never sees it. */
+async function becomeWorker($: Api) {
+	await update($, worker, () => ({ on: true }));
+	$.ui.status('maia worker: waiting for delegated intents');
+	void workerTick($);
+	return {
+		drop: 'This session is now a Maia City worker: it takes intents delegated to Claude by itself.'
+	};
+}
+
 export const register: Register = (on) => {
 	on('session.start', async ($, e, next) => {
 		CWD = (e as unknown as { cwd?: string }).cwd ?? '';
@@ -401,43 +461,21 @@ export const register: Register = (on) => {
 		return r;
 	});
 
-	// I-100: a person's prompt may carry up to three lines from memory; usually nothing.
-	on('prompt.submit', async ($, e, next) => {
-		if (e.command || e.isMeta) return next(e);
-		const project = await brainProject($);
-		const line = await cue((calls) => execute($, calls), brain, project, e.text).catch(() => null);
-		return next(line ? { ...e, context: [...(e.context ?? []), line] } : e);
-	});
-
 	on('command.run', { command: 'maia' }, async ($) => {
 		await refresh($);
 		await $.ui.open({ id: PANE, title: 'Maia City' });
 		return { text: 'Maia City board opened.' };
 	});
 
-	// I-54: pasted images go on the held intent. The bytes are read while the prompt is in flight
-	// and uploaded after, so the prompt is not held up.
+	// One hook per event and matcher: Claude Code refuses the whole module otherwise (I-152).
 	on('prompt.submit', async ($, e, next) => {
-		const ids = (e.attachments ?? []).filter((a) => a.id && a.type !== 'audio');
-		if (!ids.length || !(await read($, claim)) || !(await read($, media)).on) return next(e);
-		const items: MediaItem[] = [];
-		for (const a of ids) {
-			const got = await pasted($, a.id!).catch(() => null);
-			if (got) items.push({ ...got, title: a.filename ?? `Pasted ${a.type}` });
-		}
-		void attach($, items).catch((err: Error) => $.ui.toast(`maia: upload failed: ${err.message}`));
-		return next(e);
-	});
-
-	// The first message 'maia worker' makes this session a worker; Claude never sees it.
-	on('prompt.submit', async ($, e, next) => {
-		if (!/^\s*maia worker\s*$/i.test(e.text)) return next(e);
-		await update($, worker, () => ({ on: true }));
-		$.ui.status('maia worker: waiting for delegated intents');
-		void workerTick($);
-		return {
-			drop: 'This session is now a Maia City worker: it takes intents delegated to Claude by itself.'
-		};
+		if (/^\s*maia worker\s*$/i.test(e.text)) return becomeWorker($);
+		await keepPasted($, e.attachments ?? []);
+		if (e.command || e.isMeta) return next(e);
+		// I-100: a person's prompt may carry up to three lines from memory; usually nothing.
+		const project = await brainProject($);
+		const line = await cue((calls) => execute($, calls), brain, project, e.text).catch(() => null);
+		return next(line ? { ...e, context: [...(e.context ?? []), line] } : e);
 	});
 
 	on('turn.complete', async ($, e, next) => {
@@ -449,9 +487,10 @@ export const register: Register = (on) => {
 		return done;
 	});
 
-	// I-26: a board message reaches the agent within one step, on the next tool result, mid-turn.
 	on('tool.call', async ($, e, next) => {
 		const ran = await next(e);
+		keepShown($, (e as unknown as { tool: string }).tool, ran);
+		// I-26: a board message reaches the agent within one step, on the next tool result, mid-turn.
 		try {
 			return await deliverInbox(
 				(calls) => execute($, calls),
@@ -462,19 +501,6 @@ export const register: Register = (on) => {
 		} catch {
 			return ran;
 		}
-	});
-
-	// I-54: screenshots in a tool's result and artifacts it published go on the held intent.
-	on('tool.call', async ($, e, next) => {
-		const ran = await next(e);
-		const tool = (e as unknown as { tool: string }).tool;
-		if (tool === 'mcp__maia__execute' || 'deny' in (ran as object)) return ran;
-		const shots = findImages(ran).map((i) => ({ ...i, title: `Screenshot from ${tool}` }));
-		const links = artifactLinks(tool, ran);
-		void attach($, shots)
-			.then(() => attachLinks($, links))
-			.catch((err: Error) => $.ui.toast(`maia: upload failed: ${err.message}`));
-		return ran;
 	});
 
 	// I-54: files Claude sends the user (SendUserFile) go on the held intent too.
