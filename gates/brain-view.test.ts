@@ -4,6 +4,8 @@
 // person is an agent's unanswered question, not every unanswered note. It only reads: brain.summary and
 // brain.list (this intent) and Brain 1's brain.get; writes reach the brain through MCP. The tab and
 // the open memory live in the URL (?v=brain&k=<kind>&m=<id>). The 3D graph is not part of this gate.
+// v3 (I-145): the readings read as Mnemos reads them (0.00, and recalled n x), and the summary
+// also counts the memories its questions are asked about.
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { ada, useBrain } from '../test/helpers/brain';
@@ -35,7 +37,14 @@ test('brain.summary counts the shared brain, and brain.list pages each kind', as
 	await run('brain.handoff', { project: 'maia', text: 'Next: the view.' });
 
 	const s = await run('brain.summary');
-	expect(s.memories).toEqual({ active: 2, dormant: 0, archived: 1, standing: 1, lessons: 0 });
+	expect(s.memories).toEqual({
+		active: 2,
+		dormant: 0,
+		archived: 1,
+		standing: 1,
+		lessons: 0,
+		asked: 0
+	});
 	expect([s.beliefs, s.journal, s.notes, s.handoffs]).toEqual([1, 1, { total: 3, waiting: 0 }, 1]);
 	expect(s.newest_at).not.toBeNull();
 
@@ -77,11 +86,11 @@ test('chips count what the summary holds; archived memories are not counted', ()
 test('a memory reads as five fixed measurements', () => {
 	const m = { strength: 0.734, stability: 1.4, accessibility: -0.2, access_count: 12 };
 	expect(readings(m as Memory, 4)).toEqual([
-		['strength', '73%'],
-		['stability', '100%'],
-		['reach', '0%'],
+		['strength', '0.73'],
+		['stability', '1.00'],
+		['reach', '0.00'],
 		['links', '4'],
-		['recalled', '12']
+		['recalled', '12×']
 	]);
 });
 

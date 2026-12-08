@@ -7,17 +7,22 @@ import { defineOp } from './registry';
 const NOT_ARCHIVED = `m.state <> 'archived'`;
 /** Links count both ways, as decay and recall walk them. */
 const LINKS = `(SELECT count(*) FROM brain_link l WHERE l.source_id = m.id OR l.target_id = m.id)::int`;
+/** I-145: its memory asks about it: a question of the brain's names it. */
+const ASKED = `EXISTS (SELECT 1 FROM brain_question q WHERE q.target_id = m.id)`;
 const MEMORY = `m.id, left(m.content, 280) AS content, m.impact, m.kind, m.domain, m.state, m.standing,
 	m.lesson, m.project, m.agent, m.person, m.created_at, m.access_count, m.strength, m.stability,
-	m.accessibility, ${LINKS} AS links`;
+	m.accessibility, ${LINKS} AS links, ${ASKED} AS asked`;
 const FILTER = {
 	all: NOT_ARCHIVED,
 	standing: `${NOT_ARCHIVED} AND m.standing`,
 	lessons: `${NOT_ARCHIVED} AND m.lesson`,
+	asked: `${NOT_ARCHIVED} AND ${ASKED}`,
 	dormant: `m.state = 'dormant'`
 };
 const SORT = {
 	newest: 'm.created_at DESC',
+	oldest: 'm.created_at ASC',
+	easiest: 'm.accessibility DESC, m.created_at DESC',
 	strongest: 'm.strength DESC, m.created_at DESC',
 	connected: 'links DESC, m.created_at DESC',
 	recalled: 'm.access_count DESC, m.created_at DESC'
@@ -70,7 +75,7 @@ export const brainViewOps = [
 		kind: 'query',
 		role: 'admin',
 		description:
-			"The shared brain's counts for the Brain view: memories by state (active, dormant, archived) and how many are standing and lessons, links, active beliefs, journal entries, notes (and how many wait on a person: an agent's question nobody answered, I-114), active handoffs, the newest memory's time and the last upkeep cycle. Reads only.",
+			"The shared brain's counts for the Brain view: memories by state (active, dormant, archived) and how many are standing, lessons and asked about (I-145), links, active beliefs, journal entries, notes (and how many wait on a person: an agent's question nobody answered, I-114), active handoffs, the newest memory's time and the last upkeep cycle. Reads only.",
 		input: z.object({}),
 		run: async (ctx) => {
 			const [r] = await ctx.db.query<Record<string, number | string | null>>(
@@ -80,6 +85,7 @@ export const brainViewOps = [
 				 (SELECT count(*) FILTER (WHERE state = 'archived') FROM brain_memory)::int AS archived,
 				 (SELECT count(*) FILTER (WHERE standing AND state <> 'archived') FROM brain_memory)::int AS standing,
 				 (SELECT count(*) FILTER (WHERE lesson AND state <> 'archived') FROM brain_memory)::int AS lessons,
+				 (SELECT count(*) FROM brain_memory m WHERE ${NOT_ARCHIVED} AND ${ASKED})::int AS asked,
 				 (SELECT count(*) FROM brain_link)::int AS links,
 				 (SELECT count(*) FROM brain_belief WHERE status = 'active')::int AS beliefs,
 				 (SELECT count(*) FROM brain_journal)::int AS journal,
@@ -97,7 +103,8 @@ export const brainViewOps = [
 					dormant: r.dormant,
 					archived: r.archived,
 					standing: r.standing,
-					lessons: r.lessons
+					lessons: r.lessons,
+					asked: r.asked
 				},
 				links: r.links,
 				beliefs: r.beliefs,
@@ -116,7 +123,7 @@ export const brainViewOps = [
 		kind: 'query',
 		role: 'admin',
 		description:
-			'One page of the shared brain for the Brain view: memories (not archived; filter all, standing, lessons or dormant; sort newest, strongest, connected or recalled; content cut to 280 characters, with its link count), active beliefs (with the memory each rests on), journal, notes (newest first, waiting marks an agent question nobody answered), handoffs (active ones), questions (open ones first, with the answer), log (every memory, lesson, journal entry, note, handoff, belief and upkeep cycle, newest first) or hours (upkeep cycles with their stats). Returns { kind, items, next }; pass next back as cursor for the following page. Reads only.',
+			'One page of the shared brain for the Brain view: memories (not archived; filter all, lessons, standing, asked (a question of the brain names it) or dormant; sort newest, oldest, recalled, connected, easiest (most accessible) or strongest; content cut to 280 characters, with its link count and asked), active beliefs (with the memory each rests on), journal, notes (newest first, waiting marks an agent question nobody answered), handoffs (active ones), questions (open ones first, with the answer), log (every memory, lesson, journal entry, note, handoff, belief and upkeep cycle, newest first) or hours (upkeep cycles with their stats). Returns { kind, items, next }; pass next back as cursor for the following page. Reads only.',
 		input: z.object({
 			kind: z.enum([
 				'memories',
@@ -128,8 +135,10 @@ export const brainViewOps = [
 				'log',
 				'hours'
 			]),
-			filter: z.enum(['all', 'standing', 'lessons', 'dormant']).default('all'),
-			sort: z.enum(['newest', 'strongest', 'connected', 'recalled']).default('newest'),
+			filter: z.enum(['all', 'lessons', 'standing', 'asked', 'dormant']).default('all'),
+			sort: z
+				.enum(['newest', 'oldest', 'recalled', 'connected', 'easiest', 'strongest'])
+				.default('newest'),
 			limit: z.number().int().min(1).max(200).default(60),
 			cursor: z.string().regex(/^\d+$/).optional()
 		}),
