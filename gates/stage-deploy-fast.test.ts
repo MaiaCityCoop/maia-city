@@ -10,7 +10,8 @@
 // Now: no inline map, one Bun, independent preparation in parallel, a 2 s smoke poll, and next
 // measures while it waits for the deploy. The limits of G-126 and G-127 stay as they are.
 import { expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
+import { smoke } from '../scripts/smoke';
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 /** The text of one composite or workflow step, from its name to the next step. */
@@ -24,8 +25,52 @@ const step = (src: string, name: string) => {
 
 test('the function bundle ships without an inline source map', () => {
 	const build = read('scripts/build-fn.mjs');
-	expect(build).not.toMatch(/sourcemap:\s*'inline'/);
-	expect(build).not.toMatch(/sourcemap:\s*(true|'both'|'linked'|'external')/);
+	expect(build).not.toMatch(/sourcemap:\s*(true|'inline'|'both'|'linked'|'external')/);
+	// Build it as the deploy does, and look at what would be uploaded.
+	const r = Bun.spawnSync(['bun', 'scripts/build-fn.mjs'], {
+		cwd: new URL('..', import.meta.url).pathname
+	});
+	expect(r.exitCode, r.stderr.toString()).toBe(0);
+	const bundle = new URL('../dist/fn/index.mjs', import.meta.url).pathname;
+	expect(statSync(bundle).size).toBeLessThan(15_000_000);
+	expect(readFileSync(bundle, 'utf8')).not.toContain('sourceMappingURL=data:');
+}, 60_000);
+
+test('a smoke check that meets the old version looks again within 2 s until the new one answers', async () => {
+	const NEW = 'b'.repeat(40);
+	let healthCalls = 0;
+	const server = Bun.serve({
+		port: 0,
+		fetch(req) {
+			const path = new URL(req.url).pathname;
+			if (path === '/health')
+				// The old version answers the first five times, as Neon's does after a deploy.
+				return Response.json({ ok: true, commit: ++healthCalls > 5 ? NEW : 'a'.repeat(40) });
+			if (path === '/mcp')
+				return new Response(null, {
+					status: 401,
+					headers: {
+						'www-authenticate': 'Bearer resource_metadata="/.well-known/oauth-protected-resource"'
+					}
+				});
+			return new Response(null, { status: 401 });
+		}
+	});
+	const waits: number[] = [];
+	try {
+		const failed = await smoke(`http://localhost:${server.port}`, NEW, {
+			attempts: 30,
+			waitMs: 2_000,
+			maxWaitMs: 2_000,
+			sleep: async (ms) => void waits.push(ms)
+		});
+		expect(failed).toEqual([]);
+	} finally {
+		server.stop(true);
+	}
+	expect(healthCalls).toBe(6);
+	expect(waits).toHaveLength(5);
+	expect(Math.max(...waits)).toBeLessThanOrEqual(2_000);
 });
 
 test('the deploy prepares in parallel and installs Bun once', () => {
@@ -55,6 +100,4 @@ test('next polls its smoke check every 2 s and measures while it waits', () => {
 	// Measuring starts before next is waited for, and both are awaited before anything is proposed.
 	expect(block.indexOf('measureGates()')).toBeGreaterThan(-1);
 	expect(block.indexOf('measureGates()')).toBeLessThan(block.indexOf("waitServed('next')"));
-	const smoke = read('scripts/smoke.ts');
-	expect(smoke).toMatch(/maxMs: maxWaitMs/);
 });

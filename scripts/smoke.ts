@@ -51,9 +51,16 @@ const CHECKS: Check[] = [
 export async function smoke(
 	url: string,
 	sha: string,
-	opts: { attempts?: number; waitMs?: number; maxWaitMs?: number; log?: (m: string) => void } = {}
+	opts: {
+		attempts?: number;
+		waitMs?: number;
+		maxWaitMs?: number;
+		log?: (m: string) => void;
+		/** Injected in tests; the retry helper's own otherwise. */
+		sleep?: (ms: number) => Promise<void>;
+	} = {}
 ): Promise<string[]> {
-	const { attempts = 1, waitMs = 10_000, maxWaitMs = 4 * waitMs, log = () => {} } = opts;
+	const { attempts = 1, waitMs = 10_000, maxWaitMs = 4 * waitMs, log = () => {}, sleep } = opts;
 	const failed: string[] = [];
 	for (const c of CHECKS) {
 		const passed = await retry(
@@ -63,7 +70,7 @@ export async function smoke(
 				log(`smoke ${c.name} failed (attempt ${n}/${attempts}): ${r}`);
 				throw new Error(r);
 			},
-			{ attempts, baseMs: waitMs, maxMs: maxWaitMs }
+			{ attempts, baseMs: waitMs, maxMs: maxWaitMs, sleep }
 		).catch(() => false);
 		if (!passed) failed.push(c.name);
 	}
