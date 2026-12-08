@@ -27,6 +27,7 @@
 	import ResourceView from '#lib/ResourceView.svelte';
 	import BrainView from '#lib/BrainView.svelte';
 	import { readBrainRoute, type Kind, type Screen } from '#lib/brain.ts';
+	import { canonicalView } from '#lib/views.ts';
 	import Waitlist from '#lib/Waitlist.svelte';
 	import { shouldReload } from '#lib/release.ts';
 
@@ -35,7 +36,8 @@
 	/** Where we are, kept in the URL so every view can be linked and reloaded:
 	 *  ?v=home|intents|resources|gates|members, ?i=I-12, ?r=<uuid> (a resource), ?g=G-3,
 	 *  ?s=Security (an open Skill, I-84), ?k=journal&m=<uuid> (the Brain's tab and memory, I-102),
-	 *  ?v=content&c=<uuid> (an open story, I-127), ?v=membership (anyone signed in, I-135),
+	 *  ?v=stories&c=<uuid> (an open story, I-127; ?v=content before I-139 lands there too),
+	 *  ?v=membership (anyone signed in, I-135),
 	 *  ?v=game (the citizens' screen, where a paid checkout returns, I-136). */
 	type View =
 		| 'home'
@@ -44,7 +46,7 @@
 		| 'gates'
 		| 'members'
 		| 'brain'
-		| 'content'
+		| 'stories'
 		| 'membership'
 		| 'game';
 	type Route = {
@@ -64,7 +66,7 @@
 		'gates',
 		'members',
 		'brain',
-		'content',
+		'stories',
 		'membership',
 		'game'
 	];
@@ -74,7 +76,12 @@
 		const r = p.get('r');
 		const g = p.get('g');
 		const s = p.get('s');
-		const v = p.get('v') as View | null;
+		const v = canonicalView(p.get('v') ?? '') as View;
+		// I-139: an old link (?v=content) shows the new name in the address bar too.
+		if (p.get('v') && p.get('v') !== v) {
+			p.set('v', v);
+			history.replaceState(null, '', `?${p}`);
+		}
 		const brain = readBrainRoute(location.search);
 		return {
 			v: v && VIEWS.includes(v) ? v : i ? 'intents' : r ? 'resources' : g || s ? 'gates' : 'home',
@@ -213,8 +220,8 @@
 						</button>
 						<button class:on={view === 'gates'} onclick={() => go({ v: 'gates' })}>Skills</button>
 						<button class:on={view === 'brain'} onclick={() => go({ v: 'brain' })}>Brain</button>
-						<button class:on={view === 'content'} onclick={() => go({ v: 'content' })}>
-							Content
+						<button class:on={view === 'stories'} onclick={() => go({ v: 'stories' })}>
+							Stories
 						</button>
 						<button class:on={view === 'membership'} onclick={() => go({ v: 'membership' })}>
 							Citizenship
@@ -274,10 +281,10 @@
 				{#await import('#lib/GameScreen.svelte') then { default: GameScreen }}
 					<GameScreen onMembership={() => go({ v: 'membership' })} />
 				{/await}
-			{:else if view === 'content'}
-				<!-- I-127: the Content view is its own chunk, fetched when opened. -->
-				{#await import('#lib/ContentView.svelte') then { default: ContentView }}
-					<ContentView story={route.c} onStory={(c) => go({ v: 'content', c })} />
+			{:else if view === 'stories'}
+				<!-- I-127: the Stories view is its own chunk, fetched when opened. -->
+				{#await import('#lib/StoriesView.svelte') then { default: StoriesView }}
+					<StoriesView story={route.c} onStory={(c) => go({ v: 'stories', c })} />
 				{/await}
 			{:else if view === 'gates' && route.g}
 				{#key route.g}

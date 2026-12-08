@@ -1,13 +1,13 @@
 <script lang="ts">
-	// I-127: the Content view, read only but for approving. Stories run through the columns of
+	// I-127: the Stories view (named so in I-139), read only but for approving. Stories run through the columns of
 	// their least advanced post (I-125); agents draft through MCP, a person approves on a story's
 	// page. Loaded as its own chunk when opened.
 	import { errorText } from './error-text';
-	import ContentStory from './ContentStory.svelte';
+	import StoryPage from './StoryPage.svelte';
 	import ProgressBar from './ProgressBar.svelte';
 	import { op, since } from './intents.svelte';
 	import { COLUMNS } from './content';
-	import * as v from './content-view';
+	import * as v from './stories-view';
 
 	let { story, onStory }: { story: string | null; onStory: (id: string | null) => void } = $props();
 
@@ -17,7 +17,7 @@
 	const cols = $derived(v.byColumn(stories));
 
 	const load = () =>
-		op<{ stories: v.StoryCard[] }>('content.stories').then(
+		op<{ stories: v.StoryCard[] }>('stories.stories').then(
 			(r) => ((stories = r.stories), (error = null)),
 			(e) => (error = errorText(e))
 		);
@@ -35,7 +35,7 @@
 
 {#if story}
 	{#key story}
-		<ContentStory id={story} onClose={() => onStory(null)} onChanged={load} />
+		<StoryPage id={story} onClose={() => onStory(null)} onChanged={load} />
 	{/key}
 {:else}
 	<div class="content">
