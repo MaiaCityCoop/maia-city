@@ -44,7 +44,6 @@
 				"maxLength": 256
 			}
 		},
-		"required": ["target_id", "text", "verdict"],
-		"additionalProperties": false
+		"required": ["target_id", "text"]
 	}
 }

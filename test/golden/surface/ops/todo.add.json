@@ -36,7 +36,6 @@
 				"maxLength": 200
 			}
 		},
-		"required": ["title"],
-		"additionalProperties": false
+		"required": ["title"]
 	}
 }

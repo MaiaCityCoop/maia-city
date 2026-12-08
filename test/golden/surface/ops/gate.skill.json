@@ -25,7 +25,6 @@
 				"enum": ["Security", "Delivery", "Coding", "Intent", "Interface", "avenMAIA", "Brain"]
 			}
 		},
-		"required": ["gate", "skill"],
-		"additionalProperties": false
+		"required": ["gate", "skill"]
 	}
 }

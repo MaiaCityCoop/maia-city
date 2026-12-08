@@ -1,8 +1,10 @@
 <script lang="ts">
 	// I-102: the shared brain, read only. Counts, a chip per kind, its list, and the open memory
 	// beside it. Agents write the brain through MCP; nothing here takes input (G-5).
+	import BackButton from './BackButton.svelte';
 	import { errorText } from './error-text';
 	import BrainDetail from './BrainDetail.svelte';
+	import BrainScreens from './BrainScreens.svelte';
 	import { op, since } from './intents.svelte';
 	import * as b from './brain';
 
@@ -12,9 +14,9 @@
 		onKind,
 		onMemory
 	}: {
-		kind: b.Kind;
+		kind: b.Kind | b.Screen;
 		memory: string | null;
-		onKind: (k: b.Kind) => void;
+		onKind: (k: b.Kind | b.Screen) => void;
 		onMemory: (id: string | null) => void;
 	} = $props();
 
@@ -28,17 +30,37 @@
 	let error = $state<string | null>(null);
 
 	const fail = (e: unknown) => (error = errorText(e));
-	op<b.Summary>('brain.summary').then((r) => (s = r), fail);
+	const screen = $derived(
+		(b.SCREENS as readonly string[]).includes(kind) ? (kind as b.Screen) : null
+	);
+	/** I-114: live refresh: every 20 s while the tab is visible and no further page is open. */
+	let tick = $state(0);
+	let paged = false;
+	$effect(() => {
+		const timer = setInterval(() => {
+			if (!document.hidden && !paged) tick++;
+		}, 20_000);
+		return () => clearInterval(timer);
+	});
+	$effect(() => {
+		void tick;
+		op<b.Summary>('brain.summary').then((r) => (s = r), fail);
+	});
 
 	async function load(more = false) {
+		if (screen) return;
+		paged = more;
 		const page = await op<b.Page>(
 			'brain.list',
-			b.listInput(kind, filter, sort, more ? next : null)
+			b.listInput(kind as b.Kind, filter, sort, more ? next : null)
 		);
 		items = more ? [...items, ...page.items] : page.items;
 		next = page.next;
 	}
-	$effect(() => void load().catch(fail));
+	$effect(() => {
+		void tick;
+		load().catch(fail);
+	});
 
 	const shown = $derived(kind === 'notes' ? b.waitingFirst(items as b.Note[]) : items);
 	const m = (i: b.Item) => i as b.Memory;
@@ -63,6 +85,13 @@
 			{k} <span>{b.kindCount(s, k)}</span>
 		</button>
 	{/each}
+	<span class="sep"></span>
+	{#each b.SCREENS as k (k)}
+		<button class="chip" class:on={kind === k} onclick={() => onKind(k)}>
+			{k}
+			{#if k === 'questions' || k === 'hours'}<span>{s?.[k] ?? 0}</span>{/if}
+		</button>
+	{/each}
 </div>
 {#if kind === 'memories'}
 	<div class="chips small" role="group" aria-label="Which memories">
@@ -83,49 +112,53 @@
 	{/if}
 {/if}
 
+{#if memory}<BackButton to="brain" onclick={() => onMemory(null)} />{/if}
 <div class="split" class:open={memory}>
-	<ul class="list">
-		{#each shown as i (i.id)}
-			<li>
-				{#if kind === 'memories'}
-					<button class="row" class:on={memory === i.id} onclick={() => onMemory(i.id)}>
-						<span class="meta">
-							{m(i).lesson ? 'lesson' : m(i).kind} · {m(i).domain} · {since(m(i).created_at)}
-							· {b.by(m(i))}
-							{#if m(i).standing}· standing{/if}
-							{#if m(i).state !== 'active'}· {m(i).state}{/if}
-						</span>
-						<span class="text">{m(i).content}</span>
-					</button>
-				{:else if kind === 'beliefs'}
-					{@const x = i as b.Belief}
-					<div class="row">
-						<span class="text strong">{x.content}</span>
-						<span class="bar"><span style:width={b.pct(x.confidence)}></span></span>
-						<span class="meta">Held at {b.pct(x.confidence)} · revised {x.revisions} times</span>
-						{#if x.rests_on}
-							<button class="link" onclick={() => onMemory(x.rests_on!.id)}>
-								Rests on: {x.rests_on.content}
-							</button>
-						{/if}
-					</div>
-				{:else}
-					{@const x = i as b.Journal & b.Note & b.Handoff}
-					<div class="row" class:waiting={x.waiting}>
-						<span class="meta">
-							{b.by(x)} · {since(x.created_at)}
-							{#if x.kind}· {x.kind}{/if}
-							{#if x.project}· {x.project}{/if}
-						</span>
-						<span class="text full">{x.text}</span>
-					</div>
-				{/if}
-			</li>
-		{:else}
-			<li class="muted empty">Nothing here yet.</li>
-		{/each}
-		{#if next}<li><button onclick={() => load(true).catch(fail)}>More</button></li>{/if}
-	</ul>
+	{#if screen}
+		<div><BrainScreens {screen} {tick} onMemory={(id) => onMemory(id)} /></div>
+	{:else}<ul class="list">
+			{#each shown as i (i.id)}
+				<li>
+					{#if kind === 'memories'}
+						<button class="row" class:on={memory === i.id} onclick={() => onMemory(i.id)}>
+							<span class="meta">
+								{m(i).lesson ? 'lesson' : m(i).kind} · {m(i).domain} · {since(m(i).created_at)}
+								· {b.by(m(i))}
+								{#if m(i).standing}· standing{/if}
+								{#if m(i).state !== 'active'}· {m(i).state}{/if}
+							</span>
+							<span class="text">{m(i).content}</span>
+						</button>
+					{:else if kind === 'beliefs'}
+						{@const x = i as b.Belief}
+						<div class="row">
+							<span class="text strong">{x.content}</span>
+							<span class="bar"><span style:width={b.pct(x.confidence)}></span></span>
+							<span class="meta">Held at {b.pct(x.confidence)} · revised {x.revisions} times</span>
+							{#if x.rests_on}
+								<button class="link" onclick={() => onMemory(x.rests_on!.id)}>
+									Rests on: {x.rests_on.content}
+								</button>
+							{/if}
+						</div>
+					{:else}
+						{@const x = i as b.Journal & b.Note & b.Handoff}
+						<div class="row" class:waiting={x.waiting}>
+							<span class="meta">
+								{b.by(x)} · {since(x.created_at)}
+								{#if x.kind}· {x.kind}{/if}
+								{#if x.mood}· {x.mood}{/if}
+								{#if x.project}· {x.project}{/if}
+							</span>
+							<span class="text full">{x.text}</span>
+						</div>
+					{/if}
+				</li>
+			{:else}
+				<li class="muted empty">Nothing here yet.</li>
+			{/each}
+			{#if next}<li><button onclick={() => load(true).catch(fail)}>More</button></li>{/if}
+		</ul>{/if}
 	{#if memory}
 		{#key memory}
 			<BrainDetail id={memory} onClose={() => onMemory(null)} onMemory={(id) => onMemory(id)} />

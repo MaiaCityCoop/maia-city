@@ -34,7 +34,6 @@
 				"enum": ["idea", "defined", "working", "merged", "proposal", "shipping", "live", "archived"]
 			}
 		},
-		"required": ["title"],
-		"additionalProperties": false
+		"required": ["title"]
 	}
 }

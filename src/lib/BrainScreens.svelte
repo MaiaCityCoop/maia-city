@@ -1,0 +1,93 @@
+<script lang="ts">
+	// I-114: the Brain view's other screens, all read only: the log day by day, an agent's
+	// questions with the answers given, the quiet hours (upkeep) and their state, and the settings
+	// (opt-in jobs and checks). Changes reach the brain through MCP only (brain.job_set).
+	import { errorText } from './error-text';
+	import { op } from './intents.svelte';
+	import * as b from './brain';
+
+	let {
+		screen,
+		tick = 0,
+		onMemory
+	}: { screen: b.Screen; tick?: number; onMemory: (id: string) => void } = $props();
+
+	let items = $state<unknown[]>([]);
+	let next = $state<string | null>(null);
+	let jobs = $state<b.Job[]>([]);
+	let checks = $state<b.Checks | null>(null);
+	let error = $state<string | null>(null);
+	const fail = (e: unknown) => (error = errorText(e));
+
+	async function load(more = false) {
+		if (screen === 'hours' || screen === 'settings') checks = await op<b.Checks>('brain.checks');
+		if (screen === 'settings') return void (jobs = await op<b.Job[]>('brain.jobs'));
+		const page = await op<b.Page>('brain.list', {
+			kind: screen,
+			...(more && next ? { cursor: next } : {})
+		});
+		items = more ? [...items, ...page.items] : page.items;
+		next = page.next;
+	}
+	$effect(() => {
+		void tick;
+		load().catch(fail);
+	});
+	const rows = $derived(b.rowsOf(screen, items, checks, jobs));
+</script>
+
+{#if error}<p class="error" role="alert">{error}</p>{/if}
+<ul class="list">
+	{#each rows as r (r.id)}
+		<li class="row" class:head={r.head} class:waiting={r.waiting}>
+			{#if r.meta}<span class="meta">{r.meta}</span>{/if}
+			{#if r.open}
+				<button class="link" onclick={() => onMemory(r.open!)}>{r.text}</button>
+			{:else}<span class="text">{r.text}</span>{/if}
+		</li>
+	{:else}<li class="row meta">Nothing here yet.</li>{/each}
+	{#if next}<li><button onclick={() => load(true).catch(fail)}>More</button></li>{/if}
+</ul>
+{#if screen === 'settings' || screen === 'questions'}
+	<p class="meta">Read only. A person answers and changes these through their agent.</p>
+{/if}
+
+<style>
+	.list {
+		list-style: none;
+		margin: 0 0 1rem;
+		padding: 0.4rem;
+		border-radius: var(--radius);
+		background: var(--card);
+		box-shadow: var(--shadow);
+	}
+	.row {
+		display: grid;
+		gap: 0.25rem;
+		padding: 0.6rem 0.9rem;
+	}
+	.row.head {
+		padding-top: 1rem;
+		font-weight: 600;
+		color: var(--ink);
+	}
+	.row.waiting {
+		box-shadow: inset 3px 0 var(--amber);
+	}
+	.meta {
+		font-size: 0.75rem;
+		color: var(--muted);
+		text-transform: capitalize;
+	}
+	.text {
+		white-space: pre-wrap;
+	}
+	.link {
+		all: unset;
+		cursor: pointer;
+		color: var(--navy);
+	}
+	.error {
+		color: var(--red);
+	}
+</style>
