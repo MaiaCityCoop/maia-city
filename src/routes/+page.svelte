@@ -35,9 +35,18 @@
 	/** Where we are, kept in the URL so every view can be linked and reloaded:
 	 *  ?v=home|intents|resources|gates|members, ?i=I-12, ?r=<uuid> (a resource), ?g=G-3,
 	 *  ?s=Security (an open Skill, I-84), ?k=journal&m=<uuid> (the Brain's tab and memory, I-102),
-	 *  ?v=content&c=<uuid> (an open story, I-127), ?v=membership (anyone signed in, I-135). */
+	 *  ?v=content&c=<uuid> (an open story, I-127), ?v=membership (anyone signed in, I-135),
+	 *  ?v=game (the citizens' screen, where a paid checkout returns, I-136). */
 	type View =
-		'home' | 'intents' | 'resources' | 'gates' | 'members' | 'brain' | 'content' | 'membership';
+		| 'home'
+		| 'intents'
+		| 'resources'
+		| 'gates'
+		| 'members'
+		| 'brain'
+		| 'content'
+		| 'membership'
+		| 'game';
 	type Route = {
 		v: View;
 		i: string | null;
@@ -56,7 +65,8 @@
 		'members',
 		'brain',
 		'content',
-		'membership'
+		'membership',
+		'game'
 	];
 	function readRoute(): Route {
 		const p = new URLSearchParams(location.search);
@@ -229,7 +239,13 @@
 		{:else if me && !isAdmin}
 			<!-- I-135: travelers may become citizens here, on the environments that sell it. -->
 			{#if view === 'membership'}
-				{#await import('#lib/Membership.svelte') then { default: Membership }}<Membership />{/await}
+				{#await import('#lib/Membership.svelte') then { default: Membership }}
+					<Membership onGame={() => go({ v: 'game' })} />
+				{/await}
+			{:else if view === 'game'}
+				{#await import('#lib/GameScreen.svelte') then { default: GameScreen }}
+					<GameScreen onMembership={() => go({ v: 'membership' })} />
+				{/await}
 			{:else}
 				<Waitlist {me} onMembership={() => go({ v: 'membership' })} />
 			{/if}
@@ -251,7 +267,13 @@
 					onMemory={(m) => go({ v: 'brain', k: route.k, m })}
 				/>
 			{:else if view === 'membership'}
-				{#await import('#lib/Membership.svelte') then { default: Membership }}<Membership />{/await}
+				{#await import('#lib/Membership.svelte') then { default: Membership }}
+					<Membership onGame={() => go({ v: 'game' })} />
+				{/await}
+			{:else if view === 'game'}
+				{#await import('#lib/GameScreen.svelte') then { default: GameScreen }}
+					<GameScreen onMembership={() => go({ v: 'membership' })} />
+				{/await}
 			{:else if view === 'content'}
 				<!-- I-127: the Content view is its own chunk, fetched when opened. -->
 				{#await import('#lib/ContentView.svelte') then { default: ContentView }}

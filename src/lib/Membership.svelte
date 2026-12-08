@@ -6,6 +6,8 @@
 	import { op } from './intents.svelte';
 	import * as b from './billing-view';
 
+	let { onGame }: { onGame: () => void } = $props();
+
 	let m = $state<b.Membership | null>(null);
 	let cards = $state<b.Card[]>([]);
 	let orders = $state<b.Order[]>([]);
@@ -87,6 +89,8 @@
 			</p>
 		{/if}
 		<div class="actions">
+			<!-- I-136: a citizen goes on to the game. -->
+			{#if m.citizen}<button class="primary" onclick={onGame}>Open the game</button>{/if}
 			{#each b.actions(m) as a (a.kind + ('plan' in a ? a.plan.id : ''))}
 				<button class:primary={a.kind === 'subscribe'} disabled={busy} onclick={() => act(a)}>
 					{label(a)}
