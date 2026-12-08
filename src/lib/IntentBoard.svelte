@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { errorText } from './error-text';
 	// Read-only but for one button: agents write through the MCP; people read, and sign the
 	// Proposal column for live (I-11).
 	import { onDestroy, onMount } from 'svelte';
@@ -16,24 +17,16 @@
 		intents: { id: string; name: string; title: string; question: string }[];
 	};
 	let decisions = $state<Decisions>({ intents: [] });
-	const loadDecisions = () =>
-		op<Decisions>('decision.list')
-			.then((d) => (decisions = d))
-			.catch(() => {});
-
-	/** I-61: what each open PR waits on, asked with the same tick. */
+	/** I-61: what each open PR waits on; I-87: each card's progress (gates and todos together). */
 	let prs = $state<Record<string, PrFacts>>({});
-	const loadPrs = () =>
-		op<Record<string, PrFacts>>('intent.pr_status')
-			.then((p) => (prs = p))
-			.catch(() => {});
-
-	/** I-87: each card's progress (gates and todos together), asked with the same tick. */
 	let counts = $state<Record<string, Counts>>({});
-	const loadCounts = () =>
-		op<Record<string, Counts>>('intent.progress')
-			.then((c) => (counts = c))
-			.catch(() => {});
+	/** Asks an op and keeps its answer; a failed ask keeps the last one. All three share the tick. */
+	const into = <T,>(name: string, keep: (v: T) => void) => op<T>(name).then(keep, () => {});
+	const loadAll = () => {
+		into<Decisions>('decision.list', (d) => (decisions = d));
+		into<Record<string, PrFacts>>('intent.pr_status', (p) => (prs = p));
+		into<Record<string, Counts>>('intent.progress', (c) => (counts = c));
+	};
 	const NONE: Counts = { gates: 0, green: 0, todos: 0, done: 0 };
 
 	const board = new Board();
@@ -41,9 +34,7 @@
 	let now = $state(Date.now());
 	const tick = setInterval(() => {
 		now = Date.now();
-		loadDecisions();
-		loadPrs();
-		loadCounts();
+		loadAll();
 	}, 30_000);
 
 	/** I-70: Live folds into a narrow strip; collapsed unless this browser remembers it open. */
@@ -60,13 +51,11 @@
 
 	onMount(() => {
 		liveOpen = localStorage.getItem(LIVE_KEY) === 'open';
-		loadDecisions();
-		loadPrs();
-		loadCounts();
+		loadAll();
 		try {
 			board.start();
 		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+			error = errorText(e);
 		}
 	});
 	onDestroy(() => {

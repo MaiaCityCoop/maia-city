@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { errorText } from '../lib/error-text';
 	import Logo from '#lib/Logo.svelte';
 	import { onMount } from 'svelte';
 	import { updated } from '$app/state';
@@ -63,9 +64,7 @@
 		const url = new URL(location.href);
 		for (const k of ['v', 'i', 'r', 'g', 's']) url.searchParams.delete(k);
 		if (route.v !== 'home') url.searchParams.set('v', route.v);
-		if (route.i) url.searchParams.set('i', route.i);
-		if (route.r) url.searchParams.set('r', route.r);
-		if (route.g) url.searchParams.set('g', route.g);
+		for (const k of ['i', 'r', 'g'] as const) if (route[k]) url.searchParams.set(k, route[k]);
 		if (route.s) url.searchParams.set('s', route.s);
 		// I-72: a new release is out, so this navigation loads it instead of staying on old code.
 		if (shouldReload({ updated: updated.current, hidden: false, navigating: true, busy: chatOpen }))
@@ -133,7 +132,7 @@
 		try {
 			await completeHandoff(handoffTo!);
 		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+			error = errorText(e);
 		}
 	}
 

@@ -1,7 +1,8 @@
 <script lang="ts">
 	// One resource, the same everywhere: an icon for its kind, its title, and where it opens.
 	import Icon, { type IconName } from './Icon.svelte';
-	import { op, resourceHref, type Resource } from './intents.svelte';
+	import { openBlob } from './blobs';
+	import { resourceHref, type Resource } from './intents.svelte';
 
 	let { resource: r }: { resource: Resource } = $props();
 
@@ -21,10 +22,7 @@
 			: r.title
 	);
 
-	async function openBlob() {
-		const { url } = await op<{ url: string }>('blob.url', { hash: r.blob_hash });
-		window.open(url, '_blank', 'noopener');
-	}
+	const open = () => openBlob(r.blob_hash!);
 </script>
 
 {#if href}
@@ -32,7 +30,7 @@
 		<Icon name={icon} size={13} /><span>{label}</span>
 	</a>
 {:else if r.blob_hash}
-	<button class="chip" onclick={openBlob} title={r.note || r.title} aria-label={`Open ${r.title}`}>
+	<button class="chip" onclick={open} title={r.note || r.title} aria-label={`Open ${r.title}`}>
 		<Icon name={icon} size={13} /><span>{label}</span>
 	</button>
 {:else}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { errorText } from './error-text';
 	// Voice input for the avenMAIA chat (I-39). Press to record, press again to stop: the audio
 	// goes to POST /api/voice/transcribe (the larger Qwen ASR on RedPill, receipt verified) and
 	// the transcript is handed to the chat, which sends it as the admin's prompt like typed text.
@@ -67,7 +68,7 @@
 			if (text) onTranscript(text);
 			else error = 'No speech was recognised.';
 		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+			error = errorText(e);
 		} finally {
 			phase = 'idle';
 		}
