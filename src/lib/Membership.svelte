@@ -1,33 +1,27 @@
 <script lang="ts">
 	// I-135: your membership, self-served here: subscribe, see where it stands, cancel at the end of
-	// the period or keep it, change plan, your cards and what you paid for with its invoice. Buttons
+	// the period or keep it, change plan, and what you paid for with its invoice. Buttons
 	// only (G-5); Polar is reached only through the billing.* ops, never its portal.
 	import { errorText } from './error-text';
 	import { op } from './intents.svelte';
 	import * as b from './billing-view';
 
 	let m = $state<b.Membership | null>(null);
-	let cards = $state<b.Card[]>([]);
 	let orders = $state<b.Order[]>([]);
 	let error = $state<string | null>(null);
 	let busy = $state(false);
 	const fail = (e: unknown) => (error = errorText(e));
 
 	const loadMembership = () => op<b.Membership>('billing.membership').then((r) => (m = r), fail);
-	/** Cards and orders live in Polar; where it is not set up they are simply left out. */
-	const loadPolar = () => {
-		op<{ methods: b.Card[] }>('billing.payment_methods').then(
-			(r) => (cards = r.methods),
-			() => {}
-		);
+	/** Orders live in Polar; where it is not set up they are simply left out. */
+	const loadOrders = () =>
 		op<{ orders: b.Order[] }>('billing.orders').then(
 			(r) => (orders = r.orders),
 			() => {}
 		);
-	};
 	$effect(() => {
 		loadMembership();
-		loadPolar();
+		loadOrders();
 	});
 
 	async function act(a: b.Action) {
@@ -97,19 +91,6 @@
 		<p>Loading…</p>
 	{/if}
 </section>
-
-{#if cards.length}
-	<section class="part" aria-label="Cards">
-		<h3 class="eyebrow">Cards</h3>
-		<ul>
-			{#each cards as c (c.id)}
-				<li>
-					{b.cardLine(c)}{#if c.default}<span class="meta"> · default</span>{/if}
-				</li>
-			{/each}
-		</ul>
-	</section>
-{/if}
 
 {#if orders.length}
 	<section class="part" aria-label="Payments">

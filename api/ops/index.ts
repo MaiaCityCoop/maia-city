@@ -3,10 +3,12 @@ import { config } from '../config';
 import { getAdapters } from '../adapters';
 import type { CiClaims } from '../ci';
 import type { User } from '../identity';
+import { billingOps } from './billing';
 import { billingSelfOps } from './billing-self';
 import { bootOps } from './boot';
 import { fencedForAgents } from '../brain/fence';
 import { agentBrainOps } from './brain-agent';
+import { billingEventOps } from './billing-events';
 import { brainJobOps } from './brain-jobs';
 import { brainUpkeepOps } from './brain-upkeep';
 import { contentPublishOps } from './content-publish';
@@ -30,6 +32,7 @@ import { syncOps } from './sync';
 /** Every query and mutation the app and agents can run. */
 export const ops: Op[] = [
 	...bootOps,
+	...billingOps,
 	...intentOps,
 	...claimOps,
 	...contentOps,
@@ -49,6 +52,7 @@ export const ops: Op[] = [
 	...brainUpkeepOps,
 	...brainJobOps,
 	...contentPublishOps,
+	...billingEventOps,
 	...billingSelfOps
 ] as Op[];
 const byName = new Map(ops.map((op) => [op.name, op]));
@@ -88,7 +92,10 @@ export async function runCiOp(name: string, rawInput: unknown, ci: CiClaims): Pr
 	const op = byName.get(name);
 	if (!op || op.role !== 'ci') throw new OpError(404, 'unknown_op');
 	// I-68: CI's own token reports only its pass; the gate runner's never claims one.
-	if ((ci.runner === 'ci') !== CI_WORKFLOW_OPS.has(name)) throw new OpError(403, 'forbidden');
+	// I-133: each narrow runner has its own ops; the gate runner has none of theirs.
+	const narrow = { ci: CI_WORKFLOW_OPS, billing: new Set(['billing.sync']) };
+	const theirs = Object.entries(narrow).find(([, names]) => names.has(name))?.[0];
+	if (ci.runner !== theirs) throw new OpError(403, 'forbidden');
 	return op.run({ ...contextFor(CI_USER), ci }, parse(op, rawInput));
 }
 

@@ -134,29 +134,6 @@ export const billingSelfOps = [
 	}),
 	defineOp({
 		...self,
-		name: 'billing.payment_methods',
-		kind: 'query',
-		description: 'Your saved cards: brand, last four digits, expiry, and which is the default.',
-		input: z.object({}),
-		run: async (ctx) => {
-			const page = await orNothing(polar().customers.listPaymentMethodsExternal(ctx.user.id), null);
-			return {
-				methods: (page?.items ?? []).map((m) => {
-					const card = ('method_metadata' in m ? m.method_metadata : {}) as Partial<Card>;
-					return {
-						id: m.id,
-						brand: card.brand ?? m.type,
-						last4: card.last4 ?? null,
-						exp_month: card.exp_month ?? null,
-						exp_year: card.exp_year ?? null,
-						default: 'is_default' in m ? m.is_default : false
-					};
-				})
-			};
-		}
-	}),
-	defineOp({
-		...self,
 		name: 'billing.orders',
 		kind: 'query',
 		description: 'What you have paid for, newest first, and whether an invoice can be downloaded.',
@@ -243,18 +220,6 @@ export const billingSelfOps = [
 	}),
 	defineOp({
 		...self,
-		name: 'billing.card_session',
-		kind: 'mutation',
-		description:
-			"A short-lived Polar customer session for your own cards, made on the server; Polar's card form uses its token.",
-		input: z.object({}),
-		run: async (ctx) => {
-			const s = await polar().customerSessions.create({ external_customer_id: ctx.user.id });
-			return { token: s.token, expires_at: s.expires_at };
-		}
-	}),
-	defineOp({
-		...self,
 		name: 'billing.invoice',
 		kind: 'mutation',
 		description: 'A download link for the invoice of one of your orders, or its receipt.',
@@ -270,5 +235,3 @@ export const billingSelfOps = [
 		}
 	})
 ];
-
-type Card = { brand: string; last4: string; exp_month: number; exp_year: number };

@@ -18,14 +18,6 @@ export type Membership = {
 	subscription: Subscription | null;
 	products: Plan[];
 };
-export type Card = {
-	id: string;
-	brand: string;
-	last4: string | null;
-	exp_month: number | null;
-	exp_year: number | null;
-	default: boolean;
-};
 export type Order = {
 	id: string;
 	created_at: string;
@@ -72,15 +64,6 @@ export function actions(m: Membership): Action[] {
 		s?.cancel_at_period_end ? { kind: 'resume' as const } : { kind: 'cancel' as const },
 		...others
 	];
-}
-
-/** "Visa ending 4242, 12/2030". */
-export function cardLine(c: Card) {
-	const brand = c.brand.charAt(0).toUpperCase() + c.brand.slice(1);
-	const end = c.last4 ? ` ending ${c.last4}` : '';
-	const exp =
-		c.exp_month && c.exp_year ? `, ${String(c.exp_month).padStart(2, '0')}/${c.exp_year}` : '';
-	return `${brand}${end}${exp}`;
 }
 
 /** "2026-12-08 · Maia Citizen · 30.00 EUR · paid". */
