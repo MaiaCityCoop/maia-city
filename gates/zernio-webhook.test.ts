@@ -40,7 +40,7 @@ test('the webhook is the live API function, for the post events', () => {
 	);
 	expect(URL_LIVE).not.toContain('://maia.city');
 	for (const e of ['post.scheduled', 'post.published', 'post.failed', 'post.partial'])
-		expect(WEBHOOK_EVENTS).toContain(e);
+		expect([...WEBHOOK_EVENTS] as string[]).toContain(e);
 	expect(WEBHOOK_EVENTS.some((e) => e.startsWith('post.platform.'))).toBe(true);
 	expect(WEBHOOK_EVENTS.every((e) => e.startsWith('post.'))).toBe(true);
 });
