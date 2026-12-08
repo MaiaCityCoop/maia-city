@@ -16,7 +16,13 @@ let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let sql: (q: string, p?: unknown[]) => Promise<any[]>;
 let stop = async () => {};
-const person = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const person = {
+	id: 'u-ada',
+	name: 'Ada',
+	role: 'admin',
+	liveRole: 'admin',
+	agent: false
+} as const;
 
 beforeAll(async () => {
 	const { startLocal } = await import('../api/local');
@@ -102,7 +108,8 @@ test("a gate's version is keyed by its UUID; its Skill is a UUID too", async () 
 		'Coding',
 		'Intent',
 		'Interface',
-		'avenMAIA'
+		'avenMAIA',
+		'Brain'
 	]);
 	const fk = await sql(
 		`SELECT ccu.table_name FROM information_schema.table_constraints tc

@@ -6,7 +6,7 @@
 	import { onMount } from 'svelte';
 	import { chart, formatValue } from './gate-numbers';
 	import { op, since } from './intents.svelte';
-	import { SKILLS, SKILL_LINES } from './skills';
+	import { SKILLS } from './skills';
 
 	// I-84: a grid of Skills first; opening one lists its gates and guidelines.
 	let {
@@ -43,6 +43,8 @@
 		trend: number[];
 		required_by: number;
 		skill: string | null;
+		/** I-103: what the Skill is about, from the skill table. */
+		skill_line: string | null;
 	};
 
 	let all = $state<LibraryGate[]>([]);
@@ -55,11 +57,10 @@
 	/** Every gate by Skill, in the Skills' order; gates without one come last. */
 	const groups = $derived(
 		[
-			...SKILLS.map((name) => ({
-				skill: name as string,
-				line: SKILL_LINES[name],
-				gates: all.filter((g) => g.skill === name)
-			})),
+			...SKILLS.map((name) => {
+				const gates = all.filter((g) => g.skill === name);
+				return { skill: name as string, line: gates[0]?.skill_line ?? '', gates };
+			}),
 			{
 				skill: 'No skill yet',
 				line: 'Gates nobody has put in a Skill.',
