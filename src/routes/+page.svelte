@@ -207,7 +207,7 @@
 							Content
 						</button>
 						<button class:on={view === 'membership'} onclick={() => go({ v: 'membership' })}>
-							Membership
+							Citizenship
 						</button>
 						<button class:on={view === 'members'} onclick={() => go({ v: 'members' })}>
 							Members
