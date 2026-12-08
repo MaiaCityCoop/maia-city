@@ -409,6 +409,55 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await chat.getByRole('button', { name: 'Close' }).click();
 	await expect(chat).toHaveCount(0);
 
+	// --- I-104: no view pans sideways on a phone, scrolled to the top or the bottom; the intent
+	// page shows its progress as a line, like the cards.
+	await alice.setViewportSize({ width: 390, height: 844 });
+	/** The page is no wider than the screen, at the top and scrolled to the bottom. */
+	const noSideways = async (path: string) => {
+		for (const y of [0, 100_000]) {
+			await alice.evaluate((top) => scrollTo(0, top), y);
+			const w = await alice.evaluate(() => ({
+				doc: document.documentElement.scrollWidth,
+				body: document.body.scrollWidth,
+				view: innerWidth
+			}));
+			expect(Math.max(w.doc, w.body), `${path} at y=${y}`).toBeLessThanOrEqual(w.view);
+		}
+	};
+	// One page load, then the app's own navigation: every reload asks live for the session, and
+	// live's sign-in rate limit is one shared bucket in this test.
+	const main = alice.getByRole('navigation', { name: 'Main' });
+	await alice.goto(`${LIVE}/`);
+	for (const tab of ['Dashboard', 'Intents', 'Resources', 'Skills', 'Members']) {
+		await main.getByRole('button', { name: tab }).click();
+		await expect(main.getByRole('button', { name: tab })).toHaveClass(/\bon\b/);
+		await noSideways(tab);
+	}
+	await main.getByRole('button', { name: 'Intents' }).click();
+	await alice.locator('.card', { hasText: card }).click();
+	await expect(alice.locator('.hero [role=progressbar]')).toBeVisible();
+	await expect(alice.locator('.ring')).toHaveCount(0);
+	await noSideways('intent page');
+	// Skill groups start collapsed (I-87) and a fresh read may redraw them: open, then click.
+	await expect(async () => {
+		await alice
+			.locator('details.skill')
+			.first()
+			.evaluate((d) => ((d as HTMLDetailsElement).open = true));
+		await alice
+			.getByRole('button', { name: /Migration applies/ })
+			.first()
+			.click({ timeout: 2000 });
+	}).toPass({ timeout: 15_000 });
+	await expect(alice).toHaveURL(/[?&]g=/);
+	await noSideways('gate page');
+	for (const path of ['/site-notice/', '/privacy-policy/']) {
+		await alice.goto(`${LIVE}${path}`);
+		await expect(alice.locator('h1').first()).toBeVisible();
+		await noSideways(path);
+	}
+	await alice.setViewportSize({ width: 1280, height: 800 });
+
 	// --- Archive, sign out, sign back in with the stored passkey (live)
 	await alice.goto(`${LIVE}/?v=intents`);
 	await expect(alice.locator('.card', { hasText: card })).toBeVisible();
