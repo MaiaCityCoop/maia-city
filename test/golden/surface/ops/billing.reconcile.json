@@ -1,8 +1,8 @@
 {
-	"name": "billing.card_session",
+	"name": "billing.reconcile",
 	"kind": "mutation",
-	"role": "traveler",
-	"mcp": false,
+	"role": "admin",
+	"mcp": true,
 	"input": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",
