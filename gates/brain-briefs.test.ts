@@ -183,3 +183,35 @@ test('what agents search says what the operations do; optional inputs are option
 		run('brain.capture', { text: 'Importance auto is accepted.', importance: 'auto' })
 	).resolves.toBeTruthy();
 });
+
+test('an old handoff still briefs a new session; a person rule is never pushed out by agent ones', async () => {
+	const { getAdapters } = await import('../api/adapters');
+	const person: User = { ...agent, agent: false, session: null };
+	// Left four days ago in another session, in a quiet repository.
+	await run(
+		'brain.handoff',
+		{ project: 'quiet.repo', text: 'Weekend handoff: pick up the migration.' },
+		{ ...agent, session: 'mcp-friday' }
+	);
+	await getAdapters().db.query(
+		`UPDATE brain_handoff SET created_at = now() - interval '4 days' WHERE project = 'quiet.repo'`
+	);
+	await run(
+		'brain.capture',
+		{ text: 'Ask before spending money.', standing: true, project: 'quiet.repo' },
+		person
+	);
+	for (let i = 0; i < 6; i++)
+		await run('brain.capture', { text: `Agent rule ${i}.`, standing: true, project: 'quiet.repo' });
+
+	cwd = '/Users/ada/dev/quiet.repo';
+	await raise('session.start', { cwd, surface: null, isInteractive: true }, async (e) => e);
+	const out = (await raise('prompt.context', { blocks: [] }, async (e) => e)) as {
+		blocks: { name: string; text: string }[];
+	};
+	const wake = out.blocks.find((b) => b.name === 'maiaBrain')?.text ?? '';
+	expect(wake).toContain('> Weekend handoff: pick up the migration.');
+	const rules = wake.slice(wake.indexOf('### how we work, every session'));
+	expect(rules).toContain('Ask before spending money.');
+	expect(rules).not.toContain('Agent rule');
+});

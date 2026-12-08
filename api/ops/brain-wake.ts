@@ -29,14 +29,22 @@ export async function wakeFor(ctx: OpContext, session: string, project: string |
 	await live(ctx);
 	const read = async (sql: string, params: unknown[] = []) =>
 		(await ctx.db.query<Row>(sql, params)).map(item);
-	// This session's own handoff first, else the newest; then the other sessions' of 72 hours.
-	const handoffs = await read(
+	// This session's own handoff first, else the newest of the project however old (I-109: a
+	// long weekend must not leave a session without one); then the other sessions' of 72 hours.
+	const [first = null] = await read(
 		`SELECT ${COLUMNS}, text, project FROM brain_handoff
 		 WHERE status = 'active' AND (${here})
-		   AND (session = $2 OR created_at > now() - interval '72 hours')
-		 ORDER BY (session = $2) DESC, seq DESC LIMIT 8`,
+		 ORDER BY (session = $2) DESC, seq DESC LIMIT 1`,
 		[project, session]
 	);
+	const recent = await read(
+		`SELECT ${COLUMNS}, text, project FROM brain_handoff
+		 WHERE status = 'active' AND (${here}) AND id IS DISTINCT FROM $2
+		   AND created_at > now() - interval '72 hours'
+		 ORDER BY seq DESC LIMIT 7`,
+		[project, first?.id ?? null]
+	);
+	const handoffs = first ? [first, ...recent] : [];
 	// I-109: forming beliefs too (an agent's start at 0.4); the client marks them still forming.
 	const beliefs = await read(
 		`SELECT ${COLUMNS}, content AS text, NULL AS project, confidence AS weight FROM brain_belief
@@ -48,9 +56,11 @@ export async function wakeFor(ctx: OpContext, session: string, project: string |
 		 ORDER BY created_at DESC LIMIT 5`,
 		[project]
 	);
+	// I-109: a person's rules first, so newer agent-marked ones never push them out of the briefing.
 	const standing = await read(
 		`SELECT ${COLUMNS}, content AS text, project FROM brain_memory
-		 WHERE standing AND state <> 'archived' AND (${here}) ORDER BY created_at DESC LIMIT 5`,
+		 WHERE standing AND state <> 'archived' AND (${here})
+		 ORDER BY (agent = '') DESC, created_at DESC LIMIT 10`,
 		[project]
 	);
 	const replies = await read(
