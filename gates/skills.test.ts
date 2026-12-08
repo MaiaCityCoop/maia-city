@@ -78,13 +78,14 @@ test('a Skill outside the list is refused', async () => {
 	await expect(run('gate.skill', { gate: g.id, skill: 'Misc' })).rejects.toThrow(/bad_input/);
 });
 
-test('the nav, the dashboard and the view say Skills and list gates by Skill', () => {
-	const page = readFileSync('src/routes/+page.svelte', 'utf8');
-	expect(page).toMatch(/>\s*Skills\s*<\/button>/);
-	expect(page).not.toMatch(/>\s*Gates\s*<\/button>/);
+test('the app registry, the dashboard and the view say Skills and list gates by Skill', async () => {
+	// I-154: no tab bar; the Dashboard tile comes from the app registry.
+	const { APPS } = await import('../src/lib/apps');
+	expect(APPS.find((a) => a.view === 'gates')?.title).toBe('Skills');
+	expect(APPS.map((a) => a.title)).not.toContain('Gates');
 	const dash = readFileSync('src/lib/Dashboard.svelte', 'utf8');
-	expect(dash).toContain('aria-label="Open skills"');
-	expect(dash).toMatch(/class="title">Skills</);
+	expect(dash).toContain('aria-label="Open {app.title.toLowerCase()}"');
+	expect(dash).toMatch(/class="title">\{app\.title\}</);
 	const lib = readFileSync('src/lib/GateLibrary.svelte', 'utf8');
 	expect(lib).toMatch(/<h2>Skills<\/h2>/);
 	expect(lib).toMatch(/import \{[^}]*SKILLS[^}]*\} from '\.\/skills'/);

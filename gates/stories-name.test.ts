@@ -8,7 +8,7 @@
 // I-143: #325 landed as a merge commit, so this gate never activated; it is proposed again and
 // lands through the pipeline with its own squash-merged PR.
 // I-154: the tab bar is gone; the apps are listed once in src/lib/apps.ts, and the Dashboard draws
-// its cards from that list, so 'the nav' here is that registry.
+// its tiles from that list, so 'the nav' here is that registry; a tile has one count line.
 import { expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -48,7 +48,7 @@ test('every app has its Dashboard card', () => {
 test('the app is Stories in the registry, the back button, the card and the route', () => {
 	expect(navViews()).toContainEqual({ view: 'stories', label: 'Stories' });
 	for (const { label } of navViews()) expect(label).not.toMatch(CONTENT);
-	for (const a of APPS) expect(`${a.eyebrow} ${a.line}`).not.toMatch(CONTENT);
+	for (const a of APPS) expect(a.note).not.toMatch(CONTENT);
 	expect(BACK).toHaveProperty('stories', 'Back to Stories');
 	for (const label of Object.values(BACK)) expect(label).not.toMatch(CONTENT);
 	// The route, and an old link to the Content view, which lands on Stories.
@@ -119,7 +119,8 @@ test('the Stories card counts stories by column and the posts that are live', as
 	expect(s.stories.columns.story).toBe(2);
 	expect(s.stories.columns.approval).toBe(1);
 	expect(s.stories.posted).toBe(0);
-	const card = markup(read('src/lib/Dashboard.svelte'));
-	expect(card).toMatch(/s\?\.stories\.columns\[c\]/);
-	expect(card).toMatch(/s\?\.stories\.posted/);
+	// I-154: the tile is compact: one count line, the stories over all columns and the live posts.
+	const tile = read('src/lib/Dashboard.svelte');
+	expect(tile).toMatch(/sum\(s\.stories\.columns\)/);
+	expect(tile).toMatch(/s\.stories\.posted/);
 });

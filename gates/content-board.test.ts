@@ -82,7 +82,8 @@ test('the route keeps the open story in the URL', () => {
 	expect(v.readStoriesRoute('?v=stories')).toEqual({ story: null });
 	const page = read('src/routes/+page.svelte');
 	expect(page).toMatch(/'stories'/);
-	expect(markup(page)).toMatch(/go\(\{ v: 'stories' \}\)\}>\s*Stories\s*</);
+	// I-154: no tab bar; the Stories tile opens ?v=stories and an open story keeps ?c=.
+	expect(markup(page)).toMatch(/onStory=\{\(c\) => go\(\{ v: 'stories', c \}\)\}/);
 });
 
 test('the view reads two ops and writes only approve, by buttons, no input fields', () => {

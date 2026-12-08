@@ -289,7 +289,7 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await file.close();
 
 	// --- Resource library: blobs and links alike, admins only
-	await alice.getByRole('button', { name: 'Dashboard' }).click();
+	await alice.getByRole('button', { name: 'Home' }).click();
 	await alice.getByRole('button', { name: 'Open resources' }).click();
 	await alice.getByRole('button', { name: /^Files/ }).click();
 	await alice.locator('.grid .card', { hasText: 'plan.txt' }).click();
@@ -299,7 +299,7 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await expect(alice.getByRole('heading', { name: card })).toBeVisible();
 
 	// --- Gate viewer (I-17), now Skills (I-69): gates by Skill; a gate shows its source and who needs it
-	await alice.getByRole('button', { name: 'Dashboard' }).click();
+	await alice.getByRole('button', { name: 'Home' }).click();
 	await alice.getByRole('button', { name: 'Open skills' }).click();
 	await expect(alice.getByRole('heading', { name: 'Skills', level: 2 })).toBeVisible();
 	// I-84: a grid of Skills; opening one lists its gates, with a way back.
@@ -319,7 +319,8 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await expect(alice.locator('input, textarea, select')).toHaveCount(0);
 
 	// --- Storage test upload: admins only, on the Members page
-	await alice.getByRole('button', { name: 'Members', exact: true }).click();
+	await alice.getByRole('button', { name: 'Home' }).click();
+	await alice.getByRole('button', { name: 'Open members' }).click();
 	await alice.locator('.test-upload input[type=file]').setInputFiles({
 		name: 'probe.txt',
 		mimeType: 'text/plain',
@@ -366,7 +367,8 @@ test('one account system, roles per environment, live board, storage', async ({ 
 
 	// Admin raises Bob to admin in this environment only
 	await alice.reload();
-	await alice.getByRole('button', { name: 'Members', exact: true }).click();
+	await alice.getByRole('button', { name: 'Home' }).click();
+	await alice.getByRole('button', { name: 'Open members' }).click();
 	await alice.getByLabel(`Role for Bob-${run}`).selectOption('admin');
 	await bob.reload();
 	await roleIs(bob, 'admin');
