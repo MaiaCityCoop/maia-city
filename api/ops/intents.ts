@@ -4,10 +4,21 @@
 import { blake3 } from '@noble/hashes/blake3.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import * as z from 'zod';
+import { prerequisites } from '../../mods/maia/hooks/board';
 import { names, overlapping, touchesOf } from '../overlaps';
 import { intentTwins } from './duplicates';
 import { DELIVERED, openWork } from './open-work';
 import { defineOp, OpError, type OpContext } from './registry';
+
+/** I-162: how many free intents of each kind (delegated to Claude, other) intent.queue returns. */
+const QUEUE_EACH = 20;
+type QueueRow = {
+	id: string;
+	name: string;
+	title: string;
+	state: string;
+	delegate_to: string | null;
+};
 
 /** Every write returns the id of its transaction, so clients can wait until it has synced. */
 const TXID = 'pg_current_xact_id()::text AS txid';
@@ -427,6 +438,50 @@ export const intentOps = [
 				 WHERE (i.state = 'archived') = $1 ORDER BY i.position, i.seq`,
 				[archived ?? false]
 			)
+	}),
+	defineOp({
+		name: 'intent.queue',
+		kind: 'query',
+		role: 'admin',
+		description:
+			"The work queue a worker reads (I-162): the free intents, unlanded, unclaimed, with no PR and no open question, at most 20 delegated to Claude and 20 others, each with only id, name, title, state, delegate_to and the intents its description says come first (needs); pending, which of those still wait unlanded; and with intent, that one intent's state and pr_number (held). Small whatever the board's size: the maia mod's $.mcp.call refuses a result over the engine's tool-result limit, which intent.list passed at 149 intents.",
+		input: z.object({ intent: uuid.optional() }),
+		run: async (ctx, { intent }) => {
+			const rows = await ctx.db.query<QueueRow & { description: string; rank: number }>(
+				`SELECT * FROM (
+				   SELECT i.id, 'I-' || i.seq AS name, i.title, i.state, i.delegate_to, i.description,
+				          row_number() OVER (PARTITION BY i.delegate_to IS NOT DISTINCT FROM 'claude'
+				                             ORDER BY i.position, i.seq) AS rank
+				   FROM intent i
+				   WHERE i.state IN ('idea', 'defined', 'working') AND i.pr_number IS NULL
+				     AND i.needs_decision IS NULL
+				     AND NOT EXISTS (SELECT 1 FROM claim c WHERE c.intent_id = i.id
+				                     AND c.holder IS NOT NULL AND c.expires_at > now())
+				 ) q WHERE q.rank <= $1 ORDER BY q.rank, q.name`,
+				[QUEUE_EACH]
+			);
+			const intents = rows.map(({ description, rank: _rank, ...r }) => ({
+				...r,
+				needs: prerequisites(description ?? '')
+			}));
+			const named = [...new Set(intents.flatMap((i) => i.needs))];
+			const pending = named.length
+				? (
+						await ctx.db.query<{ name: string }>(
+							`SELECT 'I-' || seq AS name FROM intent
+							 WHERE state IN ('idea', 'defined', 'working') AND 'I-' || seq = ANY($1::text[])`,
+							[named]
+						)
+					).map((r) => r.name)
+				: [];
+			const [held] = intent
+				? await ctx.db.query<{ id: string; name: string; state: string; pr_number: number | null }>(
+						`SELECT id, 'I-' || seq AS name, state, pr_number::int AS pr_number FROM intent WHERE id = $1`,
+						[intent]
+					)
+				: [];
+			return { intents, pending, ...(intent && { held: held ?? null }) };
+		}
 	}),
 	defineOp({
 		name: 'intent.live',
