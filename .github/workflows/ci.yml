@@ -66,9 +66,9 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-test-results
+          name: e2e-trace
           path: test-results/
-          retention-days: 14
+          retention-days: 1
 
   ci:
     needs: [lanes, e2e]
@@ -81,6 +81,21 @@ jobs:
         env:
           LANES: ${{ needs.lanes.result }}
           E2E: ${{ needs.e2e.result }}
+      # I-21: a failed end-to-end run leaves its evidence on the required check's job.
+      - name: Collect the e2e evidence
+        if: failure() && needs.e2e.result == 'failure'
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: e2e-trace
+          path: test-results
+      - name: Upload e2e evidence
+        if: failure() && needs.e2e.result == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-test-results
+          path: test-results/
+          retention-days: 14
 
   # I-68: CI passed on main; the judge records the tree and posts 'maia ci' on this commit, the
   # next promotion PR's head. Runs no tests, only main's merged code, and alone holds id-token.
