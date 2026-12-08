@@ -419,6 +419,16 @@ function keepShown($: Api, tool: string, ran: unknown) {
 		.catch((err: Error) => $.ui.toast(`maia: upload failed: ${err.message}`));
 }
 
+/** The first message 'maia worker' makes this session a worker; Claude never sees it. */
+async function becomeWorker($: Api) {
+	await update($, worker, () => ({ on: true }));
+	$.ui.status('maia worker: waiting for delegated intents');
+	void workerTick($);
+	return {
+		drop: 'This session is now a Maia City worker: it takes intents delegated to Claude by itself.'
+	};
+}
+
 export const register: Register = (on) => {
 	on('session.start', async ($, e, next) => {
 		CWD = (e as unknown as { cwd?: string }).cwd ?? '';
@@ -459,15 +469,7 @@ export const register: Register = (on) => {
 
 	// One hook per event and matcher: Claude Code refuses the whole module otherwise (I-152).
 	on('prompt.submit', async ($, e, next) => {
-		// The first message 'maia worker' makes this session a worker; Claude never sees it.
-		if (/^\s*maia worker\s*$/i.test(e.text)) {
-			await update($, worker, () => ({ on: true }));
-			$.ui.status('maia worker: waiting for delegated intents');
-			void workerTick($);
-			return {
-				drop: 'This session is now a Maia City worker: it takes intents delegated to Claude by itself.'
-			};
-		}
+		if (/^\s*maia worker\s*$/i.test(e.text)) return becomeWorker($);
 		await keepPasted($, e.attachments ?? []);
 		if (e.command || e.isMeta) return next(e);
 		// I-100: a person's prompt may carry up to three lines from memory; usually nothing.

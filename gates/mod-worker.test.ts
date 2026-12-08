@@ -20,7 +20,7 @@ test('one hook per event and matcher; one poll, one claim of free work', async (
 		update: async (_: unknown, a: { value: unknown }, f: F) => void (a.value = f(a.value))
 	}));
 	mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: () => null, Fragment: 'f' }));
-	const mod = '../mods/maia/hooks/register';
+	const mod = '../mods/maia/hooks/register?worker';
 	const hooks: Record<string, F> = {};
 	const twice: string[] = [];
 	(await import(mod)).register((event: string, a: object | F, b?: F) => {
