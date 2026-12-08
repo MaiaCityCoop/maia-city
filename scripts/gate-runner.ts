@@ -36,7 +36,7 @@ import { retry } from './retry';
 import { smoke } from './smoke';
 import { trainRange } from './train';
 import { OpCallError, tolerant } from './state-sync';
-import { branchReport } from './branch-intents';
+import { branchReport, holds } from './branch-intents';
 
 const MODE = /^--(plan|measure|report)$/.exec(process.argv[2] ?? '')?.[1] ?? null;
 const ARGS = MODE ? process.argv.slice(3) : process.argv.slice(2);
@@ -172,6 +172,9 @@ async function syncStates() {
 	const [next, live] = await Promise.all([served('next'), served('live')]);
 	if (!next || !live) return console.log('::warning::next or live names no commit: no state sync');
 	Bun.spawnSync(['git', 'fetch', '-q', 'origin'], { cwd: WS });
+	// I-106: a branch merged but not yet served would be reported as if the work were gone.
+	if (!holds(WS, next, 'origin/next') || !holds(WS, live, 'origin/live'))
+		return console.log('::warning::next or live is still deploying: no state sync');
 	try {
 		const report = branchReport(WS, { main: 'origin/main', next, live });
 		const r = await tolerant('state.sync', () =>
