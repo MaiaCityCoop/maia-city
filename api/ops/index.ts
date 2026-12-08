@@ -26,12 +26,27 @@ import { releaseOps } from './release';
 import { storageOps } from './storage';
 import { syncOps } from './sync';
 
+/** The stories app's ops (I-126, I-128), named stories.* since I-139. */
+const storiesOps = [...contentOps, ...contentPublishOps] as Op[];
+
+/**
+ * I-139: the stories ops' old names (content.*), kept for one release so agents that learned them
+ * still work; each is the same op, and says which name replaces it.
+ */
+function oldName(op: Op): Op {
+	const name = op.name.replace(/^stories\./, 'content.');
+	return {
+		...op,
+		name,
+		description: `Old name of ${op.name}, kept for one release: use ${op.name}.`
+	};
+}
+
 /** Every query and mutation the app and agents can run. */
 export const ops: Op[] = [
 	...bootOps,
 	...intentOps,
 	...claimOps,
-	...contentOps,
 	...gateOps,
 	...libraryOps,
 	...maiaOps,
@@ -47,7 +62,8 @@ export const ops: Op[] = [
 	...[...agentBrainOps, ...(brainViewOps as Op[])].map(fencedForAgents),
 	...brainUpkeepOps,
 	...brainJobOps,
-	...contentPublishOps
+	...storiesOps,
+	...storiesOps.map(oldName)
 ] as Op[];
 const byName = new Map(ops.map((op) => [op.name, op]));
 /** True for an op that writes: what avenMAIA's replies report as changed (I-55). */

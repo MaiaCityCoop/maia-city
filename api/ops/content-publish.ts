@@ -124,7 +124,7 @@ const at = z.string().datetime({ offset: true });
 
 export const contentPublishOps = [
 	defineOp({
-		name: 'content.publish',
+		name: 'stories.publish',
 		kind: 'mutation',
 		role: 'admin',
 		mcp: true,
@@ -149,7 +149,7 @@ export const contentPublishOps = [
 		}
 	}),
 	defineOp({
-		name: 'content.reschedule',
+		name: 'stories.reschedule',
 		kind: 'mutation',
 		role: 'admin',
 		mcp: true,
@@ -167,7 +167,7 @@ export const contentPublishOps = [
 		}
 	}),
 	defineOp({
-		name: 'content.cancel',
+		name: 'stories.cancel',
 		kind: 'mutation',
 		role: 'admin',
 		mcp: true,
@@ -187,7 +187,7 @@ export const contentPublishOps = [
 		}
 	}),
 	defineOp({
-		name: 'content.reconcile',
+		name: 'stories.reconcile',
 		kind: 'mutation',
 		role: 'admin',
 		mcp: true,

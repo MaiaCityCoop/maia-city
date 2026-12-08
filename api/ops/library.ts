@@ -1,6 +1,7 @@
 // The admin dashboard and the resource library: every resource, whether a blob we
 // store or a link elsewhere, read the same way.
 import * as z from 'zod';
+import { columnOf, COLUMNS, type Column, type PostState } from '../../src/lib/content';
 import { resourceGroup, type ResourceGroup } from '../../src/lib/resource-group';
 import { newResourceKind, RECORDS, resourceKind, type Write } from './intents';
 import { defineOp, OpError } from './registry';
@@ -29,10 +30,10 @@ export const libraryOps = [
 		kind: 'query',
 		role: 'admin',
 		description:
-			'Counts for the admin dashboard: intents per state, resources by what they point at (file, link, intent: the groups of the Resources page), trace records and gates.',
+			'Counts for the admin dashboard: intents per state, resources by what they point at (file, link, intent: the groups of the Resources page), trace records, gates, and stories by column with the posts that are live (I-139).',
 		input: z.object({}),
 		run: async (ctx) => {
-			const [intents, resources, [totals]] = await Promise.all([
+			const [intents, resources, [totals], stories, [live]] = await Promise.all([
 				ctx.db.query<{ state: string; n: number }>(
 					'SELECT state, count(*)::int AS n FROM intent GROUP BY state'
 				),
@@ -53,13 +54,24 @@ export const libraryOps = [
 				),
 				ctx.db.query<{ trace: number; gates: number }>(
 					`SELECT (SELECT count(*)::int FROM trace) AS trace, (SELECT count(*)::int FROM gate) AS gates`
+				),
+				// I-139: each story's post states, for the column it sits in (src/lib/content.ts).
+				ctx.db.query<{ states: PostState[] }>(
+					`SELECT coalesce(array_agg(p.state) FILTER (WHERE p.state IS NOT NULL), '{}') AS states
+					 FROM content_story s LEFT JOIN content_post p ON p.story_id = s.id GROUP BY s.id`
+				),
+				ctx.db.query<{ posted: number }>(
+					`SELECT count(*)::int AS posted FROM content_post WHERE state = 'posted'`
 				)
 			]);
+			const columns = Object.fromEntries(COLUMNS.map((c) => [c, 0])) as Record<Column, number>;
+			for (const { states } of stories) columns[columnOf(states).column]++;
 			const byGroup: Record<ResourceGroup, number> = { file: 0, link: 0, intent: 0 };
 			for (const r of resources) byGroup[resourceGroup(r)] += r.n;
 			return {
 				intents: Object.fromEntries(intents.map((r) => [r.state, r.n])),
 				resources: byGroup,
+				stories: { columns, posted: live.posted },
 				...totals
 			};
 		}
