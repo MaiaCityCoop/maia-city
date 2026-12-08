@@ -27,6 +27,8 @@ export type Forge = {
 	history?(ref: string, pages: number): Promise<string[]>;
 	/** I-81: starts a workflow by repository_dispatch (release-signed starts the promotion). */
 	dispatch?(event: string, payload: Record<string, unknown>): Promise<void>;
+	/** I-161: a PR's title, which names its intent ("... (I-123)"). */
+	title?(pr: number): Promise<string>;
 };
 
 let installed: Forge | null = null;
@@ -156,6 +158,10 @@ function appForge(appId: string, pem: string, repo: string): Forge {
 				if (found.length < 100) break;
 			}
 			return shas;
+		},
+		async title(pr) {
+			return (await gh<{ title: string }>(`/repos/${repo}/pulls/${pr}`, await installationToken()))
+				.title;
 		},
 		async commit(sha) {
 			const c = await gh<{ tree: { sha: string }; parents: { sha: string }[] }>(
