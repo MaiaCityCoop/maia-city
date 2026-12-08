@@ -21,7 +21,11 @@ const MAIA_OPS = new Set([
 	'resource.list',
 	'resource.get',
 	'resource.library',
-	'dashboard.summary'
+	'dashboard.summary',
+	// I-122: she reads and writes the shared brain.
+	'brain.recall',
+	'brain.get',
+	'brain.capture'
 ]);
 
 /** True for an intent.move to archived: the only move she may make, and only for an idea. */
@@ -43,7 +47,9 @@ export const allowedShape = (c: Call) =>
 	!(c.op === 'intent.move' && !isArchive(c)) &&
 	!(c.op === 'intent.update' && !isIdeaEdit(c)) &&
 	!(c.op === 'intent.create' && c.input?.state !== undefined && c.input.state !== 'idea') &&
-	!(c.op === 'intent.create' && (c.input?.goal || c.input?.research));
+	!(c.op === 'intent.create' && (c.input?.goal || c.input?.research)) &&
+	// I-122: a standing rule is a person's to sign, never hers.
+	!(c.op === 'brain.capture' && c.input?.standing === true);
 
 /**
  * Index of the first call she may not run, or -1. stateOf looks up an intent's state (undefined
