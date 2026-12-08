@@ -15,9 +15,12 @@ on:
   schedule:
     - cron: '37 4 * * *'
 
+# A called workflow gets no permission its caller does not grant: every one gate-runner.yml's jobs
+# ask for is granted here, or GitHub refuses the run at startup (I-141: pull-requests on main).
 permissions:
   contents: read
   id-token: write
+  pull-requests: read
 
 jobs:
   gates:
