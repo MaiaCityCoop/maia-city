@@ -9,6 +9,15 @@ export type ListedIntent = ReadyIntent & {
 	pr_number?: number | null;
 	/** I-49: the question it waits on a person for; workers leave it alone. */
 	needs_decision?: string | null;
+	/** I-162: the intents its description says come first, as intent.queue parses them. */
+	needs?: string[];
+};
+
+/** I-162: what intent.queue answers: the free intents, which of their prerequisites still wait, the held one. */
+export type Queue = {
+	intents: ListedIntent[];
+	pending: string[];
+	held?: { id: string; name: string; state: string; pr_number: number | null } | null;
 };
 
 /** Not yet on main: what waits for such an intent waits still. */
@@ -22,15 +31,22 @@ export function prerequisites(description: string): string[] {
 	return [...said].flatMap((m) => m[1]!.toUpperCase().match(/I-\d+/g) ?? []);
 }
 
-/** Free intents split into delegated (for workers) and ready (defined, for Take). */
-export function boardOf(list: ListedIntent[]) {
+/**
+ * Free intents split into delegated (for workers) and ready (defined, for Take). `pending` names
+ * the unlanded intents when the list is not the whole board (intent.queue, I-162).
+ */
+export function boardOf(list: ListedIntent[], pending?: string[]) {
 	const free = list.filter(
 		(i) => UNLANDED.includes(i.state) && !i.claim_agent && !i.pr_number && !i.needs_decision
 	);
-	const pending = new Set(list.filter((i) => UNLANDED.includes(i.state)).map((i) => i.name));
+	const waiting = new Set(
+		pending ?? list.filter((i) => UNLANDED.includes(i.state)).map((i) => i.name)
+	);
 	return {
 		delegated: free.filter(
-			(i) => i.delegate_to === 'claude' && !prerequisites(i.description).some((n) => pending.has(n))
+			(i) =>
+				i.delegate_to === 'claude' &&
+				!(i.needs ?? prerequisites(i.description ?? '')).some((n) => waiting.has(n))
 		),
 		ready: free.filter((i) => i.state === 'defined' && i.delegate_to !== 'claude')
 	};

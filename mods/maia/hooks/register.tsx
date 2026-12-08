@@ -9,7 +9,7 @@ import { atom, read, update } from 'claude-code';
 import type { Register } from 'claude-code';
 
 import type { BoardState, HeldClaim, MediaState, ReadyIntent, WorkerState } from '../types';
-import { boardOf, type ListedIntent } from './board';
+import { boardOf, type Queue } from './board';
 import { compacted, cue, newBrainSession, projectOf, wake } from './brain';
 import { DREAM_EVERY_MS, dreamBrief, type DreamClaim } from './dream';
 import { deliverInbox, type InboxStep } from './inbox';
@@ -67,8 +67,14 @@ type Api = any;
 /** Runs ops through the MCP's execute tool; returns each op's result or throws its error. */
 async function execute($: Api, calls: Call[]): Promise<unknown[]> {
 	const res = await $.mcp.call(SERVER, 'execute', { calls });
-	const text = res.content.find((c: { type: string }) => c.type === 'text')?.text ?? '{}';
-	const body = JSON.parse(text) as { results?: Result[] };
+	const text: string = res.content.find((c: { type: string }) => c.type === 'text')?.text ?? '{}';
+	let body: { results?: Result[] };
+	try {
+		body = JSON.parse(text);
+	} catch {
+		// I-162: the engine swaps a result over its tool-result limit for a note, still isError false.
+		throw new Error(`${calls.map((c) => c.op).join(', ')} answered no JSON: ${text.slice(0, 120)}`);
+	}
 	const failed = body.results?.find((r) => !r.ok);
 	if (res.isError || failed) throw new Error(failed?.error ?? 'maia MCP call failed');
 	return (body.results ?? []).map((r) => r.result);
@@ -76,14 +82,22 @@ async function execute($: Api, calls: Call[]): Promise<unknown[]> {
 
 async function refresh($: Api) {
 	try {
-		const [list] = (await execute($, [{ op: 'intent.list' }])) as [ListedIntent[]];
+		const [q] = (await execute($, [{ op: 'intent.queue' }])) as [Queue];
+		const was = (await read($, board)).error;
 		await update($, board, () => ({
-			...boardOf(list),
+			...boardOf(q.intents, q.pending),
 			error: null,
 			checkedAt: new Date().toISOString()
 		}));
+		if (was) {
+			const held = await read($, claim);
+			$.ui.status(held ? `maia: ${held.name} claimed` : undefined);
+		}
 	} catch (e) {
-		await update($, board, (b) => ({ ...b, error: e instanceof Error ? e.message : String(e) }));
+		// I-162: a board that cannot be read is said where the person looks, not kept in the pane.
+		const error = e instanceof Error ? e.message : String(e);
+		await update($, board, (b) => ({ ...b, error }));
+		$.ui.status(`maia: board unreadable: ${error.slice(0, 80)}`);
 	}
 }
 
@@ -224,12 +238,12 @@ let handedBack: string | null = null;
 
 /** I-64: the worker owns its intent until the PR is merged; conflicts and red checks come back as work. */
 async function ownTick($: Api, held: HeldClaim): Promise<void> {
-	const [list, status] = (await execute($, [
-		{ op: 'intent.list' },
+	const [q, status] = (await execute($, [
+		{ op: 'intent.queue', input: { intent: held.intent } },
 		{ op: 'intent.pr_status' }
-	]).catch(() => [null, null])) as [ListedIntent[] | null, Record<string, PrFacts> | null];
-	if (!list) return;
-	const intent = list.find((i) => i.id === held.intent);
+	]).catch(() => [null, null])) as [Queue | null, Record<string, PrFacts> | null];
+	if (!q) return;
+	const intent = q.held;
 	const step = intent
 		? ownerStep(
 				held,

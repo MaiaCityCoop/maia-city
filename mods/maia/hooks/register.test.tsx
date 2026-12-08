@@ -57,48 +57,71 @@ function board(
 			ops.push(...e.args.calls);
 			return ok(
 				...e.args.calls.map((c) => {
-					if (c.op === 'intent.list')
-						return [
-							{
-								id: 'i-1',
-								name: 'I-31',
-								title: 'Claude mod',
-								description: 'Two-way delegation',
-								state: 'defined',
-								claim_agent: null
-							},
-							{
-								id: 'i-3',
-								name: 'I-12',
-								title: 'Dispatch',
-								description: '',
-								state: later.state ?? 'idea',
-								claim_agent: null,
-								delegate_to: 'claude',
-								pr_number: later.pr_number ?? null
-							},
-							{
-								id: 'i-2',
-								name: 'I-30',
-								title: 'Chat button',
-								description: '',
-								state: 'idea',
-								claim_agent: null
-							}
-						];
-					if (c.op === 'intent.claim')
+					if (c.op === 'intent.queue') {
+						// I-162: the mod reads the small queue; the held intent comes with it.
+						const intents = board();
+						const held = intents.find((i) => i.id === c.input?.intent);
 						return {
-							claim: { token: 3, expires_at: '2026-12-07T13:00:00Z' },
-							brief: { title: 'Claude mod', goal: 'Delegate both ways', todos: [], gates: [] }
+							intents: intents.filter((i) => !i.pr_number),
+							pending: [],
+							...(c.input?.intent && {
+								held: held
+									? {
+											id: held.id,
+											name: held.name,
+											state: held.state,
+											pr_number: held.pr_number ?? null
+										}
+									: null
+							})
 						};
-					if (c.op === 'intent.heartbeat') return { expires_at: '2026-12-07T13:10:00Z' };
-					if (c.op === 'intent.inbox') return { messages: inbox.splice(0) };
-					if (c.op === 'intent.pr_status') return later.pr ? { 'i-3': later.pr } : {};
-					return { id: 'w', txid: '1' };
+					}
+					return other(c);
 				})
 			);
 		}
 	);
+	function board() {
+		return [
+			{
+				id: 'i-1',
+				name: 'I-31',
+				title: 'Claude mod',
+				description: 'Two-way delegation',
+				state: 'defined',
+				claim_agent: null
+			},
+			{
+				id: 'i-3',
+				name: 'I-12',
+				title: 'Dispatch',
+				description: '',
+				state: later.state ?? 'idea',
+				claim_agent: null,
+				delegate_to: 'claude',
+				pr_number: later.pr_number ?? null
+			},
+			{
+				id: 'i-2',
+				name: 'I-30',
+				title: 'Chat button',
+				description: '',
+				state: 'idea',
+				claim_agent: null
+			}
+		];
+	}
+	function other(c: { op: string; input?: Record<string, unknown> }) {
+		if (c.op === 'intent.claim')
+			return {
+				claim: { token: 3, expires_at: '2026-12-07T13:00:00Z' },
+				brief: { title: 'Claude mod', goal: 'Delegate both ways', todos: [], gates: [] }
+			};
+		if (c.op === 'intent.heartbeat') return { expires_at: '2026-12-07T13:10:00Z' };
+		if (c.op === 'intent.inbox') return { messages: inbox.splice(0) };
+		if (c.op === 'intent.pr_status') return later.pr ? { 'i-3': later.pr } : {};
+		return { id: 'w', txid: '1' };
+	}
 	on('prompt.submit', (_: unknown, e: { text: string }) => {
 		prompts.push(e.text);
 		return { text: e.text };
