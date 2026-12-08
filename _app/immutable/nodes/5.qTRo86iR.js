@@ -1,4 +1,4 @@
-import{E as e,O as t,nt as n}from"../chunks/BLy4w0uo.js";import{t as r}from"../chunks/CUbM4HA3.js";var i=t(`<h2>1. An overview of data protection</h2> <h3>General information</h3> <p>The following information will provide you with an easy to navigate overview of what will happen
+import{E as e,O as t,rt as n}from"../chunks/DqDnxmz-.js";import{t as r}from"../chunks/DB-0fyCj.js";var i=t(`<h2>1. An overview of data protection</h2> <h3>General information</h3> <p>The following information will provide you with an easy to navigate overview of what will happen
 		with your personal data when you visit this website. The term “personal data” comprises all data
 		that can be used to personally identify you. For detailed information about the subject matter
 		of data protection, please consult our Data Protection Declaration, which we have included
