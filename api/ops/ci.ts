@@ -9,6 +9,7 @@ import { withChanges } from './gate-changes';
 import { plannedGates, RUNNABLE } from './gates';
 import { heldByCommit } from './in-commit';
 import { appendTrace, moveIntent } from './intents';
+import { openWork } from './open-work';
 import { openRelease } from './release';
 import { defineOp, OpError, type OpContext } from './registry';
 
@@ -86,12 +87,18 @@ async function finish(ctx: OpContext, ci: CiClaims, headSha: string) {
 	const failing = gates
 		.filter((g) => passOf.get(`${g.gate_id} ${g.def_hash}`) === false)
 		.map((g) => g.name);
+	// I-144: an intent's PR merges only with nothing open: every todo closed, its gates green here.
+	const [own] =
+		ci.pr != null
+			? await ctx.db.query<{ id: string }>('SELECT id FROM intent WHERE pr_number = $1', [ci.pr])
+			: [];
+	const open = own ? await openWork(ctx, own.id, ci) : [];
 	const conclusion: 'success' | 'failure' =
-		missing.length || failing.length ? 'failure' : 'success';
+		missing.length || failing.length || open.length ? 'failure' : 'success';
 	const title =
 		conclusion === 'success'
 			? `${gates.length} gates passed`
-			: `${failing.length} failed, ${missing.length} not reported`;
+			: `${failing.length} failed, ${missing.length} not reported, ${open.length} open`;
 	// I-76: gates that went active after this run was planned are measured on main after merge.
 	const planned = new Set(gates.map((g) => `${g.gate_id} ${g.def_hash}`));
 	const later = (await freshPlan(ctx, ci)).gates
@@ -101,6 +108,9 @@ async function finish(ctx: OpContext, ci: CiClaims, headSha: string) {
 		`${gates.length} gates planned for ${ci.ref} at ${ci.sha.slice(0, 7)}.`,
 		failing.length ? `Failed: ${failing.join(', ')}` : '',
 		missing.length ? `Not reported: ${missing.join(', ')}` : '',
+		open.length
+			? `Open on the intent (tick or drop each todo, then run the gates again): ${open.join('; ')}`
+			: '',
 		later.length
 			? `Activated since this run was planned, measured on main after the merge: ${later.join(', ')}`
 			: ''
@@ -109,7 +119,7 @@ async function finish(ctx: OpContext, ci: CiClaims, headSha: string) {
 		.join('\n\n');
 	const forge = getForge();
 	if (forge) await forge.check({ sha: headSha, name: CHECK_NAME, conclusion, title, summary });
-	return { conclusion, missing, failing, posted: !!forge };
+	return { conclusion, missing, failing, open, posted: !!forge };
 }
 
 const sha64 = z.string().regex(/^[0-9a-f]{64}$/);

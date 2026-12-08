@@ -19,6 +19,11 @@
 			},
 			"done": {
 				"type": "boolean"
+			},
+			"drop": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 200
 			}
 		},
 		"required": ["id"]

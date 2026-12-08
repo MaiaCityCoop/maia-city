@@ -6,6 +6,7 @@ import { bytesToHex } from '@noble/hashes/utils.js';
 import * as z from 'zod';
 import { names, overlapping, touchesOf } from '../overlaps';
 import { intentTwins } from './duplicates';
+import { DELIVERED, openWork } from './open-work';
 import { defineOp, OpError, type OpContext } from './registry';
 
 /** Every write returns the id of its transaction, so clients can wait until it has synced. */
@@ -62,6 +63,12 @@ const uuid = z.uuid();
 // I-37: the goal says how first principles apply: a "## First principles" heading with text under it.
 const FIRST_PRINCIPLES = /^##[ \t]+first principles[ \t]*$((?:\n(?!#).*)*)/im;
 const hasFirstPrinciples = (goal: string) => /\S/.test(FIRST_PRINCIPLES.exec(goal)?.[1] ?? '');
+
+/** I-144: a move into a delivered state from before it; moves back (a revert) stay free. */
+const forward = (from: string, to: string) => {
+	const at = (DELIVERED as readonly string[]).indexOf(to);
+	return at >= 0 && !DELIVERED.slice(at).some((s) => s === from);
+};
 
 const one = (rows: Write[]) => {
 	if (!rows[0]) throw new OpError(404, 'not_found');
@@ -441,7 +448,7 @@ export const intentOps = [
 			if (!intent) throw new OpError(404, 'not_found');
 			const [todos, resources, trace, gates, [claim], referenced_by] = await Promise.all([
 				ctx.db.query(
-					`SELECT t.id, t.title, t.done FROM ref r JOIN todo t ON t.id = r.to_id
+					`SELECT t.id, t.title, t.done, t.dropped FROM ref r JOIN todo t ON t.id = r.to_id
 					 WHERE r.from_id = $1 AND r.rel = 'todo' ORDER BY r.position`,
 					[id]
 				),
@@ -641,6 +648,10 @@ export const intentOps = [
 				if (missing.length) throw new OpError(400, `not_defined: missing ${missing.join(', ')}`);
 				await noOverlap(ctx, id, before.goal);
 			}
+			if (forward(before.state, i.state)) {
+				const open = await openWork(ctx, id);
+				if (open.length) throw new OpError(400, `open_work: ${open.join('; ')}`);
+			}
 			const w = one(
 				await ctx.db.query<Write>(
 					`UPDATE intent SET state = $2, position = coalesce($3, position), updated_at = now(),
@@ -707,24 +718,43 @@ export const intentOps = [
 		name: 'todo.update',
 		kind: 'mutation',
 		role: 'admin',
-		description: 'Rename a todo or mark it done / not done.',
-		input: z.object({ id: uuid, title: title(200).optional(), done: z.boolean().optional() }),
-		run: async (ctx, i) =>
-			one(
+		description:
+			'Rename a todo or mark it done / not done. A todo no longer needed is closed with drop: the reason (I-144); it then counts as done and shows the reason. done: true clears a reason.',
+		input: z.object({
+			id: uuid,
+			title: title(200).optional(),
+			done: z.boolean().optional(),
+			drop: title(200).optional()
+		}),
+		run: async (ctx, i) => {
+			if (i.drop !== undefined && i.done !== undefined)
+				throw new OpError(400, 'bad_input: give done or drop, not both');
+			const done = i.drop !== undefined ? true : (i.done ?? null);
+			return one(
 				await ctx.db.query<Write>(
-					`UPDATE todo SET title = coalesce($2, title), done = coalesce($3, done), updated_at = now()
+					`UPDATE todo SET title = coalesce($2, title), done = coalesce($3, done),
+					   dropped = CASE WHEN $4::text IS NOT NULL THEN $4 WHEN $3 IS NOT NULL THEN NULL ELSE dropped END,
+					   updated_at = now()
 					 WHERE id = $1 RETURNING id, ${TXID}`,
-					[i.id, i.title ?? null, i.done ?? null]
+					[i.id, i.title ?? null, done, i.drop ?? null]
 				)
-			)
+			);
+		}
 	}),
 	defineOp({
 		name: 'todo.remove',
 		kind: 'mutation',
 		role: 'admin',
-		description: 'Delete a todo and every link to it.',
+		description:
+			"Delete a todo and every link to it. Refused (open_work) once its intent is past defined: close it with todo.update's drop and a reason instead (I-144).",
 		input: z.object({ id: uuid }),
 		run: async (ctx, { id }) => {
+			const [built] = await ctx.db.query(
+				`SELECT 1 FROM ref r JOIN intent i ON i.id = r.from_id
+				 WHERE r.to_id = $1 AND r.rel = 'todo' AND i.state NOT IN ('idea', 'defined', 'archived')`,
+				[id]
+			);
+			if (built) throw new OpError(400, 'open_work: drop the todo with a reason instead');
 			await ctx.db.query('DELETE FROM ref WHERE to_id = $1 OR from_id = $1', [id]);
 			return one(
 				await ctx.db.query<Write>(`DELETE FROM todo WHERE id = $1 RETURNING id, ${TXID}`, [id])
