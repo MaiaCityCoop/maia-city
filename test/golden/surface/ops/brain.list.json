@@ -14,12 +14,12 @@
 			"filter": {
 				"default": "all",
 				"type": "string",
-				"enum": ["all", "standing", "lessons", "dormant"]
+				"enum": ["all", "lessons", "standing", "asked", "dormant"]
 			},
 			"sort": {
 				"default": "newest",
 				"type": "string",
-				"enum": ["newest", "strongest", "connected", "recalled"]
+				"enum": ["newest", "oldest", "recalled", "connected", "easiest", "strongest"]
 			},
 			"limit": {
 				"default": 60,

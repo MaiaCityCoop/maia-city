@@ -4,7 +4,7 @@
 // cycles under a line saying when it last ran and whether it is overdue; settings shows the opt-in
 // jobs and checks, read only. "Waiting on you" counts only an agent's unanswered questions, the
 // handoff count matches its list, the journal shows its mood, and the view refreshes itself. None
-// of it writes, and none of it takes input.
+// of it writes, and none of it takes input. v2 (I-145): the screens are rooms of the notebook's rail.
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { ada, useBrain } from '../test/helpers/brain';
@@ -102,7 +102,7 @@ test('the screens read only, take no input, and the view shows mood and refreshe
 	expect(new Set(called)).toEqual(new Set(['brain.checks', 'brain.jobs', 'brain.list']));
 	expect(screens).not.toMatch(/<(input|textarea|select)\b|contenteditable/);
 	const view = readFileSync('src/lib/BrainView.svelte', 'utf8');
-	expect(view).toMatch(/\{#each b\.SCREENS as k/);
+	expect(view).toMatch(/\{#each b\.ROOMS as r/);
 	expect(view).toMatch(/x\.mood/);
 	expect(view).toMatch(/setInterval\([\s\S]*document\.hidden[\s\S]*20_000\)/);
 });

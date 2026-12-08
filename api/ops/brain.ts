@@ -110,7 +110,7 @@ export const brainOps = [
 		role: 'admin',
 		mcp: true,
 		description:
-			'One memory, whole, by its memory or note id, with its links (link_list: the other memory, its first 120 characters, relation, weight, direction), the active beliefs resting on it and its earlier versions, newest first. A corrected id names the current version; a forgotten one is not_found. An agent reading it recalls it: once per session it is reinforced and woken. A person reading it (the Brain view) changes nothing (I-108).',
+			'One memory, whole, by its memory or note id, with its links (link_list: the other memory, its first 120 characters, relation, weight, direction, and its lesson, state, strength, stability, accessibility and access_count), the active beliefs resting on it, its earlier versions, newest first, and hours: the sessions that recalled it, newest first. A corrected id names the current version; a forgotten one is not_found. An agent reading it recalls it: once per session it is reinforced and woken. A person reading it (the Brain view) changes nothing (I-108).',
 		input: z.object({ id, session }),
 		run: async (ctx, i) => {
 			// I-108: only an agent's read is a recall; a person looking changes nothing.
@@ -129,7 +129,8 @@ export const brainOps = [
 				const link_list = await q(
 					`SELECT CASE WHEN l.source_id = $1 THEN l.target_id ELSE l.source_id END AS id,
 					 left(o.content, 120) AS words, l.relation, l.strength AS weight,
-					 CASE WHEN l.source_id = $1 THEN 'out' ELSE 'in' END AS direction, l.formed_at
+					 CASE WHEN l.source_id = $1 THEN 'out' ELSE 'in' END AS direction, l.formed_at,
+					 o.lesson, o.state, o.strength, o.stability, o.accessibility, o.access_count
 					 FROM brain_link l JOIN brain_memory o
 					   ON o.id = CASE WHEN l.source_id = $1 THEN l.target_id ELSE l.source_id END
 					 WHERE (l.source_id = $1 OR l.target_id = $1) AND o.archive_reason IS DISTINCT FROM 'forgotten'
@@ -146,7 +147,12 @@ export const brainOps = [
 					 FROM brain_version WHERE memory_id = $1 ORDER BY num DESC`,
 					[m.id]
 				);
-				return { ...row, link_list, beliefs, versions };
+				// I-145: the sessions in which an agent recalled it, for the view's In its hours.
+				const hours = await q(
+					`SELECT session, at FROM brain_reinforcement WHERE memory_id = $1 ORDER BY at DESC LIMIT 24`,
+					[m.id]
+				);
+				return { ...row, link_list, beliefs, versions, hours };
 			});
 		}
 	}),
