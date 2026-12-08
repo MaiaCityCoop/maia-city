@@ -1,6 +1,7 @@
 <script lang="ts">
 	// I-102: the shared brain, read only. Counts, a chip per kind, its list, and the open memory
 	// beside it. Agents write the brain through MCP; nothing here takes input (G-5).
+	import BackButton from './BackButton.svelte';
 	import { errorText } from './error-text';
 	import BrainDetail from './BrainDetail.svelte';
 	import BrainScreens from './BrainScreens.svelte';
@@ -111,6 +112,7 @@
 	{/if}
 {/if}
 
+{#if memory}<BackButton to="brain" onclick={() => onMemory(null)} />{/if}
 <div class="split" class:open={memory}>
 	{#if screen}
 		<div><BrainScreens {screen} {tick} onMemory={(id) => onMemory(id)} /></div>

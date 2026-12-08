@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BackButton from './BackButton.svelte';
 	import { errorText } from './error-text';
 	// Read-only: everything here is written by agents through the MCP.
 	import { onMount } from 'svelte';
@@ -91,7 +92,7 @@
 	});
 </script>
 
-<button class="back" onclick={onClose}><Icon name="back" size={16} /> Intents</button>
+<BackButton to="intents" onclick={onClose} />
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 
 {#if intent}
@@ -284,12 +285,6 @@
 {/if}
 
 <style>
-	.back {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.4rem;
-		margin-bottom: 1rem;
-	}
 	.error {
 		color: var(--red);
 	}
