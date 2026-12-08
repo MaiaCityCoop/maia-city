@@ -5,6 +5,7 @@
 // environment's server is the one its own POSTMARK_MAIL_KEY belongs to (next: the sandbox server,
 // live: the production server).
 import { LIVE_API_URL, NEXT_API_URL } from '../api/urls';
+import type { DnsRecord } from './hetzner-dns';
 
 export const ZONE = 'maia.city';
 export type Env = 'live' | 'next';
@@ -25,6 +26,14 @@ const TRIGGERS = {
 	SubscriptionChange: { Enabled: true }
 };
 
+/**
+ * I-164: maia.city's DMARC policy. Without a _dmarc record iCloud accepted level-2 codes (Postmark
+ * 'Delivery') and kept them out of the inbox. p=none while the aggregate reports (to dmarc@, the
+ * inbound stream, so the mail inbox) are read; p=quarantine once they are clean. Relaxed alignment:
+ * DKIM signs as maia.city and the Return-Path is pm-bounces.maia.city.
+ */
+export const DMARC = `v=DMARC1; p=none; rua=mailto:dmarc@${ZONE}; adkim=r; aspf=r`;
+
 export function wanted(env: Env) {
 	const inbound = env === 'live';
 	return {
@@ -44,6 +53,8 @@ export function wanted(env: Env) {
 		/** The sending domain and its DNS are one for both servers: the live job keeps them. */
 		domain: inbound ? { name: ZONE, returnPath: `pm-bounces.${ZONE}` } : null,
 		/** Inbound mail for the whole domain goes to the live server (maia.city had no MX). */
-		mx: inbound ? { name: '@', priority: 10, host: 'inbound.postmarkapp.com' } : null
+		mx: inbound ? { name: '@', priority: 10, host: 'inbound.postmarkapp.com' } : null,
+		/** The domain's DMARC policy, kept with the rest of its DNS (I-164). */
+		dmarc: inbound ? ({ name: '_dmarc', type: 'TXT', value: DMARC } as DnsRecord) : null
 	};
 }
