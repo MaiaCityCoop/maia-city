@@ -1,4 +1,4 @@
-import { LIVE_API_URL, ZERNIO_WEBHOOK_URL } from './urls';
+import { LIVE_API_URL, NEXT_API_URL, ZERNIO_WEBHOOK_URL } from './urls';
 
 /**
  * One codebase, two modes:
@@ -13,11 +13,8 @@ export const LIVE_ORIGIN = 'https://maia.city';
 export const STAGING_ORIGIN = 'https://next.maia.city';
 /** Passkeys are bound to maia.city, so they work on maia.city and next.maia.city. */
 export const RP_ID = 'maia.city';
-export { LIVE_API_URL };
+export { LIVE_API_URL, NEXT_API_URL };
 export const JWT_AUDIENCE = 'maia-city';
-/** The next API; its MCP is one of the resources live issues agent tokens for. */
-export const NEXT_API_URL =
-	'https://br-wild-fog-bhxug8xx-api.compute.c-10.eu-central-1.aws.neon.tech';
 /** Local environment API (bun run dev:api) and its MCP. */
 export const LOCAL_API_URL = 'http://localhost:8787';
 
