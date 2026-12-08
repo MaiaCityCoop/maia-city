@@ -18,7 +18,6 @@
 				"maxLength": 200
 			}
 		},
-		"required": ["session", "project"],
-		"additionalProperties": false
+		"required": ["project"]
 	}
 }

@@ -30,7 +30,7 @@
 					},
 					{
 						"type": "string",
-						"enum": ["low", "high"]
+						"enum": ["low", "high", "auto"]
 					}
 				]
 			},
@@ -71,7 +71,6 @@
 				"maxLength": 256
 			}
 		},
-		"required": ["text", "context", "impact", "tags", "standing"],
-		"additionalProperties": false
+		"required": ["text"]
 	}
 }

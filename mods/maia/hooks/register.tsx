@@ -49,15 +49,9 @@ const media = atom({ plugin: 'maia', key: 'media' } as const, { on: true } as Me
 /** I-100: what this conversation was shown from the shared brain, kept across compactions. */
 const brain = newBrainSession();
 
-/** This session's id (its transcript file's name) and project, for the brain. */
-async function brainScope($: Api): Promise<{ session: string; project: string }> {
-	const info = await $.session.info().catch(() => ({ transcriptPath: '' }));
-	const session =
-		(info.transcriptPath ?? '')
-			.split('/')
-			.pop()
-			?.replace(/\.jsonl$/, '') ?? '';
-	return { session, project: projectOf(CWD || (await $.session.cwd().catch(() => ''))) };
+/** This session's project, for the brain: its folder, a worktree counting as its repository. */
+async function brainProject($: Api): Promise<string> {
+	return projectOf(CWD || (await $.session.cwd().catch(() => '')));
 }
 
 /** Bytes and links this session already put on an intent: each goes up once. */
@@ -381,10 +375,8 @@ export const register: Register = (on) => {
 	// each compaction (the engine asks again then); silent while the brain is missing.
 	on('prompt.context', async ($, e, next) => {
 		const r = await next(e);
-		const { session, project } = await brainScope($);
-		const text = await wake((calls) => execute($, calls), brain, session, project).catch(
-			() => null
-		);
+		const project = await brainProject($);
+		const text = await wake((calls) => execute($, calls), brain, project).catch(() => null);
 		return text ? { ...r, blocks: [...r.blocks, { name: 'maiaBrain', text }] } : r;
 	});
 
@@ -398,10 +390,8 @@ export const register: Register = (on) => {
 	// I-100: a person's prompt may carry up to three lines from memory; usually nothing.
 	on('prompt.submit', async ($, e, next) => {
 		if (e.command || e.isMeta) return next(e);
-		const { session, project } = await brainScope($);
-		const line = await cue((calls) => execute($, calls), brain, session, project, e.text).catch(
-			() => null
-		);
+		const project = await brainProject($);
+		const line = await cue((calls) => execute($, calls), brain, project, e.text).catch(() => null);
 		return next(line ? { ...e, context: [...(e.context ?? []), line] } : e);
 	});
 

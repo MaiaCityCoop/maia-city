@@ -26,7 +26,6 @@
 				]
 			}
 		},
-		"required": ["intent"],
-		"additionalProperties": false
+		"required": ["intent"]
 	}
 }

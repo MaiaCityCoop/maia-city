@@ -46,6 +46,7 @@ test('a reply is delivered once the mod has shown it, not when it is fetched', a
 	const { wake, newBrainSession } = await import('../mods/maia/hooks/brain');
 	const exec = (calls: { op: string; input?: object }[]) =>
 		Promise.all(calls.map(async (c) => JSON.parse(JSON.stringify(await brain.run(c.op, c.input)))));
-	expect(await wake(exec, newBrainSession(), 's-1', 'maia.city')).toContain(mail);
+	// I-109: the mod sends no session; the server keys on the MCP session of the call.
+	expect(await wake(exec, newBrainSession(), 'maia.city')).toContain(mail);
 	expect(await waiting()).toBe(0);
 });
