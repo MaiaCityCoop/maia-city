@@ -11,17 +11,27 @@ export type ListedIntent = ReadyIntent & {
 	needs_decision?: string | null;
 };
 
+/** Not yet on main: what waits for such an intent waits still. */
+const UNLANDED = ['idea', 'defined', 'working'];
+
+/** The intents a description says come first: "needs I-1", "after I-1 and I-2" (I-152). */
+export function prerequisites(description: string): string[] {
+	const said = description.matchAll(
+		/\b(?:needs|after|blocked by|depends on|waits for)\s+(I-\d+(?:(?:\s*,\s*|\s+and\s+)I-\d+)*)/gi
+	);
+	return [...said].flatMap((m) => m[1]!.toUpperCase().match(/I-\d+/g) ?? []);
+}
+
 /** Free intents split into delegated (for workers) and ready (defined, for Take). */
 export function boardOf(list: ListedIntent[]) {
 	const free = list.filter(
-		(i) =>
-			['idea', 'defined', 'working'].includes(i.state) &&
-			!i.claim_agent &&
-			!i.pr_number &&
-			!i.needs_decision
+		(i) => UNLANDED.includes(i.state) && !i.claim_agent && !i.pr_number && !i.needs_decision
 	);
+	const pending = new Set(list.filter((i) => UNLANDED.includes(i.state)).map((i) => i.name));
 	return {
-		delegated: free.filter((i) => i.delegate_to === 'claude'),
+		delegated: free.filter(
+			(i) => i.delegate_to === 'claude' && !prerequisites(i.description).some((n) => pending.has(n))
+		),
 		ready: free.filter((i) => i.state === 'defined' && i.delegate_to !== 'claude')
 	};
 }
