@@ -1,0 +1,18 @@
+{
+	"name": "billing.change_plan",
+	"kind": "mutation",
+	"role": "traveler",
+	"mcp": false,
+	"input": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"product": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 100
+			}
+		},
+		"required": ["product"]
+	}
+}
