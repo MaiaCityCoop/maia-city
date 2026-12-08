@@ -37,7 +37,7 @@ export const changeNote = (changes: string[]) =>
 
 /** Words that report an action as done. */
 const ACTION =
-	/\b(done|moved|delegated|archived|created|captured|renamed|updated|promoted|sent|added|changed|assigned|handed)\b/i;
+	/\b(done|moved|delegated|archived|created|captured|renamed|updated|promoted|sent|added|changed|assigned|handed|saved|stored|recorded)\b/i;
 /** A sentence with one of these is not a report that something happened. */
 const HEDGE =
 	/\b(not|no|nothing|never|cannot|can't|couldn't|didn't|won't|wasn't|isn't|will|would|shall|should|could|can|may|might|if|want|ask)\b|n't\b/i;
