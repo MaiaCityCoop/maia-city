@@ -1,7 +1,8 @@
 // I-98 Brain 2: the passages a memory is embedded as (spec brain-engine.md section 6). Part 0 is
 // the whole text collapsed and cut at a space to 700 chars; then sentence windows of at most 300
 // chars overlapping by one sentence; a lesson (the impact) is its own passage, part 1000. A
-// passage is stored with the hash of its text, so a vector of old words is never used.
+// passage carries the hash of the words it was cut from (the memory's content, or its impact for
+// the lesson): SQL computes the same hash (SOURCE_HASH_SQL), so a vector of old words is never used.
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 
@@ -10,6 +11,9 @@ export const PASSAGE = { whole: 700, window: 300, max: 160, lesson: 1000 } as co
 export type Passage = { part: number; text: string; hash: string };
 
 export const textHash = (text: string) => bytesToHex(sha256(utf8ToBytes(text))).slice(0, 16);
+/** textHash in SQL, of the column or expression x. */
+export const SOURCE_HASH_SQL = (x: string) =>
+	`left(encode(sha256(convert_to(${x}, 'UTF8')), 'hex'), 16)`;
 
 const collapse = (s: string) => s.replace(/\s+/g, ' ').trim();
 
@@ -76,8 +80,8 @@ export function passages(content: string, lesson = ''): Passage[] {
 	const parts: Passage[] = [...new Set(texts)]
 		.filter(Boolean)
 		.slice(0, PASSAGE.max)
-		.map((text, part) => ({ part, text, hash: textHash(text) }));
+		.map((text, part) => ({ part, text, hash: textHash(content) }));
 	const l = cut(collapse(lesson), PASSAGE.whole);
-	if (l) parts.push({ part: PASSAGE.lesson, text: l, hash: textHash(l) });
+	if (l) parts.push({ part: PASSAGE.lesson, text: l, hash: textHash(lesson) });
 	return parts;
 }

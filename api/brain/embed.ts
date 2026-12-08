@@ -10,13 +10,42 @@ export type Embedder = {
 
 export const EMBED = { budgetMs: 2000, batch: 16 } as const;
 
-let installed: Embedder | null = null;
+let installed: Embedder | null | undefined;
 
-/** Tests (and the boot of an environment with a provider) install the embedder. */
+/** Tests (and the recall-set measure) install the embedder; null means none. */
 export function setEmbedder(e: Embedder | null) {
 	installed = e;
 }
-export const getEmbedder = () => installed;
+
+let configured: () => Embedder | null = () => null;
+
+/** How to make the environment's own embedder (from config), used when none is installed. */
+export function configureEmbedder(make: () => Embedder | null) {
+	configured = make;
+}
+
+/** The installed embedder, else the configured hosted one, else null (words only). */
+export function getEmbedder(): Embedder | null {
+	if (installed === undefined) installed = configured();
+	return installed;
+}
+
+/** An OpenAI-compatible /embeddings endpoint. */
+export function hosted(baseUrl: string, apiKey: string, model: string): Embedder {
+	return {
+		model,
+		async embed(texts) {
+			const res = await fetch(`${baseUrl.replace(/\/$/, '')}/embeddings`, {
+				method: 'POST',
+				headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
+				body: JSON.stringify({ model, input: texts })
+			});
+			if (!res.ok) throw new Error(`embeddings ${res.status}`);
+			const body = (await res.json()) as { data: { index: number; embedding: number[] }[] };
+			return body.data.sort((a, b) => a.index - b.index).map((d) => d.embedding);
+		}
+	};
+}
 
 /** A vector is usable when it has dimensions, is finite and is not zero. */
 export const usable = (v: unknown): v is number[] =>
@@ -38,7 +67,7 @@ export async function embedAll(
 	texts: string[],
 	budgetMs: number = EMBED.budgetMs
 ): Promise<{ model: string; vectors: (number[] | null)[] } | null> {
-	const e = installed;
+	const e = getEmbedder();
 	if (!e || !texts.length) return null;
 	const deadline = Date.now() + budgetMs;
 	const vectors: (number[] | null)[] = [];

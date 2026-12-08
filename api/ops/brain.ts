@@ -6,7 +6,7 @@ import * as z from 'zod';
 import { classify, decayStep, importance, initialDynamics, livedHours } from '../brain/laws';
 import type { Memory } from '../brain/types';
 import { author, current, live, reinforce, sessionOf, SHOWN, tx } from './brain-store';
-import { indexWritten, rankRecall } from './brain-recall';
+import { rankRecall } from './brain-recall';
 import { defineOp, OpError } from './registry';
 const text = (max: number) =>
 	z
@@ -45,7 +45,7 @@ export const brainOps = [
 			const domain = i.domain ?? guess.domain;
 			const { confidence, salience } = importance(i.importance, domain);
 			const who = author(ctx);
-			const out = await tx(ctx, async (q) => {
+			return tx(ctx, async (q) => {
 				const [{ n }] = await q<{ n: number }>(
 					`SELECT count(*)::int AS n FROM brain_memory WHERE state = 'active'`
 				);
@@ -83,8 +83,6 @@ export const brainOps = [
 				);
 				return { memory: m.id, note: note.id };
 			});
-			await indexWritten(ctx, [out.memory]);
-			return out;
 		}
 	}),
 	defineOp({
@@ -172,7 +170,7 @@ export const brainOps = [
 		run: async (ctx, i) => {
 			await live(ctx);
 			const who = author(ctx);
-			const out = await tx(ctx, async (q) => {
+			return tx(ctx, async (q) => {
 				const old = await current(q, i.id);
 				const impact = i.impact ?? old.impact;
 				const guess = classify(i.text);
@@ -222,8 +220,6 @@ export const brainOps = [
 					);
 				return { memory: m.id, note: note.id };
 			});
-			await indexWritten(ctx, [out.memory]);
-			return out;
 		}
 	}),
 	defineOp({

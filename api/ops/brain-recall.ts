@@ -2,17 +2,24 @@
 // come from the `words` full-text column, meaning from passage vectors; the lists are fused by
 // reciprocal rank, activation spreads two hops over links, then results are filtered and cut.
 // Meaning is a rebuildable cache: with no embedder, or a failing one, recall ranks by words.
-import { embedAll, getEmbedder } from '../brain/embed';
+import { config } from '../config';
+import { configureEmbedder, embedAll, getEmbedder, hosted } from '../brain/embed';
 import { searchWords } from '../brain/laws';
-import { passages } from '../brain/passages';
+import { passages, PASSAGE, SOURCE_HASH_SQL } from '../brain/passages';
 import { FUSION, fuse, meaningOrder, order, spread, type Link, type Node } from '../brain/rank';
 import type { Q } from './brain-store';
-import type { OpContext } from './registry';
 
 /** Words held by more than this share of live memories are cut, once there are this many. */
 export const COMMON = { share: 0.25, from: 100 } as const;
 /** How deep each list is read before fusion. */
 export const DEPTH = { words: 30, dormant: 10 } as const;
+/** How many unindexed memories one recall embeds before ranking. */
+export const INDEX = { perRecall: 8 } as const;
+
+configureEmbedder(() => {
+	const { apiKey, baseUrl, model } = config.embed;
+	return apiKey && baseUrl && model ? hosted(baseUrl, apiKey, model) : null;
+});
 
 const toVector = (v: number[]) => `[${v.join(',')}]`;
 
@@ -24,6 +31,7 @@ const toVector = (v: number[]) => `[${v.join(',')}]`;
 export async function indexPassages(q: Q, ids: string[]): Promise<number> {
 	const e = getEmbedder();
 	if (!e || !ids.length) return 0;
+	await q('SAVEPOINT brain_index');
 	try {
 		const rows = await q<{ id: string; content: string; impact: string; impact_source: string }>(
 			`SELECT id, content, impact, impact_source FROM brain_memory
@@ -47,29 +55,50 @@ export async function indexPassages(q: Q, ids: string[]): Promise<number> {
 			]);
 		const missing = want.filter((p) => !known.has(`${p.id}:${p.part}:${p.hash}`));
 		const got = await embedAll(missing.map((p) => p.text));
-		if (!got) return 0;
 		let n = 0;
 		for (const [k, p] of missing.entries()) {
-			const v = got.vectors[k];
+			const v = got?.vectors[k];
 			if (!v) continue;
 			await q(
-				`INSERT INTO brain_passage (item_id, model, part, text_hash, embedding)
-				 VALUES ($1, $2, $3, $4, $5::vector)
+				`INSERT INTO brain_passage (item_id, model, part, text_hash, dims, embedding)
+				 VALUES ($1, $2, $3, $4, $6, $5::vector)
 				 ON CONFLICT (item_id, model, part)
-				 DO UPDATE SET text_hash = EXCLUDED.text_hash, embedding = EXCLUDED.embedding, at = now()`,
-				[p.id, got.model, p.part, p.hash, toVector(v)]
+				 DO UPDATE SET text_hash = EXCLUDED.text_hash, dims = EXCLUDED.dims,
+				   embedding = EXCLUDED.embedding, at = now()`,
+				[p.id, e.model, p.part, p.hash, toVector(v), v.length]
 			);
 			n++;
 		}
+		await q('RELEASE SAVEPOINT brain_index');
 		return n;
 	} catch {
+		await q('ROLLBACK TO SAVEPOINT brain_index');
 		return 0;
 	}
 }
 
-/** After a write commits: index the memories it wrote, outside its transaction. */
-export const indexWritten = (ctx: OpContext, ids: string[]) =>
-	indexPassages(((sql, params) => ctx.db.query(sql, params)) as Q, ids);
+/**
+ * Memories with no vector yet for the embedder's model, newest first: recall indexes a few of
+ * them each time (within the embed budget), so meaning catches up without holding any write.
+ */
+export async function indexPending(q: Q, max: number = INDEX.perRecall): Promise<number> {
+	const e = getEmbedder();
+	if (!e) return 0;
+	const rows = await q<{ id: string }>(
+		`SELECT m.id FROM brain_memory m WHERE m.state <> 'archived' AND (
+		   NOT EXISTS (SELECT 1 FROM brain_passage p WHERE p.item_id = m.id AND p.model = $1
+		     AND p.part = 0 AND p.text_hash = ${SOURCE_HASH_SQL('m.content')})
+		   OR (m.impact_source <> '' AND m.impact ~ '\\S' AND NOT EXISTS (
+		     SELECT 1 FROM brain_passage p WHERE p.item_id = m.id AND p.model = $1
+		     AND p.part = $3 AND p.text_hash = ${SOURCE_HASH_SQL('m.impact')})))
+		 ORDER BY m.created_at DESC LIMIT $2`,
+		[e.model, max, PASSAGE.lesson]
+	);
+	return indexPassages(
+		q,
+		rows.map((r) => r.id)
+	);
+}
 
 type Hit = { id: string; best: number; vectors: number };
 
@@ -79,8 +108,9 @@ async function meaningList(q: Q, model: string, vector: number[]): Promise<Hit[]
 		`SELECT p.item_id AS id, max(1 - (p.embedding <=> $2::vector)) AS best, count(*)::int AS vectors
 		 FROM brain_passage p JOIN brain_memory m ON m.id = p.item_id
 		 WHERE p.model = $1 AND m.state IN ('active', 'dormant')
+		   AND p.text_hash = ${SOURCE_HASH_SQL(`CASE WHEN p.part = $3 THEN m.impact ELSE m.content END`)}
 		 GROUP BY p.item_id`,
-		[model, toVector(vector)]
+		[model, toVector(vector), PASSAGE.lesson]
 	);
 	return meaningOrder(rows.map((r) => ({ ...r, best: Number(r.best) })));
 }
@@ -172,6 +202,7 @@ export type RecallRank = {
 
 /** Ranks live memories for a query: words and meaning fused, then spread over links, cut to limit. */
 export async function rankRecall(q: Q, query: string, limit: number): Promise<RecallRank[]> {
+	await indexPending(q);
 	const asked = await embedAll([query]);
 	const vector = asked?.vectors[0] ?? null;
 	const model = vector ? asked!.model : null;
@@ -183,7 +214,8 @@ export async function rankRecall(q: Q, query: string, limit: number): Promise<Re
 	]);
 	if (!fused.size) return [];
 	const { links, nodes } = await graph(q, [...fused.keys()]);
-	const lit = spread(fused, links, nodes);
+	const best = Math.max(...fused.values());
+	const lit = spread(new Map([...fused].map(([id, s]) => [id, s / best])), links, nodes);
 	const sim = new Map(meaning.map((m) => [m.id, m.best]));
 	return order(fused, lit)
 		.filter((r) => nodes.has(r.id))

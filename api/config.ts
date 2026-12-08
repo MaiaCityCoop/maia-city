@@ -79,6 +79,17 @@ export const config = {
 		/** Speech to text for the chat's voice input (I-39): the larger Qwen ASR, served in a TEE. */
 		asrModel: process.env.AVENMAIA_ASR_MODEL ?? 'qwen/qwen3-asr-1.7b'
 	},
+	/**
+	 * The brain's embedding model (I-98): any OpenAI-compatible /embeddings endpoint. Without a
+	 * key the brain has no meaning and recall ranks by words alone.
+	 */
+	embed: {
+		get apiKey() {
+			return process.env.BRAIN_EMBED_KEY ?? '';
+		},
+		baseUrl: process.env.BRAIN_EMBED_URL ?? '',
+		model: process.env.BRAIN_EMBED_MODEL ?? ''
+	},
 	/** The GitHub App the judge posts its check with (I-53). Set on live only. */
 	github: {
 		repository: 'MaiaCityCoop/maia.city',
