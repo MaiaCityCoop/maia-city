@@ -3,13 +3,19 @@
 // the brain's lived days as they were, and so do brain.summary and brain.list. Only an agent's
 // brain.get is a recall: it reinforces once per session and wakes a dormant memory (Brain 1).
 import { expect, test } from 'bun:test';
+import type { Memory } from '../api/brain/types';
 import { ada, useBrain } from '../test/helpers/brain';
 
 const { run, sql } = useBrain('person-view');
 const person = { ...ada, id: 'u-sam', name: 'Sam', agent: false, client: undefined };
 
+type Dynamics = Pick<
+	Memory,
+	'strength' | 'stability' | 'accessibility' | 'access_count' | 'state' | 'last_accessed'
+>;
+
 const snapshot = async (id: string) => {
-	const [m] = await sql(
+	const [m]: Dynamics[] = await sql(
 		`SELECT strength, stability, accessibility, access_count, state, last_accessed
 		 FROM brain_memory WHERE id = $1`,
 		[id]
