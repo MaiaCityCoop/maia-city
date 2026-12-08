@@ -72,6 +72,12 @@ export async function landPr(
 
 /** I-81: a promotion an earlier run opened and left open is landed by the next run. */
 export async function landOpen(sh: Sh, branch: string) {
+	const pr = openPrOf(sh, branch);
+	return pr ? { pr, landed: await landPr(sh, pr) } : null;
+}
+
+/** The number of the open PR from `branch`, or null when it has none. */
+export function openPrOf(sh: Sh, branch: string): number | null {
 	const found = sh([
 		'gh',
 		'pr',
@@ -86,6 +92,5 @@ export async function landOpen(sh: Sh, branch: string) {
 		'.[0].number'
 	]);
 	const pr = Number(found.out);
-	if (found.code !== 0 || !Number.isInteger(pr) || pr <= 0) return null;
-	return { pr, landed: await landPr(sh, pr) };
+	return found.code === 0 && Number.isInteger(pr) && pr > 0 ? pr : null;
 }

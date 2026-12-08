@@ -2,7 +2,7 @@
 // intents ready to build, takes one for this session (intent.claim: a lease with a fencing
 // token), keeps the lease alive every turn, delivers board messages (intent.inbox) after
 // every tool call as context (I-26) and between turns as prompts, records the PR on the intent
-// its title or branch names when `gh pr create` runs, keeps a worker on it until merged (I-64), and puts the session's images, sent files and published artifacts on
+// its title or branch names when an agent opens it (scripts/pr.ts, I-124), keeps a worker on it until merged (I-64), and puts the session's images, sent files and published artifacts on
 // the held intent as resources (I-54). Everything goes through the session's own `maia` MCP
 // connection, so it needs no token of its own, and no bytes pass through the model.
 import { atom, read, update } from 'claude-code';
@@ -13,7 +13,7 @@ import { boardOf, type ListedIntent } from './board';
 import { compacted, cue, newBrainSession, projectOf, wake } from './brain';
 import { DREAM_EVERY_MS, dreamBrief, type DreamClaim } from './dream';
 import { deliverInbox, type InboxStep } from './inbox';
-import { namesIntent, ownerStep, type PrFacts } from './own';
+import { namesIntent, opensPr, ownerStep, type PrFacts } from './own';
 import {
 	MAX_MEDIA,
 	artifactLinks,
@@ -146,7 +146,7 @@ function workBrief(name: string, brief: Record<string, unknown>) {
 		brief.state === 'idea'
 			? `It is still an idea: define it first through the maia MCP. Read it with intent.get ${name}, write the research and the goal (intent.update; the goal needs a non-empty ## First principles section: what it cuts, unifies and rebuilds from verified ground, and a ## Touches section listing the files it will touch; read intent.overlaps and name any intent it overlaps), write its gates as real tests or metrics that fail on main today (gate.define with the intent: the judge activates them when its PR merges), add todos (todo.add), and move it to defined (intent.move).`
 			: `It is defined: read it with intent.get ${name} (goal, gates, todos).`,
-		`Then build it: a branch from origin/main in this worktree, the code until its gates pass locally, lint, typecheck and tests, set the intent's pr_number, and open one PR into main with gh. Write trace records at checkpoints and tick todos as you go.`,
+		`Then build it: a branch from origin/main in this worktree, the code until its gates pass locally, lint, typecheck and tests, set the intent's pr_number, push the branch, and open one PR into main with \`bun scripts/pr.ts --title "... (${name})" --body-file <file>\`: it opens the PR as avenMAIA, the GitHub App (I-124). Never create the PR with gh yourself: that makes the person the author. Write trace records at checkpoints and tick todos as you go.`,
 		`Name ${name} in the PR title, e.g. "... (${name})": the maia mod records the PR on the intent it names. You own ${name} until its PR is merged: the mod hands a merge conflict or a red check back to you as work, and once it is merged it releases the claim and gives you the next intent. Never merge it yourself.`
 	].join('\n\n');
 }
@@ -504,7 +504,7 @@ export const register: Register = (on) => {
 	// The PR an agent opens for the claimed intent goes onto the intent.
 	on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
 		const ran = await next(e);
-		if (!/\bgh\s+pr\s+create\b/.test(e.command)) return ran;
+		if (!opensPr(e.command)) return ran;
 		const held = await read($, claim);
 		const pr = /github\.com\/[\w.-]+\/[\w.-]+\/pull\/(\d+)/.exec(JSON.stringify(ran))?.[1];
 		if (!held || !pr || !namesIntent(e.command, held.name)) return ran;
