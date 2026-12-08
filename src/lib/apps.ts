@@ -107,8 +107,10 @@ export const APPS: readonly App[] = [
 		view: 'automations',
 		title: 'Automations',
 		icon: 'path',
-		who: 'admin',
-		note: 'Every mail flow'
+		group: 'Mail',
+		line: 'Every mail flow: trigger, timing, numbers.',
+		size: 'small',
+		who: 'admin'
 	},
 	{
 		view: 'membership',
@@ -116,7 +118,7 @@ export const APPS: readonly App[] = [
 		icon: 'badge',
 		group: 'Yours',
 		line: 'Your membership, your plan, what you paid.',
-		size: 'wide',
+		size: 'small',
 		who: 'anyone'
 	}
 ];
