@@ -1,6 +1,7 @@
 // G (I-102) The Brain view: one view called Brain on the dashboard, in our style. Counts, then
 // chips for memories, beliefs, journal, notes and handoffs, a list, and a memory's detail with its
-// five readings, ties, the beliefs resting on it and its versions. It only reads: brain.summary and
+// five readings, ties, the beliefs resting on it and its versions. v2 (I-114): what waits on a
+// person is an agent's unanswered question, not every unanswered note. It only reads: brain.summary and
 // brain.list (this intent) and Brain 1's brain.get; writes reach the brain through MCP. The tab and
 // the open memory live in the URL (?v=brain&k=<kind>&m=<id>). The 3D graph is not part of this gate.
 import { expect, test } from 'bun:test';
@@ -35,7 +36,7 @@ test('brain.summary counts the shared brain, and brain.list pages each kind', as
 
 	const s = await run('brain.summary');
 	expect(s.memories).toEqual({ active: 2, dormant: 0, archived: 1, standing: 1, lessons: 0 });
-	expect([s.beliefs, s.journal, s.notes, s.handoffs]).toEqual([1, 1, { total: 3, waiting: 1 }, 1]);
+	expect([s.beliefs, s.journal, s.notes, s.handoffs]).toEqual([1, 1, { total: 3, waiting: 0 }, 1]);
 	expect(s.newest_at).not.toBeNull();
 
 	const mem = await run('brain.list', { kind: 'memories', limit: 1 });
@@ -48,7 +49,7 @@ test('brain.summary counts the shared brain, and brain.list pages each kind', as
 	const [belief] = (await run('brain.list', { kind: 'beliefs' })).items;
 	expect(belief.rests_on).toEqual({ id: a.memory, content: 'Ship small steps' });
 	const notes = (await run('brain.list', { kind: 'notes' })).items as Note[];
-	expect(notes.filter((n) => n.waiting).map((n) => n.text)).toEqual(['The tests got faster.']);
+	expect(notes.filter((n) => n.waiting).map((n) => n.text)).toEqual([]);
 	expect((await run('brain.list', { kind: 'handoffs' })).items[0].text).toBe('Next: the view.');
 	expect((await run('brain.list', { kind: 'journal' })).items[0].text).toBe('A quiet day.');
 	// Reading the view changes nothing: no access counted.
