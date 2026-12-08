@@ -248,6 +248,57 @@ export async function moveIntent(
 }
 
 /** Appends one trace record about the given entities, with its resources. */
+/**
+ * What a PR opening does to its intent: the delegation ends (I-43), the work continues on the PR,
+ * and a defined intent moves to working (I-58). One copy for intent.update and the gate plan.
+ */
+async function prOpened(
+	ctx: OpContext,
+	id: string,
+	pr: number,
+	state: string,
+	wasDelegated: string | null
+) {
+	if (wasDelegated)
+		await appendTrace(ctx, {
+			about: [id],
+			kind: 'note',
+			title: `Delegation cleared: PR #${pr} opened`,
+			description: `Was delegated to ${wasDelegated}; the work continues on the PR.`
+		});
+	if (state === 'defined') return moveIntent(ctx, id, 'defined', 'working', `PR #${pr} opened`);
+	return null;
+}
+
+/** I-161: the intent a PR title names at its end, "... (I-123)". */
+export const intentOfTitle = (title: string) => /\(I-(\d+)\)\s*$/.exec(title)?.[1] ?? null;
+
+/**
+ * I-161: links a PR to the intent its title names, when that intent is defined or working and has
+ * no PR yet, so the PR's first gate run plans with the intent's own gate versions. Returns the
+ * intent's id, or null when the title names none that may take it.
+ */
+export async function linkPrByTitle(ctx: OpContext, pr: number, title: string) {
+	const seq = intentOfTitle(title);
+	if (!seq) return null;
+	const [w] = await ctx.db.query<{ id: string; state: string; was_delegated: string | null }>(
+		`WITH before AS (SELECT id, delegate_to FROM intent WHERE seq = $1)
+		 UPDATE intent SET pr_number = $2, delegate_to = NULL, delegated_at = NULL, updated_at = now()
+		 WHERE seq = $1 AND pr_number IS NULL AND state IN ('defined', 'working')
+		 RETURNING id, state, (SELECT delegate_to FROM before) AS was_delegated`,
+		[seq, pr]
+	);
+	if (!w) return null;
+	await appendTrace(ctx, {
+		about: [w.id],
+		kind: 'note',
+		title: `PR #${pr} linked by its title`,
+		description: 'The first gate run found no intent with this PR and took the one its title names.'
+	});
+	await prOpened(ctx, w.id, pr, w.state, w.was_delegated);
+	return w.id;
+}
+
 export async function appendTrace(
 	ctx: OpContext,
 	t: {
@@ -590,19 +641,9 @@ export const intentOps = [
 				]
 			);
 			if (!w) throw new OpError(404, 'not_found');
-			if (i.pr_number && w.was_delegated)
-				await appendTrace(ctx, {
-					about: [id],
-					kind: 'note',
-					title: `Delegation cleared: PR #${i.pr_number} opened`,
-					description: `Was delegated to ${w.was_delegated}; the work continues on the PR.`
-				});
-			// I-58: an open PR is work in progress, whoever opened it and however it was claimed.
-			if (i.pr_number && w.state === 'defined') {
-				const t = await moveIntent(ctx, id, 'defined', 'working', `PR #${i.pr_number} opened`);
-				return { id: w.id, txid: t.txid };
-			}
-			return { id: w.id, txid: w.txid };
+			if (!i.pr_number) return { id: w.id, txid: w.txid };
+			const moved = await prOpened(ctx, id, i.pr_number, w.state, w.was_delegated);
+			return { id: w.id, txid: moved?.txid ?? w.txid };
 		}
 	}),
 	defineOp({
