@@ -6,7 +6,7 @@
 // date and author, and Tied to, In its hours and See it in the mind. On a phone one pane shows at
 // a time. It only reads, takes no input, and its view is loaded only when opened.
 import { expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { ada, useBrain } from '../test/helpers/brain';
 import * as b from '../src/lib/brain';
 
@@ -97,4 +97,19 @@ test('three panes: the rail with its rooms, the list, the pane with the memory; 
 	const page = read('src/routes/+page.svelte');
 	expect(page).not.toMatch(/import BrainView from/);
 	expect(page).toMatch(/import\('#lib\/BrainView\.svelte'\)/);
+});
+
+test('the memory card opens with its date, then its words, and draws no figure (I-168)', () => {
+	const pane = read('src/lib/BrainDetail.svelte');
+	expect(pane).not.toMatch(/BrainSpecimen|brain-specimen|<canvas|How to read the figure/);
+	const markup = pane.slice(pane.indexOf('</script>'));
+	const date = markup.indexOf('b.rowMeta(');
+	const words = markup.indexOf('class="words"');
+	expect(date).toBeGreaterThan(-1);
+	expect(words).toBeGreaterThan(date);
+	// nothing but the header and an error line stands between the date and the words
+	expect(markup.slice(date, words)).not.toMatch(/<[A-Z]\w*[\s/>]/);
+	// the drawing code only the card used is deleted
+	for (const f of ['src/lib/BrainSpecimen.svelte', 'src/lib/brain-specimen.ts'])
+		expect(existsSync(f)).toBe(false);
 });
