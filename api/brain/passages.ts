@@ -56,7 +56,11 @@ function split(s: string): string[] {
 	return [...out, rest].filter(Boolean);
 }
 
-/** Windows of whole sentences up to 300 chars, each starting with the previous one's last sentence. */
+/**
+ * Windows of whole sentences up to 300 chars. The next window starts with the previous one's last
+ * sentence only when that sentence fits beside the one after it; otherwise it would stand alone,
+ * repeating words already embedded (I-111, B15).
+ */
 function windows(ss: string[]): string[] {
 	const out: string[] = [];
 	let i = 0;
@@ -67,7 +71,8 @@ function windows(ss: string[]): string[] {
 			text += ' ' + ss[++j];
 		out.push(text);
 		if (j + 1 >= ss.length) break;
-		i = j > i ? j : j + 1;
+		const overlaps = j > i && ss[j].length + 1 + ss[j + 1].length <= PASSAGE.window;
+		i = overlaps ? j : j + 1;
 	}
 	return out;
 }

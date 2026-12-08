@@ -2,7 +2,8 @@
 // renders the text, so every recalled word passes its one quoting function (I-100).
 import * as z from 'zod';
 import { searchWords } from '../brain/laws';
-import { live } from './brain-store';
+import { uncommon } from './brain-recall';
+import { live, type Q } from './brain-store';
 import { defineOp, type OpContext } from './registry';
 
 type Row = {
@@ -114,8 +115,11 @@ export const wakeOps = [
 		input: z.object({ session, project, prompt: z.string().max(4096) }),
 		run: async (ctx, i) => {
 			await live(ctx);
-			const words = searchWords(i.prompt);
-			if (words.length < 4) return { items: [] };
+			const asked = searchWords(i.prompt);
+			if (asked.length < 4) return { items: [] };
+			// Two shared words count only when they are uncommon in the brain (I-111, B14).
+			const words = await uncommon(((sql, p) => ctx.db.query(sql, p)) as Q, asked);
+			if (words.length < 2) return { items: [] };
 			const rows = await ctx.db.query<Row & { kind: string; standing: boolean }>(
 				`SELECT ${COLUMNS}, project, standing, content AS text,
 				   CASE WHEN lesson THEN 'lesson' ELSE 'memory' END AS kind
