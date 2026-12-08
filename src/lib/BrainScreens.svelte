@@ -1,7 +1,7 @@
 <script lang="ts">
 	// I-114: the Brain view's other screens, all read only: the log day by day, an agent's
 	// questions with the answers given, the quiet hours (upkeep) and their state, and the settings
-	// (opt-in jobs and checks). Changes reach the brain through MCP only (brain.job_set).
+	// (the opt-in jobs and checks). I-123: dreaming is always on and no setting, so it is not here.
 	import { errorText } from './error-text';
 	import { op } from './intents.svelte';
 	import * as b from './brain';
@@ -48,8 +48,13 @@
 	{:else}<li class="row meta">Nothing here yet.</li>{/each}
 	{#if next}<li><button onclick={() => load(true).catch(fail)}>More</button></li>{/if}
 </ul>
-{#if screen === 'settings' || screen === 'questions'}
-	<p class="meta">Read only. A person answers and changes these through their agent.</p>
+{#if screen === 'questions'}
+	<p class="note">Read only. Answer through your agent.</p>
+{:else if screen === 'settings'}
+	<p class="note">
+		Dreaming is always on: a Claude Code session dreams every few hours when something is new. The
+		jobs above are read only.
+	</p>
 {/if}
 
 <style>
@@ -86,6 +91,10 @@
 		all: unset;
 		cursor: pointer;
 		color: var(--navy);
+	}
+	.note {
+		font-size: 0.75rem;
+		color: var(--muted);
 	}
 	.error {
 		color: var(--red);
