@@ -28,7 +28,7 @@ beforeAll(async () => {
 	run = (name, input = {}) => ops.runOp(name, input, person as never);
 	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
 	const { setForge } = await import('../api/forge');
-	setForge({ check: async (c: Check) => void posted.push(c) });
+	setForge({ check: async (c: Check) => void posted.push(c) } as never);
 });
 afterAll(() => stop());
 
