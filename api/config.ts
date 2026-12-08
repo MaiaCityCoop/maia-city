@@ -115,7 +115,10 @@ export const config = {
 		get webhookSecret() {
 			return process.env.ZERNIO_WEBHOOK_SECRET ?? '';
 		},
-		baseUrl: 'https://zernio.com/api/v1',
+		/** API v2 (v1 is legacy, supported until 2027-03-07; new features ship only in v2). */
+		baseUrl: 'https://api.zernio.com/v2',
+		/** Where Zernio sends its webhooks: the live API function, not the static site at maia.city. */
+		webhookUrl: `${LIVE_API_URL}/webhooks/zernio`,
 		/** How a planned time without an offset is read (ours always carry one). */
 		timezone: 'Europe/Berlin'
 	}

@@ -1,4 +1,4 @@
-// I-128: publishing through Zernio (REST API v1, https://zernio.com/api/v1, Bearer key). Behind one
+// I-128: publishing through Zernio (REST API v2, https://api.zernio.com/v2, Bearer key). Behind one
 // seam, like the forge: on live, where ZERNIO_API_KEY is set, the real client; everywhere else a
 // fake that keeps its posts in memory and never touches the network, so next, tests and local use
 // cannot publish. Zernio does the timed publishing; our database keeps draft, approval and the
@@ -6,7 +6,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { config } from './config';
 
-/** Zernio's status of a post, and of one platform target in it (OpenAPI Post, PlatformTarget). */
+/** Zernio's status of a post, and of one platform target in it (openapi-v2.json Post, *PostLeg). */
 export type ZernioStatus =
 	| 'draft'
 	| 'pending_approval'
@@ -60,14 +60,15 @@ export const ZERNIO_PLATFORM: Record<string, string> = {
 	tiktok: 'tiktok'
 };
 
+/** One platform target (a v2 post leg; webhooks name the URL publishedUrl and the error a string). */
 type Target = {
 	platform?: string;
 	status?: string;
-	platformPostUrl?: string;
-	publishedUrl?: string;
-	errorMessage?: string;
+	platformPostUrl?: string | null;
+	publishedUrl?: string | null;
+	error?: string | { message?: string } | null;
 };
-export type ZernioPost = { _id?: string; id?: string; status?: string; platforms?: Target[] };
+export type ZernioPost = { id?: string; status?: string; platforms?: Target[] };
 
 /** One post (one platform target) as a Publication: the target's state wins over the post's. */
 export function publicationOf(post: ZernioPost): Publication {
@@ -80,11 +81,12 @@ export function publicationOf(post: ZernioPost): Publication {
 		uploading: 'publishing'
 	};
 	const status = targetStatus[t.status ?? ''] ?? ((post.status ?? 'scheduled') as ZernioStatus);
+	const error = typeof t.error === 'string' ? t.error : t.error?.message;
 	return {
-		externalId: String(post._id ?? post.id ?? ''),
+		externalId: String(post.id ?? ''),
 		status,
 		url: t.platformPostUrl || t.publishedUrl || null,
-		error: status === 'failed' ? (t.errorMessage ?? 'failed') : null
+		error: status === 'failed' ? error || 'failed' : null
 	};
 }
 
@@ -107,23 +109,18 @@ export function stateOf(
 }
 
 /**
- * The webhook's X-Zernio-Signature: HMAC-SHA256 of the raw body with our secret. Zernio's docs do
- * not say how it is encoded, so hex and base64 (with or without a 'sha256=' prefix) are both
- * accepted; the comparison is constant-time. No secret, no header: never valid.
+ * The webhook's X-Zernio-Signature: the lowercase hex HMAC-SHA256 of the raw body with our secret
+ * (docs.zernio.com/webhooks, Signatures), compared in constant time. No secret, no header: never
+ * valid.
  */
 export function verifySignature(secret: string, rawBody: string, header: string | null): boolean {
 	if (!secret || !header) return false;
-	const given = header.trim().replace(/^sha256=/i, '');
-	const mac = createHmac('sha256', secret).update(rawBody).digest();
-	for (const want of [mac.toString('hex'), mac.toString('base64')]) {
-		const a = Buffer.from(given);
-		const b = Buffer.from(want);
-		if (a.length === b.length && timingSafeEqual(a, b)) return true;
-	}
-	return false;
+	const a = Buffer.from(header.trim());
+	const b = Buffer.from(createHmac('sha256', secret).update(rawBody).digest('hex'));
+	return a.length === b.length && timingSafeEqual(a, b);
 }
 
-/** The real client: Zernio's REST API with the live key. */
+/** The real client: Zernio's REST API v2 with the live key. */
 export function zernioPublisher(apiKey: string, base = config.zernio.baseUrl): Publisher {
 	const call = async <T>(path: string, init: RequestInit = {}, key?: string): Promise<T> => {
 		const res = await fetch(`${base}${path}`, {
@@ -134,19 +131,24 @@ export function zernioPublisher(apiKey: string, base = config.zernio.baseUrl): P
 				...(key ? { 'Idempotency-Key': key } : {})
 			}
 		});
-		if (!res.ok) throw new Error(`zernio ${init.method ?? 'GET'} ${path}: ${res.status}`);
+		if (!res.ok) {
+			// v2's one error body: { error: { code, message, requestId } }; the code is what we keep.
+			const body = (await res.json().catch(() => null)) as { error?: { code?: string } } | null;
+			const code = body?.error?.code ?? '';
+			throw new Error(`zernio ${init.method ?? 'GET'} ${path}: ${res.status} ${code}`.trim());
+		}
 		return (res.status === 204 ? {} : await res.json()) as T;
 	};
 	return {
 		real: true,
 		accounts: async () => {
-			const r = await call<{ accounts?: { _id: string; platform: string; isActive?: boolean }[] }>(
-				'/accounts'
+			const r = await call<{ data?: { id: string; platform: string; status?: string }[] }>(
+				'/accounts?limit=100'
 			);
-			return (r.accounts ?? []).map((a) => ({
-				id: a._id,
+			return (r.data ?? []).map((a) => ({
+				id: a.id,
 				platform: a.platform,
-				active: a.isActive !== false
+				active: a.status === 'connected'
 			}));
 		},
 		publish: async (p) => {
@@ -157,25 +159,25 @@ export function zernioPublisher(apiKey: string, base = config.zernio.baseUrl): P
 				timezone: p.timezone,
 				...(p.scheduledFor ? { scheduledFor: p.scheduledFor } : { publishNow: true })
 			};
-			const r = await call<{ post: ZernioPost }>(
+			// v2 requires the Idempotency-Key: a retry with the same key and body replays the first answer.
+			const r = await call<ZernioPost>(
 				'/posts',
 				{ method: 'POST', body: JSON.stringify(body) },
 				p.key
 			);
-			return publicationOf(r.post);
+			return publicationOf(r);
 		},
-		reschedule: async (id, scheduledFor, timezone) => {
-			const r = await call<{ post: ZernioPost }>(`/posts/${encodeURIComponent(id)}`, {
-				method: 'PUT',
-				body: JSON.stringify({ scheduledFor, timezone })
-			});
-			return publicationOf(r.post);
-		},
+		reschedule: async (id, scheduledFor, timezone) =>
+			publicationOf(
+				await call<ZernioPost>(`/posts/${encodeURIComponent(id)}`, {
+					method: 'PATCH',
+					body: JSON.stringify({ scheduledFor, timezone })
+				})
+			),
 		cancel: async (id) => {
 			await call(`/posts/${encodeURIComponent(id)}`, { method: 'DELETE' });
 		},
-		read: async (id) =>
-			publicationOf((await call<{ post: ZernioPost }>(`/posts/${encodeURIComponent(id)}`)).post)
+		read: async (id) => publicationOf(await call<ZernioPost>(`/posts/${encodeURIComponent(id)}`))
 	};
 }
 

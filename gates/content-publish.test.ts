@@ -3,7 +3,7 @@
 // reschedule and cancel go through Zernio; a verified webhook or the reconcile poll sets posted,
 // failed and the live URL, which becomes a resource the post points at. ZERNIO_API_KEY reaches the
 // live environment only: everywhere else the publisher is a fake that cannot publish, and nothing
-// here may reach zernio.com.
+// here may reach zernio.com. The real client speaks API v2, checked against a stub here.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -87,7 +87,10 @@ test('without the live key the publisher is the fake, and it never reaches Zerni
 	);
 	expect(deploy).toContain(
 		"ZERNIO_WEBHOOK_SECRET: ${{ github.ref_name == 'live' && secrets.ZERNIO_WEBHOOK_SECRET || '' }}"
-	);
+	); // Zernio calls the live API function, never the static site at maia.city.
+	const { config, LIVE_API_URL } = await import('../api/config');
+	expect(config.zernio.webhookUrl).toBe(`${LIVE_API_URL}/webhooks/zernio`);
+	expect(config.zernio.baseUrl).toBe('https://api.zernio.com/v2');
 });
 
 test('only an approved post is sent, once, scheduled at Zernio', async () => {
@@ -191,11 +194,92 @@ test("a second platform is a connection, not a schema change; the signature chec
 	const body = '{"a":1}';
 	const mac = createHmac('sha256', 's');
 	const hex = mac.update(body).digest('hex');
+	// Lowercase hex HMAC-SHA256 of the raw body (docs.zernio.com/webhooks, Signatures), nothing else.
 	expect(zernio.verifySignature('s', body, hex)).toBe(true);
-	expect(zernio.verifySignature('s', body, `sha256=${hex}`)).toBe(true);
 	expect(
 		zernio.verifySignature('s', body, createHmac('sha256', 's').update(body).digest('base64'))
-	).toBe(true);
+	).toBe(false);
 	expect(zernio.verifySignature('', body, hex)).toBe(false);
 	expect(zernio.verifySignature('s', `${body} `, hex)).toBe(false);
+});
+
+test('the real client speaks API v2: idempotency key, PATCH, unwrapped posts, typed errors', async () => {
+	// A stub on a host that cannot exist: the real client's requests, and nothing reaches Zernio.
+	const base = 'https://zernio.invalid/v2';
+	const seen: { method: string; path: string; key: string | null; body: unknown }[] = [];
+	const leg = { platform: 'twitter', status: 'scheduled', platformPostUrl: null, error: null };
+	const stubbed = globalThis.fetch;
+	globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+		const href = String(url);
+		if (!href.startsWith(base)) return stubbed(url as never, init);
+		const path = href.slice(base.length);
+		const method = init?.method ?? 'GET';
+		seen.push({
+			method,
+			path,
+			key: new Headers(init?.headers).get('idempotency-key'),
+			body: init?.body ? JSON.parse(String(init.body)) : null
+		});
+		const json = (b: unknown, status = 200) => Response.json(b, { status });
+		if (path.startsWith('/accounts'))
+			return json({
+				data: [
+					{ id: 'acc-1', platform: 'twitter', status: 'connected' },
+					{ id: 'acc-2', platform: 'youtube', status: 'disconnected' }
+				],
+				pagination: { nextCursor: null, hasMore: false }
+			});
+		if (path === '/posts' && method === 'POST')
+			return json({ id: 'zp-1', status: 'scheduled', platforms: [leg] }, 201);
+		if (path === '/posts/zp-1' && method === 'PATCH')
+			return json({ id: 'zp-1', status: 'scheduled', platforms: [leg] });
+		if (path === '/posts/zp-1' && method === 'DELETE') return json({ id: 'zp-1', deleted: true });
+		if (path === '/posts/zp-1')
+			return json({
+				id: 'zp-1',
+				status: 'failed',
+				platforms: [{ ...leg, status: 'failed', error: { message: 'duplicate content' } }]
+			});
+		return json({ error: { code: 'post_not_found', message: 'No post.' } }, 404);
+	}) as typeof fetch;
+	try {
+		const real = zernio.zernioPublisher('test-key', base);
+		expect(real.real).toBe(true);
+		expect(await real.accounts()).toEqual([
+			{ id: 'acc-1', platform: 'twitter', active: true },
+			{ id: 'acc-2', platform: 'youtube', active: false }
+		]);
+		const input = {
+			key: 'post-uuid',
+			text: 'Hello',
+			platform: 'twitter',
+			accountId: 'acc-1',
+			scheduledFor: '2027-01-15T10:00:00.000Z',
+			timezone: 'Europe/Berlin'
+		};
+		expect(await real.publish(input)).toEqual({
+			externalId: 'zp-1',
+			status: 'scheduled',
+			url: null,
+			error: null
+		});
+		const created = seen.find((r) => r.path === '/posts');
+		expect(created?.key).toBe('post-uuid');
+		expect(created?.body).toEqual({
+			content: 'Hello',
+			platforms: [{ platform: 'twitter', accountId: 'acc-1' }],
+			externalId: 'post-uuid',
+			timezone: 'Europe/Berlin',
+			scheduledFor: '2027-01-15T10:00:00.000Z'
+		});
+		await real.reschedule('zp-1', '2027-02-01T08:30:00.000Z', 'Europe/Berlin');
+		expect(seen.at(-1)).toMatchObject({ method: 'PATCH', path: '/posts/zp-1' });
+		expect(await real.read('zp-1')).toMatchObject({ status: 'failed', error: 'duplicate content' });
+		await real.cancel('zp-1');
+		expect(seen.at(-1)).toMatchObject({ method: 'DELETE', path: '/posts/zp-1' });
+		await expect(real.read('zp-2')).rejects.toThrow('404 post_not_found');
+	} finally {
+		globalThis.fetch = stubbed;
+	}
+	expect(outgoing).toEqual([]);
 });
