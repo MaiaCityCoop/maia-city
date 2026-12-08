@@ -90,7 +90,7 @@ async function planFor(ctx: OpContext, ci: CiClaims): Promise<Plan> {
  * I-53: the run's verdict as one check. Every planned gate needs a verdict for this commit and
  * ref under its active version, and the newest must pass.
  */
-async function finish(ctx: OpContext, ci: CiClaims, headSha: string) {
+export async function finish(ctx: OpContext, ci: CiClaims, headSha: string) {
 	const { gates } = await planFor(ctx, ci);
 	const verdicts = await ctx.db.query<{ gate_id: string; def_hash: string; pass: boolean }>(
 		`SELECT DISTINCT ON (gate_id, def_hash) gate_id, def_hash, pass FROM verdict
@@ -132,6 +132,12 @@ async function finish(ctx: OpContext, ci: CiClaims, headSha: string) {
 	]
 		.filter(Boolean)
 		.join('\n\n');
+	// I-166: which head this run's check is on, so a change to the open work can post it again.
+	if (ci.pr != null)
+		await ctx.db.query(
+			'UPDATE run_plan SET pr = $2, head_sha = $3, finished_at = now() WHERE run_id = $1',
+			[ci.runId, ci.pr, headSha]
+		);
 	const forge = getForge();
 	if (forge) await forge.check({ sha: headSha, name: CHECK_NAME, conclusion, title, summary });
 	return { conclusion, missing, failing, open, posted: !!forge };
