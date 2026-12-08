@@ -1,0 +1,117 @@
+// I-99: what a session wakes with and what a message brings up, as structured items. The client
+// renders the text, so every recalled word passes its one quoting function (I-100).
+import * as z from 'zod';
+import { searchWords } from '../brain/laws';
+import { live } from './brain-store';
+import { defineOp, type OpContext } from './registry';
+
+type Row = {
+	id: string;
+	text: string;
+	at: string;
+	project: string | null;
+	agent: string;
+	person: string;
+	weight?: number;
+};
+
+/** Only a person signs: agent is empty when the person wrote it themselves. */
+const item = ({ agent, person, ...row }: Row) => ({
+	...row,
+	signed_by: agent === '' ? person : null
+});
+
+const COLUMNS = 'id, created_at AS at, agent, person';
+const here = 'project IS NOT DISTINCT FROM coalesce($1, project) OR project IS NULL';
+
+/** The wake of one session. Replies are show-once: returning them marks them delivered. */
+export async function wakeFor(ctx: OpContext, session: string, project: string | null) {
+	await live(ctx);
+	const read = async (sql: string, params: unknown[] = []) =>
+		(await ctx.db.query<Row>(sql, params)).map(item);
+	// This session's own handoff first, else the newest; then the other sessions' of 72 hours.
+	const handoffs = await read(
+		`SELECT ${COLUMNS}, text, project FROM brain_handoff
+		 WHERE status = 'active' AND (${here})
+		   AND (session = $2 OR created_at > now() - interval '72 hours')
+		 ORDER BY (session = $2) DESC, seq DESC LIMIT 8`,
+		[project, session]
+	);
+	const beliefs = await read(
+		`SELECT ${COLUMNS}, content AS text, NULL AS project, confidence AS weight FROM brain_belief
+		 WHERE status = 'active' AND confidence >= 0.5 ORDER BY confidence DESC LIMIT 6`
+	);
+	const changing = await read(
+		`SELECT ${COLUMNS}, impact AS text, project FROM brain_memory
+		 WHERE state <> 'archived' AND impact <> '' AND (${here})
+		 ORDER BY created_at DESC LIMIT 5`,
+		[project]
+	);
+	const standing = await read(
+		`SELECT ${COLUMNS}, content AS text, project FROM brain_memory
+		 WHERE standing AND state <> 'archived' AND (${here}) ORDER BY created_at DESC LIMIT 5`,
+		[project]
+	);
+	const replies = await read(
+		`UPDATE brain_mail SET delivered_at = now()
+		 WHERE id IN (SELECT id FROM brain_mail
+		   WHERE author = 'person' AND delivered_at IS NULL ORDER BY seq LIMIT 3)
+		 RETURNING ${COLUMNS}, text, NULL AS project`
+	);
+	const [journal] = await read(
+		`SELECT ${COLUMNS}, text, NULL AS project FROM brain_journal
+		 WHERE created_at > now() - interval '3 days' ORDER BY seq DESC LIMIT 1`
+	);
+	const [handoff = null, ...others] = handoffs;
+	return {
+		person: ctx.user.name,
+		handoff,
+		handoffs: others,
+		beliefs,
+		changing,
+		standing,
+		replies,
+		journal: journal ?? null
+	};
+}
+
+const session = z.string().min(1).max(256);
+const project = z.string().min(1).max(200);
+
+export const wakeOps = [
+	defineOp({
+		name: 'brain.wake',
+		kind: 'query',
+		role: 'admin',
+		mcp: true,
+		description:
+			"What a session wakes with, as structured items, never text: its own handoff (else the newest of the project) and other sessions', beliefs, newest impacts, standing rules, the person's unseen replies (returned once) and the latest journal entry. signed_by names a person, never an agent.",
+		input: z.object({ session, project }),
+		run: (ctx, i) => wakeFor(ctx, i.session, i.project)
+	}),
+	defineOp({
+		name: 'brain.cue',
+		kind: 'query',
+		role: 'admin',
+		mcp: true,
+		description:
+			'Memories that may bear on a message, as structured items: at most 10, each sharing at least two uncommon words with it; kind says whether it is a distilled lesson. Nothing is reinforced.',
+		input: z.object({ session, project, prompt: z.string().max(4096) }),
+		run: async (ctx, i) => {
+			await live(ctx);
+			const words = searchWords(i.prompt);
+			if (words.length < 4) return { items: [] };
+			const rows = await ctx.db.query<Row & { kind: string; standing: boolean }>(
+				`SELECT ${COLUMNS}, project, standing, content AS text,
+				   CASE WHEN lesson THEN 'lesson' ELSE 'memory' END AS kind
+				 FROM (SELECT *, (SELECT count(*) FROM unnest($2::text[]) w
+				         WHERE m.words @@ to_tsquery('simple', w)) AS hits
+				       FROM brain_memory m WHERE state IN ('active', 'dormant')) m
+				 WHERE hits >= 2 AND (${here})
+				 ORDER BY hits DESC, created_at DESC LIMIT 10`,
+				[i.project, words]
+			);
+			return { items: rows.map(item) };
+		}
+	})
+];
