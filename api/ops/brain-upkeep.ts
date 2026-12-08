@@ -16,6 +16,8 @@ import {
 } from '../brain/consolidate';
 import { decayStep, livedHours } from '../brain/laws';
 import type { Memory } from '../brain/types';
+import { getEmbedder } from '../brain/embed';
+import { askPass } from './brain-ask';
 import { indexPending, INDEX } from './brain-recall';
 import { tx, type Q } from './brain-store';
 import { defineOp, OpError, type OpContext } from './registry';
@@ -70,10 +72,19 @@ async function linkPass(q: Q, cap: number) {
 	);
 	let made = 0;
 	for (const m of rows) made += await linkOne(q, m);
+	made += await meaningLinks(q, rows);
 	return made;
 }
 
-async function linkOne(q: Q, m: Row) {
+/**
+ * Links a memory to others that share its words: at upkeep on 0.3 overlap (consolidation), at
+ * capture on 0.2 (encoding). Never archived ones, never supports, at most 5 new links.
+ */
+export async function linkOne(
+	q: Q,
+	m: Row,
+	how: { min: number; formedBy: string } = { min: UPKEEP.minOverlap, formedBy: 'consolidation' }
+) {
 	const words = distinctive(m.content);
 	if (words.length < UPKEEP.minShared) return 0;
 	const found = await q<Row>(
@@ -85,16 +96,46 @@ async function linkOne(q: Q, m: Row) {
 		[m.id, words.join(' | '), UPKEEP.candidates]
 	);
 	const picks = found
-		.filter((c) => linkable(m.content, c.content))
+		.filter((c) => linkable(m.content, c.content, how.min))
 		.slice(0, UPKEEP.newLinksPerMemory);
-	for (const c of picks)
-		await q(
-			`INSERT INTO brain_link (source_id, target_id, relation, strength, formed_by)
-			 VALUES (least($1::uuid, $2::uuid), greatest($1::uuid, $2::uuid), 'co_activated', $3,
-			   'consolidation') ON CONFLICT DO NOTHING`,
-			[m.id, c.id, linkStrength(m.tags, c.tags)]
-		);
+	for (const c of picks) await coLink(q, m.id, c.id, linkStrength(m.tags, c.tags), how.formedBy);
 	return picks.length;
+}
+
+const coLink = (q: Q, a: string, b: string, strength: number, formedBy: string) =>
+	q(
+		`INSERT INTO brain_link (source_id, target_id, relation, strength, formed_by)
+		 VALUES (least($1::uuid, $2::uuid), greatest($1::uuid, $2::uuid), 'co_activated', $3, $4)
+		 ON CONFLICT DO NOTHING`,
+		[a, b, strength, formedBy]
+	);
+
+/**
+ * I-112: links by meaning (spec 7.2). Memories missing vectors are embedded first; then each links to unlinked active memories whose best passage cosine to it reaches 0.7.
+ * Without an embedder, nothing.
+ */
+async function meaningLinks(q: Q, rows: Row[]) {
+	const model = getEmbedder()?.model;
+	if (!model || !rows.length) return 0;
+	await indexPending(q, INDEX.upkeep);
+	let made = 0;
+	for (const m of rows) {
+		const near = await q<{ id: string; tags: string[] }>(
+			`SELECT o.item_id AS id, c.tags FROM brain_passage p
+			 JOIN brain_passage o ON o.model = p.model AND o.dims = p.dims AND o.item_id <> p.item_id
+			 JOIN brain_memory c ON c.id = o.item_id AND c.state = 'active'
+			 WHERE p.item_id = $1 AND p.model = $2
+			   AND NOT EXISTS (SELECT 1 FROM brain_link l WHERE (l.source_id = $1 AND l.target_id = c.id)
+			     OR (l.source_id = c.id AND l.target_id = $1))
+			 GROUP BY o.item_id, c.tags HAVING max(1 - (o.embedding <=> p.embedding)) >= $3
+			 ORDER BY max(1 - (o.embedding <=> p.embedding)) DESC LIMIT $4`,
+			[m.id, model, UPKEEP.meaningFloor, UPKEEP.newLinksPerMemory]
+		);
+		for (const c of near)
+			await coLink(q, m.id, c.id, linkStrength(m.tags, c.tags), 'consolidation');
+		made += near.length;
+	}
+	return made;
 }
 
 /**
@@ -158,31 +199,35 @@ async function teach(q: Q, m: Memory) {
  * Returns { ran: depth | null, ... stats }. The opt-in jobs never run from here while switched off.
  */
 export async function upkeep(ctx: OpContext, force?: Depth) {
-	return tx(ctx, async (q) => {
+	const cycle = await tx(ctx, async (q) => {
 		const [{ locked }] = await q<{ locked: boolean }>(
 			`SELECT pg_try_advisory_xact_lock(hashtext('brain_upkeep')) AS locked`
 		);
-		if (!locked) return { ran: null, busy: true };
+		if (!locked) return { ran: null as Depth | null, busy: true };
 		const now = new Date();
 		const [last] = await q<{ shallow: Date | null; deep: Date | null }>(
 			`SELECT max(at) FILTER (WHERE depth = 'shallow') AS shallow,
 			   max(at) FILTER (WHERE depth = 'deep') AS deep FROM brain_cycle`
 		);
 		const depth = force ?? due(last.shallow, last.deep, now);
-		if (!depth) return { ran: null };
+		if (!depth) return { ran: null as Depth | null };
 		const caps = UPKEEP[depth];
 		const decay = await decayPass(q, now);
 		const linked = await linkPass(q, caps.link);
 		const taught = await teachPass(q, now, caps.teach);
+		const asked = await askPass(q, now, await livedDays(q));
 		// Meaning catches up here too, long memories included: recall takes only short ones (B6).
 		const indexed = await indexPending(q, INDEX.upkeep);
-		const stats = { decay, linked, ...taught, indexed, jobs_ran: [] as string[] };
+		const stats = { decay, linked, ...taught, asked, indexed };
 		await q('INSERT INTO brain_cycle (depth, stats) VALUES ($1, $2)', [
 			depth,
 			JSON.stringify(stats)
 		]);
-		return { ran: depth, ...stats };
+		return { ran: depth as Depth, ...stats };
 	});
+	// I-112: the server runs no job and calls no model; dreaming and quiet hours happen in a
+	// dedicated Claude session (the Dreamer), which reads brain.dream_material.
+	return { ...cycle, jobs_ran: [] as string[] };
 }
 
 const JOBS = ['dream', 'own_hour', 'days_work'] as const;
@@ -194,7 +239,7 @@ export const brainUpkeepOps = [
 		role: 'admin',
 		mcp: true,
 		description:
-			"Run the brain's upkeep now: decay on the lived clock, linking by shared words (co_activated, never supports) and lessons from faded agent memories (the memory's own impact, word for word, once). depth shallow or deep (deep looks at more memories); without depth it runs only what is due, as the 4-hourly schedule does. Writes no words of its own and calls no model. Returns { ran, decay, linked, lessons, reinforced, awaiting_impact, jobs_ran }.",
+			"Run the brain's upkeep now: decay on the lived clock, linking by shared words (co_activated, never supports) and lessons from faded agent memories (the memory's own impact, word for word, once). depth shallow or deep (deep looks at more memories); without depth it runs only what is due, as the 4-hourly schedule does. It also asks questions the agent answers with brain.reflect, and links by meaning when an embedder is set. Writes no words of its own and calls no model; the opt-in jobs run in a dedicated Claude session (the Dreamer), not here. Returns { ran, decay, linked, lessons, reinforced, awaiting_impact, asked, jobs_ran }.",
 		input: z.object({ depth: z.enum(['shallow', 'deep']).optional() }),
 		run: (ctx, i) => upkeep(ctx, i.depth)
 	}),

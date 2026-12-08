@@ -96,12 +96,14 @@ test('one helper draws every trend and formats every number', async () => {
 });
 
 test('the list shows the latest value large beside its limit, with a sparkline', () => {
-	const list = read('../src/lib/GateLibrary.svelte');
-	expect(list).toMatch(/import \{[^}]*chart[^}]*formatValue[^}]*\} from '\.\/gate-numbers'/);
-	expect(list).toMatch(/class="big"[^>]*>\{formatValue\(g\.latest\.value\)\}/);
-	expect(list).toMatch(/formatValue\(g\.latest\.limit\)/);
-	expect(list).toMatch(/<svg[^>]*class="spark"/);
-	expect(list).toMatch(/chart\(g\.trend/);
+	// I-117: the list draws each gate with GateRow, which carries the numbers and the trend.
+	expect(read('../src/lib/GateLibrary.svelte')).toMatch(/<GateRow[\s\S]*?value=\{[^}]*g\.latest/);
+	const row = read('../src/lib/GateRow.svelte');
+	expect(row).toMatch(/import \{[^}]*chart[^}]*formatValue[^}]*\} from '\.\/gate-numbers'/);
+	expect(row).toMatch(/class="big"[^>]*>\{formatValue\(value\)\}/);
+	expect(row).toMatch(/formatValue\(limit\)/);
+	expect(row).toMatch(/<svg[^>]*class="spark"/);
+	expect(row).toMatch(/chart\(trend/);
 });
 
 test("a gate's page shows latest, limit and baseline large over a trend of value and limit", () => {

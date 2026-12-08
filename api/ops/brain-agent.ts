@@ -6,13 +6,15 @@ import { holdsSecret } from '../brain/secrets';
 import { WORDING } from '../brain/wording';
 import { config } from '../config';
 import { brainOps } from './brain';
+import { answer } from './brain-ask';
+import { brainEditOps } from './brain-edit';
 import { brainLifeOps } from './brain-life';
 import { author, current, mayChange, sessionOf, tx } from './brain-store';
 import { wakeFor, wakeOps } from './brain-wake';
 import { defineOp, OpError, type Op, type OpContext } from './registry';
 
 const WRITES_PER_MINUTE = 60;
-const stored = [...brainOps, ...brainLifeOps] as Op[];
+const stored = [...brainOps, ...brainLifeOps, ...brainEditOps] as Op[];
 const store = new Map(stored.map((op) => [op.name, op]));
 const run = (name: string, ctx: OpContext, input: object) => {
 	const op = store.get(name)!;
@@ -108,10 +110,23 @@ const letGo = (ctx: OpContext, id: string) =>
 	});
 
 async function reflectOnMemory(ctx: OpContext, id: string, text: string, verdict: string) {
-	if (verdict === 'still_true') return run('brain.get', ctx, { id });
-	if (verdict === 'no_longer_true') return letGo(ctx, id);
-	if (verdict !== '' && verdict !== 'answer') return { changed: false };
 	const who = author(ctx);
+	// I-112: the words are kept on the question whatever the verdict.
+	const kept = (v: string) => tx(ctx, (q) => answer(q, id, v, text, who));
+	if (verdict === 'still_true') {
+		await kept(verdict);
+		return run('brain.get', ctx, { id });
+	}
+	if (verdict === 'no_longer_true') {
+		// Let go, not forgotten (I-110): what it taught stays; the words are kept on the question.
+		await kept(verdict);
+		return letGo(ctx, id);
+	}
+	if (verdict !== '' && verdict !== 'answer') {
+		await kept(verdict);
+		const hint = verdict === 'changed' ? 'Correct it with brain.correct.' : undefined;
+		return { changed: false, ...(hint ? { hint } : {}) };
+	}
 	const by = ctx.user.agent ? 'agent' : 'person';
 	const memory = await tx(ctx, async (q) => {
 		const m = await current(q, id);
@@ -127,6 +142,7 @@ async function reflectOnMemory(ctx: OpContext, id: string, text: string, verdict
 			text,
 			by
 		]);
+		await answer(q, m.id, 'answer', text, who);
 		return m.id;
 	});
 	return { memory, changed: true };
@@ -175,7 +191,9 @@ const added = [
 				throw new OpError(400, 'bad_input: verdict');
 			await keep(ctx, i.target_id, i.verdict, i.text, (i as Written).session);
 			if (!belief) return reflectOnMemory(ctx, i.target_id, i.text, i.verdict);
-			// Without a verdict the question stays open and nothing is formed or retired.
+			// Without a verdict the question stays open and nothing is formed or retired; the
+			// words are kept on it either way (I-112).
+			await tx(ctx, (q) => answer(q, i.target_id, i.verdict, i.text, author(ctx)));
 			if (i.verdict === '') return { belief: i.target_id, changed: false };
 			return run('brain.believe', ctx, {
 				belief: i.target_id,
@@ -243,11 +261,11 @@ const added = [
 const HERE: Record<string, [keyof typeof WORDING, string]> = {
 	'brain.context': [
 		'context',
-		'Returns structured items (as brain.wake), plus matches for a query; no graph. Pass project (the repository name) to scope handoffs. Mark replies you have read with brain.shown.'
+		'Returns structured items (as brain.wake), with one open question when the memory has one, plus matches for a query; no graph. Pass project (the repository name) to scope handoffs. Mark replies you have read with brain.shown.'
 	],
 	'brain.handoff': [
 		'handoff',
-		'Pass project (the repository folder name). Leave session out: it defaults to this MCP session, the one the next briefing in this session reads first. Returns { handoff }.'
+		'Pass project (the repository folder name). Leave session out: it defaults to this MCP session, the one the next briefing in this session reads first. Returns { handoff }. Take one down with brain.handoff_remove.'
 	],
 	'brain.journal': ['journal', 'Empty text returns { entries }.'],
 	'brain.mail': ['note', "This is mnemos_note. The person's page is brain.page."],
@@ -258,16 +276,19 @@ const HERE: Record<string, [keyof typeof WORDING, string]> = {
 	],
 	'brain.recall': [
 		'recall',
-		'Takes query and limit. Finds memories only, not handoffs, journal entries or notes, and by their words only: there is no meaning search yet, and rows do not say how they were found. An id is not a query: read a memory or note whole with brain.get { id }; handoffs, journal entries, beliefs and replies have no read by id. No standing or include_archived.'
+		'Takes query and limit. Finds memories by words and meaning, and beside them handoffs and journal entries that share its words ({ items, handoffs, journal }); notes are not searched. An id is not a query: read a memory or note whole with brain.get { id }; handoffs, journal entries, beliefs and replies have no read by id. No standing or include_archived.'
 	],
 	'brain.correct': [
 		'correct',
-		'Takes id, text (the corrected words) and impact. Forgetting is brain.forget; there is no query or action.'
+		'Takes id, text (the corrected words) and impact. Forgetting is brain.forget; there is no query or action. A belief is corrected with brain.belief_correct; standing is set at capture only.'
 	],
-	'brain.maintain': ['maintain', 'One local cycle; there is no deep option.'],
+	'brain.maintain': [
+		'maintain',
+		'Decay only. brain.upkeep runs the whole cycle (decay, linking, lessons, questions), shallow or deep.'
+	],
 	'brain.reflect': [
 		'reflect',
-		"target_id is a memory or belief id; correct with brain.correct. A person's standing rule cannot be changed by an agent."
+		"target_id is a memory or belief id (brain.wake's question gives it). Your words are kept on the question whatever the verdict; without a verdict a belief's question stays open. Correct with brain.correct. A person's standing rule cannot be changed by an agent."
 	],
 	'brain.introduce': ['introduce', 'The agent and person are already known from your token.'],
 	'brain.health': ['health', 'Returns counts and who you are signed as; no watchdog lines.']

@@ -1,19 +1,8 @@
 <script lang="ts">
-	import { Marked } from 'marked';
+	import { markdown } from './markdown';
 
 	let { text }: { text: string } = $props();
-
-	// Agents write this Markdown: raw HTML in it is shown as text, never run.
-	const md = new Marked({ gfm: true, breaks: false });
-	md.use({
-		renderer: {
-			html: ({ text }) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-		},
-		walkTokens(token) {
-			if (token.type === 'link' && !/^https?:\/\//.test(token.href)) token.href = '#';
-		}
-	});
-	const html = $derived(md.parse(text, { async: false }) as string);
+	const html = $derived(markdown(text));
 </script>
 
 <div class="md">{@html html}</div>
@@ -40,6 +29,12 @@
 	.md :global(ul),
 	.md :global(ol) {
 		margin: 0 0 0.6rem;
+	}
+	/* I-118: a code block scrolls inside its own box instead of widening the card. */
+	.md :global(pre) {
+		max-width: 100%;
+		overflow-x: auto;
+		overflow-wrap: normal;
 	}
 	.md :global(code) {
 		font-size: 0.88em;

@@ -1,0 +1,36 @@
+{
+	"name": "brain.belief_correct",
+	"kind": "mutation",
+	"role": "admin",
+	"mcp": true,
+	"input": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"belief": {
+				"type": "string",
+				"format": "uuid",
+				"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+			},
+			"content": {
+				"type": "string",
+				"maxLength": 16384
+			},
+			"reason": {
+				"default": "",
+				"type": "string",
+				"maxLength": 16384
+			},
+			"signed_as": {
+				"type": "string",
+				"maxLength": 256
+			},
+			"session": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 256
+			}
+		},
+		"required": ["belief", "content"]
+	}
+}

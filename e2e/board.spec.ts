@@ -219,6 +219,8 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await liveOp(alice, 'todo.add', { intent: id, title: 'Write the migration' });
 	const { body: gate } = await liveOp(alice, 'gate.define', {
 		title: 'Migration applies',
+		// I-117: a long description, which a row keeps closed until tapped.
+		description: `The migration applies on a fresh database. ${'It is checked line by line. '.repeat(20)}`,
 		runner: 'test',
 		spec: { path: 'gates/migration.test.ts' },
 		rule: '== 1',
@@ -305,7 +307,12 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await expect(alice.getByRole('heading', { name: 'Delivery', level: 2 })).toBeVisible();
 	await alice.getByRole('button', { name: 'Back to Skills' }).click();
 	await alice.getByRole('button', { name: 'Open Delivery' }).click();
-	await alice.locator('.list .row', { hasText: 'Migration applies' }).click();
+	// I-117: a row is its title, status and numbers; the description opens on tap.
+	const row = alice.locator('.list .gate-row', { hasText: 'Migration applies' });
+	await expect(row.locator('.desc')).toBeHidden();
+	await row.locator('summary').click();
+	await expect(row.locator('.desc')).toBeVisible();
+	await row.getByRole('button', { name: 'Open Migration applies' }).click();
 	await expect(alice.getByRole('heading', { name: 'Migration applies' })).toBeVisible();
 	await expect(alice.locator('pre', { hasText: 'test' })).toBeVisible();
 	await expect(alice.getByRole('button', { name: new RegExp(card) })).toBeVisible();
@@ -424,6 +431,26 @@ test('one account system, roles per environment, live board, storage', async ({ 
 			expect(Math.max(w.doc, w.body), `${path} at y=${y}`).toBeLessThanOrEqual(w.view);
 		}
 	};
+	// I-118: long unbroken words, paths and code in every card of the intent page.
+	const long = 'mods/maia/hooks/a-very-long-path-without-any-break/' + 'x'.repeat(120) + '.ts';
+	await liveOp(alice, 'intent.update', {
+		intent: id,
+		goal: `## Goal\n\nShip ${long} now.\n\n\`\`\`\n${long} ${long}\n\`\`\`\n\n## First principles\n\nOne migration.\n\n## Touches\nsrc/lib/IntentDetail.svelte\nsrc/routes/+layout.svelte`,
+		research: `Read ${long} and \`${long}\`. ${'Long research. '.repeat(60)}`
+	});
+	await liveOp(alice, 'trace.append', { intent: id, kind: 'note', title: `Checked ${long}` });
+	/** Nothing on the page reaches past the right edge (clipping would hide it from scrollWidth). */
+	const fits = async (where: string) => {
+		const over = await alice.evaluate(() =>
+			[...document.querySelectorAll('main *')]
+				.filter((el) => !el.closest('pre, nav, .board, .stepper'))
+				.map((el) => ({ el, r: el.getBoundingClientRect() }))
+				.filter(({ r }) => r.width > 0 && r.right > innerWidth + 0.5)
+				.map(({ el, r }) => `${el.tagName.toLowerCase()}.${el.className} ${Math.round(r.right)}`)
+				.slice(0, 5)
+		);
+		expect(over, where).toEqual([]);
+	};
 	// One page load, then the app's own navigation: every reload asks live for the session, and
 	// live's sign-in rate limit is one shared bucket in this test.
 	const main = alice.getByRole('navigation', { name: 'Main' });
@@ -433,11 +460,72 @@ test('one account system, roles per environment, live board, storage', async ({ 
 		await expect(main.getByRole('button', { name: tab })).toHaveClass(/\bon\b/);
 		await noSideways(tab);
 	}
+	// I-117: at 390 px a Skill's gate list is compact: one short row per gate, its description
+	// closed, and a trend never drawn over the text or the status beside it.
+	await main.getByRole('button', { name: 'Skills' }).click();
+	await alice.getByRole('button', { name: 'Open Delivery' }).click();
+	const rows = alice.locator('.list .gate-row');
+	await expect(rows.first()).toBeVisible();
+	await expect(alice.locator('.list .gate-row .desc').first()).toBeHidden();
+	for (const box of await rows.locator('summary').all())
+		expect((await box.boundingBox())!.height).toBeLessThan(110);
+	const overlaps = await alice.evaluate(() =>
+		[...document.querySelectorAll('.gate-row summary')].flatMap((s) => {
+			const trend = s.querySelector('.trend-box')?.getBoundingClientRect();
+			if (!trend) return [];
+			return [...s.querySelectorAll('.title, .status, .numbers')]
+				.map((t) => t.getBoundingClientRect())
+				.filter(
+					(r) =>
+						r.left < trend.right &&
+						trend.left < r.right &&
+						r.top < trend.bottom &&
+						trend.top < r.bottom
+				)
+				.map(() => s.textContent);
+		})
+	);
+	expect(overlaps).toEqual([]);
+	await noSideways('a Skill');
 	await main.getByRole('button', { name: 'Intents' }).click();
 	await alice.locator('.card', { hasText: card }).click();
 	await expect(alice.locator('.hero [role=progressbar]')).toBeVisible();
 	await expect(alice.locator('.ring')).toHaveCount(0);
 	await noSideways('intent page');
+	await expect(alice.getByText('src/routes/+layout.svelte')).toBeVisible();
+	for (const width of [390, 320]) {
+		await alice.setViewportSize({ width, height: 844 });
+		await alice
+			.getByRole('button', { name: 'Read all' })
+			.first()
+			.click({ timeout: 1000 })
+			.catch(() => {});
+		await fits(`intent page at ${width}`);
+	}
+	await alice.setViewportSize({ width: 390, height: 844 });
+	// Touches: one file per line (the second file starts below the first).
+	const tops = await alice.evaluate(
+		(names) => {
+			const walker = document.createTreeWalker(
+				document.querySelector('main')!,
+				NodeFilter.SHOW_TEXT
+			);
+			const top = (name: string) => {
+				for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+					const at = n.textContent!.indexOf(name);
+					if (at < 0) continue;
+					const range = document.createRange();
+					range.setStart(n, at);
+					range.setEnd(n, at + name.length);
+					return range.getBoundingClientRect().top;
+				}
+				return NaN;
+			};
+			return names.map(top);
+		},
+		['src/lib/IntentDetail.svelte', 'src/routes/+layout.svelte']
+	);
+	expect(tops[1]).toBeGreaterThan(tops[0]);
 	// --- I-119: the back button sits at the bottom left, as tall as the nav pill and level with
 	// it, and never covers it, down to a 320 px screen (the back button at 320).
 	const back = alice.getByRole('button', { name: 'Back to Intents' });
@@ -456,6 +544,11 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await expect(async () => {
 		await alice
 			.locator('details.skill')
+			.first()
+			.evaluate((d) => ((d as HTMLDetailsElement).open = true));
+		// I-117: the gate's row is a GateRow too: open it, then its Open button.
+		await alice
+			.locator('details.skill details.gate-row', { hasText: 'Migration applies' })
 			.first()
 			.evaluate((d) => ((d as HTMLDetailsElement).open = true));
 		await alice

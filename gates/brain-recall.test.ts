@@ -2,6 +2,7 @@
 // memories actually returned are reinforced, at most once per session; a dormant memory a cue
 // finds wakes; archived ones never come back by words; memories returned together are linked
 // co_activated, never supports; reinforcing writes no version and keeps existing link strengths.
+// (I-112: the pair shares one distinctive word only, so capture does not link them first.)
 // Spec brain-engine.md sections 4.3, 5 and 15, "Reinforcement" and "Quiet and faded memories".
 import { expect, test } from 'bun:test';
 import { reconsolidate } from '../api/brain/laws';
@@ -63,8 +64,7 @@ test('a dormant memory a cue finds wakes; an archived one stays away', async () 
 
 test('memories returned together are linked co_activated, and existing links only grow', async () => {
 	const a = (await run('brain.capture', { text: 'Celadon glaze needs reduction firing' })).memory;
-	const b = (await run('brain.capture', { text: 'Reduction firing starves the kiln of air' }))
-		.memory;
+	const b = (await run('brain.capture', { text: 'Reduction starves the kiln of air' })).memory;
 	await run('brain.recall', { query: 'reduction firing', session: 'link-1' });
 	const links = await sql(
 		`SELECT relation, strength FROM brain_link
