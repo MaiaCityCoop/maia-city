@@ -27,7 +27,6 @@
 					"other"
 				]
 			}
-		},
-		"additionalProperties": false
+		}
 	}
 }

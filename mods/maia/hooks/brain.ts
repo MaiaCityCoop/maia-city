@@ -76,10 +76,16 @@ export function quote(text: string, cap: number): string {
 	return cut(inert(text.replace(/\s+/g, ' ').trim()), cap);
 }
 
-/** The project's own memory; an unscoped one only when a person signed it. */
+/**
+ * The project's own memory, and memory that belongs to no project (beliefs, journal lines and
+ * captures made without one, I-109); another project's memory never crosses over.
+ */
 export function inScope(item: BrainItem, project: string): boolean {
-	return item.project === project || (item.project == null && !!item.signed_by);
+	return item.project == null || item.project === project;
 }
+
+/** I-109: prompts leave this machine for a cue only from these repositories, until Samuel decides. */
+export const CUE_PROJECTS: readonly string[] = ['maia.city'];
 
 /** The session's folder as a project: a worktree counts as its repository. */
 export function projectOf(cwd: string): string {
@@ -153,21 +159,15 @@ function body(p: Parts, cap: number): string[] {
 		...(p.unsigned ? [`(${p.unsigned} proposed rules are not shown: no person signed them.)`] : [])
 	];
 	const replies = p.replies.slice(0, MAX.replies);
-	const ids = [
-		p.handoff,
-		...p.handoffs,
-		...p.beliefs,
-		...p.changing,
-		...p.returning,
-		...shown,
-		p.question,
-		...replies,
-		p.journal
-	].flatMap((i) => (i ? [quote(i.id, 80)] : []));
+	// I-109: only ids an operation can read: memories (brain.get). Handoff, belief, journal and
+	// reply ids have no read by id, so the footer does not offer one.
+	const ids = [...p.changing, ...shown].map((i) => quote(i.id, 80));
 	return [
 		...section(
 			HEADINGS[1],
-			p.beliefs.map((b) => line(b, cap))
+			p.beliefs.map((b) =>
+				(b.weight ?? 1) < 0.5 ? line(b, cap).replace(/^- /, '- still forming, ') : line(b, cap)
+			)
 		),
 		...section(HEADINGS[2], where),
 		...section(
@@ -186,7 +186,7 @@ function body(p: Parts, cap: number): string[] {
 		),
 		...section(
 			HEADINGS[8],
-			ids.length ? [`ids: ${ids.join(', ')}. Read one whole with brain.recall.`] : []
+			ids.length ? [`memory ids: ${ids.join(', ')}. Read one whole with brain.get { id }.`] : []
 		)
 	];
 }
@@ -267,12 +267,15 @@ export function wakeText(
 ): string | null {
 	const w: Wake = { ...(fetched ?? {}) };
 	for (const r of w.replies ?? []) if (inScope(r, project)) s.replies.set(r.id, r);
+	// The newest three stay: a reply delivered after a compaction is never hidden behind old ones.
+	for (const old of [...s.replies.keys()].slice(0, -MAX.replies)) s.replies.delete(old);
 	w.replies = [...s.replies.values()];
 	const text = renderWake(w, project, now);
 	if (!text) return null;
 	const all = [w.handoff, ...(w.handoffs ?? []), ...(w.beliefs ?? []), ...(w.changing ?? [])];
 	all.push(...(w.returning ?? []), ...(w.standing ?? []), w.question, ...w.replies, w.journal);
-	for (const i of all) if (i && text.includes(i.id)) see(s, i);
+	// Seen: every item whose words made it into the packet (the footer lists memory ids only).
+	for (const i of all) if (i && text.includes(quote(i.text, 1e6).slice(0, 40))) see(s, i);
 	return text;
 }
 
@@ -341,15 +344,17 @@ async function ask<T>(exec: BrainExec, call: BrainCall, ms: number): Promise<T |
 	}
 }
 
-/** The wake for this session; null while the brain is missing, slow or failing. */
+/**
+ * The wake for this session; null while the brain is missing, slow or failing. No session id is
+ * sent: the server keys on the MCP session the agent's own brain.handoff writes under (I-109).
+ */
 export async function wake(
 	exec: BrainExec,
 	s: BrainSession,
-	session: string,
 	project: string,
 	ms = 3000
 ): Promise<string | null> {
-	const w = await ask<Wake>(exec, { op: 'brain.wake', input: { session, project } }, ms);
+	const w = await ask<Wake>(exec, { op: 'brain.wake', input: { project } }, ms);
 	return wakeText(s, w, project);
 }
 
@@ -357,13 +362,12 @@ export async function wake(
 export async function cue(
 	exec: BrainExec,
 	s: BrainSession,
-	session: string,
 	project: string,
 	prompt: string,
 	ms = 700
 ): Promise<string | null> {
-	if (!cueGate(prompt)) return null;
-	const input = { session, project, prompt: prompt.slice(0, 4096) };
+	if (!CUE_PROJECTS.includes(project) || !cueGate(prompt)) return null;
+	const input = { project, prompt: prompt.slice(0, 4096) };
 	const r = await ask<{ items?: CueItem[] }>(exec, { op: 'brain.cue', input }, ms);
 	return r?.items?.length ? cueText(s, r.items, project) : null;
 }

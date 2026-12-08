@@ -215,17 +215,20 @@ const HERE: Record<string, [keyof typeof WORDING, string]> = {
 		'context',
 		'Returns structured items (as brain.wake), plus matches for a query; no graph. Pass project (the repository name) to scope handoffs.'
 	],
-	'brain.handoff': ['handoff', 'Pass project. Returns { handoff }.'],
+	'brain.handoff': [
+		'handoff',
+		'Pass project (the repository folder name). Leave session out: it defaults to this MCP session, the one the next briefing in this session reads first. Returns { handoff }.'
+	],
 	'brain.journal': ['journal', 'Empty text returns { entries }.'],
 	'brain.mail': ['note', "This is mnemos_note. The person's page is brain.page."],
 	'brain.page': ['page', 'Returns { url } of the Brain view on the dashboard; it takes no input.'],
 	'brain.capture': [
 		'capture',
-		'The words go in text, not content. standing counts in a briefing only when a person wrote it. There is one shared brain, so there is no shared flag.'
+		'The words go in text, not content. Pass project (the repository folder name, e.g. maia.city) for work on one repository; leave it out for what holds everywhere: both are briefed. standing counts in a briefing only when a person wrote it. There is one shared brain, so there is no shared flag.'
 	],
 	'brain.recall': [
 		'recall',
-		'Takes query and limit; by words only for now. Read one whole with brain.get. No standing or include_archived.'
+		'Takes query and limit. Finds memories only, not handoffs, journal entries or notes, and by their words only: there is no meaning search yet, and rows do not say how they were found. An id is not a query: read a memory or note whole with brain.get { id }; handoffs, journal entries, beliefs and replies have no read by id. No standing or include_archived.'
 	],
 	'brain.correct': [
 		'correct',

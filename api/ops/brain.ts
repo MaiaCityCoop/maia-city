@@ -27,12 +27,12 @@ export const brainOps = [
 		role: 'admin',
 		mcp: true,
 		description:
-			"Remember something in the shared brain: writes one memory and its continuity note as one object (both or neither) and returns { memory, note }. text is the agent's own words, stored exactly; context says where it was learned; impact what it changed or taught. Kind and domain come from marker words unless given. importance: 0..1 or low/high. standing marks how the person wants us to work: always briefed, never fades.",
+			"Remember something in the shared brain: writes one memory and its continuity note as one object (both or neither) and returns { memory, note }. text is the agent's own words, stored exactly; context says where it was learned; impact what it changed or taught. Kind and domain come from marker words unless given. importance: 0..1, low, high or auto (the default). standing marks how the person wants us to work: always briefed, never fades.",
 		input: z.object({
 			text: text(65_536),
 			context: z.string().max(32_768).default(''),
 			impact: z.string().max(16_384).default(''),
-			importance: z.union([z.number().min(0).max(1), z.enum(['low', 'high'])]).optional(),
+			importance: z.union([z.number().min(0).max(1), z.enum(['low', 'high', 'auto'])]).optional(),
 			kind: z.enum(['episodic', 'semantic', 'procedural', 'prospective']).optional(),
 			domain: z
 				.enum(['foundational', 'identity', 'recurring', 'long-arc', 'topical', 'situational'])
@@ -46,7 +46,10 @@ export const brainOps = [
 			await live(ctx);
 			const guess = classify(i.text);
 			const domain = i.domain ?? guess.domain;
-			const { confidence, salience } = importance(i.importance, domain);
+			const { confidence, salience } = importance(
+				i.importance === 'auto' ? undefined : i.importance,
+				domain
+			);
 			const who = author(ctx);
 			return tx(ctx, async (q) => {
 				const [{ n }] = await q<{ n: number }>(

@@ -20,7 +20,6 @@
 				"maximum": 100000
 			}
 		},
-		"required": ["job", "enabled", "spend_limit_cents"],
-		"additionalProperties": false
+		"required": ["job", "enabled", "spend_limit_cents"]
 	}
 }

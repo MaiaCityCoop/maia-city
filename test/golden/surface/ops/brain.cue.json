@@ -22,7 +22,6 @@
 				"maxLength": 4096
 			}
 		},
-		"required": ["session", "project", "prompt"],
-		"additionalProperties": false
+		"required": ["project", "prompt"]
 	}
 }

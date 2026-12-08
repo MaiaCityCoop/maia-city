@@ -32,7 +32,6 @@
 				"pattern": "^\\d+$"
 			}
 		},
-		"required": ["kind", "filter", "sort", "limit"],
-		"additionalProperties": false
+		"required": ["kind"]
 	}
 }

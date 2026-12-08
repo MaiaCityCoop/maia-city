@@ -63,8 +63,7 @@
 						"maxLength": 200
 					}
 				},
-				"required": ["path"],
-				"additionalProperties": false
+				"required": ["path"]
 			},
 			"rule": {
 				"type": "string",
@@ -101,8 +100,7 @@
 								"maxLength": 100
 							}
 						},
-						"required": ["base64"],
-						"additionalProperties": false
+						"required": ["base64"]
 					},
 					{
 						"type": "object",
@@ -112,13 +110,11 @@
 								"pattern": "^[0-9a-f]{64}$"
 							}
 						},
-						"required": ["hash"],
-						"additionalProperties": false
+						"required": ["hash"]
 					}
 				]
 			}
 		},
-		"required": ["title", "runner", "spec", "rule", "strength", "source"],
-		"additionalProperties": false
+		"required": ["title", "runner", "spec", "rule", "strength", "source"]
 	}
 }

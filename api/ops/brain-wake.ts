@@ -2,7 +2,7 @@
 // renders the text, so every recalled word passes its one quoting function (I-100).
 import * as z from 'zod';
 import { searchWords } from '../brain/laws';
-import { live } from './brain-store';
+import { live, sessionOf } from './brain-store';
 import { defineOp, type OpContext } from './registry';
 
 type Row = {
@@ -37,9 +37,10 @@ export async function wakeFor(ctx: OpContext, session: string, project: string |
 		 ORDER BY (session = $2) DESC, seq DESC LIMIT 8`,
 		[project, session]
 	);
+	// I-109: forming beliefs too (an agent's start at 0.4); the client marks them still forming.
 	const beliefs = await read(
 		`SELECT ${COLUMNS}, content AS text, NULL AS project, confidence AS weight FROM brain_belief
-		 WHERE status = 'active' AND confidence >= 0.5 ORDER BY confidence DESC LIMIT 6`
+		 WHERE status = 'active' AND confidence > 0 ORDER BY confidence DESC LIMIT 6`
 	);
 	const changing = await read(
 		`SELECT ${COLUMNS}, impact AS text, project FROM brain_memory
@@ -75,7 +76,8 @@ export async function wakeFor(ctx: OpContext, session: string, project: string |
 	};
 }
 
-const session = z.string().min(1).max(256);
+/** I-109: left out, the MCP session of the call: the one brain.handoff writes under by default. */
+const session = z.string().min(1).max(256).optional();
 const project = z.string().min(1).max(200);
 
 export const wakeOps = [
@@ -85,9 +87,9 @@ export const wakeOps = [
 		role: 'admin',
 		mcp: true,
 		description:
-			"What a session wakes with, as structured items, never text: its own handoff (else the newest of the project) and other sessions', beliefs, newest impacts, standing rules, the person's unseen replies (returned once) and the latest journal entry. signed_by names a person, never an agent.",
+			"What a session wakes with, as structured items, never text: its own handoff (else the newest of the project) and other sessions', beliefs, newest impacts, standing rules, the person's unseen replies (returned once) and the latest journal entry. Items of the project and items of no project. session defaults to this MCP session, the one brain.handoff writes under. signed_by names a person, never an agent.",
 		input: z.object({ session, project }),
-		run: (ctx, i) => wakeFor(ctx, i.session, i.project)
+		run: (ctx, i) => wakeFor(ctx, sessionOf(ctx, i.session), i.project)
 	}),
 	defineOp({
 		name: 'brain.cue',
@@ -95,7 +97,7 @@ export const wakeOps = [
 		role: 'admin',
 		mcp: true,
 		description:
-			'Memories that may bear on a message, as structured items: at most 10, each sharing at least two uncommon words with it; kind says whether it is a distilled lesson. Nothing is reinforced.',
+			'Memories that may bear on a message, as structured items: at most 10, of the project or of no project, each sharing at least two words with it (no meaning search yet); kind says whether it is a distilled lesson. Nothing is reinforced.',
 		input: z.object({ session, project, prompt: z.string().max(4096) }),
 		run: async (ctx, i) => {
 			await live(ctx);

@@ -16,7 +16,6 @@
 				}
 			}
 		},
-		"required": ["shas"],
-		"additionalProperties": false
+		"required": ["shas"]
 	}
 }

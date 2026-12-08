@@ -38,7 +38,6 @@
 				]
 			}
 		},
-		"required": ["id"],
-		"additionalProperties": false
+		"required": ["id"]
 	}
 }
