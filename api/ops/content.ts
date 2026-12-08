@@ -91,7 +91,7 @@ const admin = { role: 'admin', mcp: true } as const;
 export const contentOps = [
 	defineOp({
 		...admin,
-		name: 'content.destinations',
+		name: 'stories.destinations',
 		kind: 'query',
 		description: 'What can be posted where: the post types and each destination limits.',
 		input: z.object({}),
@@ -99,7 +99,7 @@ export const contentOps = [
 	}),
 	defineOp({
 		...admin,
-		name: 'content.stories',
+		name: 'stories.stories',
 		kind: 'query',
 		description:
 			'Every story with its posts, newest first. column is where its least advanced post is (story, derive, approval, scheduled, publishing, posted); progress counts the posts past it.',
@@ -108,7 +108,7 @@ export const contentOps = [
 	}),
 	defineOp({
 		...admin,
-		name: 'content.story',
+		name: 'stories.story',
 		kind: 'query',
 		description: 'One story with its posts.',
 		input: z.object({ story: id }),
@@ -120,7 +120,7 @@ export const contentOps = [
 	}),
 	defineOp({
 		...admin,
-		name: 'content.create_story',
+		name: 'stories.create_story',
 		kind: 'mutation',
 		description: 'A new story: one origin (body says what happened) that posts are derived from.',
 		input: z.object({ title, body: body.default('') }),
@@ -136,7 +136,7 @@ export const contentOps = [
 	}),
 	defineOp({
 		...admin,
-		name: 'content.update_story',
+		name: 'stories.update_story',
 		kind: 'mutation',
 		description: "Change a story's title or body. Its posts stay as they are.",
 		input: z.object({ story: id, title: title.optional(), body: body.optional() }),
@@ -152,10 +152,10 @@ export const contentOps = [
 	}),
 	defineOp({
 		...admin,
-		name: 'content.draft',
+		name: 'stories.draft',
 		kind: 'mutation',
 		description:
-			'Derive a post from a story, written for its platform and type (see content.destinations; limits are checked now). It starts as a draft; content.submit asks a person to approve it.',
+			'Derive a post from a story, written for its platform and type (see stories.destinations; limits are checked now). It starts as a draft; stories.submit asks a person to approve it.',
 		input: z.object({
 			story: id,
 			platform: z.string().min(1).max(40),
@@ -186,7 +186,7 @@ export const contentOps = [
 	}),
 	defineOp({
 		...admin,
-		name: 'content.edit',
+		name: 'stories.edit',
 		kind: 'mutation',
 		description:
 			"Change a post's content or time (scheduled_at null clears it). Any edit puts it back to draft: an approval is of exactly what was approved.",
@@ -211,7 +211,7 @@ export const contentOps = [
 	}),
 	defineOp({
 		...admin,
-		name: 'content.submit',
+		name: 'stories.submit',
 		kind: 'mutation',
 		description: 'Ask a person to approve a draft.',
 		input: z.object({ post: id }),
@@ -226,7 +226,7 @@ export const contentOps = [
 	}),
 	defineOp({
 		...admin,
-		name: 'content.approve',
+		name: 'stories.approve',
 		kind: 'mutation',
 		description:
 			'A person approves one post in review (post), or every one of a story (story). Only a person: agents are refused.',
@@ -247,7 +247,7 @@ export const contentOps = [
 	}),
 	defineOp({
 		...admin,
-		name: 'content.drop',
+		name: 'stories.drop',
 		kind: 'mutation',
 		description: 'Drop a post: it no longer counts for its story. Nothing is deleted.',
 		input: z.object({ post: id }),

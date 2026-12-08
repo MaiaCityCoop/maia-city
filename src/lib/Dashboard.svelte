@@ -4,8 +4,12 @@
 	import { onMount } from 'svelte';
 	import Icon from './Icon.svelte';
 	import { op, STATE_LABEL, STATES } from './intents.svelte';
+	import { COLUMNS, type Column } from './content';
+	import { COLUMN_LABEL } from './stories-view';
 
-	let { onGo }: { onGo: (view: 'intents' | 'resources' | 'gates' | 'brain') => void } = $props();
+	/** I-139: one card for every view the nav offers (gates/stories-name.test.ts holds to it). */
+	type View = 'intents' | 'resources' | 'gates' | 'brain' | 'stories' | 'members' | 'membership';
+	let { onGo }: { onGo: (view: View) => void } = $props();
 
 	type Summary = {
 		intents: Record<string, number>;
@@ -13,6 +17,8 @@
 		resources: Record<'file' | 'link' | 'intent', number>;
 		trace: number;
 		gates: number;
+		/** I-139: stories by the column they sit in, and the posts that are live. */
+		stories: { columns: Record<Column, number>; posted: number };
 	};
 	let s = $state<Summary | null>(null);
 	let error = $state<string | null>(null);
@@ -25,6 +31,7 @@
 		sum(s?.intents, ['idea', 'defined', 'working', 'merged', 'proposal', 'shipping'])
 	);
 	const resources = $derived(sum(s?.resources));
+	const stories = $derived(sum(s?.stories.columns));
 
 	onMount(async () => {
 		try {
@@ -99,6 +106,44 @@
 		<span class="line">
 			What every agent here remembers and believes, its journal and its notes to you. Agents write
 			it; you read it.
+		</span>
+		<span class="foot"><span class="go"><Icon name="arrow" size={18} /></span></span>
+	</button>
+
+	<button class="card stories" onclick={() => onGo('stories')} aria-label="Open stories">
+		<span class="eyebrow">Voice</span>
+		<span class="title">Stories</span>
+		<span class="line">
+			What happened, told on each platform: agents draft the posts, you approve them, Zernio
+			publishes.
+		</span>
+		<span class="stages">
+			{#each COLUMNS as c (c)}
+				<span class="stage" data-column={c}>
+					<span class="n">{s?.stories.columns[c] ?? 0}</span>
+					<span class="lbl">{COLUMN_LABEL[c]}</span>
+				</span>
+			{/each}
+		</span>
+		<span class="foot">
+			<span class="big">{s?.stories.posted ?? 0}</span><span class="unit">posts live</span>
+			<span class="small">{stories} stories</span>
+			<span class="go"><Icon name="arrow" size={18} /></span>
+		</span>
+	</button>
+
+	<button class="card members" onclick={() => onGo('members')} aria-label="Open members">
+		<span class="eyebrow">People</span>
+		<span class="title">Members</span>
+		<span class="line">Who is in Maia City and with which role, and who waits to join.</span>
+		<span class="foot"><span class="go"><Icon name="arrow" size={18} /></span></span>
+	</button>
+
+	<button class="card members" onclick={() => onGo('membership')} aria-label="Open citizenship">
+		<span class="eyebrow">Yours</span>
+		<span class="title">Citizenship</span>
+		<span class="line">
+			Your own membership: where it stands, your plan, and what you paid for.
 		</span>
 		<span class="foot"><span class="go"><Icon name="arrow" size={18} /></span></span>
 	</button>
@@ -233,9 +278,14 @@
 	.resources {
 		background: var(--navy);
 	}
-	.card.gates {
+	.card.gates,
+	.card.stories,
+	.card.members {
 		grid-column: 1 / -1;
 		min-height: 11rem;
+	}
+	.stories .stages {
+		grid-template-columns: repeat(6, minmax(0, 1fr));
 	}
 	.resources .eyebrow,
 	.resources .line,
@@ -254,6 +304,9 @@
 		}
 		.stages {
 			grid-template-columns: repeat(4, minmax(0, 1fr));
+		}
+		.stories .stages {
+			grid-template-columns: repeat(3, minmax(0, 1fr));
 		}
 	}
 </style>
