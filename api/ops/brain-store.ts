@@ -1,5 +1,6 @@
 // I-97 The brain's store helpers: every database call of the brain lives under api/ops (G-34), and
 // later brains (recall, consolidation, wake, view) build on these rather than repeat them.
+import * as z from 'zod';
 import type { Memory } from '../brain/types';
 import { reconsolidate } from '../brain/laws';
 import { OpError, type OpContext } from './registry';
@@ -105,3 +106,13 @@ export const coActivate = (q: Q, a: string, b: string) =>
 		 DO UPDATE SET strength = least(1, brain_link.strength + 0.1)`,
 		[a, b]
 	);
+
+/** Input pieces every brain op shares: words that are not blank, ids, a project and a session. */
+export const text = (max: number) =>
+	z
+		.string()
+		.max(max)
+		.refine((s) => s.trim() !== '', 'empty');
+export const project = z.string().min(1).max(200);
+export const session = z.string().min(1).max(256).optional();
+export const id = z.string().uuid();
