@@ -460,6 +460,10 @@ test('one account system, roles per environment, live board, storage', async ({ 
 		await expect(main.getByRole('button', { name: tab })).toHaveClass(/\bon\b/);
 		await noSideways(tab);
 	}
+	// I-127: the Content board fits the phone too; its columns scroll inside their own box.
+	await main.getByRole('button', { name: 'Content' }).click();
+	await expect(main.getByRole('button', { name: 'Content' })).toHaveClass(/\bon\b/);
+	await noSideways('Content');
 	// I-117: at 390 px a Skill's gate list is compact: one short row per gate, its description
 	// closed, and a trend never drawn over the text or the status beside it.
 	await main.getByRole('button', { name: 'Skills' }).click();
