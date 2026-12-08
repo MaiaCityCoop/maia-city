@@ -14,6 +14,8 @@ export type User = {
 	client?: string | null;
 	/** Agents only: the MCP session (Mcp-Session-Id) of this request. */
 	session?: string | null;
+	/** I-133: a running subscription in this environment. Not a token claim: live cannot know it. */
+	citizen?: boolean;
 };
 export type AppEnv = { Variables: { user: User } };
 
@@ -50,16 +52,19 @@ async function resolve(authorization: string | undefined, audience: string): Pro
 				)[0]?.role
 			)
 		: asRole(claims.role);
-	const rows = await db.query<{ role: Role | null }>(
+	const rows = await db.query<{ role: Role | null; citizen: boolean }>(
 		`INSERT INTO member (user_id, name, live_role) VALUES ($1, $2, $3)
 		 ON CONFLICT (user_id) DO UPDATE SET name = excluded.name, live_role = excluded.live_role, last_seen = now()
-		 RETURNING role`,
+		 RETURNING role, EXISTS (SELECT 1 FROM billing_citizen c
+		   WHERE c.user_id = member.user_id AND c.status IN ('active', 'trialing')) AS citizen`,
 		[id, name, liveRole]
 	);
 	// On live the account's role is authoritative; elsewhere a local override wins.
 	const role = config.isAccountSystem ? liveRole : (rows[0]?.role ?? liveRole);
 	const agent = claims.agent === true;
-	return { id, name, liveRole, role, agent, client: agent ? await clientName(claims) : null };
+	const citizen = !!rows[0]?.citizen;
+	const client = agent ? await clientName(claims) : null;
+	return { id, name, liveRole, role, agent, client, citizen };
 }
 
 /** The OAuth client's registered name on live (the account system); its id elsewhere. */
