@@ -6,18 +6,49 @@ import { defineOp, OpError, type OpContext } from './registry';
 type Role = 'admin' | 'traveler';
 
 /**
- * I-165: who the page lists. On live (the account system) every account, from live's "user" and
- * account_role, so a person who never called this API is listed too; elsewhere the people who used
- * this environment (member), with its override. The email is a verified one only, as identity.ts
- * keeps it.
+ * I-165: the one place live (the account system) and the other environments differ here. On live
+ * every account comes from live's "user" and account_role, so a person who never called this API is
+ * listed too, and a role change is the account's live role; elsewhere the people who used this
+ * environment (member), whose role here is an override. Emails are verified ones only.
  */
-const PEOPLE = {
-	accounts: `SELECT u.id, u.name, CASE WHEN u."emailVerified" THEN lower(u.email) END AS email,
-	                  coalesce(r.role, 'traveler') AS live_role, NULL::text AS override, m.last_seen
-	             FROM "user" u LEFT JOIN account_role r ON r.user_id = u.id
-	             LEFT JOIN member m ON m.user_id = u.id`,
-	env: `SELECT user_id AS id, name, email, live_role, role AS override, last_seen FROM member`
+const SEAM = {
+	accounts: {
+		people: `SELECT u.id, u.name, CASE WHEN u."emailVerified" THEN lower(u.email) END AS email,
+		                coalesce(r.role, 'traveler') AS live_role, NULL::text AS override, m.last_seen
+		           FROM "user" u LEFT JOIN account_role r ON r.user_id = u.id
+		           LEFT JOIN member m ON m.user_id = u.id`,
+		role: `SELECT r.role AS role, r.role AS live_role FROM account_role r WHERE r.user_id = $1`,
+		admins: `SELECT count(*)::int AS n FROM account_role WHERE role = 'admin' AND user_id <> $1`,
+		inherit: false,
+		async write(ctx: OpContext, id: string, role: Role | null) {
+			await ctx.db.query('UPDATE account_role SET role = $2 WHERE user_id = $1', [id, role]);
+			await ctx.db.query('UPDATE member SET live_role = $2, role = NULL WHERE user_id = $1', [
+				id,
+				role
+			]);
+		}
+	},
+	env: {
+		people: `SELECT user_id AS id, name, email, live_role, role AS override, last_seen FROM member`,
+		role: `SELECT coalesce(role, live_role) AS role, live_role FROM member WHERE user_id = $1`,
+		admins: `SELECT count(*)::int AS n FROM member
+		          WHERE coalesce(role, live_role) = 'admin' AND user_id <> $1`,
+		inherit: true,
+		async write(ctx: OpContext, id: string, role: Role | null) {
+			await ctx.db.query('UPDATE member SET role = $2 WHERE user_id = $1', [id, role]);
+		}
+	}
 };
+const seam = (ctx: OpContext) => SEAM[ctx.isAccountSystem ? 'accounts' : 'env'];
+
+/** A person's verified email, so they can be invited by their user id (onboarding.invite). */
+export async function emailOf(ctx: OpContext, id: string): Promise<string | null> {
+	const [row] = await ctx.db.query<{ email: string | null }>(
+		`SELECT email FROM (${seam(ctx).people}) p WHERE p.id = $1`,
+		[id]
+	);
+	return row?.email ?? null;
+}
 
 type Row = {
 	id: string;
@@ -49,22 +80,6 @@ export async function audit(
 	);
 }
 
-/** A person's role here now, and how many admins there are besides them. */
-async function admins(ctx: OpContext, id: string) {
-	const [row] = await ctx.db.query<{ role: Role | null; live_role: Role | null; others: number }>(
-		ctx.isAccountSystem
-			? `SELECT (SELECT role FROM account_role WHERE user_id = $1) AS role,
-			          (SELECT role FROM account_role WHERE user_id = $1) AS live_role,
-			          (SELECT count(*)::int FROM account_role WHERE role = 'admin' AND user_id <> $1) AS others`
-			: `SELECT (SELECT coalesce(role, live_role) FROM member WHERE user_id = $1) AS role,
-			          (SELECT live_role FROM member WHERE user_id = $1) AS live_role,
-			          (SELECT count(*)::int FROM member
-			            WHERE coalesce(role, live_role) = 'admin' AND user_id <> $1) AS others`,
-		[id]
-	);
-	return row;
-}
-
 export const memberOps = [
 	defineOp({
 		name: 'members.list',
@@ -75,7 +90,7 @@ export const memberOps = [
 		input: z.object({}),
 		run: async (ctx) => {
 			const rows = await ctx.db.query<Row>(
-				`WITH people AS (${ctx.isAccountSystem ? PEOPLE.accounts : PEOPLE.env})
+				`WITH people AS (${seam(ctx).people})
 				 SELECT p.id, p.name, p.email, p.live_role, p.override,
 				        coalesce(p.override, p.live_role) AS role, p.last_seen,
 				        coalesce(${CITIZEN_SQL('c')}, false) AS citizen,
@@ -120,20 +135,16 @@ export const memberOps = [
 		input: z.object({ id: z.string().min(1), role: z.enum(['admin', 'traveler']).nullable() }),
 		run: async (ctx, { id, role }) => {
 			if (id === ctx.user.id) throw new OpError(400, 'cannot_change_own_role');
-			if (ctx.isAccountSystem && !role) throw new OpError(400, 'live_role_required');
-			const now = await admins(ctx, id);
+			const here = seam(ctx);
+			if (!here.inherit && !role) throw new OpError(400, 'live_role_required');
+			const [now] = await ctx.db.query<{ role: Role | null; live_role: Role | null }>(here.role, [
+				id
+			]);
+			const [others] = await ctx.db.query<{ n: number }>(here.admins, [id]);
 			const after = role ?? now?.live_role ?? 'traveler';
-			if (now?.role === 'admin' && after !== 'admin' && !now.others)
+			if (now?.role === 'admin' && after !== 'admin' && !others?.n)
 				throw new OpError(400, 'last_admin');
-			if (ctx.isAccountSystem) {
-				await ctx.db.query('UPDATE account_role SET role = $2 WHERE user_id = $1', [id, role]);
-				await ctx.db.query('UPDATE member SET live_role = $2, role = NULL WHERE user_id = $1', [
-					id,
-					role
-				]);
-			} else {
-				await ctx.db.query('UPDATE member SET role = $2 WHERE user_id = $1', [id, role]);
-			}
+			await here.write(ctx, id, role);
 			await audit(ctx, 'role', id, { from: now?.role ?? null, to: after, set: role });
 			return { ok: true };
 		}

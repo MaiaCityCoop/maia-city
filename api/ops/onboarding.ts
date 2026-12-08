@@ -8,7 +8,7 @@ import { config } from '../config';
 import { sendMail } from '../mail';
 import { inviteValid, levelOf } from '../onboarding/levels';
 import { CITIZEN_SQL } from './citizen';
-import { audit } from './members';
+import { audit, emailOf } from './members';
 import { defineOp, OpError, type OpContext } from './registry';
 
 type Invite = { id: string; inviter_id: string; inviter: string | null; expires_at: string | Date };
@@ -131,15 +131,9 @@ export const onboardingOps = [
 			let to = i.email?.toLowerCase() ?? null;
 			if (i.user) {
 				// I-165: on live an account may never have called this API; its verified email is live's.
-				const [m] = await ctx.db.query<{ email: string | null }>(
-					ctx.isAccountSystem
-						? `SELECT coalesce((SELECT email FROM member WHERE user_id = $1),
-						     (SELECT lower(email) FROM "user" WHERE id = $1 AND "emailVerified")) AS email`
-						: `SELECT email FROM member WHERE user_id = $1`,
-					[i.user]
-				);
-				if (!m?.email) throw new OpError(400, 'no_email');
-				to = m.email;
+				const email = await emailOf(ctx, i.user);
+				if (!email) throw new OpError(400, 'no_email');
+				to = email;
 			}
 			const [row] = await ctx.db.query<{ id: string; expires_at: string | Date }>(
 				`INSERT INTO onboarding_invite (inviter_id, invitee_user_id, invitee_email)
