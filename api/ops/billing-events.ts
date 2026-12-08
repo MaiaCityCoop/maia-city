@@ -1,6 +1,8 @@
 // I-134 Billing 2: Polar's webhooks keep citizenship in sync, and a reconcile heals what they
 // missed. Citizenship is always recomputed from Polar's customer state, never from an event's
 // verb: an event only says which customer to look at again. Contract: billing-contract.md (I-133).
+// I-150: every event is also kept raw in billing_event and mirrored (billing-mirror.ts), and the
+// reconcile re-reads Polar's lists so the mirror heals as citizenship does.
 import { getPolar } from '../billing/polar';
 import {
 	citizenshipOf,
@@ -11,8 +13,9 @@ import {
 } from '../billing/polar-events';
 import { CITIZEN } from '../billing/products';
 import { webhookSecret } from './billing';
+import { backfill, keepInvoices, mirrorEvent } from './billing-mirror';
 import { tx, type Q } from './brain-store';
-import { defineOp, type OpContext } from './registry';
+import { defineOp, OpError, type OpContext } from './registry';
 import * as z from 'zod';
 
 /** The fields citizenship needs, from Polar's customer state (SDK and webhook alike, snake_case). */
@@ -77,7 +80,13 @@ export async function applyState(q: Q, state: CustomerState, now = new Date()) {
 async function stateOf(externalId: string): Promise<CustomerState | null> {
 	const polar = getPolar();
 	if (!polar) return null;
-	return toState((await polar.customers.getStateExternal(externalId)) as PolarState);
+	try {
+		return toState((await polar.customers.getStateExternal(externalId)) as PolarState);
+	} catch (e) {
+		// A customer this organisation does not know holds nothing (I-150: a new sandbox org).
+		if ((e as { statusCode?: number }).statusCode !== 404) throw e;
+		return { id: '', external_id: externalId, active_subscriptions: [] };
+	}
 }
 
 type Event = { type?: string; data?: Record<string, unknown> };
@@ -91,9 +100,10 @@ const userOf = (e: Event) => {
 };
 
 /**
- * One webhook: verified on the raw body first (401 otherwise, nothing read), then applied once per
- * webhook-id. customer.state_changed carries the state itself; a subscription event makes us ask
- * Polar for the customer's state. Every other event is acknowledged and changes nothing.
+ * One webhook: verified on the raw body first (401 otherwise, nothing read), then kept raw and
+ * mirrored once per webhook-id (I-150). For citizenship, customer.state_changed carries the state
+ * itself and a subscription event makes us ask Polar for the customer's state; every other event
+ * leaves citizenship as it is.
  */
 export async function handleWebhook(
 	ctx: OpContext,
@@ -105,31 +115,41 @@ export async function handleWebhook(
 	if (!secret || !verifyWebhook(secret, h, raw, Math.floor(now.getTime() / 1000)))
 		return { status: 401 as const, body: { error: 'bad_signature' } };
 	const event = JSON.parse(raw) as Event;
-	if (!event.type || !RELEVANT.test(event.type))
-		return { status: 200 as const, body: { applied: false } };
+	const type = event.type ?? 'unknown';
+	const relevant = RELEVANT.test(type);
 	const user = userOf(event);
-	const state =
-		event.type === 'customer.state_changed'
+	const state = !relevant
+		? null
+		: type === 'customer.state_changed'
 			? toState(event.data as unknown as PolarState)
 			: user
 				? await stateOf(user)
 				: null;
 	const body = await tx(ctx, async (q) => {
 		const [claimed] = await q(
-			`INSERT INTO billing_event (webhook_id, type, user_id) VALUES ($1, $2, $3)
+			`INSERT INTO billing_event (webhook_id, type, user_id, payload) VALUES ($1, $2, $3, $4)
 			 ON CONFLICT DO NOTHING RETURNING webhook_id`,
-			[h.id, event.type, user]
+			[h.id, type, user, raw]
 		);
 		if (!claimed) return { applied: false, duplicate: true };
+		await mirrorEvent(q, type, event.data);
+		if (!relevant) return { applied: false };
 		const citizen = state ? await applyState(q, state, now) : null;
 		return { applied: state !== null, citizen };
 	});
+	// An order's invoice is generated or kept once the event is stored (I-150); a failure here is
+	// healed by the reconcile and never fails the delivery.
+	const polar = getPolar();
+	const order = event.data?.id;
+	if (polar && !('duplicate' in body) && type.startsWith('order.') && typeof order === 'string')
+		await keepInvoices(ctx, polar, [order]);
 	return { status: 200 as const, body };
 }
 
 /**
- * Heals missed events: every customer Polar knows, and every user we hold a row for, is read
- * again and written from Polar's state. Without Polar (live, CI) it does nothing.
+ * Heals missed events: Polar's lists are read again into the mirror (I-150), then every customer
+ * Polar knows, and every user we hold a row for, is read again and written from Polar's state.
+ * Without Polar (live, CI) it does nothing.
  */
 export async function reconcile(ctx: OpContext, now = new Date(), o: { hourly?: boolean } = {}) {
 	const polar = getPolar();
@@ -144,13 +164,17 @@ export async function reconcile(ctx: OpContext, now = new Date(), o: { hourly?: 
 		);
 		if (!claimed) return { checked: 0, citizens: 0, skipped: 'ran_this_hour' };
 	}
+	const q: Q = (sql, p) => ctx.db.query(sql, p) as never;
+	const mirrored = await backfill(q, polar);
+	const invoices = await keepInvoices(ctx, polar);
 	const users = new Set(
-		(await ctx.db.query<{ user_id: string }>('SELECT user_id FROM billing_citizen')).map(
-			(r) => r.user_id
-		)
+		(
+			await ctx.db.query<{ user_id: string }>(
+				`SELECT user_id FROM billing_citizen
+				 UNION SELECT external_id FROM billing_customer WHERE external_id IS NOT NULL`
+			)
+		).map((r) => r.user_id)
 	);
-	for await (const c of polar.customers.iterList({ limit: 100 }))
-		if (c.external_id) users.add(c.external_id);
 	let citizens = 0;
 	let failed = 0;
 	for (const user of users) {
@@ -162,7 +186,7 @@ export async function reconcile(ctx: OpContext, now = new Date(), o: { hourly?: 
 		}
 		if (await tx(ctx, (q) => applyState(q, state, now))) citizens++;
 	}
-	return { checked: users.size, citizens, failed };
+	return { checked: users.size, citizens, failed, mirrored, invoices };
 }
 
 export const billingEventOps = [
@@ -175,5 +199,18 @@ export const billingEventOps = [
 			"Read every Polar customer's state again and write citizenship from it, healing missed webhooks. Citizen means an active or trialing subscription to the citizen product, kept until the end of a period cancelled at its end. Next only; elsewhere it does nothing. Returns { checked, citizens }.",
 		input: z.object({}),
 		run: (ctx) => reconcile(ctx)
+	}),
+	defineOp({
+		name: 'billing.backfill',
+		kind: 'mutation',
+		role: 'ci',
+		mcp: false,
+		description:
+			"After billing.sync (I-150): read Polar's customers, products, subscriptions, orders and benefit grants into the mirror and write citizenship from Polar's state. Counts only.",
+		input: z.object({}),
+		run: (ctx) => {
+			if (!getPolar()) throw new OpError(400, 'billing_unavailable');
+			return reconcile(ctx);
+		}
 	})
 ];

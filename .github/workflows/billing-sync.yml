@@ -1,5 +1,6 @@
 # I-133: products as code. Asks next to make Polar match api/billing/products.ts and to register
-# the webhook. next does the work with the sandbox key it already holds: no Polar key or secret
+# the webhook, then (I-150) to backfill the mirror of Polar's customers, subscriptions, orders,
+# products and benefit grants. next does the work with the sandbox key it already holds: no Polar key or secret
 # passes through this workflow. Runs from main only (next trusts no other copy of this file).
 name: Billing sync
 
@@ -29,5 +30,8 @@ jobs:
           token=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
             "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=maia.city" | jq -r .value)
           echo "::add-mask::$token"
-          curl -fsS -X POST -H "Authorization: Bearer $token" -H 'content-type: application/json' \
-            -d '{}' "$NEXT_API_URL/ci/billing.sync"
+          for op in billing.sync billing.backfill; do
+            curl -fsS -X POST -H "Authorization: Bearer $token" -H 'content-type: application/json' \
+              -d '{}' "$NEXT_API_URL/ci/$op"
+            echo
+          done
