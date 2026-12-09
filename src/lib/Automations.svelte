@@ -51,9 +51,6 @@
 </script>
 
 <section class="automations" aria-label="Automations">
-	<p class="eyebrow">Automations</p>
-	<h2>Every mail flow, as it runs</h2>
-	<p class="meta">Flows are code (api/mail/flows.ts); this view only shows them.</p>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if flows === null && !error}<p>Loading…</p>{/if}
 	{#each flows ?? [] as f (f.name)}
@@ -106,10 +103,6 @@
 		border-radius: var(--radius);
 		background: var(--card);
 		box-shadow: var(--shadow);
-	}
-	h2 {
-		margin: 0.3rem 0 0.2rem;
-		font-size: clamp(1.3rem, 3vw, 1.7rem);
 	}
 	h3 {
 		margin: 0 0 0.5rem;

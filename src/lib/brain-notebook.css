@@ -3,8 +3,6 @@
 /* Mnemos's notebook layout (rail, list, pane) in Maia City's own look: our tokens, type,
 	   radii and shadow. */
 .notebook {
-	--rail-w: 238px;
-	--pane-w: 424px;
 	--gap: 10px;
 	display: flex;
 	align-items: flex-start;
@@ -17,29 +15,13 @@
 }
 /* the rail: on the floor itself, who it is, what it holds, the facts and the way to the mind */
 .notebook .rail {
-	position: sticky;
-	top: 5.5rem;
-	flex: none;
-	width: var(--rail-w);
 	box-sizing: border-box;
 	display: flex;
 	flex-direction: column;
 	padding: 14px 12px 6px 8px;
 }
-.notebook .house {
-	font-size: 0.72rem;
-	line-height: 1;
-	text-transform: uppercase;
-	color: var(--muted);
-}
 .notebook .who {
-	margin-top: 16px;
-}
-.notebook .name {
-	font-family: var(--serif);
-	font-size: 1.5rem;
-	line-height: 1.1;
-	color: var(--ink);
+	margin-top: 0;
 }
 .notebook .state-line {
 	display: flex;
@@ -170,12 +152,6 @@
 	padding: 24px 38px 72px;
 }
 .notebook .pane {
-	position: sticky;
-	top: 5.5rem;
-	flex: none;
-	width: var(--pane-w);
-	max-height: calc(100dvh - 7rem);
-	overflow-y: auto;
 	overscroll-behavior: contain;
 }
 .notebook .list .tools {

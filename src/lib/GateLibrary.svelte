@@ -8,6 +8,7 @@
 	import GateRow from './GateRow.svelte';
 	import { op, since } from './intents.svelte';
 	import { SKILLS } from './skills';
+	import { useShell } from './shell/slots.svelte';
 
 	// I-84: a grid of Skills first; opening one lists its gates and guidelines.
 	let {
@@ -113,19 +114,16 @@
 			loaded = true;
 		}
 	});
+
+	// I-196: an open Skill names the top bar and hands the bar its way back to the grid.
+	useShell(() => ({ title: skill, back: skill ? back : undefined }));
 </script>
+
+{#snippet back()}<BackButton to="skills" onclick={() => onSkill(null)} />{/snippet}
 
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 
 {#if !skill}
-	<section class="hero">
-		<p class="eyebrow">Maia City · Law</p>
-		<h2>Skills</h2>
-		<p class="sub">
-			What must be true before work counts as done, by Skill: gates measured in CI and judged on
-			live, and guidelines.
-		</p>
-	</section>
 	<div class="grid">
 		{#each groups as group (group.skill)}
 			{@const guidelines = group.gates.filter(isGuideline).length}
@@ -149,12 +147,6 @@
 		{/each}
 	</div>
 {:else}
-	<BackButton to="skills" onclick={() => onSkill(null)} />
-	<section class="hero">
-		<p class="eyebrow">Skill</p>
-		<h2>{skill}</h2>
-		{#if current?.line}<p class="sub">{current.line}</p>{/if}
-	</section>
 	<div class="filters" role="group" aria-label="Filter gates">
 		{#each FILTERS as f (f)}
 			<button class="chip" class:on={filter === f} onclick={() => (filter = f)}>
@@ -233,21 +225,6 @@
 	.tile-count {
 		margin-top: 0.3rem;
 		font-size: 0.82rem;
-		color: var(--muted);
-	}
-	.hero {
-		margin: 0.2rem 0 0.8rem;
-	}
-	.hero .eyebrow {
-		margin: 0;
-	}
-	h2 {
-		margin: 0.1rem 0 0.3rem;
-		font-size: clamp(1.8rem, 3vw, 2.4rem);
-		line-height: 1;
-	}
-	.sub {
-		margin: 0;
 		color: var(--muted);
 	}
 	.error {

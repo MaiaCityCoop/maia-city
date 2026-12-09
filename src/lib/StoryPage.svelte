@@ -8,6 +8,7 @@
 	import ProgressBar from './ProgressBar.svelte';
 	import { op } from './intents.svelte';
 	import * as v from './stories-view';
+	import { useShell } from './shell/slots.svelte';
 
 	let { id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void } =
 		$props();
@@ -39,14 +40,17 @@
 			busy = false;
 		}
 	}
+
+	// I-196: the story's title names the top bar; back returns to the board.
+	useShell(() => ({ title: story?.title ?? null, back }));
 </script>
+
+{#snippet back()}<BackButton to="stories" onclick={onClose} />{/snippet}
 
 <article class="story">
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if story}
 		<header>
-			<p class="eyebrow">{v.COLUMN_LABEL[story.column]}</p>
-			<h2>{story.title}</h2>
 			<ProgressBar
 				value={v.line(story)}
 				label={`${story.progress.done} of ${story.progress.total} posts past ${v.COLUMN_LABEL[story.column]}`}
@@ -63,7 +67,7 @@
 		<ul class="posts">
 			{#each story.posts as p (p.id)}
 				<li class="post" data-state={p.state}>
-					<p class="eyebrow">{p.platform} · {p.type} · {v.STATE_LABEL[p.state]}</p>
+					<span class="eyebrow">{p.platform} · {p.type} · {v.STATE_LABEL[p.state]}</span>
 					<p class="preview">{v.preview(p)}</p>
 					{#if p.content.parts && p.content.parts.length > 1}
 						<ol class="parts">
@@ -87,7 +91,6 @@
 		<p>Loading…</p>
 	{/if}
 </article>
-<BackButton to="stories" onclick={onClose} />
 
 <style>
 	.story {
@@ -102,9 +105,8 @@
 		padding: 0.9rem 1rem;
 		margin-bottom: 0.6rem;
 	}
-	h2 {
-		margin: 0.1rem 0 0.5rem;
-		overflow-wrap: anywhere;
+	.post > .eyebrow {
+		display: block;
 	}
 	.posts {
 		list-style: none;

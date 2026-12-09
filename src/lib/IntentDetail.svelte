@@ -22,6 +22,7 @@
 		STATES,
 		type IntentDetail
 	} from './intents.svelte';
+	import { useShell } from './shell/slots.svelte';
 
 	let {
 		name,
@@ -91,21 +92,124 @@
 			error = errorText(e);
 		}
 	});
+
+	// I-196: the intent's title names the top bar; its todos, gates and resources are the right
+	// aside; back returns to the board.
+	useShell(() => ({ title: intent?.title ?? null, back, right: intent ? details : undefined }));
 </script>
 
-<BackButton to="intents" onclick={onClose} />
+{#snippet back()}<BackButton to="intents" onclick={onClose} />{/snippet}
+{#snippet details()}
+	{#if intent}
+		<section class="card">
+			<div class="head">
+				<h3 class="eyebrow">Todos</h3>
+				<span class="numeral">{todosDone}<small>/{intent.todos.length}</small></span>
+			</div>
+			<ul class="todos">
+				{#each intent.todos as t (t.id)}
+					<li class:done={t.done}>
+						<span class="box">
+							{#if t.done}<Icon name="check" size={13} />{/if}
+						</span>
+						<span>
+							{t.title}
+							{#if t.dropped}<span class="dropped">Dropped: {t.dropped}</span>{/if}
+						</span>
+					</li>
+				{:else}
+					<li class="empty">No todos yet.</li>
+				{/each}
+			</ul>
+		</section>
+
+		<section class="card">
+			<h3 class="eyebrow">Gates by Skill</h3>
+			{#each skillGroups as group (group.skill)}
+				<details class="skill">
+					<summary>
+						<span
+							class="state"
+							class:pass={group.state === 'pass'}
+							class:fail={group.state === 'fail'}
+						></span>
+						<span class="skill-name">{group.skill}</span>
+						<span class="count">{group.gates.length}</span>
+						{#if group.own}<span class="own-count">{group.own} of this intent</span>{/if}
+					</summary>
+					<ul class="gates">
+						{#each group.gates as g (g.id)}
+							<li class:own={g.required}>
+								<GateRow
+									name={g.name}
+									title={g.title}
+									description={g.description}
+									status={g.pass === true
+										? 'pass'
+										: g.pass === false
+											? 'fail'
+											: g.runner === 'review' || g.runner === 'manual'
+												? 'guideline'
+												: 'not measured'}
+									meta={[
+										g.runner,
+										g.strength,
+										g.required ? 'this intent' : g.scope === 'global' ? 'global' : ''
+									]
+										.filter(Boolean)
+										.join(' · ')}
+									onOpen={onGate}
+								/>
+							</li>
+						{:else}
+							<p class="empty">No gates referenced yet.</p>
+						{/each}
+					</ul>
+				</details>
+			{/each}
+		</section>
+
+		<section class="card">
+			<h3 class="eyebrow">Resources</h3>
+			<ul class="resources">
+				{#each intent.resources as r (r.id)}
+					<li>
+						<ResourceChip resource={r} />
+						{#if r.note}<p class="note">{r.note}</p>{/if}
+					</li>
+				{:else}
+					<li class="empty">No resources yet.</li>
+				{/each}
+			</ul>
+			<!-- I-88: the other side of a reference: intents that name this one. -->
+			{#if intent.referenced_by?.length}
+				<h4 class="eyebrow refby">Referenced by</h4>
+				<ul class="resources">
+					{#each intent.referenced_by as other (other.id)}
+						<li>
+							<button class="gate" onclick={() => onIntent(other.name)}>
+								{other.name}
+								{other.title}
+							</button>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		</section>
+	{/if}
+{/snippet}
+
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 
 {#if intent}
-	<section class="hero" data-state={intent.state}>
+	<section class="status" data-state={intent.state}>
 		<div class="lead">
-			<p class="eyebrow">
+			<p class="where">
 				{intent.name} · {STATE_LABEL[intent.state]} for {since(
 					intent.state_since
 				)}{#if intent.pr_number}
 					· PR #{intent.pr_number}{/if}
 			</p>
-			<h2>{intent.title}</h2>
 			{#if intent.description}<p class="desc">{intent.description}</p>{/if}
 			{#if intent.pr_number || intent.merge_sha || intent.branch}
 				<p class="git">
@@ -145,7 +249,7 @@
 		</div>
 	</section>
 
-	<div class="grid">
+	<div>
 		<div class="main">
 			<section class="card">
 				<h3 class="eyebrow">Goal</h3>
@@ -191,104 +295,6 @@
 				</ol>
 			</section>
 		</div>
-
-		<aside>
-			<section class="card">
-				<div class="head">
-					<h3 class="eyebrow">Todos</h3>
-					<span class="numeral">{todosDone}<small>/{intent.todos.length}</small></span>
-				</div>
-				<ul class="todos">
-					{#each intent.todos as t (t.id)}
-						<li class:done={t.done}>
-							<span class="box">
-								{#if t.done}<Icon name="check" size={13} />{/if}
-							</span>
-							<span>
-								{t.title}
-								{#if t.dropped}<span class="dropped">Dropped: {t.dropped}</span>{/if}
-							</span>
-						</li>
-					{:else}
-						<li class="empty">No todos yet.</li>
-					{/each}
-				</ul>
-			</section>
-
-			<section class="card">
-				<h3 class="eyebrow">Gates by Skill</h3>
-				{#each skillGroups as group (group.skill)}
-					<details class="skill">
-						<summary>
-							<span
-								class="state"
-								class:pass={group.state === 'pass'}
-								class:fail={group.state === 'fail'}
-							></span>
-							<span class="skill-name">{group.skill}</span>
-							<span class="count">{group.gates.length}</span>
-							{#if group.own}<span class="own-count">{group.own} of this intent</span>{/if}
-						</summary>
-						<ul class="gates">
-							{#each group.gates as g (g.id)}
-								<li class:own={g.required}>
-									<GateRow
-										name={g.name}
-										title={g.title}
-										description={g.description}
-										status={g.pass === true
-											? 'pass'
-											: g.pass === false
-												? 'fail'
-												: g.runner === 'review' || g.runner === 'manual'
-													? 'guideline'
-													: 'not measured'}
-										meta={[
-											g.runner,
-											g.strength,
-											g.required ? 'this intent' : g.scope === 'global' ? 'global' : ''
-										]
-											.filter(Boolean)
-											.join(' · ')}
-										onOpen={onGate}
-									/>
-								</li>
-							{:else}
-								<p class="empty">No gates referenced yet.</p>
-							{/each}
-						</ul>
-					</details>
-				{/each}
-			</section>
-
-			<section class="card">
-				<h3 class="eyebrow">Resources</h3>
-				<ul class="resources">
-					{#each intent.resources as r (r.id)}
-						<li>
-							<ResourceChip resource={r} />
-							{#if r.note}<p class="note">{r.note}</p>{/if}
-						</li>
-					{:else}
-						<li class="empty">No resources yet.</li>
-					{/each}
-				</ul>
-				<!-- I-88: the other side of a reference: intents that name this one. -->
-				{#if intent.referenced_by?.length}
-					<h4 class="eyebrow refby">Referenced by</h4>
-					<ul class="resources">
-						{#each intent.referenced_by as other (other.id)}
-							<li>
-								<button class="gate" onclick={() => onIntent(other.name)}>
-									{other.name}
-									{other.title}
-								</button>
-							</li>
-						{/each}
-					</ul>
-				{/if}
-			</section>
-		</aside>
 	</div>
 {:else if !error}
 	<p class="empty">Loading...</p>
@@ -303,7 +309,7 @@
 		margin: 0;
 	}
 
-	.hero {
+	.status {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
@@ -316,20 +322,15 @@
 		margin-bottom: 0.8rem;
 		box-shadow: var(--shadow);
 	}
-	.hero .lead {
+	.status .lead {
 		flex: 1 1 20rem;
 		min-width: 0;
 		overflow-wrap: anywhere;
 	}
-	.hero .eyebrow {
+	.where {
 		color: rgb(244 238 226 / 70%);
-		margin: 0;
-	}
-	h2 {
-		margin: 0.3rem 0;
-		font-size: clamp(1.8rem, 3.2vw, 2.6rem);
-		line-height: 1;
-		color: var(--navy-ink);
+		margin: 0 0 0.3rem;
+		font-size: 0.85rem;
 	}
 	.desc {
 		margin: 0;
@@ -408,11 +409,6 @@
 		color: var(--navy-ink);
 	}
 
-	.grid {
-		display: grid;
-		grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-		gap: 0.8rem;
-	}
 	.card {
 		background: var(--card);
 		border-radius: var(--radius);
@@ -589,13 +585,10 @@
 	}
 
 	@media (max-width: 900px) {
-		.hero {
+		.status {
 			flex-direction: column;
 			align-items: flex-start;
 			padding: 1.8rem;
-		}
-		.grid {
-			grid-template-columns: 1fr;
 		}
 	}
 </style>

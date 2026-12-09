@@ -8,6 +8,7 @@
 	import Icon from './Icon.svelte';
 	import Markdown from './Markdown.svelte';
 	import { op, REPO, since } from './intents.svelte';
+	import { useShell } from './shell/slots.svelte';
 
 	let {
 		name,
@@ -114,17 +115,76 @@
 			error = errorText(e);
 		}
 	}
+
+	// I-196: the gate's title names the top bar; its ratchet, who requires it and its versions are
+	// the right aside; back returns to the Skills.
+	useShell(() => ({ title: g?.title ?? null, back, right: g ? details : undefined }));
 </script>
 
-<BackButton to="skills" onclick={onClose} />
+{#snippet back()}<BackButton to="skills" onclick={onClose} />{/snippet}
+{#snippet details()}
+	{#if g}
+		{#if !isGuide}
+			<section class="card">
+				<h3 class="eyebrow">Ratchet</h3>
+				{#if steps}
+					<svg
+						viewBox={`-4 -4 ${steps.w + 8} ${steps.h + 8}`}
+						class="ratchet"
+						aria-label="Baseline history"
+					>
+						<polyline points={steps.pts} />
+					</svg>
+				{/if}
+				<ul class="baselines">
+					{#each g.baselines as b (b.at)}
+						<li>{b.value} <small>{b.commit_sha.slice(0, 7)} · {since(b.at)}</small></li>
+					{:else}
+						<li class="empty">No baseline yet: it is set by the first passing run on main.</li>
+					{/each}
+				</ul>
+			</section>
+		{/if}
+
+		<section class="card">
+			<h3 class="eyebrow">Required by</h3>
+			<ul class="intents">
+				{#each g.required_by as i (i.id)}
+					<li>
+						<button class="link" onclick={() => onIntent(i.name)}>
+							<span class="tag">{i.name}</span>{i.title}
+						</button>
+					</li>
+				{:else}
+					<li class="empty">
+						{g.scope === 'global' ? 'Every intent (global).' : 'No intent yet.'}
+					</li>
+				{/each}
+			</ul>
+		</section>
+
+		<section class="card">
+			<h3 class="eyebrow">Versions</h3>
+			<ul class="defs">
+				{#each g.defs as d (d.def_hash)}
+					<li class:on={d.def_hash === g.def_hash}>
+						b3:{d.def_hash.slice(0, 10)} <small>{d.rule} · {since(d.created_at)}</small>
+					</li>
+				{/each}
+			</ul>
+			<p class="empty">A new version takes effect when its intent's PR merges.</p>
+		</section>
+	{/if}
+{/snippet}
+
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 
 {#if g}
 	<section class="head">
-		<p class="eyebrow">{g.name} · {g.scope} · {g.runner} · {g.strength} · {g.state}</p>
-		<h2>{g.title}</h2>
 		{#if g.description}<p class="desc">{g.description}</p>{/if}
 		<div class="facts">
+			<span><strong>Gate</strong> {g.name}</span>
+			<span>{g.scope} · {g.runner} · {g.strength} · {g.state}</span>
 			{#if !isGuide}
 				<span><strong>Rule</strong> value {g.rule}</span>
 				{#if active?.tolerance}<span>
@@ -187,7 +247,7 @@
 		</section>
 	{/if}
 
-	<div class="grid">
+	<div>
 		<div>
 			<section class="card">
 				<h3 class="eyebrow">{isGuide ? 'Guideline' : 'Source'}</h3>
@@ -233,59 +293,6 @@
 				</section>
 			{/if}
 		</div>
-
-		<aside>
-			{#if !isGuide}
-				<section class="card">
-					<h3 class="eyebrow">Ratchet</h3>
-					{#if steps}
-						<svg
-							viewBox={`-4 -4 ${steps.w + 8} ${steps.h + 8}`}
-							class="ratchet"
-							aria-label="Baseline history"
-						>
-							<polyline points={steps.pts} />
-						</svg>
-					{/if}
-					<ul class="baselines">
-						{#each g.baselines as b (b.at)}
-							<li>{b.value} <small>{b.commit_sha.slice(0, 7)} · {since(b.at)}</small></li>
-						{:else}
-							<li class="empty">No baseline yet: it is set by the first passing run on main.</li>
-						{/each}
-					</ul>
-				</section>
-			{/if}
-
-			<section class="card">
-				<h3 class="eyebrow">Required by</h3>
-				<ul class="intents">
-					{#each g.required_by as i (i.id)}
-						<li>
-							<button class="link" onclick={() => onIntent(i.name)}>
-								<span class="tag">{i.name}</span>{i.title}
-							</button>
-						</li>
-					{:else}
-						<li class="empty">
-							{g.scope === 'global' ? 'Every intent (global).' : 'No intent yet.'}
-						</li>
-					{/each}
-				</ul>
-			</section>
-
-			<section class="card">
-				<h3 class="eyebrow">Versions</h3>
-				<ul class="defs">
-					{#each g.defs as d (d.def_hash)}
-						<li class:on={d.def_hash === g.def_hash}>
-							b3:{d.def_hash.slice(0, 10)} <small>{d.rule} · {since(d.created_at)}</small>
-						</li>
-					{/each}
-				</ul>
-				<p class="empty">A new version takes effect when its intent's PR merges.</p>
-			</section>
-		</aside>
 	</div>
 {:else if !error}
 	<p class="empty">Loading...</p>
@@ -305,14 +312,6 @@
 		border-radius: var(--radius);
 		background: var(--card);
 		box-shadow: var(--shadow);
-	}
-	.head .eyebrow {
-		margin: 0;
-	}
-	h2 {
-		margin: 0.3rem 0;
-		font-size: clamp(1.6rem, 3vw, 2.4rem);
-		line-height: 1.05;
 	}
 	.desc {
 		margin: 0;
@@ -407,11 +406,6 @@
 	.key.limit {
 		margin-left: 0.6rem;
 		border-top: 1.5px dashed var(--red);
-	}
-	.grid {
-		display: grid;
-		grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-		gap: 0.8rem;
 	}
 	.card {
 		padding: 1rem 1.2rem;
@@ -531,10 +525,5 @@
 		letter-spacing: 0.12em;
 		color: var(--muted);
 		margin-right: 0.45rem;
-	}
-	@media (max-width: 900px) {
-		.grid {
-			grid-template-columns: 1fr;
-		}
 	}
 </style>

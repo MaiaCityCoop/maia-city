@@ -176,3 +176,15 @@ export function pack(sizes: readonly AppSize[], columns: number): { rows: number
 	for (let r = 0; r < rows; r++) for (let c = 0; c < columns; c++) if (free(r, c)) holes++;
 	return { rows, holes };
 }
+
+/** I-196: the views the page routes to that are not apps (G-188), with their top-bar titles. */
+export const OTHER_TITLES = { home: 'Maia City', game: 'Game', journey: 'Your journey' } as const;
+
+/** The route's title in the top bar: home is Maia City, an app its title, the rest as named. */
+export function routeTitle(view: string): string {
+	return (
+		APPS.find((a) => a.view === view)?.title ??
+		OTHER_TITLES[view as keyof typeof OTHER_TITLES] ??
+		OTHER_TITLES.home
+	);
+}

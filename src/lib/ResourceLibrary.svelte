@@ -67,11 +67,6 @@
 	});
 </script>
 
-<section class="hero">
-	<p class="eyebrow">Maia City · Library</p>
-	<h2>Resources</h2>
-	<p class="sub">Files we store and links elsewhere, read the same way.</p>
-</section>
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 
 <div class="filters" role="group" aria-label="Filter resources">
@@ -124,21 +119,6 @@
 </div>
 
 <style>
-	.hero {
-		margin: 0.2rem 0 0.8rem;
-	}
-	.hero .eyebrow {
-		margin: 0;
-	}
-	h2 {
-		margin: 0.1rem 0 0.3rem;
-		font-size: clamp(1.8rem, 3vw, 2.4rem);
-		line-height: 1;
-	}
-	.sub {
-		margin: 0;
-		color: var(--muted);
-	}
 	.error {
 		color: var(--red);
 	}

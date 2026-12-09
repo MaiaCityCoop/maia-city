@@ -52,8 +52,6 @@
 </script>
 
 <section class="inbox" aria-label="Inbox">
-	<p class="eyebrow">Inbox</p>
-	<h2>Every mail, in and out</h2>
 	<div class="filters">
 		{#each FILTERS as [key, label] (key)}
 			<button class:on={shown === key} onclick={() => ((shown = key), (open = null))}>
@@ -107,10 +105,6 @@
 		border-radius: var(--radius);
 		background: var(--card);
 		box-shadow: var(--shadow);
-	}
-	h2 {
-		margin: 0.3rem 0 0.6rem;
-		font-size: clamp(1.3rem, 3vw, 1.7rem);
 	}
 	.filters {
 		display: flex;

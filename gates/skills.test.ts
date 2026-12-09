@@ -2,7 +2,8 @@
 // about 90 gates and guidelines in one flat list; he approved six Skills (Security, Delivery,
 // Coding, Intent, Interface, avenMAIA); v2 (I-103) adds Brain, v3 (I-130) Stories and Billing. Every gate belongs to exactly one, set with gate.skill
 // (a grouping: no new version); gate.audit names active gates without one; the nav, dashboard
-// and view say Skills and list gates by Skill.
+// and view say Skills and list gates by Skill. v4 (I-196): the view's own heading went; the top
+// bar says Skills, from the registry (routeTitle).
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { SKILLS } from '../src/lib/skills';
@@ -87,7 +88,8 @@ test('the app registry, the dashboard and the view say Skills and list gates by 
 	expect(dash).toContain('aria-label="Open {app.title.toLowerCase()}"');
 	expect(dash).toMatch(/class="title">\{app\.title\}</);
 	const lib = readFileSync('src/lib/GateLibrary.svelte', 'utf8');
-	expect(lib).toMatch(/<h2>Skills<\/h2>/);
+	const { routeTitle } = await import('../src/lib/apps');
+	expect(routeTitle('gates')).toBe('Skills');
 	expect(lib).toMatch(/import \{[^}]*SKILLS[^}]*\} from '\.\/skills'/);
 	expect(lib).toMatch(/\{#each groups as group/);
 });

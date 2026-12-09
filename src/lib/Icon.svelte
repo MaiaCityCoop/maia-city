@@ -29,7 +29,9 @@
 		| 'story'
 		| 'people'
 		| 'badge'
-		| 'mail';
+		| 'mail'
+		| 'panel-left'
+		| 'panel-right';
 </script>
 
 <script lang="ts">
@@ -133,6 +135,12 @@
 	{:else if name === 'badge'}
 		<circle cx="12" cy="9" r="5" />
 		<path d="M9 13.5 8 21l4-2 4 2-1-7.5" />
+	{:else if name === 'panel-left'}
+		<rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
+		<path d="M9.5 4.5v15" />
+	{:else if name === 'panel-right'}
+		<rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
+		<path d="M14.5 4.5v15" />
 	{:else if name === 'mail'}
 		<rect x="3" y="5" width="18" height="14" rx="2" />
 		<path d="m4 7 8 6 8-6" />

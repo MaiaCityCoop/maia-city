@@ -16,6 +16,7 @@
 		subtypeLabel,
 		type LibraryResource
 	} from './intents.svelte';
+	import { useShell } from './shell/slots.svelte';
 
 	let {
 		id,
@@ -67,19 +68,74 @@
 			error = errorText(e);
 		}
 	});
+
+	// I-196: the resource's title names the top bar; its details and who refers to it are the
+	// right aside; back returns to the library.
+	useShell(() => ({ title: r?.title ?? null, back, right: r ? details : undefined }));
 </script>
 
-<BackButton to="resources" onclick={onClose} />
+{#snippet back()}<BackButton to="resources" onclick={onClose} />{/snippet}
+{#snippet details()}
+	{#if r}
+		<div class="cards">
+			<section class="card">
+				<h3 class="eyebrow">Details</h3>
+				<dl>
+					<dt>Kind</dt>
+					<dd>{r.kind}</dd>
+					{#if r.blob_hash}
+						<dt>BLAKE3</dt>
+						<dd class="hash">{r.blob_hash}</dd>
+						<dt>Type</dt>
+						<dd>{r.blob_type}</dd>
+					{/if}
+					{#if r.url}<dt>Address</dt>
+						<dd class="hash">{r.url}</dd>{/if}
+					{#if r.locator}<dt>Locator</dt>
+						<dd class="hash">{r.locator}</dd>{/if}
+				</dl>
+			</section>
+
+			<section class="card">
+				<h3 class="eyebrow">Referenced by</h3>
+				<ul>
+					{#each r.referenced_by.intents as i (i.id)}
+						<li>
+							<button class="ref" onclick={() => onIntent(i.name)}>
+								<span class="tag">{i.name}</span>{i.title}
+							</button>
+						</li>
+					{/each}
+					{#each r.referenced_by.trace as t (t.id)}
+						<li>
+							<button
+								class="ref"
+								disabled={!t.intent}
+								onclick={() => t.intent && onIntent(t.intent)}
+							>
+								<span class="tag">{t.kind}</span>{t.title}{#if t.intent}
+									<span class="in">in {t.intent}</span>{/if}
+							</button>
+						</li>
+					{/each}
+					{#if !r.referenced_by.intents.length && !r.referenced_by.trace.length}
+						<li class="empty">Nothing references it.</li>
+					{/if}
+				</ul>
+			</section>
+		</div>
+	{/if}
+{/snippet}
+
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 
 {#if r}
 	<section class="head" data-group={group}>
 		<div>
-			<p class="eyebrow">
+			<p class="where">
 				{r.kind}{#if r.subtype}
 					· {subtypeLabel(r.subtype)}{/if} · added {since(r.created_at)} ago
 			</p>
-			<h2>{r.title}</h2>
 			<p class="source">{resourceSource(r)}</p>
 			{#if r.note}<p class="note">{r.note}</p>{/if}
 		</div>
@@ -97,7 +153,7 @@
 		{/if}
 	</section>
 
-	<div class="grid">
+	<div class="cards">
 		<div class="main">
 			<section class="card preview">
 				<h3 class="eyebrow">Preview</h3>
@@ -146,54 +202,6 @@
 			</section>
 			<ResourceAbout {r} />
 		</div>
-
-		<aside>
-			<section class="card">
-				<h3 class="eyebrow">Details</h3>
-				<dl>
-					<dt>Kind</dt>
-					<dd>{r.kind}</dd>
-					{#if r.blob_hash}
-						<dt>BLAKE3</dt>
-						<dd class="hash">{r.blob_hash}</dd>
-						<dt>Type</dt>
-						<dd>{r.blob_type}</dd>
-					{/if}
-					{#if r.url}<dt>Address</dt>
-						<dd class="hash">{r.url}</dd>{/if}
-					{#if r.locator}<dt>Locator</dt>
-						<dd class="hash">{r.locator}</dd>{/if}
-				</dl>
-			</section>
-
-			<section class="card">
-				<h3 class="eyebrow">Referenced by</h3>
-				<ul>
-					{#each r.referenced_by.intents as i (i.id)}
-						<li>
-							<button class="ref" onclick={() => onIntent(i.name)}>
-								<span class="tag">{i.name}</span>{i.title}
-							</button>
-						</li>
-					{/each}
-					{#each r.referenced_by.trace as t (t.id)}
-						<li>
-							<button
-								class="ref"
-								disabled={!t.intent}
-								onclick={() => t.intent && onIntent(t.intent)}
-							>
-								<span class="tag">{t.kind}</span>{t.title}{#if t.intent}
-									<span class="in">in {t.intent}</span>{/if}
-							</button>
-						</li>
-					{/each}
-					{#if !r.referenced_by.intents.length && !r.referenced_by.trace.length}
-						<li class="empty">Nothing references it.</li>
-					{/if}
-				</ul>
-			</section>
-		</aside>
 	</div>
 {:else if !error}
 	<p class="empty">Loading...</p>
@@ -218,14 +226,10 @@
 		background: var(--card);
 		box-shadow: var(--shadow);
 	}
-	.head .eyebrow {
+	.where {
 		margin: 0;
-	}
-	h2 {
-		margin: 0.3rem 0;
-		font-size: clamp(1.6rem, 3vw, 2.4rem);
-		line-height: 1.05;
-		overflow-wrap: anywhere;
+		font-size: 0.85rem;
+		color: var(--muted);
 	}
 	.source {
 		margin: 0;
@@ -251,20 +255,15 @@
 		text-decoration: none;
 		cursor: pointer;
 	}
-	.grid {
-		display: grid;
-		grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-		gap: 0.8rem;
-	}
-	/* Also the cards ResourceAbout renders inside the grid. */
-	.grid :global(.card) {
+	/* Also the cards ResourceAbout renders, in the centre and in the aside. */
+	.cards :global(.card) {
 		padding: 1rem 1.2rem;
 		margin-bottom: 0.8rem;
 		border-radius: var(--radius);
 		background: var(--card);
 		box-shadow: var(--shadow);
 	}
-	.grid :global(.card h3) {
+	.cards :global(.card h3) {
 		margin: 0 0 0.6rem;
 	}
 	.main {
@@ -373,9 +372,6 @@
 		.head {
 			flex-direction: column;
 			align-items: flex-start;
-		}
-		.grid {
-			grid-template-columns: 1fr;
 		}
 	}
 </style>

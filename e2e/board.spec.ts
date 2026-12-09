@@ -171,8 +171,9 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	const alice = await newUser(await browser.newContext());
 	await signUp(alice, `Alice-${run}`);
 	await roleIs(alice, 'admin');
-	// Admins land on the dashboard; its Intents card opens the board
-	await expect(alice.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+	// Admins land on the dashboard; the top bar says Maia City there (I-196); its Intents card
+	// opens the board
+	await expect(alice.getByRole('heading', { name: 'Maia City', level: 1 })).toBeVisible();
 	await alice.getByRole('button', { name: 'Open intents' }).click();
 	await expect(alice.locator('.column[data-state=idea][data-status=live]')).toBeVisible();
 	// I-70: Live starts collapsed to a strip with no cards; a click opens it.
@@ -295,10 +296,10 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	// --- Gate viewer (I-17), now Skills (I-69): gates by Skill; a gate shows its source and who needs it
 	await alice.getByRole('button', { name: 'Home' }).click();
 	await alice.getByRole('button', { name: 'Open skills' }).click();
-	await expect(alice.getByRole('heading', { name: 'Skills', level: 2 })).toBeVisible();
+	await expect(alice.getByRole('heading', { name: 'Skills', level: 1 })).toBeVisible();
 	// I-84: a grid of Skills; opening one lists its gates, with a way back.
 	await alice.getByRole('button', { name: 'Open Delivery' }).click();
-	await expect(alice.getByRole('heading', { name: 'Delivery', level: 2 })).toBeVisible();
+	await expect(alice.getByRole('heading', { name: 'Delivery', level: 1 })).toBeVisible();
 	await alice.getByRole('button', { name: 'Back to Skills' }).click();
 	await alice.getByRole('button', { name: 'Open Delivery' }).click();
 	// I-117: a row is its title, status and numbers; the description opens on tap.
