@@ -50,3 +50,10 @@ jobs:
         run: bun scripts/rulesets.ts
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
+      # I-219: live serves a bundle attested to the commit it names; one that cannot be traced
+      # turns this run red.
+      - name: Live serves an attested bundle
+        if: always()
+        run: bun scripts/provenance.ts live
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}

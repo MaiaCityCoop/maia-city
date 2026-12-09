@@ -1,0 +1,172 @@
+// I-215: a cloud worker's PR that needs its worker wakes it again. This labels such a PR
+// needs-fixing as avenMAIA, taking the label off first so it is added anew; the Maia cloud worker
+// task fires on that label. With a PR number (a CI or gate run of that PR just failed) it labels
+// that PR. Without one (every 15 minutes) it looks at every open PR from an avenMAIA/ branch and
+// labels the ones that need it:
+//   - a check of its head commit failed (CI, the gates, the judge's own check);
+//   - it no longer merges into main (a conflict);
+//   - its last review asked for changes;
+//   - its worker went quiet: still a draft, nothing pushed for an hour (a fire that was skipped, a
+//     session that ended early).
+// A PR that waits on a person (needs-person) is left alone, and so is one labeled within the hour.
+// The sweep also asks live (cloud.pending, with this job's OIDC token) for intents delegated a while
+// ago that still have no PR, a draft that never opened, and opens each.
+// No package imports: this job never runs `bun install`.
+import { draftFor, type Delegated } from './cloud-draft';
+import { tools } from './gh';
+import { call, oidcToken } from './live-call';
+import { OpCallError } from './state-sync';
+
+type Gh = Pick<ReturnType<typeof tools>, 'sh' | 'must'>;
+
+export const LABEL = 'needs-fixing';
+export const PERSON = 'needs-person';
+export const QUIET_MS = 60 * 60_000;
+const FAILED = ['failure', 'timed_out', 'cancelled', 'action_required'];
+
+/** What the sweep knows of one PR. */
+export type PrFacts = {
+	number: number;
+	head: string;
+	draft: boolean;
+	labels: string[];
+	mergeable: string | null;
+	pushedAt: string;
+	labeledAt: string | null;
+	checks: { name: string; conclusion: string | null }[];
+	changesRequested: boolean;
+};
+
+/** Why the PR needs its worker again, or null when it does not. */
+export function needs(pr: PrFacts, now: number): string | null {
+	if (!pr.head.startsWith('avenMAIA/') || pr.labels.includes(PERSON)) return null;
+	if (pr.labeledAt && now - Date.parse(pr.labeledAt) < QUIET_MS) return null;
+	const failed = pr.checks.find((c) => FAILED.includes(c.conclusion ?? ''));
+	if (failed) return `${failed.name} ${failed.conclusion}`;
+	if (pr.mergeable === 'dirty') return 'it conflicts with main';
+	if (pr.changesRequested) return 'a review asked for changes';
+	if (pr.draft && now - Date.parse(pr.pushedAt) > QUIET_MS) return 'its worker went quiet';
+	return null;
+}
+
+const json = <T>(gh: Gh, path: string): T => JSON.parse(gh.must(['gh', 'api', path])) as T;
+
+/** Labels the PR needs-fixing anew, so the worker's trigger fires. */
+export function label(gh: Gh, repo: string, pr: number) {
+	gh.sh(['gh', 'api', '-X', 'DELETE', `repos/${repo}/issues/${pr}/labels/${LABEL}`]);
+	gh.must([
+		'gh',
+		'api',
+		'-X',
+		'POST',
+		`repos/${repo}/issues/${pr}/labels`,
+		'-f',
+		`labels[]=${LABEL}`
+	]);
+}
+
+type Pull = {
+	number: number;
+	draft: boolean;
+	head: { ref: string; sha: string };
+	labels: { name: string }[];
+	mergeable_state?: string;
+};
+
+/** The facts of one open PR, from GitHub's REST API. */
+function factsOf(gh: Gh, repo: string, p: Pull): PrFacts {
+	const full = json<Pull>(gh, `repos/${repo}/pulls/${p.number}`);
+	const commit = json<{ commit: { committer: { date: string } } }>(
+		gh,
+		`repos/${repo}/commits/${p.head.sha}`
+	);
+	const runs = json<{ check_runs: { name: string; conclusion: string | null }[] }>(
+		gh,
+		`repos/${repo}/commits/${p.head.sha}/check-runs?per_page=100`
+	);
+	const events = json<{ event: string; label?: { name: string }; created_at: string }[]>(
+		gh,
+		`repos/${repo}/issues/${p.number}/events?per_page=100`
+	);
+	const reviews = json<{ state: string }[]>(gh, `repos/${repo}/pulls/${p.number}/reviews`);
+	const labeled = events.filter((e) => e.event === 'labeled' && e.label?.name === LABEL);
+	return {
+		number: p.number,
+		head: p.head.ref,
+		draft: p.draft,
+		labels: p.labels.map((l) => l.name),
+		mergeable: full.mergeable_state ?? null,
+		pushedAt: commit.commit.committer.date,
+		labeledAt: labeled.at(-1)?.created_at ?? null,
+		checks: runs.check_runs,
+		changesRequested: reviews.at(-1)?.state === 'CHANGES_REQUESTED'
+	};
+}
+
+/** Labels every open avenMAIA/ PR that needs its worker; returns what it labeled and why. */
+export function sweep(gh: Gh, repo: string, now = Date.now()): string[] {
+	const open = json<Pull[]>(gh, `repos/${repo}/pulls?state=open&per_page=100`);
+	const done: string[] = [];
+	for (const p of open.filter((o) => o.head.ref.startsWith('avenMAIA/'))) {
+		const why = needs(factsOf(gh, repo, p), now);
+		if (!why) continue;
+		label(gh, repo, p.number);
+		done.push(`#${p.number}: ${why}`);
+	}
+	return done;
+}
+
+/**
+ * True when live does not serve cloud.pending to this workflow yet: before the release that carries
+ * the op and this workflow's trust, live answers unknown_op or untrusted: workflow. Then the sweep
+ * says so and goes on; any other answer is a real failure.
+ */
+export const notServedYet = (e: unknown) =>
+	e instanceof OpCallError &&
+	((e.status === 404 && e.code === 'unknown_op') ||
+		(e.status === 401 && e.code === 'untrusted: workflow'));
+
+type Pending = { id: string; name: string; title: string };
+
+/** The delegations live says have no draft yet. */
+async function pendingOf(): Promise<Pending[]> {
+	try {
+		return (await call<{ intents: Pending[] }>(await oidcToken(), 'cloud.pending', {})).intents;
+	} catch (e) {
+		if (!notServedYet(e)) throw e;
+		console.log(
+			`::warning::live does not serve cloud.pending to this workflow yet (${(e as OpCallError).code})`
+		);
+		return [];
+	}
+}
+
+/** Opens the drafts live asked for that never opened; draftFor finds one already there. */
+export async function openMissing(
+	gh: ReturnType<typeof tools>,
+	repo: string,
+	pending: { id: string; name: string; title: string }[]
+): Promise<string[]> {
+	const done: string[] = [];
+	for (const p of pending) {
+		const d: Delegated = { intent: p.id, name: p.name, title: p.title };
+		done.push(`${p.name}: draft #${await draftFor(gh, repo, d)} (it had none)`);
+	}
+	return done;
+}
+
+if (import.meta.main) {
+	const gh = tools('.');
+	const repo = process.env.GITHUB_REPOSITORY ?? 'MaiaCityCoop/maia.city';
+	const pr = Number(process.env.PR ?? '');
+	if (Number.isInteger(pr) && pr > 0) {
+		const p = json<Pull>(gh, `repos/${repo}/pulls/${pr}`);
+		if (p.head.ref.startsWith('avenMAIA/') && !p.labels.some((l) => l.name === PERSON)) {
+			label(gh, repo, pr);
+			console.log(`#${pr}: a run failed, labeled ${LABEL}`);
+		}
+	} else {
+		for (const line of sweep(gh, repo)) console.log(line);
+		for (const line of await openMissing(gh, repo, await pendingOf())) console.log(line);
+	}
+}

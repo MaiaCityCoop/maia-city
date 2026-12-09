@@ -41,6 +41,9 @@
 			"description": "Keep your subscription after all",
 			"offered": false
 		},
+		"cloud.pending": {
+			"description": "Intents delegated to Claude a while ago that still have no PR and no claim (I-215)"
+		},
 		"billing.sync": {
 			"description": "Make Polar's products match the products file and register our one webhook for every event type, removing any other"
 		},
