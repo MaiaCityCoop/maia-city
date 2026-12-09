@@ -77,6 +77,13 @@ export const SECRETS = {
 		hosts: ['api.zernio.com'],
 		description: 'Publishing through Zernio (live only); without it a fake publishes nowhere.'
 	},
+	githubWebhook: {
+		env: 'GITHUB_WEBHOOK_SECRET',
+		owners: ['api/routes/github.ts'],
+		hosts: [],
+		description:
+			"Checks the signature of the avenMAIA App's webhook (I-220): live only; without it every delivery is refused."
+	},
 	zernioWebhook: {
 		env: 'ZERNIO_WEBHOOK_SECRET',
 		owners: ['api/routes/zernio.ts', 'scripts/zernio-webhook.ts'],
