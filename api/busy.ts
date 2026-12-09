@@ -28,6 +28,7 @@ export async function firstFree<T>(
 			maxMs: 4_000,
 			minMs: () => 500,
 			...wait
+			// Still busy after the retries: the next model is asked.
 		}).catch(() => null);
 		if (!got) continue;
 		if ('error' in got) throw got.error;

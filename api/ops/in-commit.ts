@@ -5,6 +5,7 @@
 import type { CiClaims } from '../ci';
 import { getForge } from '../forge';
 import type { OpContext } from './registry';
+import { log } from '../log';
 
 type Planned = { gate_id: string; def_hash: string };
 type Change = {
@@ -26,7 +27,7 @@ async function lacking(ci: CiClaims): Promise<Lacks | null> {
 		const recent = new Set(main);
 		return (sha) => sha !== null && recent.has(sha) && !held.has(sha);
 	} catch (e) {
-		console.warn(`gate.plan: history unread: ${e instanceof Error ? e.message : e}`);
+		log('warn', 'gate.plan.history_unread', { error: e });
 		return null;
 	}
 }
