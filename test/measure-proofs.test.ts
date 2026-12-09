@@ -202,6 +202,30 @@ describe('what git tracks and tsc reads', () => {
 	});
 });
 
+describe('dead code (I-208)', () => {
+	test('dead-code counts an export nothing uses and a file nothing reaches (once), not route files, kept names or a script package.json runs', () => {
+		const r = on(
+			{
+				'api/a.ts':
+					'export const used = 1;\nexport const dead = 2;\n/** kept: a pinned gate imports it */\nexport const KEPT = 3;\nexport const self = 4;\nconst x = self;\n',
+				'api/b.ts': "import { used } from './a';\n/** other doc */\nconst kept = used;\n",
+				'api/orphan.ts': 'export const nobody = 1;\n',
+				'scripts/run.ts': "import '../api/b';\n",
+				'package.json': JSON.stringify({ scripts: { run: 'bun scripts/run.ts' } }),
+				'src/routes/+layout.ts': 'export const prerender = true;\n'
+			},
+			'dead-code'
+		);
+		expect(r.count).toBe(2);
+		expect(r.log).toContain('api/a.ts:2 exports dead');
+		expect(r.log).toContain('api/orphan.ts is reached from nowhere');
+		expect(r.log).not.toContain('KEPT');
+		expect(r.log).not.toContain('self');
+		expect(r.log).not.toContain('+layout');
+		expect(r.log).not.toContain('scripts/run.ts');
+	});
+});
+
 describe('every measure is proved (I-186)', () => {
 	test('unproved-measures counts a tracked measure no test runs, not a helper, a proved one or an untracked one', () => {
 		const r = on(
