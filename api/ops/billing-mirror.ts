@@ -5,6 +5,7 @@ import type { Polar } from '@polar-sh/sdk/2026-10';
 import { kindOf, rowOf, type Kind } from '../billing/mirror';
 import type { Q } from './brain-store';
 import { storeBlob } from './intents';
+import { egress } from '../services/transport';
 import type { OpContext } from './registry';
 
 /** A table or column name from the mirror's code, checked so it can only ever be a name. */
@@ -115,7 +116,7 @@ export async function keepInvoices(ctx: OpContext, polar: Polar, ids?: string[])
 				continue;
 			}
 			const { url } = await polar.orders.invoice(o.id);
-			const res = await fetch(url);
+			const res = await egress('polarFiles', url);
 			if (!res.ok) throw new Error(`invoice download ${res.status}`);
 			const hash = await storeBlob(ctx, new Uint8Array(await res.arrayBuffer()), 'application/pdf');
 			await ctx.db.query('UPDATE billing_order SET invoice_blob = $2 WHERE polar_id = $1', [

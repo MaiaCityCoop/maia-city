@@ -4,6 +4,7 @@
 // touches the network.
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
+import { egress } from '../services/transport';
 
 export type Fetched = { status: number; url: string; contentType: string; bytes: Uint8Array };
 export type Get = (url: string, headers?: Record<string, string>) => Promise<Fetched>;
@@ -85,7 +86,7 @@ export const guardedGet: Get = async (address, headers = {}) => {
 	let url = new URL(address);
 	for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
 		await assertPublic(url);
-		const res = await fetch(url, {
+		const res = await egress('web', url, {
 			redirect: 'manual',
 			signal: AbortSignal.timeout(TIMEOUT_MS),
 			headers: { 'user-agent': USER_AGENT, 'accept-language': 'en', ...headers }
