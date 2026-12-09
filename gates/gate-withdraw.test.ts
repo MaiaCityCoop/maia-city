@@ -9,7 +9,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 let run: (name: string, input?: object) => Promise<any>;
 let ci: (name: string, input: object, claims: object) => Promise<any>;
 let runAs: (name: string, input: object, user: object) => Promise<any>;
-let activeGate: (actor: object, def: object) => Promise<any>;
+let activeGate: typeof import('../test/helpers/active-gate').activeGate;
 let stop = async () => {};
 const admin = { id: 'u-a', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
 const traveler = { ...admin, id: 'u-t', name: 'Tim', role: 'traveler', liveRole: 'traveler' };
