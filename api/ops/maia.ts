@@ -26,6 +26,7 @@ import {
 } from '../maia-ground';
 import { isMutation } from './index';
 import { defineOp, OpError, type OpContext } from './registry';
+import { offsetOf, paged, PAGING } from './page';
 
 const MAX_ROUNDS = 8;
 const BUSY_AFTER_STEPS =
@@ -193,6 +194,16 @@ const history = (ctx: OpContext) =>
 		`SELECT role, content, steps, at FROM maia_message WHERE user_id = $1 ORDER BY seq`,
 		[ctx.user.id]
 	);
+
+/** I-198: one page of a person's history, counted back from the newest message, shown oldest first. */
+const recent = async (ctx: OpContext, limit: number, offset: number) =>
+	(
+		await ctx.db.query<Turn & { at: string }>(
+			`SELECT role, content, steps, at FROM maia_message WHERE user_id = $1
+			 ORDER BY seq DESC LIMIT $2 OFFSET $3`,
+			[ctx.user.id, limit, offset]
+		)
+	).reverse();
 
 const remember = async (ctx: OpContext, t: Turn) => {
 	const id = crypto.randomUUID();
@@ -366,8 +377,9 @@ export const maiaOps = [
 		name: 'maia.history',
 		kind: 'query',
 		description:
-			'Your conversation with avenMAIA, oldest first: each message with her tool steps in summary.',
-		input: z.object({}),
-		run: async (ctx) => ({ messages: await history(ctx) })
+			'Your conversation with avenMAIA, oldest first: each message with her tool steps in summary.' +
+			PAGING(200),
+		input: z.object(paged(200, 1000)),
+		run: async (ctx, i) => ({ messages: await recent(ctx, i.limit, offsetOf(i.cursor)) })
 	})
 ];

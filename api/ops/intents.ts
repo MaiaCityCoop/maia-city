@@ -10,6 +10,7 @@ import { intentTwins } from './duplicates';
 import { recheckTodo } from './judge-check';
 import { DELIVERED, openWork } from './open-work';
 import { defineOp, OpError, type OpContext } from './registry';
+import { offsetOf, paged, PAGING } from './page';
 
 /** I-162: how many free intents of each kind (delegated to Claude, other) intent.queue returns. */
 const QUEUE_EACH = 20;
@@ -428,9 +429,10 @@ export const intentOps = [
 		name: 'intent.list',
 		kind: 'query',
 		description:
-			'All intents that are not archived, ordered by position, with how many gates each references, whether it is delegated (delegate_to, delegated_at), the question it waits on a person for (needs_decision) and who holds its claim (claim_agent, claim_actor, claimed_at, claim_expires_at). Pass archived: true for the archived ones instead.',
-		input: z.object({ archived: z.boolean().optional() }),
-		run: (ctx, { archived }) =>
+			'All intents that are not archived, ordered by position, with how many gates each references, whether it is delegated (delegate_to, delegated_at), the question it waits on a person for (needs_decision) and who holds its claim (claim_agent, claim_actor, claimed_at, claim_expires_at). Pass archived: true for the archived ones instead.' +
+			PAGING(100),
+		input: z.object({ archived: z.boolean().optional(), ...paged(500, 500) }),
+		run: (ctx, { archived, limit, cursor }) =>
 			ctx.db.query(
 				`SELECT i.id, 'I-' || i.seq AS name, i.title, i.description, i.state, i.position, i.branch,
 				        i.pr_number, i.state_since, i.delegate_to, i.delegated_at, i.needs_decision, i.queued_at, i.next_at,
@@ -438,8 +440,8 @@ export const intentOps = [
 				        c.agent AS claim_agent, c.actor AS claim_actor, c.claimed_at, c.expires_at AS claim_expires_at
 				 FROM intent i
 				 LEFT JOIN claim c ON c.intent_id = i.id AND c.holder IS NOT NULL AND c.expires_at > now()
-				 WHERE (i.state = 'archived') = $1 ORDER BY i.position, i.seq`,
-				[archived ?? false]
+				 WHERE (i.state = 'archived') = $1 ORDER BY i.position, i.seq LIMIT $2 OFFSET $3`,
+				[archived ?? false, limit, offsetOf(cursor)]
 			)
 	}),
 	defineOp({
@@ -892,15 +894,17 @@ export const intentOps = [
 	defineOp({
 		name: 'resource.list',
 		kind: 'query',
-		description: 'All resources, newest first. q finds words in the title, note, URL or locator.',
-		input: z.object({ q: z.string().max(200).optional() }),
-		run: (ctx, { q }) =>
+		description:
+			'All resources, newest first. q finds words in the title, note, URL or locator.' +
+			PAGING(500),
+		input: z.object({ q: z.string().max(200).optional(), ...paged(500, 500) }),
+		run: (ctx, { q, limit, cursor }) =>
 			ctx.db.query(
 				`SELECT id, kind, title, note, url, locator, blob_hash, target_id, created_at FROM resource
 				 WHERE $1::text IS NULL
 				    OR title || ' ' || note || ' ' || coalesce(url, '') || ' ' || coalesce(locator, '') ILIKE '%' || $1 || '%'
-				 ORDER BY created_at DESC LIMIT 500`,
-				[q ?? null]
+				 ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3`,
+				[q ?? null, limit, offsetOf(cursor)]
 			)
 	}),
 
@@ -968,15 +972,16 @@ export const intentOps = [
 		name: 'gate.list',
 		kind: 'query',
 		description:
-			'All gates: global ones apply to every intent; referenced ones only to the intents that require them. Read the global gates as working instructions.',
-		input: z.object({ scope: z.enum(['global', 'referenced']).optional() }),
-		run: (ctx, { scope }) =>
+			'All gates: global ones apply to every intent; referenced ones only to the intents that require them. Read the global gates as working instructions.' +
+			PAGING(100),
+		input: z.object({ scope: z.enum(['global', 'referenced']).optional(), ...paged(100, 500) }),
+		run: (ctx, { scope, limit, cursor }) =>
 			ctx.db.query(
 				`SELECT g.id, 'G-' || g.seq AS name, g.title, g.description, g.runner, g.spec, g.rule,
 				        g.strength, g.scope, g.baseline, g.state, g.def_hash,
 				        (SELECT count(*)::int FROM ref r WHERE r.to_id = g.id AND r.rel = 'requires') AS required_by
-				 FROM gate g WHERE $1::text IS NULL OR g.scope = $1 ORDER BY g.scope DESC, g.seq`,
-				[scope ?? null]
+				 FROM gate g WHERE $1::text IS NULL OR g.scope = $1 ORDER BY g.scope DESC, g.seq LIMIT $2 OFFSET $3`,
+				[scope ?? null, limit, offsetOf(cursor)]
 			)
 	}),
 	defineOp({

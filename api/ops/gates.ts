@@ -9,6 +9,7 @@ import { propose, withdraw } from './gate-changes';
 import { RUNNABLE } from './open-work';
 import { intentId, intentKey, storeBlob } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
+import { offsetOf, paged, PAGING } from './page';
 
 /** I-181: every column of a gate and of a gate_def row, named (no SELECT *). */
 const GATE_FIELDS =
@@ -276,13 +277,15 @@ export const gateOps = [
 		name: 'decision.list',
 		kind: 'query',
 		description:
-			"What waits for a person: intents that asked a question (intent.ask), newest first. Gate changes wait for no one: they travel with their intent's PR (I-73).",
-		input: z.object({}),
-		run: async (ctx) => ({
+			"What waits for a person: intents that asked a question (intent.ask), newest first. Gate changes wait for no one: they travel with their intent's PR (I-73)." +
+			PAGING(50),
+		input: z.object(paged(50, 200)),
+		run: async (ctx, i) => ({
 			intents: await ctx.db.query(
 				`SELECT id, 'I-' || seq AS name, title, needs_decision AS question, updated_at
 				 FROM intent WHERE needs_decision IS NOT NULL AND state <> 'archived'
-				 ORDER BY updated_at DESC`
+				 ORDER BY updated_at DESC, seq DESC LIMIT $1 OFFSET $2`,
+				[i.limit, offsetOf(i.cursor)]
 			)
 		})
 	}),
@@ -290,9 +293,10 @@ export const gateOps = [
 		name: 'gate.library',
 		kind: 'query',
 		description:
-			"Every gate for the Skills view, global ones first: its Skill (I-69) and that Skill's line (I-103: the skill table is the one source), rule, strength, state, baseline, active def_hash, its latest verdict (pass, value, limit, commit), its trend (the values of its last 20 verdicts on main, oldest first) and how many intents require it.",
-		input: z.object({}),
-		run: (ctx) =>
+			"Every gate for the Skills view, global ones first: its Skill (I-69) and that Skill's line (I-103: the skill table is the one source), rule, strength, state, baseline, active def_hash, its latest verdict (pass, value, limit, commit), its trend (the values of its last 20 verdicts on main, oldest first) and how many intents require it." +
+			PAGING(100),
+		input: z.object(paged(100, 500)),
+		run: (ctx, i) =>
 			ctx.db.query(
 				`SELECT g.id, 'G-' || g.seq AS name, g.title, g.description, g.runner, g.rule, g.strength,
 				        g.scope, g.state, g.baseline, g.def_hash, g.updated_at, g.skill_id,
@@ -307,7 +311,8 @@ export const gateOps = [
 				            ORDER BY v.at DESC, tx DESC LIMIT 20) t) AS trend,
 				        (SELECT count(*)::int FROM ref r WHERE r.to_id = g.id AND r.rel = 'requires') AS required_by
 				 FROM gate g
-				 ORDER BY (g.scope = 'global') DESC, g.seq`
+				 ORDER BY (g.scope = 'global') DESC, g.seq LIMIT $1 OFFSET $2`,
+				[i.limit, offsetOf(i.cursor)]
 			)
 	}),
 	defineOp({

@@ -21,6 +21,7 @@ import { askPass } from './brain-ask';
 import { indexPending, INDEX } from './brain-recall';
 import { tx, type Q, M_MEMORY_ROW } from './brain-store';
 import { defineOp, OpError, type OpContext } from './registry';
+import { offsetOf, paged, PAGING } from './page';
 
 const livedDays = async (q: Q) =>
 	new Set(
@@ -246,12 +247,14 @@ export const brainUpkeepOps = [
 		name: 'brain.jobs',
 		kind: 'query',
 		description:
-			"The brain's opt-in jobs (own_hour, days_work): whether each is on, its spend limit and what it has spent, in cents. Both start off with no budget. Dreaming is not among them: it is always on (I-123).",
-		input: z.object({}),
-		run: (ctx) =>
+			"The brain's opt-in jobs (own_hour, days_work): whether each is on, its spend limit and what it has spent, in cents. Both start off with no budget. Dreaming is not among them: it is always on (I-123)." +
+			PAGING(50),
+		input: z.object(paged(50, 100)),
+		run: (ctx, i) =>
 			ctx.db.query(
 				`SELECT job, enabled, spend_limit_cents, spent_cents, changed_by, changed_at
-				 FROM brain_job ORDER BY job`
+				 FROM brain_job ORDER BY job LIMIT $1 OFFSET $2`,
+				[i.limit, offsetOf(i.cursor)]
 			)
 	}),
 	defineOp({
