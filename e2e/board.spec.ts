@@ -185,7 +185,9 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await roleIs(bob, 'traveler');
 	// I-159: a fresh traveler lands on the journey at level 1, and nothing else
 	await expect(bob.getByRole('heading', { name: 'Level 1 · Traveler' })).toBeVisible();
-	await expect(bob.getByRole('navigation')).toHaveCount(0);
+	// I-195: the traveler has the nav pill (home, a disabled star, the account) and no other nav.
+	await expect(bob.getByRole('navigation')).toHaveCount(1);
+	await expect(bob.getByRole('navigation', { name: 'Quick' })).toBeVisible();
 	await expect(bob.getByText('Found Maia City')).toHaveCount(0);
 	// The UI is read-only: agents (and here the test) write through the ops.
 	await expect(alice.locator('input')).toHaveCount(0);
