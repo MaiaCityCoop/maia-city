@@ -7,6 +7,7 @@ import { config, JWT_AUDIENCE, LOCAL_API_URL, NEXT_API_URL } from './config';
 import { getAdapters } from './adapters';
 import { handoff } from './handoff';
 import { emailClaims, sendCode } from './onboarding/account';
+import { requiredCredential } from './services';
 
 export type Role = 'admin' | 'traveler';
 
@@ -30,8 +31,7 @@ export async function accountRole(userId: string): Promise<Role> {
 /** Every environment's MCP that live issues agent tokens for (the token audience). */
 const MCP_RESOURCES = [...new Set([config.mcpUrl, `${NEXT_API_URL}/mcp`, `${LOCAL_API_URL}/mcp`])];
 
-const secret = config.auth.secret;
-if (!secret) throw new Error('Missing required env var BETTER_AUTH_SECRET');
+const secret = requiredCredential('auth');
 
 export const auth = betterAuth({
 	appName: 'Maia City',

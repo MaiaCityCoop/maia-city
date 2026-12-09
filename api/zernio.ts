@@ -5,6 +5,7 @@
 // planned time. Pure apart from fetch, so the mapping and the signature check are tested directly.
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { config } from './config';
+import { credential } from './services';
 
 /** Zernio's status of a post, and of one platform target in it (openapi-v2.json Post, *PostLeg). */
 export type ZernioStatus =
@@ -264,6 +265,7 @@ export function setPublisher(p: Publisher | null) {
 /** The real client where the live key is set; everywhere else the fake. */
 export function getPublisher(): Publisher {
 	if (installed) return installed;
-	installed = config.zernio.apiKey ? zernioPublisher(config.zernio.apiKey) : fakePublisher();
+	const key = credential('zernio');
+	installed = key ? zernioPublisher(key) : fakePublisher();
 	return installed;
 }

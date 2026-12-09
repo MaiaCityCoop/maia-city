@@ -9,6 +9,7 @@ import type { User } from '../identity';
 import { postmarkWebhookAuth } from '../mail/webhook';
 import { contextFor } from '../ops';
 import { applyMailEvent, storeInbound } from '../ops/mail';
+import { credential } from '../services';
 
 /** Postmark, as the writer of what it reports: no person, no agent, no role to act with. */
 const POSTMARK: User = {
@@ -21,7 +22,7 @@ const POSTMARK: User = {
 
 /** True only for Postmark's own basic auth, compared in constant time. */
 export function isPostmark(header: string | undefined) {
-	const token = config.mail.serverToken;
+	const token = credential('postmark');
 	if (!token || !header?.startsWith('Basic ')) return false;
 	const { Username, Password } = postmarkWebhookAuth(token);
 	const want = Buffer.from(`${Username}:${Password}`);

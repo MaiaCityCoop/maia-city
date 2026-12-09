@@ -5,6 +5,7 @@ import { createPrivateKey } from 'node:crypto';
 import { SignJWT } from 'jose';
 import type { PrCheck, PrFacts } from '../src/lib/waiting';
 import { config } from './config';
+import { credential } from './services';
 
 export const CHECK_NAME = 'maia judge';
 /** I-68: CI passed this tree on main; next and live require it instead of re-running CI. */
@@ -41,8 +42,10 @@ export function setForge(f: Forge | null) {
 /** The forge, or null where no App key is set (everywhere but live). */
 export function getForge(): Forge | null {
 	if (installed) return installed;
-	if (!config.github.appId || !config.github.privateKey) return null;
-	installed = appForge(config.github.appId, config.github.privateKey, config.github.repository);
+	const appId = credential('githubAppId');
+	const key = credential('githubKey');
+	if (!appId || !key) return null;
+	installed = appForge(appId, key, config.github.repository);
 	return installed;
 }
 
