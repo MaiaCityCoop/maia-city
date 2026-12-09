@@ -110,6 +110,7 @@
 		"ref.remove",
 		"release.challenge",
 		"release.pending",
+		"release.recheck",
 		"release.sign",
 		"storage.test_upload",
 		"stories.approve",

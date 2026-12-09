@@ -5,7 +5,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { verifyAuthenticationResponse } from '@simplewebauthn/server';
 import * as z from 'zod';
 import { config } from '../config';
-import { getForge } from '../forge';
+import { getForge, RELEASE_CHECK_NAME } from '../forge';
 import { appendTrace, moveIntent } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
 
@@ -120,6 +120,69 @@ export async function releaseStatus(ctx: OpContext, sha: string | null) {
 	return r ? { signed: true, ...r } : { signed: false, next_sha: sha };
 }
 
+/**
+ * I-213: posts 'maia release' on the signed next commit, through the App. Live's ruleset requires
+ * it, pinned to the App, so nothing reaches live that no person signed: not a promotion PR opened
+ * by hand, not a check renamed in a workflow. Returns the commit, or null with no forge.
+ */
+export async function postReleaseCheck(
+	ctx: OpContext,
+	r: { seq: string; next_sha: string; digest: string; signer: string }
+) {
+	const forge = getForge();
+	if (!forge) return null;
+	await forge.check({
+		sha: r.next_sha,
+		name: RELEASE_CHECK_NAME,
+		conclusion: 'success',
+		title: `Signed by ${r.signer} (R-${r.seq})`,
+		summary: `Passkey signature over next ${r.next_sha} and the intents it carries; digest ${r.digest}.`
+	});
+	return r.next_sha;
+}
+
+/**
+ * What follows a signature: each intent's trace and its move to Shipping, the 'maia release' check
+ * live requires (I-213), and the dispatch that starts the promotion (I-81).
+ */
+async function afterSigning(ctx: OpContext, r: Release) {
+	for (const intent of r.intents)
+		await appendTrace(ctx, {
+			about: [intent],
+			kind: 'decided',
+			title: `Signed for live by ${ctx.user.name} (R-${r.seq})`,
+			description: `Passkey signature over next ${r.next_sha.slice(0, 7)} and its ${r.intents.length} intents`,
+			summary: `Release R-${r.seq}: next ${r.next_sha}, digest ${r.digest}. It goes live by itself.`
+		});
+	// I-78: signed, the release to live is running: its intents are Shipping until live serves them.
+	const signed = await ctx.db.query<{ id: string }>(
+		`SELECT id FROM intent WHERE id = ANY($1::uuid[]) AND state = 'proposal'`,
+		[r.intents]
+	);
+	for (const i of signed)
+		await moveIntent(ctx, i.id, 'proposal', 'shipping', `Signed by ${ctx.user.name} (R-${r.seq})`);
+	// I-213: the check live requires; release.recheck posts it again if this one is lost.
+	await postReleaseCheck(ctx, { ...r, signer: ctx.user.name }).catch((e: Error) =>
+		appendTrace(ctx, {
+			about: r.intents,
+			kind: 'note',
+			title: `R-${r.seq}: could not post 'maia release' (${e.message.slice(0, 80)})`,
+			description: 'Run release.recheck; live does not merge until the check is there.'
+		})
+	);
+	// I-81: the signature starts the promotion to live; the schedule is only the fallback.
+	const dispatch = getForge()?.dispatch;
+	if (dispatch)
+		await dispatch('release-signed', { sha: r.next_sha }).catch((e: Error) =>
+			appendTrace(ctx, {
+				about: r.intents,
+				kind: 'note',
+				title: `R-${r.seq}: could not start the promotion now (${e.message.slice(0, 80)})`,
+				description: 'The 5-minute schedule picks the signed release up instead.'
+			})
+		);
+}
+
 export const releaseOps = [
 	defineOp({
 		name: 'release.pending',
@@ -132,6 +195,28 @@ export const releaseOps = [
 				`SELECT ${STATUS_COLUMNS} FROM release r WHERE r.state = 'pending' ORDER BY r.seq DESC LIMIT 1`
 			);
 			return r ?? null;
+		}
+	}),
+	defineOp({
+		name: 'release.recheck',
+		kind: 'mutation',
+		description:
+			"Posts the 'maia release' check again on the newest signed release's next commit (I-213), when the one posted at signing was lost; live's ruleset requires it.",
+		input: z.object({}),
+		run: async (ctx) => {
+			const [r] = await ctx.db.query<{
+				seq: string;
+				next_sha: string;
+				digest: string;
+				signer_name: string;
+			}>(
+				`SELECT seq, next_sha, digest, signer_name FROM release WHERE state = 'signed'
+				 ORDER BY signed_at DESC LIMIT 1`
+			);
+			if (!r) throw new OpError(404, 'no_signed_release');
+			const sha = await postReleaseCheck(ctx, { ...r, signer: r.signer_name });
+			if (!sha) throw new OpError(400, 'no_forge: only live posts checks');
+			return { next_sha: sha, release: `R-${r.seq}` };
 		}
 	}),
 	defineOp({
@@ -205,38 +290,7 @@ export const releaseOps = [
 				[r.id, ctx.user.id, ctx.user.name, key.credentialID, JSON.stringify(response), r.challenge]
 			);
 			if (!done) throw new OpError(400, 'already_signed');
-			for (const intent of r.intents)
-				await appendTrace(ctx, {
-					about: [intent],
-					kind: 'decided',
-					title: `Signed for live by ${ctx.user.name} (R-${r.seq})`,
-					description: `Passkey signature over next ${r.next_sha.slice(0, 7)} and its ${r.intents.length} intents`,
-					summary: `Release R-${r.seq}: next ${r.next_sha}, digest ${r.digest}. It goes live by itself.`
-				});
-			// I-78: signed, the release to live is running: its intents are Shipping until live serves them.
-			const signed = await ctx.db.query<{ id: string }>(
-				`SELECT id FROM intent WHERE id = ANY($1::uuid[]) AND state = 'proposal'`,
-				[r.intents]
-			);
-			for (const i of signed)
-				await moveIntent(
-					ctx,
-					i.id,
-					'proposal',
-					'shipping',
-					`Signed by ${ctx.user.name} (R-${r.seq})`
-				);
-			// I-81: the signature starts the promotion to live; the schedule is only the fallback.
-			const dispatch = getForge()?.dispatch;
-			if (dispatch)
-				await dispatch('release-signed', { sha: r.next_sha }).catch((e: Error) =>
-					appendTrace(ctx, {
-						about: r.intents,
-						kind: 'note',
-						title: `R-${r.seq}: could not start the promotion now (${e.message.slice(0, 80)})`,
-						description: 'The 5-minute schedule picks the signed release up instead.'
-					})
-				);
+			await afterSigning(ctx, r);
 			return {
 				release: r.id,
 				next_sha: r.next_sha,
