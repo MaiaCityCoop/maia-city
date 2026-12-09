@@ -7,9 +7,13 @@ keeps the lease alive after every turn, hands messages from the board (`intent.i
 Claude on the next tool result while it works (I-26) and as prompts between turns, and when Claude opens a PR with `bun scripts/pr.ts` (as avenMAIA, the GitHub App, I-124) it records the PR number and a trace record on the
 intent. **Release** frees the claim.
 
-It brings its own `maia` MCP server (live's MCP, in `.mcp.json`): installing the mod is the
-whole setup. The first call asks you to sign in with your Maia City passkey; the mod stores no
-token of its own.
+It uses the live Maia City MCP the session already has and opens no connection of its own
+(I-200): the Maia City connector on your claude.ai account (Settings, Connectors; authorize it
+once with your passkey and it reaches every Claude app), or any server that answers as live, such
+as `claude mcp add --transport http maia <live MCP URL>` from the repository README. It finds that
+server by what its `search` answers (`env: "live"`), never by its name, so the agent and the mod
+share one sign-in, one set of tools and one MCP session. Without one, the status line and the pane
+say so. The mod stores no token of its own.
 
 Install:
 

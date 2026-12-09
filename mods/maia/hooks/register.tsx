@@ -3,8 +3,9 @@
 // token), keeps the lease alive every turn, delivers board messages (intent.inbox) after
 // every tool call as context (I-26) and between turns as prompts, records the PR on the intent
 // its title or branch names when an agent opens it (scripts/pr.ts, I-124), keeps a worker on it until merged (I-64), and puts the session's images, sent files and published artifacts on
-// the held intent as resources (I-54). Everything goes through the session's own `maia` MCP
-// connection, so it needs no token of its own, and no bytes pass through the model.
+// the held intent as resources (I-54). Everything goes through the live Maia City MCP the session
+// already has (I-200, live.ts), so it needs no token or connection of its own, and no bytes pass
+// through the model.
 import { atom, read, update } from 'claude-code';
 import type { Register } from 'claude-code';
 
@@ -13,6 +14,7 @@ import { boardOf, type Queue } from './board';
 import { compacted, cue, newBrainSession, projectOf, wake } from './brain';
 import { DREAM_EVERY_MS, dreamBrief, type DreamClaim } from './dream';
 import { deliverInbox, type InboxStep } from './inbox';
+import { executeTool, findLive, NO_LIVE } from './live';
 import { namesIntent, opensPr, ownerStep, type PrFacts } from './own';
 import {
 	MAX_MEDIA,
@@ -23,8 +25,8 @@ import {
 	type MediaItem
 } from './media';
 
-/** The maia MCP this mod ships (.mcp.json); connect() names it as /mcp lists it. */
-let SERVER = 'maia';
+/** I-200: the live Maia City MCP as this session connects it (live.ts); null until found. */
+let SERVER: string | null = null;
 /** The session's folder, from session.start. */
 let CWD = '';
 const PANE = 'maia-board';
@@ -64,9 +66,26 @@ type Result = { op: string; ok: boolean; result?: unknown; error?: string };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Api = any;
 
+/** The live server, found once it is connected; a connector can join after the session starts. */
+async function live($: Api): Promise<string | null> {
+	SERVER ??= await findLive($);
+	return SERVER;
+}
+
+/** Whether a tool call is the live server's execute (the agent's own call through it). */
+async function isLive($: Api, tool: string): Promise<boolean> {
+	if (!/^mcp__.+__execute$/.test(tool)) return false;
+	const server = await live($);
+	return server !== null && tool === executeTool(server);
+}
+
 /** Runs ops through the MCP's execute tool; returns each op's result or throws its error. */
 async function execute($: Api, calls: Call[]): Promise<unknown[]> {
-	const res = await $.mcp.call(SERVER, 'execute', { calls });
+	if (!(await live($))) throw new Error(NO_LIVE);
+	const res = await $.mcp.call(SERVER, 'execute', { calls }).catch((err: Error) => {
+		SERVER = null; // the connection went away: the next call finds the live server again
+		throw err;
+	});
 	const text: string = res.content.find((c: { type: string }) => c.type === 'text')?.text ?? '{}';
 	let body: { results?: Result[] };
 	try {
@@ -301,6 +320,14 @@ function findResults(value: unknown, depth = 0): Result[] | null {
 	return null;
 }
 
+/** The agent's own claim or release through the live server (a dispatched session) is kept like Take's. */
+async function keepClaims($: Api, calls: Call[], ran: unknown) {
+	if (!calls.some((c) => c.op === 'intent.claim' || c.op === 'intent.release')) return;
+	await noteClaims($, calls, ran).catch((err: Error) =>
+		$.ui.toast(`maia: could not keep the claim: ${err.message}`)
+	);
+}
+
 /** A claim the agent made itself through the MCP (a dispatched session) is kept like one from Take. */
 async function noteClaims($: Api, calls: Call[], ran: unknown) {
 	const results = findResults(ran);
@@ -426,7 +453,7 @@ async function keepPasted(
 
 /** I-54: screenshots in a tool's result and artifacts it published go on the held intent. */
 function keepShown($: Api, tool: string, ran: unknown) {
-	if (tool === 'mcp__maia__execute' || 'deny' in (ran as object)) return;
+	if ('deny' in (ran as object)) return;
 	const shots = findImages(ran).map((i) => ({ ...i, title: `Screenshot from ${tool}` }));
 	const links = artifactLinks(tool, ran);
 	void attach($, shots)
@@ -447,9 +474,6 @@ async function becomeWorker($: Api) {
 export const register: Register = (on) => {
 	on('session.start', async ($, e, next) => {
 		CWD = (e as unknown as { cwd?: string }).cwd ?? '';
-		// The mod brings its own maia MCP: installing the mod is the whole setup (sign-in on first use).
-		const c = await $.mcp.connect('maia').catch(() => null);
-		if (c?.isConnected) SERVER = c.server;
 		await $.command.register({
 			name: 'maia',
 			description: 'Show the Maia City board: intents ready to build'
@@ -504,7 +528,9 @@ export const register: Register = (on) => {
 
 	on('tool.call', async ($, e, next) => {
 		const ran = await next(e);
-		keepShown($, (e as unknown as { tool: string }).tool, ran);
+		const step = e as unknown as InboxStep;
+		if (await isLive($, step.tool)) await keepClaims($, step.calls ?? [], ran);
+		else keepShown($, step.tool, ran);
 		// I-26: a board message reaches the agent within one step, on the next tool result, mid-turn.
 		try {
 			return await deliverInbox(
@@ -531,14 +557,6 @@ export const register: Register = (on) => {
 				)
 			)
 			.catch((err: Error) => $.ui.toast(`maia: upload failed: ${err.message}`));
-		return ran;
-	}).catch(($, e, next) => next(e));
-
-	on('tool.call', { tool: 'mcp__maia__execute' }, async ($, e, next) => {
-		const ran = await next(e);
-		const calls = ((e as unknown as { calls?: Call[] }).calls ?? []) as Call[];
-		if (calls.some((c) => c.op === 'intent.claim' || c.op === 'intent.release'))
-			await noteClaims($, calls, ran);
 		return ran;
 	}).catch(($, e, next) => next(e));
 
