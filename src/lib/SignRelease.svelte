@@ -23,15 +23,20 @@
 	let release = $state<Release | null>(null);
 	let busy = $state(false);
 	let note = $state<string | null>(null);
+	let failed = $state<string | null>(null);
 
 	async function load() {
-		release = await op<Release | null>('release.pending').catch(() => null);
+		release = await op<Release | null>('release.pending').catch((e) => {
+			failed = errorText(e);
+			return null;
+		});
 	}
 
 	async function signIt() {
 		if (!release) return;
 		busy = true;
 		note = null;
+		failed = null;
 		try {
 			const options = await op<Parameters<typeof startAuthentication>[0]['optionsJSON']>(
 				'release.challenge',
@@ -45,7 +50,7 @@
 			note = `Signed by ${done.signed_by}. It goes live by itself.`;
 			await load();
 		} catch (e) {
-			note = errorText(e);
+			failed = errorText(e);
 		} finally {
 			busy = false;
 		}
@@ -81,6 +86,7 @@
 	</ul>
 {/if}
 {#if note}<p class="note" role="status">{note}</p>{/if}
+{#if failed}<p class="note" role="alert">{failed}</p>{/if}
 
 <style>
 	.gates {

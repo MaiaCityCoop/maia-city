@@ -5,7 +5,7 @@ import { owningSkill, SKILLS, type Skill } from '../../src/lib/skills';
 import { gateTwins } from './duplicates';
 import { defHash } from '../gates/def-hash';
 import { isLooser, parseRule } from '../gates/rule';
-import { propose } from './gate-changes';
+import { propose, withdraw } from './gate-changes';
 import { RUNNABLE } from './open-work';
 import { intentId, intentKey, storeBlob } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
@@ -245,6 +245,17 @@ export const gateOps = [
 		run: async (ctx, i) => {
 			const id = await gateId(ctx, i.id);
 			return { id, txid: await propose(ctx, await intentId(ctx, i.intent), id, null) };
+		}
+	}),
+	defineOp({
+		name: 'gate.withdraw',
+		kind: 'mutation',
+		description:
+			"Take back a gate change proposed on an intent by mistake (I-194): its proposed version or retirement leaves that intent, so its PR no longer measures it and its merge no longer activates it. The version stays, for the right intent to propose; other intents' changes to the gate stay. Refused once applied (applied) or when there is none (not_found).",
+		input: z.object({ id: gateKey, intent: intentKey }),
+		run: async (ctx, i) => {
+			const id = await gateId(ctx, i.id);
+			return { id, txid: await withdraw(ctx, await intentId(ctx, i.intent), id) };
 		}
 	}),
 	// I-56: people are asked on the board, not in a chat.

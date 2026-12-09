@@ -22,12 +22,8 @@ async function newUser(context: BrowserContext): Promise<Page> {
 	return page;
 }
 
-/** I-71: admins see their role in the pill's account menu; travelers on the waitlist page. */
+/** I-71, I-195: everyone signed in sees their role in the pill's account menu. */
 async function roleIs(page: Page, role: 'admin' | 'traveler') {
-	if (role === 'traveler') {
-		await expect(page.locator('.leave strong.traveler')).toBeVisible();
-		return;
-	}
 	await page.getByRole('button', { name: /^Account: / }).click();
 	await expect(page.getByRole('menu', { name: 'Account' }).locator(`strong.${role}`)).toBeVisible();
 	await page.keyboard.press('Escape');
@@ -40,11 +36,7 @@ async function signUp(page: Page, name: string) {
 	await page.getByRole('button', { name: 'Join the waitlist' }).click();
 	await page.getByPlaceholder('Your name').fill(name);
 	await page.getByRole('button', { name: 'Claim my place' }).click();
-	await expect(
-		page
-			.getByRole('button', { name: `Account: ${name}` })
-			.or(page.locator('.leave', { hasText: `Signed in as ${name}` }))
-	).toBeVisible();
+	await expect(page.getByRole('button', { name: `Account: ${name}` })).toBeVisible();
 }
 
 /** Localhost has no passkeys: it borrows the live session through the hand-off. */
@@ -193,7 +185,9 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await roleIs(bob, 'traveler');
 	// I-159: a fresh traveler lands on the journey at level 1, and nothing else
 	await expect(bob.getByRole('heading', { name: 'Level 1 · Traveler' })).toBeVisible();
-	await expect(bob.getByRole('navigation')).toHaveCount(0);
+	// I-195: the traveler has the nav pill (home, a disabled star, the account) and no other nav.
+	await expect(bob.getByRole('navigation')).toHaveCount(1);
+	await expect(bob.getByRole('navigation', { name: 'Quick' })).toBeVisible();
 	await expect(bob.getByText('Found Maia City')).toHaveCount(0);
 	// The UI is read-only: agents (and here the test) write through the ops.
 	await expect(alice.locator('input')).toHaveCount(0);
