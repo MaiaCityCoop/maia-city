@@ -8,7 +8,7 @@ if (config.isAccountSystem || config.env === 'live') {
 	process.exit(1);
 }
 const { db } = getAdapters();
-await db.query('TRUNCATE intent, todo, resource, trace, verdict, gate, blob, ref, member');
+await db.query('TRUNCATE intent, todo, artifact, trace, verdict, gate, blob, ref, member');
 await db.query(await readFile(new URL('../db/seed.sql', import.meta.url), 'utf8'));
 console.log(`${config.env}: data reset to seed`);
 await db.pool.end();

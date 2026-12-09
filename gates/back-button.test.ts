@@ -21,7 +21,7 @@ test('one back button, in the pill style, on every detail view', () => {
 	])
 		expect(bar).toContain(line);
 	expect(existsSync('src/lib/BackButton.svelte')).toBe(false);
-	for (const view of ['IntentDetail', 'ResourceView', 'GateView', 'GateLibrary', 'BrainView']) {
+	for (const view of ['IntentDetail', 'ArtifactView', 'GateView', 'GateLibrary', 'BrainView']) {
 		const source = read(`lib/${view}.svelte`);
 		expect(source).toMatch(/back: [^\n]*\{ to: '\w+', onclick: /);
 		expect(source).not.toContain('class="back"');

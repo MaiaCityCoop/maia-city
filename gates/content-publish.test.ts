@@ -1,7 +1,7 @@
 // G (I-128) Content 3: an approved post goes out through Zernio and its state comes back. Only a post
 // a person approved is sent, keyed by its id so a retry never posts twice; Zernio schedules it;
 // reschedule and cancel go through Zernio; a verified webhook or the reconcile poll sets posted,
-// failed and the live URL, which becomes a resource the post points at. ZERNIO_API_KEY reaches the
+// failed and the live URL, which becomes an artifact the post points at. ZERNIO_API_KEY reaches the
 // live environment only: everywhere else the publisher is a fake that cannot publish, and nothing
 // here may reach zernio.com. The real client speaks API v2, checked against a stub here.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
@@ -137,7 +137,7 @@ test('reschedule and cancel go through Zernio', async () => {
 	expect(await row(post)).toMatchObject({ state: 'approved', external_id: null });
 });
 
-test('a signed webhook sets posted and links the URL as a resource; others change nothing', async () => {
+test('a signed webhook sets posted and links the URL as an artifact; others change nothing', async () => {
 	const fake = zernio.fakePublisher();
 	zernio.setPublisher(fake);
 	const post = await approvedPost('Day 4: it went out.');
@@ -162,8 +162,8 @@ test('a signed webhook sets posted and links the URL as a resource; others chang
 	expect((await webhook(body, sign(body))).status).toBe(200);
 	const r = await row(post);
 	expect(r).toMatchObject({ state: 'posted', url });
-	const [resource] = await sql('SELECT url FROM resource WHERE id = $1', [r.resource_id]);
-	expect(resource.url).toBe(url);
+	const [artifact] = await sql('SELECT url FROM artifact WHERE id = $1', [r.artifact_id]);
+	expect(artifact.url).toBe(url);
 	// The same event again (a redelivery) is recognised and changes nothing.
 	expect(await (await webhook(body, sign(body))).json()).toMatchObject({ duplicate: true });
 });

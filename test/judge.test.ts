@@ -139,8 +139,8 @@ test('a PR run is planned, measured and judged; main tightens the ratchet', asyn
 	expect(measured).toHaveLength(4);
 	expect(measured.map((t: { outcome: string }) => t.outcome)).toEqual(['fail', 'ok', 'ok', 'fail']);
 	expect(measured.some((t: { outcome: string }) => t.outcome === 'fail')).toBe(true);
-	// I-50: the commit is named in the record, not stored as a resource.
-	expect(measured[0].resources).toEqual([]);
+	// I-50: the commit is named in the record, not stored as an artifact.
+	expect(measured[0].artifacts).toEqual([]);
 	expect(measured[0].summary).toContain(sha('f'));
 });
 

@@ -1,6 +1,6 @@
-// I-54: images and artifacts from a Claude session land on the intent it holds, as resources.
+// I-54: images and artifacts from a Claude session land on the intent it holds, as artifacts.
 // The mod reads the bytes from the engine (a pasted image, a tool's screenshot, a file sent to
-// the user) and uploads them itself through the session's maia MCP: blob.put, then resource.add
+// the user) and uploads them itself through the session's maia MCP: blob.put, then artifact.add
 // by the hash live computed. The model never carries the bytes. No claude-code imports: the
 // gate (gates/session-media.test.ts) runs this under bun test.
 
@@ -9,7 +9,7 @@ export type MediaCall = { op: string; input?: Record<string, unknown> };
 export type MediaExec = (calls: MediaCall[]) => Promise<unknown[]>;
 export type MediaClaim = { intent: string; name: string };
 /**
- * One item to attach: its bytes as base64, what they are, and the resource's title. `size`, the
+ * One item to attach: its bytes as base64, what they are, and the artifact's title. `size`, the
  * decoded size, stands in for the bytes of an item too large to read.
  */
 export type MediaItem = { base64: string; mediaType: string; title: string; size?: number };
@@ -52,7 +52,7 @@ export async function attachMedia(
 		])) as [{ hash: string }];
 		await exec([
 			{
-				op: 'resource.add',
+				op: 'artifact.add',
 				input: {
 					intent: held.intent,
 					kind: item.mediaType.startsWith('image/') ? 'image' : 'file',

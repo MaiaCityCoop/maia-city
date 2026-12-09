@@ -1,4 +1,4 @@
-// G (I-169) Any link becomes a resource read from its source, through one pipeline. A YouTube
+// G (I-169) Any link becomes an artifact read from its source, through one pipeline. A YouTube
 // video keeps its title, thumbnail and transcript (Zernio for our channel, Supadata for any other,
 // partial with neither); a web page keeps its Open Graph data and readable text; the model writes
 // a description of at most 3 sentences (I-174) and a summary, an overview then the key points, only
@@ -124,7 +124,7 @@ const text = async (hash: string) => (await run('blob.text', { hash })).text as 
 
 test('a video of our channel keeps title, thumbnail and its Zernio transcript, on its intent', async () => {
 	const { id: intent } = await run('intent.create', { title: 'Watch list' });
-	const r = await run('resource.ingest', { url: `https://youtu.be/${VIDEO}?t=10`, intent });
+	const r = await run('artifact.ingest', { url: `https://youtu.be/${VIDEO}?t=10`, intent });
 	expect([r.kind, r.subtype, r.title, r.status, r.deduped]).toEqual([
 		'video',
 		'youtube',
@@ -136,20 +136,20 @@ test('a video of our channel keeps title, thumbnail and its Zernio transcript, o
 	expect(r.description).toBe('It is one. It costs $3.50 in U.S. stores. It answers three.');
 	expect(r.summary).toBe('An overview of it.\n\n- Point A\n- Point B');
 
-	const full = await run('resource.get', { id: r.id });
+	const full = await run('artifact.get', { id: r.id });
 	expect(full.url).toBe(`https://www.youtube.com/watch?v=${VIDEO}`);
 	expect(full.meta).toMatchObject({ videoId: VIDEO, sourceVia: 'zernio', writtenBy: 'model' });
 	expect(await text(full.source_hash)).toBe('[0:00] Hello all.\n\n[0:40] Welcome.');
 	expect(full.thumbnail_hash).toMatch(/^[0-9a-f]{64}$/);
 	expect(full.thumbnail_url).toBeTruthy();
 	expect(full.referenced_by.intents.map((i: { id: string }) => i.id)).toEqual([intent]);
-	const row = (await run('resource.library')).find((x: { id: string }) => x.id === r.id);
+	const row = (await run('artifact.library')).find((x: { id: string }) => x.id === r.id);
 	expect([row.subtype, row.status, !!row.thumbnail_url]).toEqual(['youtube', 'ready', true]);
 });
 
 test("another channel's video is transcribed by Supadata; with no transcript it is partial", async () => {
-	const theirs = await run('resource.ingest', { url: `https://www.youtube.com/shorts/${OTHER}` });
-	const full = await run('resource.get', { id: theirs.id });
+	const theirs = await run('artifact.ingest', { url: `https://www.youtube.com/shorts/${OTHER}` });
+	const full = await run('artifact.get', { id: theirs.id });
 	expect([theirs.status, full.meta.sourceVia, full.meta.language]).toEqual([
 		'ready',
 		'supadata',
@@ -157,8 +157,8 @@ test("another channel's video is transcribed by Supadata; with no transcript it 
 	]);
 	expect(await text(full.source_hash)).toBe('[1:05] Their words.');
 
-	const mute = await run('resource.ingest', { url: `https://m.youtube.com/watch?v=${MUTE}` });
-	const m = await run('resource.get', { id: mute.id });
+	const mute = await run('artifact.ingest', { url: `https://m.youtube.com/watch?v=${MUTE}` });
+	const m = await run('artifact.get', { id: mute.id });
 	expect([mute.status, m.source_hash, m.title, !!m.thumbnail_hash]).toEqual([
 		'partial',
 		null,
@@ -168,7 +168,7 @@ test("another channel's video is transcribed by Supadata; with no transcript it 
 });
 
 test('a web page keeps its Open Graph data and readable text, without scripts or navigation', async () => {
-	const r = await run('resource.ingest', {
+	const r = await run('artifact.ingest', {
 		url: 'https://commons.example/post?id=7&utm_source=x#top'
 	});
 	expect([r.kind, r.subtype, r.title, r.status]).toEqual([
@@ -177,7 +177,7 @@ test('a web page keeps its Open Graph data and readable text, without scripts or
 		'Cooperatives & cities',
 		'ready'
 	]);
-	const full = await run('resource.get', { id: r.id });
+	const full = await run('artifact.get', { id: r.id });
 	expect(full.url).toBe('https://commons.example/post?id=7');
 	expect(full.meta.site).toBe('Commons');
 	expect(full.thumbnail_hash).toMatch(/^[0-9a-f]{64}$/);
@@ -189,7 +189,7 @@ test('a web page keeps its Open Graph data and readable text, without scripts or
 test('without a verified answer the source writes the description and the summary stays empty', async () => {
 	verified = false;
 	try {
-		const r = await run('resource.ingest', {
+		const r = await run('artifact.ingest', {
 			url: 'https://commons.example/post?id=7',
 			refresh: true
 		});
@@ -204,23 +204,23 @@ test('without a verified answer the source writes the description and the summar
 });
 
 test('a link is kept once: any form of the same video returns the first', async () => {
-	const first = await run('resource.ingest', { url: `https://www.youtube.com/watch?v=${VIDEO}` });
-	const again = await run('resource.ingest', {
+	const first = await run('artifact.ingest', { url: `https://www.youtube.com/watch?v=${VIDEO}` });
+	const again = await run('artifact.ingest', {
 		url: `https://www.youtube.com/embed/${VIDEO}?si=abc`
 	});
 	expect(again.deduped).toBe(true);
 	expect(again.id).toBe(first.id);
-	const { url } = await run('resource.get', { id: first.id });
-	const all = await run('resource.library');
+	const { url } = await run('artifact.get', { id: first.id });
+	const all = await run('artifact.library');
 	expect(all.filter((x: { url: string }) => x.url === url).length).toBe(1);
 });
 
 test('a missing video is refused, and nothing is saved', async () => {
-	const before = (await run('resource.library')).length;
+	const before = (await run('artifact.library')).length;
 	await expect(
-		run('resource.ingest', { url: 'https://youtu.be/ccccccccccc' })
+		run('artifact.ingest', { url: 'https://youtu.be/ccccccccccc' })
 	).rejects.toMatchObject({ status: 400 });
-	expect((await run('resource.library')).length).toBe(before);
+	expect((await run('artifact.library')).length).toBe(before);
 });
 
 test('the real GET reaches only the public internet', async () => {
@@ -245,8 +245,8 @@ test('the real GET reaches only the public internet', async () => {
 test('avenMAIA may ingest a link, and is told to when one is pasted', async () => {
 	const { authorize } = await import('../api/access');
 	const her = { id: 'u-ri', name: 'Sam', role: 'admin', agent: true, client: 'avenMAIA' };
-	expect(() => authorize(her as never, 'resource.ingest')).not.toThrow();
+	expect(() => authorize(her as never, 'artifact.ingest')).not.toThrow();
 	const { readFileSync } = await import('node:fs');
 	const maia = readFileSync(new URL('../api/prompts.ts', import.meta.url), 'utf8');
-	expect(maia).toMatch(/pastes a link[^.]*resource\.ingest/);
+	expect(maia).toMatch(/pastes a link[^.]*artifact\.ingest/);
 });

@@ -1,7 +1,7 @@
 {
-	"name": "resource.library",
+	"name": "artifact.library",
 	"kind": "query",
-	"capability": "resource.library",
+	"capability": "artifact.library",
 	"input": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",
@@ -13,16 +13,11 @@
 					"article",
 					"doc",
 					"issue",
-					"pr",
-					"commit",
-					"branch",
-					"path",
 					"design",
 					"file",
 					"code",
 					"video",
 					"image",
-					"intent",
 					"other"
 				]
 			},

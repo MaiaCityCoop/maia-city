@@ -50,7 +50,7 @@ test('intent.list pages: limit rows at a time, from the cursor, the last page sh
 test('a limit above the ceiling, or a cursor that is not an offset, is refused', async () => {
 	await expect(run('intent.list', { limit: 501 })).rejects.toThrow();
 	await expect(run('gate.list', { cursor: 'next' })).rejects.toThrow();
-	await expect(run('resource.list', { limit: 0 })).rejects.toThrow();
+	await expect(run('artifact.list', { limit: 0 })).rejects.toThrow();
 });
 
 test('maia.history pages from the newest message back, each page shown oldest first', async () => {

@@ -5,7 +5,7 @@
 export const LIVE_API_URL =
 	'https://br-silent-hall-bh3dqkli-api.compute.c-10.eu-central-1.aws.neon.tech';
 
-/** The next API; its MCP is one of the resources live issues agent tokens for. */
+/** The next API; its MCP is one of the audiences live issues agent tokens for. */
 export const NEXT_API_URL =
 	'https://br-wild-fog-bhxug8xx-api.compute.c-10.eu-central-1.aws.neon.tech';
 
