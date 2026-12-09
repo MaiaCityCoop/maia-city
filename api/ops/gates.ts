@@ -3,7 +3,7 @@
 import * as z from 'zod';
 import { owningSkill, SKILLS, type Skill } from '../../src/lib/skills';
 import { gateTwins } from './duplicates';
-import { defHash, isLooser, parseRule } from '../gates';
+import { defHash, direction, isLooser, parseRule } from '../gates';
 import { proposeOn, propose, storeVersion, withdraw } from './gate-changes';
 import { REPORTED, RUNNABLE } from './open-work';
 import { editable, intentKey, storeBlob } from './intents';
@@ -78,6 +78,35 @@ function auditStatus(g: AuditRow, onMain: Set<string>): (typeof STATUSES)[number
 	if (!RUNNABLE.includes(g.runner)) return 'text';
 	if (onMain.has(g.id)) return 'measured';
 	return g.intents.some((i) => i.state !== 'archived') ? 'building' : 'idle';
+}
+
+type LibraryRow = { rule: string; state: string };
+
+/** I-233: an active gate whose rule has a direction, so its baseline tightens it: a ratchet. */
+const isRatchet = (g: LibraryRow) =>
+	g.state === 'active' && direction(parseRule(g.rule).op) !== 'exact';
+
+/** The gate library's rows, global gates first; limit null reads them all. */
+function libraryRows(ctx: OpContext, limit: number | null, offset: number) {
+	return ctx.db.query<LibraryRow>(
+		`SELECT g.id, 'G-' || g.seq AS name, g.title, g.description, g.runner, g.rule, g.strength,
+		        g.scope, g.state, g.baseline, g.def_hash, g.updated_at, g.skill_id,
+		        (SELECT s.name FROM skill s WHERE s.id = g.skill_id) AS skill,
+		        (SELECT s.line FROM skill s WHERE s.id = g.skill_id) AS skill_line,
+		        (SELECT json_build_object('pass', v.pass, 'value', v.value, 'limit', v.limit_value,
+		                  'commit_sha', v.commit_sha, 'pr_number', v.pr_number, 'at', v.at)
+		           FROM verdict v WHERE v.gate_id = g.id ORDER BY v.at DESC, v.xmin::text::bigint DESC LIMIT 1) AS latest,
+		        (SELECT v.value FROM verdict v WHERE v.gate_id = g.id AND v.ref = 'refs/heads/main'
+		          ORDER BY v.at DESC, v.xmin::text::bigint DESC LIMIT 1) AS main,
+		        (SELECT coalesce(json_agg(t.value ORDER BY t.at, t.tx), '[]'::json) FROM (
+		           SELECT v.value, v.at, v.xmin::text::bigint AS tx FROM verdict v
+		            WHERE v.gate_id = g.id AND v.pr_number IS NULL
+		            ORDER BY v.at DESC, tx DESC LIMIT 20) t) AS trend,
+		        (SELECT count(*)::int FROM ref r WHERE r.to_id = g.id AND r.rel = 'requires') AS required_by
+		 FROM gate g
+		 ORDER BY (g.scope = 'global') DESC, g.seq LIMIT $1 OFFSET $2`,
+		[limit, offset]
+	);
 }
 
 type Def = {
@@ -254,27 +283,16 @@ export const gateOps = [
 		name: 'gate.library',
 		kind: 'query',
 		description:
-			"Every gate for the Skills view, global ones first: its Skill (I-69) and that Skill's line (I-103: the skill table is the one source), rule, strength, state, baseline, active def_hash, its latest verdict (pass, value, limit, commit), its trend (the values of its last 20 verdicts on main, oldest first) and how many intents require it." +
+			"Every gate for the Skills view, global ones first: its Skill (I-69) and that Skill's line (I-103: the skill table is the one source), rule, strength, state, baseline, active def_hash, its latest verdict (pass, value, limit, commit), main (the value of its latest verdict on main), its trend (the values of its last 20 verdicts on main, oldest first) and how many intents require it. ratchet: true answers only the active ratchets (a rule with <=, <, >= or >, tightened by its baseline), the one read for questions such as which ratchets are not at their target; ask for fields (name, title, rule, baseline, main) to keep it short (I-233)." +
 			PAGING(100),
-		input: z.object(paged(100, 500)),
-		run: (ctx, i) =>
-			ctx.db.query(
-				`SELECT g.id, 'G-' || g.seq AS name, g.title, g.description, g.runner, g.rule, g.strength,
-				        g.scope, g.state, g.baseline, g.def_hash, g.updated_at, g.skill_id,
-				        (SELECT s.name FROM skill s WHERE s.id = g.skill_id) AS skill,
-				        (SELECT s.line FROM skill s WHERE s.id = g.skill_id) AS skill_line,
-				        (SELECT json_build_object('pass', v.pass, 'value', v.value, 'limit', v.limit_value,
-				                  'commit_sha', v.commit_sha, 'pr_number', v.pr_number, 'at', v.at)
-				           FROM verdict v WHERE v.gate_id = g.id ORDER BY v.at DESC, v.xmin::text::bigint DESC LIMIT 1) AS latest,
-				        (SELECT coalesce(json_agg(t.value ORDER BY t.at, t.tx), '[]'::json) FROM (
-				           SELECT v.value, v.at, v.xmin::text::bigint AS tx FROM verdict v
-				            WHERE v.gate_id = g.id AND v.pr_number IS NULL
-				            ORDER BY v.at DESC, tx DESC LIMIT 20) t) AS trend,
-				        (SELECT count(*)::int FROM ref r WHERE r.to_id = g.id AND r.rel = 'requires') AS required_by
-				 FROM gate g
-				 ORDER BY (g.scope = 'global') DESC, g.seq LIMIT $1 OFFSET $2`,
-				[i.limit, offsetOf(i.cursor)]
-			)
+		input: z.object({ ratchet: z.boolean().optional(), ...paged(100, 500) }),
+		run: async (ctx, i) => {
+			const offset = offsetOf(i.cursor);
+			if (!i.ratchet) return libraryRows(ctx, i.limit, offset);
+			// The rule's direction lives in api/gates (one source), so the filter runs here, then the page.
+			const ratchets = (await libraryRows(ctx, null, 0)).filter(isRatchet);
+			return ratchets.slice(offset, offset + i.limit);
+		}
 	}),
 	defineOp({
 		name: 'gate.skill',

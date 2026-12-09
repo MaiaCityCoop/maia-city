@@ -1052,7 +1052,7 @@ export const intentOps = [
 		name: 'gate.list',
 		kind: 'query',
 		description:
-			'All gates: global ones apply to every intent; referenced ones only to the intents that require them. Read the global gates as working instructions.' +
+			'All gates: global ones apply to every intent; referenced ones only to the intents that require them. Read the global gates as working instructions. No measured values: for those, and for which ratchets are not at their target, read gate.library (ratchet: true).' +
 			PAGING(100),
 		input: z.object({ scope: z.enum(['global', 'referenced']).optional(), ...paged(100, 500) }),
 		run: (ctx, { scope, limit, cursor }) =>
