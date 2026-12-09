@@ -24,6 +24,8 @@ env:
   # environment get none, so they publish to a fake that cannot post.
   ZERNIO_API_KEY: ${{ github.ref_name == 'live' && secrets.ZERNIO_API_KEY || '' }}
   ZERNIO_WEBHOOK_SECRET: ${{ github.ref_name == 'live' && secrets.ZERNIO_WEBHOOK_SECRET || '' }}
+  # I-220: the avenMAIA App's webhook secret: live only, where the webhook points.
+  GITHUB_WEBHOOK_SECRET: ${{ github.ref_name == 'live' && secrets.GITHUB_WEBHOOK_SECRET || '' }}
   # I-169: transcripts of other people's YouTube videos (Supadata's free plan): live only.
   SUPADATA_API_KEY: ${{ github.ref_name == 'live' && secrets.SUPADATA_API_KEY || '' }}
   # I-150: Polar on both environments; the org and the server follow the branch. The key is an

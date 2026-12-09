@@ -1,35 +1,23 @@
-// I-61: the facts of every open PR, read from GitHub when the board asks. Nothing is stored:
-// GitHub stays the one source of a PR's state.
+// I-61: the facts of every open PR. I-220: GitHub's webhook stores them in pr_facts as they
+// change; this reads them, and the board follows the same rows live (intent.live_prs).
 import * as z from 'zod';
 import type { PrFacts } from '../../src/lib/waiting';
-import { getForge } from '../forge';
 import { defineOp } from './registry';
-import { log } from '../log';
 
 export const prOps = [
 	defineOp({
 		name: 'intent.pr_status',
 		kind: 'query',
 		description:
-			"What each intent's open PR waits on, by intent id: conflict, review (a person's approval), queued and checks. Empty where GitHub cannot be read (only live can).",
+			"What each intent's open PR waits on, by intent id: conflict, review (a person's approval), queued and checks, as GitHub's webhook last reported them (only live receives it).",
 		input: z.object({}),
 		run: async (ctx) => {
-			const open = await ctx.db.query<{ id: string; pr_number: number }>(
-				`SELECT i.id, i.pr_number::int AS pr_number FROM intent i
-				 WHERE i.pr_number IS NOT NULL AND i.state IN ('idea', 'defined', 'working')`
+			// I-220: written by GitHub's webhook (and the reconcile pass's refresh), not asked of GitHub.
+			const rows = await ctx.db.query<{ id: string; facts: PrFacts }>(
+				`SELECT i.id, f.facts FROM intent i JOIN pr_facts f ON f.pr_number = i.pr_number
+				 WHERE i.state IN ('idea', 'defined', 'working')`
 			);
-			const forge = getForge();
-			const status: Record<string, PrFacts> = {};
-			if (!forge || !open.length) return status;
-			const pulls = await forge.pulls(open.map((i) => i.pr_number)).catch((e) => {
-				log('warn', 'intent.pr_status.unreadable', { error: e });
-				return {} as Record<number, PrFacts>;
-			});
-			for (const i of open) {
-				const facts = pulls[i.pr_number];
-				if (facts) status[i.id] = facts;
-			}
-			return status;
+			return Object.fromEntries(rows.map((r) => [r.id, r.facts])) as Record<string, PrFacts>;
 		}
 	})
 ];

@@ -9,7 +9,7 @@
 	import ProgressBar from './ProgressBar.svelte';
 	import { progress, type Counts } from './progress';
 	import { COLUMN_HINT, COLUMN_LABEL, COLUMNS, columnOf, type Column } from './stages';
-	import { waitingReason, type PrFacts } from './waiting';
+	import { waitingReason } from './waiting';
 
 	let { onOpen }: { onOpen: (name: string) => void } = $props();
 
@@ -18,14 +18,13 @@
 		intents: { id: string; name: string; title: string; question: string }[];
 	};
 	let decisions = $state<Decisions>({ intents: [] });
-	/** I-61: what each open PR waits on; I-87: each card's progress (gates and todos together). */
-	let prs = $state<Record<string, PrFacts>>({});
+	/** I-87: each card's progress (gates and todos together). I-61, I-220: what each open PR
+	 * waits on comes live from the board (board.prs), pushed as GitHub's webhook reports it. */
 	let counts = $state<Record<string, Counts>>({});
-	/** Asks an op and keeps its answer; a failed ask keeps the last one. All three share the tick. */
+	/** Asks an op and keeps its answer; a failed ask keeps the last one. Both share the tick. */
 	const into = <T,>(name: string, keep: (v: T) => void) => op<T>(name).then(keep, () => {});
 	const loadAll = () => {
 		into<Decisions>('decision.list', (d) => (decisions = d));
-		into<Record<string, PrFacts>>('intent.pr_status', (p) => (prs = p));
 		into<Record<string, Counts>>('intent.progress', (c) => (counts = c));
 	};
 	const NONE: Counts = { gates: 0, green: 0, todos: 0, done: 0 };
@@ -151,7 +150,12 @@
 								</span>
 							{/if}
 							{#if i.pr_number && (i.state === 'defined' || i.state === 'working')}
-								<span class="claim">{waitingReason(prs[i.id], i.needs_decision)}</span>
+								<span class="claim">
+									{waitingReason(
+										i.pr_number ? board.prs[i.pr_number] : undefined,
+										i.needs_decision
+									)}
+								</span>
 							{/if}
 							{#if i.delegate_to && !c}
 								<span class="claim">

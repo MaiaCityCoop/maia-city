@@ -304,6 +304,14 @@ if (import.meta.main) {
 			console.log(`::${a.do === 'alarm' ? 'error' : 'warning'}::${msg}`);
 		}
 	}
+	// I-220: every open PR's state read again on live, in case a GitHub delivery was lost.
+	const prs = await fetch(`${HEALTH.live}/jobs/pr-facts`, {
+		method: 'POST',
+		signal: AbortSignal.timeout(30_000)
+	})
+		.then((r) => r.text())
+		.catch((e: Error) => `unreachable: ${e.message}`);
+	console.log(`PR state refreshed on live: ${prs}`);
 	// I-213: a stalled release turns this run red, where it is seen.
 	if (actions.some((a) => a.do === 'alarm')) process.exit(1);
 }
