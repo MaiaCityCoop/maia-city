@@ -1,7 +1,8 @@
 // G (I-169) Any link becomes a resource read from its source, through one pipeline. A YouTube
 // video keeps its title, thumbnail and transcript (Zernio for our channel, Supadata for any other,
 // partial with neither); a web page keeps its Open Graph data and readable text; the model writes
-// at most 2 paragraphs and a summary only from a verified answer; a link is kept once; private
+// a description of at most 3 sentences (I-174) and a summary, an overview then the key points, only
+// from a verified answer; a link is kept once; private
 // addresses are refused; avenMAIA may ingest. Every network call here is a fake.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { User } from '../api/identity';
@@ -44,7 +45,7 @@ const gateway: AiGateway = {
 		message: {
 			role: 'assistant',
 			content:
-				'{"description": "Para one.\\n\\nPara two.\\n\\nPara three.", "summary": "- Point A\\n- Point B"}'
+				'{"description": "It is one. It costs $3.50 in U.S. stores.\\n\\nIt answers three. It goes on four.", "summary": "An overview of it.\\n\\n- Point A\\n- Point B"}'
 		}
 	})
 };
@@ -131,9 +132,9 @@ test('a video of our channel keeps title, thumbnail and its Zernio transcript, o
 		'ready',
 		false
 	]);
-	// The model's 3 paragraphs are cut to 2; its summary is kept.
-	expect(r.description).toBe('Para one.\n\nPara two.');
-	expect(r.summary).toBe('- Point A\n- Point B');
+	// I-174: the model's 4 sentences are cut to 3, in one paragraph; its overview and points are kept.
+	expect(r.description).toBe('It is one. It costs $3.50 in U.S. stores. It answers three.');
+	expect(r.summary).toBe('An overview of it.\n\n- Point A\n- Point B');
 
 	const full = await run('resource.get', { id: r.id });
 	expect(full.url).toBe(`https://www.youtube.com/watch?v=${VIDEO}`);

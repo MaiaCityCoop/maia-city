@@ -158,7 +158,7 @@ export const libraryOps = [
 		name: 'resource.ingest',
 		kind: 'mutation',
 		description:
-			"Add any http(s) link as a resource, read from the source (I-169): use it for every link instead of resource.add. It keeps the original's title, a description of at most 2 paragraphs, a compact summary, the original text (a YouTube transcript, a page's text; read it with blob.text on source_hash) and the thumbnail. subtype names the source (youtube, web); status partial means the original could not be read (a video without captions). A link ingested before is returned as it is (deduped: true); refresh: true reads it again. intent links it there.",
+			"Add any http(s) link as a resource, read from the source (I-169): use it for every link instead of resource.add. It keeps the original's title, a description of at most 3 sentences, a summary (an overview, then the key points as bullets), the original text (a YouTube transcript, a page's text; read it with blob.text on source_hash) and the thumbnail. subtype names the source (youtube, web); status partial means the original could not be read (a video without captions). A link ingested before is returned as it is (deduped: true); refresh: true reads it again. intent links it there.",
 		input: z.object({
 			url: z
 				.url()
