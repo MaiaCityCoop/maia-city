@@ -64,6 +64,9 @@ export const CLAIMS_SQL = `SELECT intent_id, agent, actor, claimed_at, expires_a
 /** The newest verdict's pass of the gate g (a constant fragment: values go in as $n). */
 const NEWEST_PASS = `(SELECT v.pass FROM verdict v WHERE v.gate_id = g.id ORDER BY v.at DESC LIMIT 1)`;
 const MAX_BLOB = 5 * 1024 * 1024;
+/** I-181: every column of an intent row, named (no SELECT *). */
+const INTENT_ROW =
+	'id, seq, title, description, goal, research, state, position, branch, pr_number, created_by, created_at, updated_at, state_since, merge_sha, delegate_to, delegated_at, needs_decision, queued_at, next_at';
 
 const state = z.enum(STATES);
 const title = (max: number) => z.string().trim().min(1).max(max);
@@ -598,7 +601,10 @@ export const intentOps = [
 		input: z.object({ intent: intentKey }),
 		run: async (ctx, input) => {
 			const id = await intentId(ctx, input.intent);
-			const [intent] = await ctx.db.query<Intent>('SELECT * FROM intent WHERE id = $1', [id]);
+			const [intent] = await ctx.db.query<Intent>(
+				`SELECT ${INTENT_ROW} FROM intent WHERE id = $1`,
+				[id]
+			);
 			if (!intent) throw new OpError(404, 'not_found');
 			const [todos, resources, trace, gates, [claim], referenced_by] = await Promise.all([
 				ctx.db.query(
