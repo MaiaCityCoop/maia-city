@@ -2,7 +2,13 @@
 // writes only through the two tools every agent has (search, execute), as the admin who
 // asked, marked as agent avenMAIA. Her job is delegation: ideas, definitions, assignments.
 import * as z from 'zod';
-import { EXECUTE_DESCRIPTION, executeOps, SEARCH_DESCRIPTION, searchOps } from '../agent-tools';
+import {
+	EXECUTE_DESCRIPTION,
+	executeOps,
+	type OpCall,
+	SEARCH_DESCRIPTION,
+	searchOps
+} from '../agent-tools';
 import { getAiGateway, type AiGateway, type AiMessage, type ToolDef } from '../ai';
 import type { User } from '../identity';
 import { buildInstructions } from '../instructions';
@@ -16,7 +22,7 @@ import {
 	trueTitles,
 	WITHDRAWN_PAST
 } from '../maia-ground';
-import { type Call, firstRefused, herCalls, refusedReply } from '../maia-policy';
+import { firstRefused, refusedReply } from '../maia-policy';
 import { isMutation } from './index';
 import { defineOp, OpError, type OpContext } from './registry';
 
@@ -36,7 +42,7 @@ export const SAVED_NOTE = 'Saved to the shared brain: every agent can read it.';
 /** Her wake from the brain, at most this long in her system prompt. */
 const WAKE_MAX = 6000;
 
-/** Her two tools, as the model sees them (I-171: execute takes fields, never each). */
+/** Her two tools, as the model sees them: the same execute as every agent's (I-171). */
 export function maiaToolsFor(user: User): ToolDef[] {
 	return [
 		{
@@ -65,6 +71,7 @@ export function maiaToolsFor(user: User): ToolDef[] {
 								properties: {
 									op: { type: 'string' },
 									input: { type: 'object' },
+									each: { type: 'array', items: { type: 'object' } },
 									fields: { type: 'array', items: { type: 'string' } }
 								}
 							}
@@ -103,7 +110,7 @@ async function runTool(
 		try {
 			return JSON.parse(args || '{}') as {
 				query?: string;
-				calls?: { op: string; input?: Record<string, unknown> }[];
+				calls?: OpCall[];
 			};
 		} catch {
 			return null;
@@ -112,7 +119,7 @@ async function runTool(
 	if (!input) return { ok: false, changed: [], result: { error: 'arguments are not JSON' } };
 	if (name === 'search') return { ok: true, changed: [], result: searchOps(user, input.query) };
 	if (name === 'execute' && Array.isArray(input.calls)) {
-		const calls: Call[] = herCalls(input.calls.slice(0, 20));
+		const calls: OpCall[] = input.calls.slice(0, 20);
 		const refused = await firstRefused(calls, (intent) => stateOf(user, intent));
 		if (refused >= 0) {
 			const ran = await executeOps(user, calls.slice(0, refused));
