@@ -231,6 +231,27 @@
 		"harness.metrics": {
 			"description": "How the harness itself performs in a window (default the last 7 days; from and to as ISO times)"
 		},
+		"identity.create": {
+			"description": "Add an identity with its account links (I-189)"
+		},
+		"identity.get": {
+			"description": "Read one identity with its accounts and what it authored (I-189)"
+		},
+		"identity.link": {
+			"description": "Link one more account to an identity (I-189)"
+		},
+		"identity.list": {
+			"description": "List identities (humans, agents, coops) with their accounts (I-189)"
+		},
+		"identity.merge": {
+			"description": "Merge two identities into one (I-189)"
+		},
+		"identity.move": {
+			"description": "Move an account to another identity, or split it off (I-189)"
+		},
+		"identity.update": {
+			"description": "Correct an identity's kind, name or note (I-189)"
+		},
 		"intent.ask": {
 			"description": "Say an intent waits for a person's decision (for example loosening an approved gate)"
 		},
@@ -359,6 +380,9 @@
 		},
 		"resource.add": {
 			"description": "Add a resource and link it to an intent (or to any entity, as about)"
+		},
+		"resource.author": {
+			"description": "Say who made a resource, by its account link (I-189)"
 		},
 		"resource.get": {
 			"description": "One resource with what references it"

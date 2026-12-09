@@ -1,0 +1,31 @@
+<script lang="ts">
+	// I-189: who made a resource, in order: each account it came from and the identity behind it,
+	// which opens on the Identities page.
+	import { PLATFORM_LABEL, type Platform } from './accounts';
+
+	export type Author = {
+		account_id: string;
+		platform: Platform;
+		handle: string;
+		identity_id: string;
+		name: string;
+	};
+
+	let { authors, onIdentity }: { authors: Author[]; onIdentity: (id: string) => void } = $props();
+</script>
+
+{#if authors.length}
+	<section class="card">
+		<h3 class="eyebrow">{authors.length === 1 ? 'Author' : 'Authors'}</h3>
+		<ul>
+			{#each authors as a (a.account_id)}
+				<li>
+					<button class="ref" onclick={() => onIdentity(a.identity_id)}>
+						<span class="tag">{PLATFORM_LABEL[a.platform] ?? a.platform}</span>{a.name}
+						<span class="in">{a.handle}</span>
+					</button>
+				</li>
+			{/each}
+		</ul>
+	</section>
+{/if}

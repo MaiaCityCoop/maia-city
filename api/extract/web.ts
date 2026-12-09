@@ -84,13 +84,22 @@ export function pageMetadata(html: string, url: string): Metadata {
 		m.get('og:title') ??
 		m.get('twitter:title') ??
 		decode(/<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? '').trim();
+	const author = m.get('author') ?? m.get('article:author');
+	const site = m.get('og:site_name') ?? new URL(url).hostname.replace(/^www\./, '');
+	// I-189: a page credits a profile when its author is a link; otherwise the site speaks.
+	const by = [
+		author && /^https?:\/\//.test(author)
+			? { name: author, url: author }
+			: { name: site, url: new URL(url).origin }
+	];
 	return {
 		title: title || new URL(url).hostname,
 		blurb: m.get('og:description') ?? m.get('description') ?? m.get('twitter:description'),
-		author: m.get('author') ?? m.get('article:author'),
+		author,
+		by,
 		publishedAt: m.get('article:published_time'),
 		thumbnailUrl: absolute(m.get('og:image') ?? m.get('twitter:image'), url),
-		extra: { site: m.get('og:site_name') ?? new URL(url).hostname.replace(/^www\./, '') }
+		extra: { site }
 	};
 }
 

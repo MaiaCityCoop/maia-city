@@ -5,6 +5,9 @@ import type { Publisher } from '../zernio';
 import type { Get } from './net';
 import type { Transcriber } from './supadata';
 
+/** I-189: an account a source credits as an author. */
+export type Author = { name: string; url: string };
+
 /** One timed line of a transcript, in seconds. */
 export type Cue = { start: number; end: number; text: string };
 
@@ -14,6 +17,9 @@ export type Metadata = {
 	/** The source's own blurb (og:description), a fallback when no model writes one. */
 	blurb?: string;
 	author?: string;
+	/** I-189: the accounts the source credits, in order (a YouTube channel, profiles, the site): each
+	 *  one's link and the name it goes by. resource.ingest makes them the resource's authors. */
+	by?: Author[];
 	publishedAt?: string;
 	thumbnailUrl?: string;
 	/** Platform extras kept on the resource as meta (channel, video id, site name, ...). */
