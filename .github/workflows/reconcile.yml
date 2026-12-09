@@ -39,3 +39,10 @@ jobs:
         run: bun scripts/reconcile.ts
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
+      # I-213: GitHub's branch rules must equal .github/rulesets; a difference turns this run red
+      # and prints the commands an admin runs to apply the files.
+      - name: Branch rules match the repository
+        if: always()
+        run: bun scripts/rulesets.ts
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}

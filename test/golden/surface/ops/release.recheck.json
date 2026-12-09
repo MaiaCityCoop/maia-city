@@ -1,0 +1,10 @@
+{
+	"name": "release.recheck",
+	"kind": "mutation",
+	"capability": "release.recheck",
+	"input": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {}
+	}
+}

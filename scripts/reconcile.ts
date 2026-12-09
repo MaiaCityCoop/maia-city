@@ -5,6 +5,7 @@
 // of main that can never land (red on its own checks, or conflicting) is closed with a note.
 // No package imports: the job never runs `bun install`.
 import { landPr, MERGEABLE_NOW, tools } from './gh';
+import { BRANCHES, requiredOn } from '../api/checks';
 
 type Workflow = 'ci' | 'gates' | 'deploy';
 type Run = {
@@ -30,6 +31,8 @@ export type Facts = {
 		head?: string;
 		state?: string;
 		opened?: number;
+		/** I-213: the checks that passed on the head, by name. */
+		passed?: string[];
 	}[];
 	runs: Run[];
 	served: { env: 'next' | 'live'; commit: string | null }[];
@@ -40,7 +43,8 @@ export type Action =
 	| { do: 'rerun'; run: number }
 	| { do: 'cancel'; run: number }
 	| { do: 'land'; pr: number }
-	| { do: 'drop'; pr: number; branch: string; why: 'red' | 'conflict' };
+	| { do: 'drop'; pr: number; branch: string; why: 'red' | 'conflict' }
+	| { do: 'alarm'; pr: number; base: string; minutes: number; missing: string[] };
 
 /** Runs that ended without a verdict; a real failure is left alone, or re-runs would loop. */
 const DROPPED = new Set(['cancelled', 'timed_out', 'startup_failure']);
@@ -53,6 +57,8 @@ const NEEDS: Record<string, Workflow[]> = {
 
 /** I-163: a promotion PR that can merge now but is still open after this long is landed. */
 export const STUCK_MS = 2 * 60_000;
+/** I-213: a promotion that cannot merge after this long is an alarm naming what it waits on. */
+export const STALL_MS = 10 * 60_000;
 
 /** The newest run of a workflow for a commit, or undefined. */
 const latest = (runs: Run[], workflow: Workflow, sha: string) =>
@@ -96,7 +102,10 @@ export function dropArgs(a: Extract<Action, { do: 'drop' }>, repo: string): stri
 	return ['pr', 'close', String(a.pr), '--repo', repo, '--delete-branch', '--comment', note];
 }
 
-export function reconcile(f: Facts, opts: { graceMs: number; hungMs: number }): Action[] {
+export function reconcile(
+	f: Facts,
+	opts: { graceMs: number; hungMs: number; required?: Record<string, string[]> }
+): Action[] {
 	const settled = (at: number) => f.now - at >= opts.graceMs;
 	const actions: Action[] = [];
 	for (const b of f.branches.filter((b) => settled(b.at))) {
@@ -117,6 +126,14 @@ export function reconcile(f: Facts, opts: { graceMs: number; hungMs: number }): 
 		const stuck = f.now - (pr.opened ?? pr.at) > STUCK_MS;
 		if (promotion && stuck && MERGEABLE_NOW.has(pr.state ?? ''))
 			actions.push({ do: 'land', pr: pr.number });
+		// I-213: one that cannot merge says which required check its head lacks, instead of waiting.
+		const age = f.now - (pr.opened ?? pr.at);
+		if (promotion && age > STALL_MS && !MERGEABLE_NOW.has(pr.state ?? '')) {
+			const need = opts.required?.[pr.base ?? ''] ?? [];
+			const missing = need.filter((c) => !(pr.passed ?? []).includes(c));
+			const minutes = Math.round(age / 60_000);
+			actions.push({ do: 'alarm', pr: pr.number, base: pr.base ?? '', minutes, missing });
+		}
 	}
 	// I-68: promotions into next and live run no workflow; the judge posts their check.
 	for (const pr of f.prs.filter((p) => settled(p.at) && (p.base ?? 'main') === 'main')) {
@@ -165,15 +182,9 @@ async function served(env: 'next' | 'live') {
 	return { env, commit };
 }
 
-async function facts(): Promise<Facts> {
-	const branches = (['main', 'next', 'live'] as const).map((name) => {
-		const c = json<{ sha: string; commit: { committer: { date: string } } }>([
-			'api',
-			`repos/${REPO}/commits/${name}`
-		]);
-		return { name, sha: c.sha, at: time(c.commit.committer.date) };
-	});
-	const prs = json<
+/** The open PRs, with their merge state and the checks that passed on each head. */
+function openPrs(): Facts['prs'] {
+	return json<
 		{
 			number: number;
 			headRefOid: string;
@@ -182,6 +193,12 @@ async function facts(): Promise<Facts> {
 			baseRefName: string;
 			headRefName: string;
 			mergeStateStatus: string;
+			statusCheckRollup?: {
+				name?: string;
+				context?: string;
+				conclusion?: string;
+				state?: string;
+			}[];
 		}[]
 	>([
 		'pr',
@@ -191,7 +208,7 @@ async function facts(): Promise<Facts> {
 		'--state',
 		'open',
 		'--json',
-		'number,headRefOid,updatedAt,createdAt,baseRefName,headRefName,mergeStateStatus'
+		'number,headRefOid,updatedAt,createdAt,baseRefName,headRefName,mergeStateStatus,statusCheckRollup'
 	]).map((p) => ({
 		number: p.number,
 		sha: p.headRefOid,
@@ -199,8 +216,22 @@ async function facts(): Promise<Facts> {
 		base: p.baseRefName,
 		head: p.headRefName,
 		state: p.mergeStateStatus,
-		opened: time(p.createdAt)
+		opened: time(p.createdAt),
+		passed: (p.statusCheckRollup ?? [])
+			.filter((c) => (c.conclusion ?? c.state) === 'SUCCESS')
+			.map((c) => c.name ?? c.context ?? '')
 	}));
+}
+
+async function facts(): Promise<Facts> {
+	const branches = (['main', 'next', 'live'] as const).map((name) => {
+		const c = json<{ sha: string; commit: { committer: { date: string } } }>([
+			'api',
+			`repos/${REPO}/commits/${name}`
+		]);
+		return { name, sha: c.sha, at: time(c.commit.committer.date) };
+	});
+	const prs = openPrs();
 	const runs = json<
 		{
 			databaseId: number;
@@ -240,6 +271,12 @@ async function facts(): Promise<Facts> {
 
 /** Carries out one action; reopening is the only way to fire pull_request again. */
 async function act(a: Action) {
+	if (a.do === 'alarm') {
+		const why = a.missing.length
+			? `its head lacks ${a.missing.join(', ')}`
+			: 'GitHub refuses it with every required check present (a review, a conflict?)';
+		throw new Error(`promotion PR #${a.pr} into ${a.base} is blocked ${a.minutes} min: ${why}`);
+	}
 	if (a.do === 'land') {
 		const landed = await landPr(tools('.').sh, a.pr);
 		// I-163: the record of a promotion the watchdog had to land.
@@ -255,14 +292,20 @@ async function act(a: Action) {
 }
 
 if (import.meta.main) {
-	const actions = reconcile(await facts(), { graceMs: 10 * 60_000, hungMs: 45 * 60_000 });
+	const required = Object.fromEntries(BRANCHES.map((b) => [b, requiredOn(b).map((c) => c.name)]));
+	const actions = reconcile(await facts(), { graceMs: 10 * 60_000, hungMs: 45 * 60_000, required });
 	if (!actions.length) console.log('All current: nothing to do.');
+	let alarms = 0;
 	for (const a of actions) {
 		console.log(JSON.stringify(a));
 		try {
 			await act(a);
 		} catch (e) {
-			console.log(`::warning::${e instanceof Error ? e.message : String(e)}`);
+			const msg = e instanceof Error ? e.message : String(e);
+			if (a.do === 'alarm') alarms++;
+			console.log(`::${a.do === 'alarm' ? 'error' : 'warning'}::${msg}`);
 		}
 	}
+	// I-213: a stalled release turns this run red, where it is seen.
+	if (alarms) process.exit(1);
 }
