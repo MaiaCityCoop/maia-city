@@ -205,9 +205,12 @@ export const gateOps = [
 				);
 			}
 			const [w] = await ctx.db.query<{ txid: string }>(
-				`INSERT INTO gate_def (def_hash, gate_id, runner, spec, rule, tolerance, source_hash, created_by)
-				 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-				 ON CONFLICT (gate_id, def_hash) DO UPDATE SET def_hash = excluded.def_hash
+				// I-190: the version carries the words it was proposed with; activation copies them.
+				`INSERT INTO gate_def (def_hash, gate_id, runner, spec, rule, tolerance, source_hash, created_by,
+				   title, description)
+				 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+				 ON CONFLICT (gate_id, def_hash) DO UPDATE SET title = excluded.title,
+				   description = coalesce(excluded.description, gate_def.description)
 				 RETURNING ${TXID}`,
 				[
 					def_hash,
@@ -217,7 +220,9 @@ export const gateOps = [
 					def.rule,
 					def.tolerance,
 					source_hash,
-					ctx.user.name
+					ctx.user.name,
+					g.title,
+					g.description ?? null
 				]
 			);
 			// Without an intent a new gate is only a draft: nothing but a merged proposal activates it.
