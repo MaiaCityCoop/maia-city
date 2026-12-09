@@ -8,8 +8,8 @@
 // budget and pause; a write to one service never waits for the other.
 import { getFire } from '../cloud-worker';
 import { config } from '../config';
-import { canonical } from '../gates/def-hash';
 import { type AutoMerge, type Check, getForge } from '../forge';
+import { canonical } from '../gates';
 import { log } from '../log';
 import type { OpContext } from './registry';
 
