@@ -66,8 +66,18 @@ async function inOrder<T, R>(items: T[], limit: number, fn: (item: T) => Promise
 	return out;
 }
 
+/** The keys a call may have; an op's own inputs go inside input. */
+const CALL_KEYS = new Set(['op', 'input', 'each', 'fields']);
+
 async function runCall(user: User, call: OpCall) {
 	// One check for every caller (the MCP's schema, avenMAIA's model output): a model may send junk.
+	// I-221: a key beside input was dropped and the op answered a bare bad_input; say where it goes.
+	const stray = Object.keys(call).filter((k) => !CALL_KEYS.has(k));
+	if (stray.length)
+		throw new OpError(
+			400,
+			`bad_input: ${stray.join(', ')} ${stray.length > 1 ? 'belong' : 'belongs'} inside input`
+		);
 	const fields = Array.isArray(call.fields) ? call.fields.filter((f) => typeof f === 'string') : [];
 	const shape = (r: unknown) => (fields.length ? pick(r, fields) : r);
 	if (call.each === undefined) return shape(await runOp(call.op, call.input ?? {}, user));

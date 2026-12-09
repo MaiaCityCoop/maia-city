@@ -27,6 +27,11 @@ export { maiaToolsFor } from './maia-tools';
 
 /** Her turn's budget ran out (I-182): what ran is listed, and she can go on when asked. */
 export const STOPPED = 'I stopped at the limit of one turn; ask me to continue.';
+/** I-221: when the budget ends her turn right after a failed call, she says that call's error. */
+const stoppedReply = (steps: Step[]) => {
+	const error = steps.at(-1)?.error;
+	return error ? `${STOPPED}\n\nMy last call failed: ${error}.` : STOPPED;
+};
 const BUSY_AFTER_STEPS =
 	'The model became busy before I could finish; what ran is listed here. Ask me to continue.';
 const isCode = (e: unknown, code: string) => e instanceof OpError && e.code === code;
@@ -50,7 +55,13 @@ async function runTool(
 	user: User,
 	name: string,
 	args: string
-): Promise<{ ok: boolean; refused?: string; changed: string[]; result: unknown }> {
+): Promise<{
+	ok: boolean;
+	refused?: string;
+	error?: string;
+	changed: string[];
+	result: unknown;
+}> {
 	const input = (() => {
 		try {
 			return JSON.parse(args || '{}') as {
@@ -61,7 +72,13 @@ async function runTool(
 			return null;
 		}
 	})();
-	if (!input) return { ok: false, changed: [], result: { error: 'arguments are not JSON' } };
+	if (!input)
+		return {
+			ok: false,
+			error: `${name} (arguments are not JSON)`,
+			changed: [],
+			result: { error: 'arguments are not JSON' }
+		};
 	const { executeOps, searchOps, isMutation } = await ops();
 	if (name === 'search') return { ok: true, changed: [], result: searchOps(user, input.query) };
 	if (name === 'execute' && Array.isArray(input.calls)) {
@@ -70,9 +87,12 @@ async function runTool(
 		const changed = changesOf(calls, r.results, isMutation);
 		const no = r.results.find((x) => !x.ok && isRefusal(x.error));
 		const refused = no && !no.ok ? `${no.op} (${no.error})` : undefined;
-		return { ok: !('stoppedAt' in r), refused, changed, result: r };
+		const failed = r.results.find((x) => !x.ok);
+		const error = failed && !failed.ok ? `${failed.op} (${failed.error})` : undefined;
+		return { ok: !('stoppedAt' in r), refused, error, changed, result: r };
 	}
-	return { ok: false, changed: [], result: { error: `unknown tool ${name}` } };
+	const error = `unknown tool ${name}`;
+	return { ok: false, error, changed: [], result: { error } };
 }
 
 type Turn = { role: 'user' | 'assistant'; content: string; steps?: Step[] };
@@ -268,7 +288,7 @@ async function converse(ctx: OpContext, gateway: AiGateway, context: string, con
 		emit('text-delta', { round, text: refusedReply(refused) });
 		return { reply: refusedReply(refused), ...record() };
 	}
-	return done(STOPPED);
+	return done(stoppedReply(steps));
 }
 
 const text = z.string().trim().min(1).max(20_000);
