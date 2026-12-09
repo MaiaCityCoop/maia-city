@@ -2,7 +2,7 @@ import * as z from 'zod';
 import { inviteValid, levelOf } from '../onboarding/levels';
 import { CITIZEN_SQL, PAID_SQL } from './citizen';
 import { defineOp, OpError, type OpContext } from './registry';
-import { roleGroups } from '../access';
+import { may, roleGroups } from '../access';
 
 type Role = 'admin' | 'traveler';
 
@@ -81,12 +81,27 @@ export async function audit(
 	);
 }
 
+/**
+ * I-177: whether the asker may invite this member now, said by the server so the page only shows
+ * it: 'ready', 'no_email' (the invite needs their verified email), or null (a citizen, already
+ * invited, in a village, or yourself without onboarding.invite.self).
+ */
+function inviteFor(
+	ctx: OpContext,
+	r: { id: string; email: string | null; citizen: boolean },
+	stage: string
+) {
+	if (r.citizen || stage === 'invited' || stage === 'villager') return null;
+	if (r.id === ctx.user.id && !may(ctx.user, 'onboarding.invite.self')) return null;
+	return r.email ? 'ready' : 'no_email';
+}
+
 export const memberOps = [
 	defineOp({
 		name: 'members.list',
 		kind: 'query',
 		description:
-			"Every account (on live, the account system: all of live's accounts; elsewhere the people who used this environment) with its live role and this environment's override, its onboarding stage (traveler, verified, invited with invite_expires_at, citizen, villager), whether it is a citizen, and paid_incomplete: paying without having finished the onboarding, which is not citizenship (I-159, I-165).",
+			"Every account (on live, the account system: all of live's accounts; elsewhere the people who used this environment) with its live role and this environment's override, its onboarding stage (traveler, verified, invited with invite_expires_at, citizen, villager), whether it is a citizen, paid_incomplete: paying without having finished the onboarding, which is not citizenship (I-159, I-165), and invite: whether you may invite them now ('ready', 'no_email': they need a verified email first, or null) (I-177).",
 		input: z.object({}),
 		run: async (ctx) => {
 			const rows = await ctx.db.query<Row>(
@@ -120,7 +135,8 @@ export const memberOps = [
 						...r,
 						last_seen: iso(r.last_seen),
 						invite_expires_at: inviteValid(invite, now) ? iso(r.invite_expires_at) : null,
-						stage
+						stage,
+						invite: inviteFor(ctx, r, stage)
 					};
 				})
 			};

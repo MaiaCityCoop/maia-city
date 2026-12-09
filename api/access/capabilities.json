@@ -324,7 +324,10 @@
 			"description": "On live"
 		},
 		"onboarding.invite": {
-			"description": "Invite a person to level 3 (citizens and admins only, never yourself"
+			"description": "Invite a person to level 3 (citizens and admins; yourself only as an admin)"
+		},
+		"onboarding.invite.self": {
+			"description": "Invite yourself to level 3, then the same checkout as anyone (I-177)"
 		},
 		"onboarding.invite.without_citizenship": {
 			"description": "Invite a person without being a citizen yourself"
