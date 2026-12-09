@@ -16,9 +16,9 @@ const LOW_EVERY_MS = 5 * 60_000;
 export type PrChecks = {
 	state: string;
 	/** The commit these checks belong to, its branch and the PR's base. */
-	head: string;
-	headRef: string;
-	base: string;
+	head?: string;
+	headRef?: string;
+	base?: string;
 	failed: string[];
 	pending: string[];
 	passed: string[];
@@ -115,7 +115,7 @@ export async function waitPr(pr: number, d: Deps = {}): Promise<PrChecks> {
 			remaining = checks.remaining;
 			if (checks.state === 'OPEN' && d.head && checks.head !== d.head)
 				throw new Error(
-					`waiting for ${d.head.slice(0, 7)}, GitHub shows ${checks.head.slice(0, 7)}`
+					`waiting for ${d.head.slice(0, 7)}, GitHub shows ${checks.head?.slice(0, 7)}`
 				);
 			if (!settled(checks, d.head))
 				throw new Error(`still running: ${checks.pending.join(', ') || JUDGE}`);
