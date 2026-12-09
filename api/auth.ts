@@ -7,6 +7,7 @@ import { APIError } from 'better-auth/api';
 import { config, JWT_AUDIENCE, LOCAL_API_URL, NEXT_API_URL } from './config';
 import { getAdapters } from './adapters';
 import { handoff } from './handoff';
+import { isLastAdmin } from './ops/members';
 import { emailClaims, sendCode } from './onboarding/account';
 import { requiredCredential } from './services';
 
@@ -34,12 +35,7 @@ export async function accountRole(userId: string): Promise<Role> {
  * with nobody to sign a release. account_role goes with the user (ON DELETE CASCADE).
  */
 export async function refuseLastAdmin(user: { id: string }): Promise<void> {
-	if ((await accountRole(user.id)) !== 'admin') return;
-	const { rows } = await getAdapters().db.pool.query<{ n: number }>(
-		"SELECT count(*)::int AS n FROM account_role WHERE role = 'admin' AND user_id <> $1",
-		[user.id]
-	);
-	if (!rows[0]?.n)
+	if (await isLastAdmin(user.id))
 		throw new APIError('BAD_REQUEST', {
 			message: 'You are the last admin. Make someone else an admin first.'
 		});
