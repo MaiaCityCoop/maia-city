@@ -65,7 +65,6 @@
 </script>
 
 <section class="journey" aria-label="Your journey">
-	<p class="eyebrow">Maia City · Your journey</p>
 	{#if s}
 		<ol class="steps">
 			{#each STEPS as label, i (label)}

@@ -1,46 +1,23 @@
 /* I-145: the Brain notebook's look, kept out of its components so they stay short (G-128).
    Every rule is under .notebook, so nothing here reaches another view. */
-/* Mnemos's notebook layout (rail, list, pane) in Maia City's own look: our tokens, type,
-	   radii and shadow. */
+/* Mnemos's notebook (the list; its rooms and open memory are the shell's asides, I-196) in Maia
+   City's own look: our tokens, type, radii and shadow. */
 .notebook {
-	--rail-w: 238px;
-	--pane-w: 424px;
 	--gap: 10px;
 	display: flex;
 	align-items: flex-start;
 	font-size: 0.95rem;
 	color: var(--ink);
 }
+/* I-196: the rooms and an open memory, drawn in the shell's asides, keep the notebook's look */
+.notebook.in-aside {
+	display: block;
+}
 .notebook button {
 	font: inherit;
 	color: inherit;
 }
-/* the rail: on the floor itself, who it is, what it holds, the facts and the way to the mind */
-.notebook .rail {
-	position: sticky;
-	top: 5.5rem;
-	flex: none;
-	width: var(--rail-w);
-	box-sizing: border-box;
-	display: flex;
-	flex-direction: column;
-	padding: 14px 12px 6px 8px;
-}
-.notebook .house {
-	font-size: 0.72rem;
-	line-height: 1;
-	text-transform: uppercase;
-	color: var(--muted);
-}
-.notebook .who {
-	margin-top: 16px;
-}
-.notebook .name {
-	font-family: var(--serif);
-	font-size: 1.5rem;
-	line-height: 1.1;
-	color: var(--ink);
-}
+/* the brain's state, in the left aside */
 .notebook .state-line {
 	display: flex;
 	align-items: flex-start;
@@ -67,64 +44,6 @@
 .notebook .dot.cold {
 	background: transparent;
 	box-shadow: inset 0 0 0 1px var(--muted);
-}
-.notebook .rooms {
-	display: block;
-	margin: 12px 0 0 -8px;
-	padding: 12px 0 22px;
-}
-.notebook .room {
-	all: unset;
-	box-sizing: border-box;
-	display: flex;
-	align-items: baseline;
-	gap: 8px;
-	width: 100%;
-	padding: 7px 8px 8px;
-	border-radius: var(--radius-sm);
-	cursor: pointer;
-	font-weight: 450;
-	color: var(--muted);
-	transition:
-		color 0.3s,
-		background 0.16s;
-}
-.notebook .room small {
-	margin-left: auto;
-	font-size: 0.75rem;
-	color: var(--muted);
-	font-variant-numeric: tabular-nums;
-}
-.notebook .room:hover:not([aria-current]) {
-	background: var(--card-2);
-	color: var(--ink);
-}
-.notebook .room[aria-current] {
-	color: var(--ink);
-	background: var(--card);
-	box-shadow: var(--shadow);
-}
-.notebook .room.apart {
-	margin-top: 12px;
-}
-.notebook .unread {
-	align-self: center;
-	width: 6px;
-	height: 6px;
-	border-radius: 50%;
-	background: var(--amber);
-}
-.notebook .verify {
-	display: flex;
-	flex-direction: column;
-	gap: 3px;
-	padding-top: 16px;
-	font-size: 0.75rem;
-	color: var(--muted);
-	font-variant-numeric: tabular-nums;
-}
-.notebook .verify .flag {
-	color: var(--ink);
 }
 .notebook .to-mind {
 	all: unset;
@@ -157,44 +76,11 @@
 	gap: var(--gap);
 }
 .notebook .list,
-.notebook .pane {
-	box-sizing: border-box;
-	border-radius: var(--radius);
-	background: var(--card);
-	box-shadow: var(--shadow);
-}
 .notebook .list {
 	flex: 1;
 	min-width: 0;
 	min-height: 60vh;
 	padding: 24px 38px 72px;
-}
-.notebook .pane {
-	position: sticky;
-	top: 5.5rem;
-	flex: none;
-	width: var(--pane-w);
-	max-height: calc(100dvh - 7rem);
-	overflow-y: auto;
-	overscroll-behavior: contain;
-}
-.notebook .list .tools {
-	position: sticky;
-	top: 4.5rem;
-	z-index: var(--z-sticky);
-	margin: -12px -12px 0;
-	padding: 12px;
-	background: var(--card);
-}
-.notebook .list .chips {
-	display: flex;
-	align-items: center;
-	flex-wrap: wrap;
-	gap: 2px;
-	margin: 0 -8px;
-}
-.notebook .list .chips.order {
-	margin-top: 4px;
 }
 .notebook .list .chip {
 	all: unset;
@@ -210,10 +96,6 @@
 		color 0.16s,
 		background 0.16s;
 }
-.notebook .list .chips.order .chip {
-	font-size: 0.75rem;
-	color: var(--muted);
-}
 .notebook .list .chip:hover {
 	color: var(--ink);
 	background: var(--card-2);
@@ -222,13 +104,6 @@
 .notebook .list .chip[aria-pressed='true'] {
 	color: var(--navy-ink);
 	background: var(--navy);
-}
-.notebook .list .count {
-	margin-left: auto;
-	padding: 0 8px 0 12px;
-	font-size: 0.75rem;
-	color: var(--muted);
-	font-variant-numeric: tabular-nums;
 }
 /* rows: open on the paper, a plate only under the hand; the plate reaches past the grid */
 .notebook .list .rows {
@@ -338,23 +213,6 @@
 }
 .notebook .list .error {
 	color: var(--red);
-}
-/* too tight for the pane beside the list: it floats over the list's right edge */
-@media (max-width: 1319px) {
-	.notebook .desk {
-		position: relative;
-	}
-	.notebook .pane {
-		position: fixed;
-		top: 5.5rem;
-		right: max(1.25rem, calc((100vw - 1400px) / 2 + 1.25rem));
-		bottom: 1rem;
-		z-index: var(--z-pane);
-		max-height: none;
-		background: color-mix(in srgb, var(--card) 94%, transparent);
-		backdrop-filter: blur(26px);
-		box-shadow: var(--shadow);
-	}
 }
 
 /* the open memory, in the pane */
