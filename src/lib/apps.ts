@@ -186,3 +186,16 @@ export function pack(sizes: readonly AppSize[], columns: number): { rows: number
 	for (let r = 0; r < rows; r++) for (let c = 0; c < columns; c++) if (free(r, c)) holes++;
 	return { rows, holes };
 }
+
+/** I-196: the views that are not apps, and the title the top bar shows on each. */
+export const EXCEPTIONS = { home: 'Maia City', game: 'Game', journey: 'Journey' } as const;
+
+/** The top bar's title for a route: the app's title here, or a named exception's. A detail view
+ *  may name its record instead (the shell's title slot). */
+export function routeTitle(view: string): string {
+	return (
+		APPS.find((a) => a.view === view)?.title ??
+		EXCEPTIONS[view as keyof typeof EXCEPTIONS] ??
+		EXCEPTIONS.home
+	);
+}
