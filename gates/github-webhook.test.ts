@@ -13,7 +13,6 @@ import type { User } from '../api/identity';
 
 const SECRET = 'test-github-webhook-secret';
 const read = (f: string) => readFileSync(f, 'utf8');
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let run: (name: string, input?: object) => Promise<any>;
 let sql: (q: string, p?: unknown[]) => Promise<Record<string, unknown>[]>;
 let app: { request: (path: string, init?: RequestInit) => Promise<Response> };
@@ -41,7 +40,7 @@ beforeAll(async () => {
 	sql = (q, p = []) => local.adapters.db.query(q, p);
 	const ops = await import('../api/ops');
 	run = (name, input = {}) => ops.runOp(name, input, admin);
-	app = (await import('../api/index')).default as never;
+	app = (await import('../api/index')).app as never;
 	(await import('../api/forge')).setForge({
 		check: async () => {},
 		pulls: async (numbers) => {
