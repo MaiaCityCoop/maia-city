@@ -1,7 +1,7 @@
 // G-48 (I-176) avenMAIA coordinates and defines, as her person may. Before 2026-12-09 she did not
 // define (I-12, I-42): goals, todos, gates and moves past idea were refused to her as
 // not_for_avenmaia. The admin, 2026-12-09: "avenMAIA should be a subset of the authenticated
-// account - like full intent and artifact management". Through her execute tool she now creates,
+// account - like full intent and resource management". Through her execute tool she now creates,
 // delegates and messages, writes goals and research, adds todos, requires gates and moves an intent
 // to any state; what is outside her group (gate.define) is refused with authorize's own code, and a
 // refusal still ends her turn without asking the model again (I-42).

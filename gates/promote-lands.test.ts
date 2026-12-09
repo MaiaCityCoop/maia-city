@@ -56,7 +56,7 @@ test("a PR that is already green ('clean status') is merged at once", async () =
 test('any other refusal still fails the run', async () => {
 	const gh = fakeGh([
 		waiting,
-		{ match: /--auto/, code: 1, err: 'GraphQL: Artifact not accessible' }
+		{ match: /--auto/, code: 1, err: 'GraphQL: Resource not accessible' }
 	]);
 	await expect(landPr(gh.sh, 204)).rejects.toThrow(/not accessible/);
 });
