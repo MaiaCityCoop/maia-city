@@ -7,6 +7,7 @@
 // sources; the contrast is computed from the tokens.
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import { drawerToggle } from '../src/lib/shell/drawer-tab';
 
 const read = (f: string) => readFileSync(`src/${f}`, 'utf8');
 const layout = read('routes/+layout.svelte');
@@ -52,7 +53,6 @@ test('one dark control style: navy with light ink, AA contrast or better', () =>
 
 test('the bar and the pill use it; the light translucent card look is gone', () => {
 	for (const src of [bar, pill]) expect(src).not.toContain('var(--card) 80%');
-	expect(bar).toMatch(/class="round control toggle"/);
 	expect(bar).toMatch(/class="round control" aria-label=\{BACK\[s\.back\.to\]\}/);
 	expect(pill).toMatch(/<nav class="pill control" aria-label="Quick">/);
 	// The account menu stays light.
@@ -64,11 +64,26 @@ test('one close-tab shape: a half circle, for both drawers and the chat', () => 
 		const r = rule(layout, `:global(.close-tab.${side})`);
 		expect(decl(r, 'border-radius')).toMatch(/999px/);
 	}
-	expect(bar).toMatch(/class:close-tab=\{shell\.drawer === 'left'\}/);
-	expect(bar).toMatch(/class:close-tab=\{shell\.drawer === 'right'\}/);
 	expect(chat).toMatch(
 		/<button class="control close-tab down" aria-label="Close" onclick=\{onClose\}>/
 	);
+});
+
+test("each aside's button is a dark control, and its drawer's close tab while open", () => {
+	for (const side of ['left', 'right'] as const) {
+		const other = side === 'left' ? 'right' : 'left';
+		for (const open of [null, other] as const) {
+			const t = drawerToggle(side, open);
+			expect(t.class.split(' ')).toEqual(['round', 'control', 'toggle']);
+			expect(t.icon).toBe(`panel-${side}`);
+		}
+		const tab = drawerToggle(side, side);
+		// The tab bulges out of the drawer's free edge, away from the side it opened from.
+		expect(tab.class.split(' ')).toEqual(['round', 'control', 'toggle', 'close-tab', other]);
+		expect(tab.icon).toBe('x');
+		expect(bar).toContain(`{@const t = drawerToggle('${side}', shell.drawer)}`);
+	}
+	expect(bar.match(/class=\{t\.class\}/g)?.length).toBe(2);
 });
 
 test("an open drawer's toggle slides with the drawer's edge", () => {

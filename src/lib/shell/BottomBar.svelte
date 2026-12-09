@@ -8,6 +8,7 @@
 	import type { Snippet } from 'svelte';
 	import { BACK } from '../back';
 	import Icon from '../Icon.svelte';
+	import { drawerToggle } from './drawer-tab';
 	import { shell } from './slots.svelte';
 
 	let { center }: { center: Snippet } = $props();
@@ -18,18 +19,14 @@
 <div class="bar">
 	<div class="edge start">
 		{#if s.left}
+			{@const t = drawerToggle('left', shell.drawer)}
 			<button
-				class="round control toggle"
-				class:close-tab={shell.drawer === 'left'}
-				class:right={shell.drawer === 'left'}
+				class={t.class}
 				aria-label="Navigation"
 				aria-expanded={shell.drawer === 'left'}
 				onclick={() => toggle('left')}
 			>
-				<Icon
-					name={shell.drawer === 'left' ? 'x' : 'panel-left'}
-					size={shell.drawer === 'left' ? 16 : 20}
-				/>
+				<Icon name={t.icon} size={t.size} />
 			</button>
 		{/if}
 		{#if s.back}
@@ -41,18 +38,14 @@
 	<div class="center">{@render center()}</div>
 	<div class="edge end">
 		{#if s.right}
+			{@const t = drawerToggle('right', shell.drawer)}
 			<button
-				class="round control toggle"
-				class:close-tab={shell.drawer === 'right'}
-				class:left={shell.drawer === 'right'}
+				class={t.class}
 				aria-label="Details"
 				aria-expanded={shell.drawer === 'right'}
 				onclick={() => toggle('right')}
 			>
-				<Icon
-					name={shell.drawer === 'right' ? 'x' : 'panel-right'}
-					size={shell.drawer === 'right' ? 16 : 20}
-				/>
+				<Icon name={t.icon} size={t.size} />
 			</button>
 		{/if}
 	</div>
