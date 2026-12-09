@@ -242,11 +242,11 @@ test('one account system, roles per environment, live board, storage', async ({ 
 		title: 'Gates stand alone',
 		description: 'Many intents share them',
 		summary: 'Most rules are **global**.',
-		resources: [
+		artifacts: [
 			{
-				kind: 'code',
-				title: 'Add ref table',
-				url: 'https://github.com/MaiaCityCoop/maia.city/commit/2b13989'
+				kind: 'article',
+				title: 'Ref tables',
+				url: 'https://www.postgresql.org/docs/current/ddl-constraints.html'
 			}
 		]
 	});
@@ -254,7 +254,7 @@ test('one account system, roles per environment, live board, storage', async ({ 
 		base64: Buffer.from(`hello from ${run}`).toString('base64'),
 		contentType: 'text/plain'
 	});
-	await liveOp(alice, 'resource.add', {
+	await liveOp(alice, 'artifact.add', {
 		intent: id,
 		kind: 'file',
 		title: 'plan.txt',
@@ -269,9 +269,9 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	const record = alice.locator('.trace .item', { hasText: 'Gates stand alone' });
 	await record.getByRole('button').click();
 	await expect(record.locator('strong', { hasText: 'global' })).toBeVisible(); // summary
-	await expect(record.getByRole('link', { name: /Add ref table/ })).toHaveAttribute(
+	await expect(record.getByRole('link', { name: /Ref tables/ })).toHaveAttribute(
 		'href',
-		'https://github.com/MaiaCityCoop/maia.city/commit/2b13989'
+		'https://www.postgresql.org/docs/current/ddl-constraints.html'
 	);
 	await expect(alice.getByText('idea -> defined')).toBeVisible();
 	await expect(alice.locator('input, textarea, select')).toHaveCount(0);
@@ -282,9 +282,9 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	expect(await file.content()).toContain(`hello from ${run}`);
 	await file.close();
 
-	// --- Resource library: blobs and links alike, admins only
+	// --- Artifact library: blobs and links alike, admins only
 	await alice.getByRole('button', { name: 'Home' }).click();
-	await alice.getByRole('button', { name: 'Open resources' }).click();
+	await alice.getByRole('button', { name: 'Open artifacts' }).click();
 	await alice.getByRole('button', { name: /^Files/ }).click();
 	await alice.locator('.grid .card', { hasText: 'plan.txt' }).click();
 	await expect(alice.locator('pre', { hasText: `hello from ${run}` })).toBeVisible();
@@ -312,7 +312,7 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await expect(alice.getByRole('button', { name: new RegExp(card) })).toBeVisible();
 	await expect(alice.locator('input, textarea, select')).toHaveCount(0);
 
-	// --- Traveler can neither read nor write intents and resources, even calling the API directly
+	// --- Traveler can neither read nor write intents and artifacts, even calling the API directly
 	const statuses = await bob.evaluate(async () => {
 		const AUTH = 'http://localhost:8788';
 		const jar = JSON.parse(localStorage.getItem(`maia-auth:${AUTH}`) ?? '{}');
@@ -334,7 +334,7 @@ test('one account system, roles per environment, live board, storage', async ({ 
 			await call('intent.create', { title: 'sneaky' }),
 			await call('intent.list', {}),
 			await call('intent.live', {}),
-			await call('resource.library', {})
+			await call('artifact.library', {})
 		];
 	});
 	expect(statuses).toEqual([403, 403, 403, 403]);
@@ -452,7 +452,7 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await alice.goto(`${LIVE}/`);
 	await expect(alice.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
 	await noSideways('Dashboard');
-	for (const app of ['intents', 'resources', 'skills', 'members']) {
+	for (const app of ['intents', 'artifacts', 'skills', 'members']) {
 		await open(app);
 		await expect(alice.getByRole('button', { name: `Open ${app}` })).toHaveCount(0);
 		await expect(alice.getByRole('navigation', { name: 'Main' })).toHaveCount(0);

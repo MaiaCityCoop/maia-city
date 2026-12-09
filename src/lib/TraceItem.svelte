@@ -1,8 +1,8 @@
 <script lang="ts">
-	// One trace record, the same shape for every kind: a row that opens to its summary and resources.
+	// One trace record, the same shape for every kind: a row that opens to its summary and artifacts.
 	import Icon, { type IconName } from './Icon.svelte';
 	import Markdown from './Markdown.svelte';
-	import ResourceChip from './ResourceChip.svelte';
+	import ArtifactChip from './ArtifactChip.svelte';
 	import { since, type Trace } from './intents.svelte';
 
 	let { item: t, now = Date.now() }: { item: Trace; now?: number } = $props();
@@ -19,7 +19,7 @@
 		state: 'arrow',
 		note: 'note'
 	};
-	const hasMore = $derived(!!t.summary || t.resources.length > 0);
+	const hasMore = $derived(!!t.summary || t.artifacts.length > 0);
 	const when = $derived(
 		new Date(t.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 	);
@@ -38,8 +38,8 @@
 				<span class="badge type">{t.kind}</span>
 			</span>
 			<span class="meta">
-				{#if t.resources.length}<span class="res">
-						<Icon name="link" size={11} />{t.resources.length}
+				{#if t.artifacts.length}<span class="res">
+						<Icon name="link" size={11} />{t.artifacts.length}
 					</span>{/if}
 				<span title={when}>{since(t.at, now)}</span>
 				<span>{t.agent ? `${t.agent} · ${t.actor}` : t.actor}</span>
@@ -52,9 +52,9 @@
 	{#if open}
 		<div class="body">
 			{#if t.summary}<Markdown text={t.summary} />{/if}
-			{#if t.resources.length}
+			{#if t.artifacts.length}
 				<div class="chips">
-					{#each t.resources as r (r.id)}<ResourceChip resource={r} />{/each}
+					{#each t.artifacts as r (r.id)}<ArtifactChip artifact={r} />{/each}
 				</div>
 			{/if}
 			<p class="by">

@@ -48,7 +48,7 @@ const roomy = () => ai.budget({ steps: 10, tokens: 1_000_000 });
 
 test('rule 53: a structured answer is parsed by its schema, or is null', async () => {
 	const schema = z.object({ description: z.string().min(1), summary: z.string() });
-	const base = { prompt: prompts.PROMPTS.resourceWrite, messages: [], schema };
+	const base = { prompt: prompts.PROMPTS.artifactWrite, messages: [], schema };
 	const good = scripted(() => say('Here: {"description": "A talk", "summary": "- one"}'));
 	expect((await ai.ask({ ...base, gateway: good, budget: roomy() })).data).toEqual({
 		description: 'A talk',
@@ -120,7 +120,7 @@ test('rule 59: every call is kept with its prompt version, model, tokens, cost a
 	await expect(
 		ai.ask({
 			gateway: failing,
-			prompt: prompts.PROMPTS.resourceWrite,
+			prompt: prompts.PROMPTS.artifactWrite,
 			messages: [],
 			budget: roomy()
 		})
@@ -129,7 +129,7 @@ test('rule 59: every call is kept with its prompt version, model, tokens, cost a
 	expect(rows).toHaveLength(2);
 	const [kept, failed] = [rows.find((r) => r.ok), rows.find((r) => !r.ok)];
 	expect(kept).toMatchObject({
-		prompt: 'maia.role@1',
+		prompt: 'maia.role@2',
 		model,
 		input_tokens: 1_000_000,
 		verified: true
@@ -137,7 +137,7 @@ test('rule 59: every call is kept with its prompt version, model, tokens, cost a
 	expect(Number(kept.cost_usd)).toBeCloseTo(0.42, 6);
 	expect(kept.ms).toBeGreaterThanOrEqual(0);
 	expect(failed).toMatchObject({
-		prompt: 'resource.write@1',
+		prompt: 'artifact.write@1',
 		ok: false,
 		model: null,
 		error: 'model gone'

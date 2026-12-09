@@ -14,12 +14,12 @@
 		identity,
 		onOpen,
 		onClose,
-		onResource
+		onArtifact
 	}: {
 		identity: string | null;
 		onOpen: (id: string) => void;
 		onClose: () => void;
-		onResource: (id: string) => void;
+		onArtifact: (id: string) => void;
 	} = $props();
 
 	type Account = {
@@ -40,7 +40,7 @@
 		member_id: string | null;
 	};
 	type Full = Identity & {
-		resources: {
+		artifacts: {
 			id: string;
 			kind: string;
 			subtype: string | null;
@@ -119,9 +119,9 @@
 		<section class="card">
 			<h3 class="eyebrow">Authored</h3>
 			<ul class="authored">
-				{#each one.resources as r (r.id)}
+				{#each one.artifacts as r (r.id)}
 					<li>
-						<button class="ref" onclick={() => onResource(r.id)}>
+						<button class="ref" onclick={() => onArtifact(r.id)}>
 							<span class="tag">{r.subtype ? subtypeLabel(r.subtype) : r.kind}</span>{r.title}
 							<span class="via">via {PLATFORM_LABEL[r.platform] ?? r.platform}</span>
 						</button>
@@ -142,7 +142,7 @@
 	{/if}
 {:else}
 	<p class="hint">
-		Every author a resource can name: people, agents and coops, each with the accounts it speaks
+		Every author an artifact can name: people, agents and coops, each with the accounts it speaks
 		from. Ask avenMAIA to add one, link an account, or merge two that are the same.
 	</p>
 	<ul class="identities">

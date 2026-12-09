@@ -1,5 +1,5 @@
 // Intents and the universal entities they reference. Nothing here is owned by an
-// intent: todos, resources, trace records and gates stand alone and are connected
+// intent: todos, artifacts, trace records and gates stand alone and are connected
 // through `ref` (from) -[rel]-> (to).
 import { blake3 } from '@noble/hashes/blake3.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
@@ -122,54 +122,31 @@ async function refuseDelivered(ctx: OpContext, intent: string) {
 	if (row) throw new OpError(403, 'gate_pipeline: retire the gate on an intent instead');
 }
 
-/** A resource to create: exactly one target (url, blob_hash or target_id). */
-type ResourceIn = {
+/** An artifact to create: exactly one of a link (url) and a stored file (blob_hash). */
+type ArtifactIn = {
 	kind: string;
 	title: string;
 	note?: string;
 	url?: string;
 	blob_hash?: string;
-	target_id?: string;
 };
 
-/**
- * I-88: things that already are records (an intent, a gate) are never copied into resources;
- * a reference points at the record's own UUID.
- */
-export const RECORDS = `SELECT id, 'intent' AS kind, 'I-' || seq AS name, 'I-' || seq || ' ' || title AS title,
-	created_at FROM intent
-	UNION ALL SELECT id, 'gate' AS kind, 'G-' || seq AS name, 'G-' || seq || ' ' || title AS title,
-	created_at FROM gate`;
-
-/** The rows a resource reference shows: stored resources and the records it points at. */
+/** I-192: the artifacts a record links to (an intent's, a trace record's): files and links only. */
 const REFERENCED = (
 	FROM: '$1' | 't.id'
-) => `SELECT s.id, s.kind, s.title, s.note, s.url, s.locator, s.blob_hash,
-	        s.target_id, x.position FROM ref x JOIN resource s ON s.id = x.to_id
-	 WHERE x.from_id = ${FROM} AND x.rel = 'resource'
-	 UNION ALL
-	 SELECT k.id, k.kind, k.title, '' AS note, NULL AS url, NULL AS locator, NULL AS blob_hash,
-	        k.id AS target_id, x.position FROM ref x JOIN (${RECORDS}) k ON k.id = x.to_id
-	 WHERE x.from_id = ${FROM} AND x.rel = 'resource'`;
+) => `SELECT s.id, s.kind, s.title, s.note, s.url, s.blob_hash, x.position
+	 FROM ref x JOIN artifact s ON s.id = x.to_id
+	 WHERE x.from_id = ${FROM} AND x.rel = 'artifact'`;
 
-/** Attaches what a reference names to `owner`: a record by its UUID, else a new resource row. */
-async function attach(ctx: OpContext, owner: string | null, r: ResourceIn): Promise<Write> {
-	const targets = [r.url, r.blob_hash, r.target_id].filter((v) => v !== undefined);
-	if (targets.length !== 1)
-		throw new OpError(400, 'bad_input: give exactly one of url, blob_hash, target_id');
-	if (r.target_id) {
-		const [record] = await ctx.db.query(`SELECT 1 FROM (${RECORDS}) k WHERE k.id = $1`, [
-			r.target_id
-		]);
-		if (!record) throw new OpError(404, 'not_found: target_id names no intent or gate');
-		if (!owner)
-			throw new OpError(400, 'bad_input: a record is referenced from an intent or entity');
-		return { id: r.target_id, txid: await link(ctx, owner, 'resource', r.target_id) };
-	}
-	if (r.kind === 'intent')
-		throw new OpError(400, 'bad_input: an intent is referenced by target_id');
+/**
+ * Stores an artifact and links it to `owner`. I-192: an artifact is a file we store or a link
+ * elsewhere; an intent or a gate is named with an about link, never stored as an artifact.
+ */
+async function attach(ctx: OpContext, owner: string | null, r: ArtifactIn): Promise<Write> {
+	if ([r.url, r.blob_hash].filter((v) => v !== undefined).length !== 1)
+		throw new OpError(400, 'bad_input: give exactly one of url, blob_hash');
 	const [w] = await ctx.db.query<Write>(
-		`INSERT INTO resource (id, kind, title, note, url, blob_hash, created_by)
+		`INSERT INTO artifact (id, kind, title, note, url, blob_hash, created_by)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, ${TXID}`,
 		[
 			crypto.randomUUID(),
@@ -182,7 +159,7 @@ async function attach(ctx: OpContext, owner: string | null, r: ResourceIn): Prom
 		]
 	);
 	if (!owner) return w;
-	return { id: w.id, txid: await link(ctx, owner, 'resource', w.id) };
+	return { id: w.id, txid: await link(ctx, owner, 'artifact', w.id) };
 }
 
 /** Who holds a claim (I-8): an agent's MCP session, else the account. */
@@ -259,7 +236,7 @@ export async function moveIntent(
 	});
 }
 
-/** Appends one trace record about the given entities, with its resources. */
+/** Appends one trace record about the given entities, with its artifacts. */
 /**
  * What a PR opening does to its intent: the delegation ends (I-43), the work continues on the PR,
  * and a defined intent moves to working (I-58). One copy for intent.update and the gate plan.
@@ -321,7 +298,7 @@ export async function appendTrace(
 		summary?: string;
 		outcome?: string;
 		session?: string;
-		resources?: ResourceIn[];
+		artifacts?: ArtifactIn[];
 	}
 ): Promise<Write> {
 	const id = crypto.randomUUID();
@@ -347,7 +324,7 @@ export async function appendTrace(
 		]
 	);
 	let txid = row.txid;
-	for (const r of t.resources ?? []) txid = (await attach(ctx, id, r)).txid;
+	for (const r of t.artifacts ?? []) txid = (await attach(ctx, id, r)).txid;
 	return { id, txid };
 }
 
@@ -380,43 +357,40 @@ const traceKind = z.enum([
 	'measured',
 	'state'
 ]);
-export const resourceKind = z.enum([
+export const artifactKind = z.enum([
 	'paper',
 	'article',
 	'doc',
 	'issue',
-	'pr',
-	'commit',
-	'branch',
-	'path',
 	'design',
 	'file',
 	'code',
 	'video',
 	'image',
-	'intent',
 	'other'
 ]);
 /**
- * I-50: what a new resource may be. Resources are things you open: a stored file, a link or
- * another intent. Commits, PRs, branches and repo paths live on the verdict (commit_sha) and the
- * intent (pr_number, branch, merge_sha); rows of those kinds made before stay readable.
+ * I-192: a link into our own repository (a PR, a commit, a CI run) is not an artifact: the PR is
+ * the intent's pr_number, the commit is the verdict's, and the text of a trace record names them.
  */
-export const newResourceKind = resourceKind.exclude(['commit', 'pr', 'branch', 'path']);
-/** What a new resource points at: one of url, blob_hash, target_id. */
-const resourceIn = z.object({
-	kind: newResourceKind,
+export const artifactUrl = z
+	.url()
+	.regex(/^https?:\/\//)
+	.max(2000)
+	.refine((u) => !/^https?:\/\/(www\.)?github\.com\/MaiaCityCoop\/maia\.city(\/|$|[?#])/i.test(u), {
+		message:
+			'our repository is not an artifact: set the PR on the intent (pr_number), name commits in the text'
+	});
+/** What a new artifact points at: a link (url) or a stored file (blob_hash), exactly one. */
+const artifactIn = z.object({
+	kind: artifactKind,
 	title: title(200),
 	note: z.string().max(1000).optional(),
-	url: z
-		.url()
-		.regex(/^https?:\/\//)
-		.optional(),
+	url: artifactUrl.optional(),
 	blob_hash: z
 		.string()
 		.regex(/^[0-9a-f]{64}$/)
-		.optional(),
-	target_id: uuid.optional()
+		.optional()
 });
 
 export const intentOps = [
@@ -536,20 +510,20 @@ export const intentOps = [
 		name: 'intent.get',
 		kind: 'query',
 		description:
-			'One intent with everything it references: todos, resources, trace (newest first), its own gates and the global gates. Read this before working on an intent.',
+			'One intent with everything it references: todos, artifacts, trace (newest first), its own gates and the global gates. Read this before working on an intent.',
 		input: z.object({ intent: intentKey }),
 		run: async (ctx, input) => {
 			const id = await intentId(ctx, input.intent);
 			const [intent] = await ctx.db.query<Intent>('SELECT * FROM intent WHERE id = $1', [id]);
 			if (!intent) throw new OpError(404, 'not_found');
-			const [todos, resources, trace, gates, [claim], referenced_by] = await Promise.all([
+			const [todos, artifacts, trace, gates, [claim], referenced_by] = await Promise.all([
 				ctx.db.query(
 					`SELECT t.id, t.title, t.done, t.dropped FROM ref r JOIN todo t ON t.id = r.to_id
 					 WHERE r.from_id = $1 AND r.rel = 'todo' ORDER BY r.position`,
 					[id]
 				),
 				ctx.db.query(
-					`SELECT s.id, s.kind, s.title, s.note, s.url, s.locator, s.blob_hash, s.target_id,
+					`SELECT s.id, s.kind, s.title, s.note, s.url, s.blob_hash,
 					        b.size::int AS blob_size, b.content_type AS blob_type
 					 FROM (${REFERENCED('$1')}) s LEFT JOIN blob b ON b.hash = s.blob_hash ORDER BY s.position`,
 					[id]
@@ -557,9 +531,8 @@ export const intentOps = [
 				ctx.db.query(
 					`SELECT t.id, t.kind, t.title, t.description, t.summary, t.outcome, t.session, t.actor, t.agent, t.at,
 					        coalesce((SELECT json_agg(json_build_object('id', s.id, 'kind', s.kind, 'title', s.title,
-					                    'note', s.note, 'url', s.url, 'locator', s.locator, 'blob_hash', s.blob_hash,
-					                    'target_id', s.target_id) ORDER BY s.position)
-					                  FROM (${REFERENCED('t.id')}) s), '[]') AS resources
+					                    'note', s.note, 'url', s.url, 'blob_hash', s.blob_hash) ORDER BY s.position)
+					                  FROM (${REFERENCED('t.id')}) s), '[]') AS artifacts
 					 FROM ref r JOIN trace t ON t.id = r.from_id
 					 WHERE r.to_id = $1 AND r.rel = 'about' ORDER BY t.at DESC, t.seq DESC LIMIT 500`,
 					[id]
@@ -582,13 +555,13 @@ export const intentOps = [
 					 FROM claim WHERE intent_id = $1 AND holder IS NOT NULL AND expires_at > now()`,
 					[id]
 				),
-				// I-88: the other side of a reference: intents that name this one, directly or in
-				// one of their trace records.
+				// I-88, I-192: the other side of an about link: intents that name this one, directly or
+				// in one of their trace records.
 				ctx.db.query(
 					`SELECT DISTINCT i.id, 'I-' || i.seq AS name, i.title, i.seq FROM ref r
 					 JOIN intent i ON i.id = r.from_id
 					   OR i.id IN (SELECT a.to_id FROM ref a WHERE a.from_id = r.from_id AND a.rel = 'about')
-					 WHERE r.to_id = $1 AND r.rel = 'resource' AND i.id <> $1 ORDER BY i.seq`,
+					 WHERE r.to_id = $1 AND r.rel = 'about' AND i.id <> $1 ORDER BY i.seq`,
 					[id]
 				)
 			]);
@@ -597,7 +570,7 @@ export const intentOps = [
 				name: `I-${intent.seq}`,
 				claim: claim ?? null,
 				todos,
-				resources,
+				artifacts,
 				trace,
 				gates,
 				referenced_by
@@ -846,12 +819,12 @@ export const intentOps = [
 		}
 	}),
 
-	// --- Blobs and resources (universal) -------------------------------------
+	// --- Blobs and artifacts (universal) -------------------------------------
 	defineOp({
 		name: 'blob.put',
 		kind: 'mutation',
 		description:
-			'Store bytes (base64, max 5 MB) by their BLAKE3 hash, computed here. Storing the same bytes again returns the same hash. Link it with resource.add.',
+			'Store bytes (base64, max 5 MB) by their BLAKE3 hash, computed here. Storing the same bytes again returns the same hash. Link it with artifact.add.',
 		input: z.object({
 			base64: z.string(),
 			contentType: z.string().max(100).default('application/octet-stream')
@@ -873,26 +846,26 @@ export const intentOps = [
 		}
 	}),
 	defineOp({
-		name: 'resource.add',
+		name: 'artifact.add',
 		kind: 'mutation',
 		description:
-			'Add a resource and link it to an intent (or to any entity, as about). Resources are things you open: kind paper, article, doc, issue, file, design, code, video, image, intent, other. Exactly one target: url, blob_hash (from blob.put) or target_id (e.g. another intent). Commits, PRs and branches are not resources: they live on the verdict and the intent (pr_number, branch).',
-		input: resourceIn.extend({ intent: intentKey.optional(), about: uuid.optional() }),
+			"Add an artifact and link it to an intent (or to any entity, as about). An artifact is a file we store or a link elsewhere: kind paper, article, doc, issue, file, design, code, video, image, other; exactly one of url and blob_hash (from blob.put). Intents and gates are not artifacts: name them with ref.add rel about. Our repository's PRs, commits and branches are not artifacts either: they live on the intent (pr_number, branch) and the verdicts.",
+		input: artifactIn.extend({ intent: intentKey.optional(), about: uuid.optional() }),
 		run: async (ctx, { intent, about, ...r }) => {
 			const owner = about ?? (intent !== undefined ? await intentId(ctx, intent) : null);
 			return attach(ctx, owner, r);
 		}
 	}),
 	defineOp({
-		name: 'resource.list',
+		name: 'artifact.list',
 		kind: 'query',
-		description: 'All resources, newest first. q finds words in the title, note, URL or locator.',
+		description: 'All artifacts, newest first. q finds words in the title, note or URL.',
 		input: z.object({ q: z.string().max(200).optional() }),
 		run: (ctx, { q }) =>
 			ctx.db.query(
-				`SELECT id, kind, title, note, url, locator, blob_hash, target_id, created_at FROM resource
+				`SELECT id, kind, title, note, url, blob_hash, created_at FROM artifact
 				 WHERE $1::text IS NULL
-				    OR title || ' ' || note || ' ' || coalesce(url, '') || ' ' || coalesce(locator, '') ILIKE '%' || $1 || '%'
+				    OR title || ' ' || note || ' ' || coalesce(url, '') ILIKE '%' || $1 || '%'
 				 ORDER BY created_at DESC LIMIT 500`,
 				[q ?? null]
 			)
@@ -903,10 +876,10 @@ export const intentOps = [
 		name: 'ref.add',
 		kind: 'mutation',
 		description:
-			'Link two existing entities: rel is todo, resource, requires (intent -> gate) or about (trace -> anything).',
+			'Link two existing entities: rel is todo, artifact, requires (intent -> gate) or about (trace -> anything).',
 		input: z.object({
 			from: uuid,
-			rel: z.enum(['todo', 'resource', 'requires', 'about']),
+			rel: z.enum(['todo', 'artifact', 'requires', 'about']),
 			to: uuid
 		}),
 		run: async (ctx, i) => ({ id: i.to, txid: await link(ctx, i.from, i.rel, i.to) })
@@ -918,7 +891,7 @@ export const intentOps = [
 			"Remove a link between two entities. The entities themselves stay. A delivered intent's requires (merged, proposal, shipping, live) are what main measures, so they are refused (gate_pipeline): retire the gate on an intent instead (I-91).",
 		input: z.object({
 			from: uuid,
-			rel: z.enum(['todo', 'resource', 'requires', 'about']),
+			rel: z.enum(['todo', 'artifact', 'requires', 'about']),
 			to: uuid
 		}),
 		run: async (ctx, i) => {
@@ -937,7 +910,7 @@ export const intentOps = [
 		name: 'trace.append',
 		kind: 'mutation',
 		description:
-			'Write one memory record at every checkpoint while working. Shape: kind (note, tried, rejected, tested, decided, learned, blocked, measured); title (one line, max 200: what happened or was decided); description (one line, max 280: why it matters); summary (Markdown, max 8000: context, what exactly happened or was measured, what it means next); outcome (ok, fail, open); resources (what it rests on that someone can open: links by url, files by blob hash, other intents by id; commits and PRs go in the text); about (the intent, plus any other entity ids). Records are never edited.',
+			'Write one memory record at every checkpoint while working. Shape: kind (note, tried, rejected, tested, decided, learned, blocked, measured); title (one line, max 200: what happened or was decided); description (one line, max 280: why it matters); summary (Markdown, max 8000: context, what exactly happened or was measured, what it means next); outcome (ok, fail, open); artifacts (what it rests on that someone can open: links by url, files by blob hash; commits and PRs go in the text); about (the intent, plus any other intent, gate or entity it names, by id). Records are never edited.',
 		input: z.object({
 			intent: intentKey.optional(),
 			about: z.array(uuid).max(20).optional(),
@@ -946,7 +919,7 @@ export const intentOps = [
 			description: z.string().trim().max(280).optional(),
 			summary: z.string().max(8000).optional(),
 			outcome: z.enum(['ok', 'fail', 'open']).optional(),
-			resources: z.array(resourceIn).max(20).optional(),
+			artifacts: z.array(artifactIn).max(20).optional(),
 			session: z.string().max(200).optional()
 		}),
 		run: async (ctx, i) => {

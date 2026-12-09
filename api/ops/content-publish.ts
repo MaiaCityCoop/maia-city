@@ -2,7 +2,7 @@
 // owns the transitions approved -> scheduled -> publishing -> posted | failed, and cancelling
 // (content-contract.md, I-126). Only a post a person approved is sent, with exactly the approved
 // content, keyed by its id (Zernio's Idempotency-Key and externalId), so a retry never posts twice.
-// Zernio's webhooks (verified) and a reconcile poll set the state; a live URL becomes a resource
+// Zernio's webhooks (verified) and a reconcile poll set the state; a live URL becomes an artifact
 // the post points at. Which Zernio is used is api/zernio.ts's call: the fake everywhere but live.
 import * as z from 'zod';
 import { config } from '../config';
@@ -25,11 +25,11 @@ type PostRow = {
 	state: string;
 	approved_at: string | null;
 	external_id: string | null;
-	resource_id: string | null;
+	artifact_id: string | null;
 };
 
 const COLUMNS =
-	'id, platform, type, content, scheduled_at, state, approved_at, external_id, resource_id';
+	'id, platform, type, content, scheduled_at, state, approved_at, external_id, artifact_id';
 
 async function postOf(ctx: OpContext, id: string): Promise<PostRow> {
 	const [p] = await ctx.db.query<PostRow>(`SELECT ${COLUMNS} FROM content_post WHERE id = $1`, [
@@ -55,28 +55,28 @@ async function accountFor(platform: string) {
 	return { zernio, accountId: found.id };
 }
 
-/** Writes what Zernio says about a post: state, url, error, and the url as a resource. */
+/** Writes what Zernio says about a post: state, url, error, and the url as an artifact. */
 async function apply(ctx: OpContext, post: PostRow, pub: Publication) {
 	const state = stateOf(pub.status);
 	if (!state) return { state: post.state };
-	let resource = post.resource_id;
-	if (state === 'posted' && pub.url && !resource) {
-		resource = crypto.randomUUID();
+	let artifact = post.artifact_id;
+	if (state === 'posted' && pub.url && !artifact) {
+		artifact = crypto.randomUUID();
 		await ctx.db.query(
-			`INSERT INTO resource (id, kind, title, url, created_by) VALUES ($1, 'other', $2, $3, $4)`,
-			[resource, `${post.platform} post`, pub.url, 'zernio']
+			`INSERT INTO artifact (id, kind, title, url, created_by) VALUES ($1, 'other', $2, $3, $4)`,
+			[artifact, `${post.platform} post`, pub.url, 'zernio']
 		);
 	}
 	await ctx.db.query(
 		`UPDATE content_post SET state = $2, external_id = $3, url = coalesce($4, url), error = $5,
-		 resource_id = $6, updated_at = now() WHERE id = $1`,
+		 artifact_id = $6, updated_at = now() WHERE id = $1`,
 		[
 			post.id,
 			state,
 			state === 'approved' ? null : pub.externalId || post.external_id,
 			pub.url,
 			pub.error,
-			resource
+			artifact
 		]
 	);
 	return { state };

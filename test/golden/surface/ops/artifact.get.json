@@ -1,7 +1,7 @@
 {
-	"name": "resource.get",
+	"name": "artifact.get",
 	"kind": "query",
-	"capability": "resource.get",
+	"capability": "artifact.get",
 	"input": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",
