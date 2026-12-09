@@ -107,8 +107,9 @@ test('the memory card opens with its date, then its words, and draws no figure (
 	const words = markup.indexOf('class="words"');
 	expect(date).toBeGreaterThan(-1);
 	expect(words).toBeGreaterThan(date);
-	// nothing but the header and an error line stands between the date and the words
-	expect(markup.slice(date, words)).not.toMatch(/<[A-Z]\w*[\s/>]/);
+	// nothing but the header and an error line stands between the date and the words; the
+	// header's buttons draw their arrows with Icon (I-184), which is no figure
+	expect(markup.slice(date, words)).not.toMatch(/<(?!Icon\b)[A-Z]\w*[\s/>]/);
 	// the drawing code only the card used is deleted
 	for (const f of ['src/lib/BrainSpecimen.svelte', 'src/lib/brain-specimen.ts'])
 		expect(existsSync(f)).toBe(false);

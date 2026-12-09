@@ -145,7 +145,7 @@ describe('rule 5: the API imports no higher layer', () => {
 	});
 	test('this repository stays within its ratchet, and api has the one retry', () => {
 		const r = measure('layer-imports');
-		expect(r.count).toBeLessThanOrEqual(7);
+		expect(r.count).toBeLessThanOrEqual(8);
 		expect(r.log).not.toContain('scripts/retry');
 	});
 });

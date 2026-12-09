@@ -1,9 +1,6 @@
 // I-98 Brain 2: meaning, behind one seam. An embedder turns texts into unit vectors of one model.
 // Meaning is a rebuildable cache: words always work. A slow or failing embedder never holds or
 // fails a write or a recall; it costs at most the budget and then recall ranks by words alone.
-// Not through api/services: its index reads config at load, and embedding must load before the
-// environment is set (G-160 imports this first).
-import { egress } from '../services/transport';
 
 export type Embedder = {
 	/** Vectors are compared only within one model name. */
@@ -50,18 +47,14 @@ export const sized = (
 	embed: async (texts) => (await batch(texts)).map((v) => (v.length > dims ? v.slice(0, dims) : v))
 });
 
-/** A plain OpenAI-compatible /embeddings endpoint (scripts/brain-record.ts records with it). */
+/**
+ * A plain OpenAI-compatible /embeddings endpoint, through api/ai.ts (I-182, rule 52). Loaded on
+ * first use: the brain's measures import this file without the API's environment.
+ */
 export const hosted = (baseUrl: string, apiKey: string, model: string, dims: number) =>
-	sized(model, dims, async (texts) => {
-		const res = await egress('redpill', `${baseUrl.replace(/\/$/, '')}/embeddings`, {
-			method: 'POST',
-			headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
-			body: JSON.stringify({ model, input: texts, dimensions: dims })
-		});
-		if (!res.ok) throw new Error(`embeddings ${res.status}`);
-		const body = (await res.json()) as { data: { index: number; embedding: number[] }[] };
-		return body.data.sort((a, b) => a.index - b.index).map((d) => d.embedding);
-	});
+	sized(model, dims, async (texts) =>
+		(await import('../ai')).hostedEmbeddings(baseUrl, apiKey, model, dims)(texts)
+	);
 
 /** A vector is usable when it has dimensions, is finite and is not zero. */
 export const usable = (v: unknown): v is number[] =>

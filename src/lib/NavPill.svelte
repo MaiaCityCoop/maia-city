@@ -1,6 +1,8 @@
 <script lang="ts">
+	import Icon from './Icon.svelte';
 	import Logo from './Logo.svelte';
-	// The bottom navigation pill (I-30): home, avenMAIA (the star, admins only) and who you are.
+	// The bottom navigation pill (I-30): home, avenMAIA (the star) and who you are. I-195: everyone
+	// sees the star; only admins are handed onMaia, so for anyone else it is there but disabled.
 	// I-71: the right wing is the account: the signed-in person's initial; it opens a small panel
 	// centred above the logo (I-89) with name, role and Sign out. No profile settings exist yet, so none are
 	// shown. A click outside or Escape closes it; the panel is kept inside the screen.
@@ -57,23 +59,18 @@
 
 <nav class="pill" aria-label="Quick">
 	<button class="home" aria-label="Home" onclick={onHome}>
-		<svg
-			width="19"
-			height="19"
-			viewBox="0 0 24 24"
-			fill="none"
-			stroke="currentColor"
-			stroke-width="1.8"
-			stroke-linejoin="round"
-		>
-			<path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-5h-6v5H5a1 1 0 0 1-1-1z" />
-		</svg>
+		<Icon name="home" size={19} />
 	</button>
-	{#if onMaia}
-		<button bind:this={star} class="star" aria-label="Talk to avenMAIA" onclick={onMaia}>
-			<Logo size="100%" />
-		</button>
-	{/if}
+	<button
+		bind:this={star}
+		class="star"
+		aria-label={onMaia ? 'Talk to avenMAIA' : 'avenMAIA (admins only)'}
+		title={onMaia ? undefined : 'avenMAIA is for admins for now'}
+		disabled={!onMaia}
+		onclick={onMaia}
+	>
+		<Logo size="100%" />
+	</button>
 	<button
 		bind:this={button}
 		class="me"
@@ -111,7 +108,7 @@
 		background: color-mix(in srgb, var(--card) 80%, transparent);
 		backdrop-filter: blur(12px);
 		box-shadow: var(--shadow);
-		z-index: 40;
+		z-index: var(--z-nav);
 	}
 	button {
 		border: 0;
@@ -157,7 +154,7 @@
 		content: '';
 		position: absolute;
 		inset: 0.415rem;
-		z-index: -1;
+		z-index: var(--z-below);
 		background: var(--amber);
 		clip-path: polygon(25% 5%, 75% 5%, 100% 50%, 75% 95%, 25% 95%, 0% 50%);
 	}
@@ -171,7 +168,7 @@
 		border-radius: 14px;
 		background: var(--card);
 		box-shadow: var(--shadow);
-		z-index: 41;
+		z-index: var(--z-nav-menu);
 	}
 	.account p {
 		margin: 0;
@@ -185,7 +182,7 @@
 		color: var(--muted);
 	}
 	.admin {
-		color: #9a6a0b;
+		color: var(--amber-dark);
 	}
 	.traveler {
 		color: var(--navy);

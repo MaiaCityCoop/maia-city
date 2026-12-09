@@ -5,12 +5,15 @@
 	import '@fontsource/ibm-plex-mono/500.css';
 	import { resolve } from '$app/paths';
 	import { chrome } from './chrome.svelte';
+	import Icon, { type IconName } from './Icon.svelte';
 	import sceneUrl from './assets/dawn-scene.svg?url';
 
 	let { onJoin, onSignIn }: { onJoin: () => void; onSignIn: () => void } = $props();
 
 	/** I-102: the scene is fetched as a file, not built into the JavaScript (G-129), and still
-	 *  drawn inline, so its words keep the page's fonts and its animations run. */
+	 *  drawn inline, so its words keep the page's fonts and its animations run.
+	 *  no error state: the scene is decoration; without it the page still reads and works.
+	 *  no loading state: the scene fades in when it arrives (.sky.shown). */
 	let scene = $state('');
 	fetch(sceneUrl)
 		.then((r) => (r.ok ? r.text() : ''))
@@ -19,14 +22,14 @@
 			() => {}
 		);
 
-	type Social = { name: string; href: string | null };
+	type Social = { name: string; icon: IconName; href: string | null };
 	/** @MaiaCityCoop everywhere; an entry without a URL is not shown. */
 	const socials: Social[] = [
-		{ name: 'YouTube', href: 'https://www.youtube.com/@MaiaCityCoop' },
-		{ name: 'TikTok', href: 'https://www.tiktok.com/@MaiaCityCoop' },
-		{ name: 'Instagram', href: 'https://www.instagram.com/maiacitycoop/' },
-		{ name: 'X', href: 'https://x.com/MaiaCityCoop' },
-		{ name: 'LinkedIn', href: 'https://www.linkedin.com/company/maiacitycoop/' }
+		{ name: 'YouTube', icon: 'youtube', href: 'https://www.youtube.com/@MaiaCityCoop' },
+		{ name: 'TikTok', icon: 'tiktok', href: 'https://www.tiktok.com/@MaiaCityCoop' },
+		{ name: 'Instagram', icon: 'instagram', href: 'https://www.instagram.com/maiacitycoop/' },
+		{ name: 'X', icon: 'x', href: 'https://x.com/MaiaCityCoop' },
+		{ name: 'LinkedIn', icon: 'linkedin', href: 'https://www.linkedin.com/company/maiacitycoop/' }
 	];
 	const shown = socials.filter((s): s is Social & { href: string } => s.href !== null);
 
@@ -254,39 +257,7 @@
 							<svg class="social-shape" viewBox="{-R} {-ROW / 2} {2 * R} {ROW}" aria-hidden="true">
 								<path d={tilePath} />
 							</svg>
-							<svg
-								class="social-icon"
-								viewBox="0 0 24 24"
-								aria-hidden="true"
-								fill="none"
-								stroke="currentColor"
-								stroke-width="1.8"
-								stroke-linecap="round"
-								stroke-linejoin="round"
-							>
-								{#if s.name === 'YouTube'}
-									<rect x="2.5" y="5.5" width="19" height="13" rx="4" /><path
-										d="M10 9.2v5.6l4.8-2.8Z"
-										fill="currentColor"
-									/>
-								{:else if s.name === 'TikTok'}
-									<path d="M14 3v11.5a3.5 3.5 0 1 1-3.5-3.5" /><path
-										d="M14 3c.4 2.6 2.2 4.2 5 4.4"
-									/>
-								{:else if s.name === 'Instagram'}
-									<rect x="3" y="3" width="18" height="18" rx="5" /><circle
-										cx="12"
-										cy="12"
-										r="4"
-									/><circle cx="17.3" cy="6.7" r="0.6" fill="currentColor" />
-								{:else if s.name === 'X'}
-									<path d="M4 4l16 16M20 4L4 20" />
-								{:else}
-									<rect x="3" y="3" width="18" height="18" rx="3" /><path
-										d="M8 10.5V16M8 7.6v.1M11.5 16v-5.5M11.5 13c0-1.6 1-2.6 2.4-2.6s2.1 1 2.1 2.6V16"
-									/>
-								{/if}
-							</svg>
+							<span class="social-icon"><Icon name={s.icon} size={22} /></span>
 						</a>
 					{/each}
 				</nav>
@@ -297,17 +268,16 @@
 
 <style>
 	.landing {
-		--cream: #fff4dc;
-		--gold: #ffcf6b;
+		--gold: var(--glow);
 		--sunflower: #f39a1e;
-		--ground: #0c1830;
+		--ground: var(--night);
 		position: relative;
 		height: 100svh;
 		min-height: 780px;
 		overflow: hidden;
 		background: var(--ground);
 		color: var(--cream);
-		font-family: 'Bricolage Grotesque Variable', system-ui, sans-serif;
+		font-family: var(--grotesque);
 	}
 	.sky {
 		position: absolute;
@@ -337,7 +307,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: 5px;
-		font-family: 'Unbounded Variable', sans-serif;
+		font-family: var(--display);
 		line-height: 1;
 	}
 	.name {
@@ -360,8 +330,8 @@
 		top: calc(50% + 2px);
 		width: 100%;
 		height: calc(50% - 2px);
-		-webkit-mask-image: linear-gradient(180deg, transparent, #000 90px);
-		mask-image: linear-gradient(180deg, transparent, #000 90px);
+		-webkit-mask-image: linear-gradient(180deg, transparent, black 90px);
+		mask-image: linear-gradient(180deg, transparent, black 90px);
 	}
 	.hexgrid svg {
 		display: block;
@@ -369,16 +339,16 @@
 		height: 100%;
 	}
 	.hexgrid use {
-		fill: rgba(255, 207, 107, 0);
-		stroke: rgba(255, 244, 220, 0.07);
+		fill: transparent;
+		stroke: color-mix(in srgb, var(--cream) 7%, transparent);
 		stroke-width: 1;
 		transition:
 			fill 1.6s ease-out,
 			stroke 1.6s ease-out;
 	}
 	.hexgrid use:hover {
-		fill: rgba(255, 207, 107, 0.9);
-		stroke: #ffcf6b;
+		fill: color-mix(in srgb, var(--glow) 90%, transparent);
+		stroke: var(--glow);
 		stroke-width: 1.5;
 		transition: none;
 	}
@@ -425,8 +395,8 @@
 		background: linear-gradient(
 			180deg,
 			var(--sunflower),
-			rgba(255, 244, 220, 0.22) 40%,
-			rgba(255, 244, 220, 0.22)
+			color-mix(in srgb, var(--cream) 22%, transparent) 40%,
+			color-mix(in srgb, var(--cream) 22%, transparent)
 		);
 	}
 	.pitch {
@@ -445,7 +415,7 @@
 	.sub {
 		margin: 0;
 		max-width: 470px;
-		font-family: 'IBM Plex Mono', monospace;
+		font-family: var(--mono);
 		font-size: 13px;
 		line-height: 1.65;
 		opacity: 0.72;
@@ -466,7 +436,7 @@
 		border: 0;
 		background: none;
 		color: var(--ground);
-		font-family: 'Unbounded Variable', sans-serif;
+		font-family: var(--display);
 		font-weight: 500;
 		font-size: 14px;
 		letter-spacing: 0.08em;
@@ -486,7 +456,7 @@
 	}
 	.cta-shape .fill {
 		fill: var(--gold);
-		filter: drop-shadow(0 0 16px rgba(255, 207, 107, 0.35));
+		filter: drop-shadow(0 0 16px color-mix(in srgb, var(--glow) 35%, transparent));
 		transition: fill 0.15s;
 	}
 	/* A hexagon ring that keeps rippling out of the button. */
@@ -513,7 +483,7 @@
 		transform: scale(1.04);
 	}
 	.cta:hover .fill {
-		fill: #ffdb8f;
+		fill: var(--glow-soft);
 	}
 	.cta:focus-visible {
 		outline: none;
@@ -532,7 +502,7 @@
 	.legal {
 		display: flex;
 		gap: 18px;
-		font-family: 'IBM Plex Mono', monospace;
+		font-family: var(--mono);
 		font-size: 11px;
 		letter-spacing: 0.08em;
 		text-transform: uppercase;
@@ -542,7 +512,7 @@
 		padding: 0;
 		border: 0;
 		background: none;
-		color: rgba(255, 244, 220, 0.55);
+		color: color-mix(in srgb, var(--cream) 55%, transparent);
 		font: inherit;
 		letter-spacing: inherit;
 		text-transform: inherit;
@@ -558,7 +528,7 @@
 	.legal .pill {
 		height: 26px;
 		padding: 0 12px;
-		border: 1.5px solid rgba(255, 244, 220, 0.35);
+		border: 1.5px solid color-mix(in srgb, var(--cream) 35%, transparent);
 		border-radius: 999px;
 		color: var(--cream);
 	}
@@ -589,8 +559,8 @@
 		overflow: visible;
 	}
 	.social-shape path {
-		fill: rgba(255, 207, 107, 0);
-		stroke: rgba(255, 244, 220, 0.35);
+		fill: transparent;
+		stroke: color-mix(in srgb, var(--cream) 35%, transparent);
 		stroke-width: 1.5;
 		transition:
 			fill 0.2s,
@@ -608,6 +578,7 @@
 	}
 	.social-icon {
 		position: relative;
+		display: flex;
 		width: 22px;
 		height: 22px;
 	}
@@ -699,7 +670,7 @@
 			gap: 12px;
 			margin: 0;
 			padding: 14px 20px 0;
-			font-family: 'Unbounded Variable', sans-serif;
+			font-family: var(--display);
 			font-size: 10px;
 			line-height: 1.4;
 			letter-spacing: 0.04em;
