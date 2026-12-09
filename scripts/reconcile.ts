@@ -1,7 +1,8 @@
 // I-60: the pipeline heals itself. Events get lost (2026-12-07: merges started no workflows), so a
 // scheduled pass compares what should be true with what is and starts what is missing. reconcile()
 // decides from the facts alone; run as a script, it gathers the facts with gh and each
-// environment's /health and carries out the actions with the App token (GH_TOKEN).
+// environment's /health and carries out the actions with the App token (GH_TOKEN). I-203: a revert
+// of main that can never land (red on its own checks, or conflicting) is closed with a note.
 // No package imports: the job never runs `bun install`.
 import { landPr, MERGEABLE_NOW, tools } from './gh';
 
@@ -38,7 +39,8 @@ export type Action =
 	| { do: 'reopen'; pr: number }
 	| { do: 'rerun'; run: number }
 	| { do: 'cancel'; run: number }
-	| { do: 'land'; pr: number };
+	| { do: 'land'; pr: number }
+	| { do: 'drop'; pr: number; branch: string; why: 'red' | 'conflict' };
 
 /** Runs that ended without a verdict; a real failure is left alone, or re-runs would loop. */
 const DROPPED = new Set(['cancelled', 'timed_out', 'startup_failure']);
@@ -63,6 +65,35 @@ function heal(run: Run, now: number, hungMs: number): Action | null {
 	if (run.status !== 'completed')
 		return now - run.created > hungMs ? { do: 'cancel', run: run.id } : null;
 	return DROPPED.has(run.conclusion ?? '') ? { do: 'rerun', run: run.id } : null;
+}
+
+/**
+ * I-203: why an open revert of main can never land, if it cannot: its own ci or gates really
+ * failed, or it conflicts with main. Its intent is already back in working (I-21), so the revert is
+ * closed and the fix goes back there. A run still going or dropped decides nothing.
+ */
+function revertStuck(
+	pr: Facts['prs'][number],
+	runs: (Run | undefined)[]
+): 'red' | 'conflict' | null {
+	if (!(pr.head ?? '').startsWith('revert/')) return null;
+	if (pr.state === 'DIRTY') return 'conflict';
+	return runs.some((r) => r?.status === 'completed' && r.conclusion === 'failure') ? 'red' : null;
+}
+
+/** The gh arguments that close a stuck revert with a note and delete its branch (I-203). */
+export function dropArgs(a: Extract<Action, { do: 'drop' }>, repo: string): string[] {
+	const intent = /^revert\/(I-\d+)$/.exec(a.branch)?.[1];
+	const note = [
+		a.why === 'red'
+			? 'This revert cannot land: its own checks failed.'
+			: 'This revert cannot land: it conflicts with main.',
+		intent
+			? `${intent} is back in working; fix it there and ship it again.`
+			: 'The change it reverts needs a person to fix it on main.',
+		'Closed by the reconcile pass; its branch is deleted so the next red main can open a fresh revert (I-203).'
+	].join('\n\n');
+	return ['pr', 'close', String(a.pr), '--repo', repo, '--delete-branch', '--comment', note];
 }
 
 export function reconcile(f: Facts, opts: { graceMs: number; hungMs: number }): Action[] {
@@ -90,6 +121,11 @@ export function reconcile(f: Facts, opts: { graceMs: number; hungMs: number }): 
 	// I-68: promotions into next and live run no workflow; the judge posts their check.
 	for (const pr of f.prs.filter((p) => settled(p.at) && (p.base ?? 'main') === 'main')) {
 		const runs = (['ci', 'gates'] as const).map((w) => latest(f.runs, w, pr.sha));
+		const why = revertStuck(pr, runs);
+		if (why) {
+			actions.push({ do: 'drop', pr: pr.number, branch: pr.head!, why });
+			continue;
+		}
 		if (runs.every((r) => !r)) {
 			actions.push({ do: 'reopen', pr: pr.number });
 			continue;
@@ -209,6 +245,7 @@ async function act(a: Action) {
 		// I-163: the record of a promotion the watchdog had to land.
 		return console.log(`::notice::promotion PR #${a.pr} was green but open: ${landed}`);
 	}
+	if (a.do === 'drop') return gh(dropArgs(a, REPO));
 	if (a.do === 'dispatch')
 		return gh(['workflow', 'run', FILE[a.workflow], '--repo', REPO, '--ref', a.ref]);
 	if (a.do === 'rerun') return gh(['run', 'rerun', String(a.run), '--repo', REPO]);
