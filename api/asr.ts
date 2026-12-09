@@ -1,8 +1,8 @@
 // Speech to text for the avenMAIA chat (I-39), behind one seam. On live it is RedPill's
-// attested gateway, as for her model (api/ai.ts): the connection verifies the TEE attestation,
-// the audio goes to POST /audio/transcriptions through the pinned transport, and the answer's
-// receipt is verified before the transcript is used. Tests install a scripted gateway instead.
-import { config } from './config';
+// attested gateway through api/ai.ts (attestedTranscribe), as for her model: the connection
+// verifies the TEE attestation and the answer's receipt is verified before the transcript is
+// used. Tests install a scripted gateway instead.
+import { attestedTranscribe } from './ai';
 import { credential } from './services';
 
 export type AsrResult = { text: string; verified: boolean; receiptId?: string };
@@ -29,40 +29,8 @@ export function audioFileName(type: string): string {
 	return `voice.${sub === 'mpeg' ? 'mp3' : sub.replace(/^x-/, '')}`;
 }
 
+/** RedPill's transcription through api/ai.ts's attested connection (I-182, rule 52). */
 function redpillAsr(): AsrGateway {
-	type Aci = import('@phala/aci-verifier/runtime').AciConnection;
-	let conn: Promise<Aci> | null = null;
-	const open = async (): Promise<Aci> => {
-		const { connectAci } = await import('@phala/aci-verifier/runtime');
-		const aci = await connectAci({
-			baseURL: config.ai.baseUrl,
-			serving: { requireVerified: true, requireReceipt: true }
-		});
-		if (aci.identity.transcript.verdict.verified) return aci;
-		await aci.close();
-		throw new Error(`attestation not verified: ${aci.identity.transcript.verdict.line}`);
-	};
-	return {
-		async transcribe(audio) {
-			if (!conn) conn = open().catch((e) => ((conn = null), Promise.reject(e)));
-			const aci = await conn;
-			if (Date.now() >= aci.identity.expiresAt) await aci.refresh();
-			const form = new FormData();
-			form.append('file', audio, audioFileName(audio.type));
-			form.append('model', config.ai.asrModel);
-			const res = await aci.fetch(`${aci.baseURL.replace(/\/$/, '')}/audio/transcriptions`, {
-				method: 'POST',
-				headers: { authorization: `Bearer ${credential('redpill')}` },
-				body: form
-			});
-			if (!res.ok) throw new Error(`transcription failed: ${res.status}`);
-			const { text } = (await res.json()) as { text?: string };
-			const audit = await aci.verifyReceipt();
-			return {
-				text: text ?? '',
-				verified: audit.transcript.verdict.verified,
-				receiptId: audit.receiptId
-			};
-		}
-	};
+	const transcribe = attestedTranscribe(credential('redpill'));
+	return { transcribe: (audio) => transcribe(audio, audioFileName(audio.type)) };
 }
