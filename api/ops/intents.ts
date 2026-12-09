@@ -61,8 +61,8 @@ export const REQUIRES_SQL = `SELECT from_id, to_id FROM ref WHERE rel = 'require
 export const CLAIMS_SQL = `SELECT intent_id, agent, actor, claimed_at, expires_at FROM claim
 	WHERE holder IS NOT NULL ORDER BY intent_id`;
 /** Whether a gate's newest verdict passed (null when never measured): one rule for intent.get and intent.progress. */
-const newestPass = (gate: string) =>
-	`(SELECT v.pass FROM verdict v WHERE v.gate_id = ${gate} ORDER BY v.at DESC LIMIT 1)`;
+/** The newest verdict's pass of the gate g (a constant fragment: values go in as $n). */
+const NEWEST_PASS = `(SELECT v.pass FROM verdict v WHERE v.gate_id = g.id ORDER BY v.at DESC LIMIT 1)`;
 const MAX_BLOB = 5 * 1024 * 1024;
 
 const state = z.enum(STATES);
@@ -143,14 +143,14 @@ export const RECORDS = `SELECT id, 'intent' AS kind, 'I-' || seq AS name, 'I-' |
 
 /** The rows a resource reference shows: stored resources and the records it points at. */
 const REFERENCED = (
-	from: string
+	FROM: '$1' | 't.id'
 ) => `SELECT s.id, s.kind, s.title, s.note, s.url, s.locator, s.blob_hash,
 	        s.target_id, x.position FROM ref x JOIN resource s ON s.id = x.to_id
-	 WHERE x.from_id = ${from} AND x.rel = 'resource'
+	 WHERE x.from_id = ${FROM} AND x.rel = 'resource'
 	 UNION ALL
 	 SELECT k.id, k.kind, k.title, '' AS note, NULL AS url, NULL AS locator, NULL AS blob_hash,
 	        k.id AS target_id, x.position FROM ref x JOIN (${RECORDS}) k ON k.id = x.to_id
-	 WHERE x.from_id = ${from} AND x.rel = 'resource'`;
+	 WHERE x.from_id = ${FROM} AND x.rel = 'resource'`;
 
 /** Attaches what a reference names to `owner`: a record by its UUID, else a new resource row. */
 async function attach(ctx: OpContext, owner: string | null, r: ResourceIn): Promise<Write> {
@@ -522,7 +522,7 @@ export const intentOps = [
 				        (SELECT count(*)::int FROM ref r JOIN gate g ON g.id = r.to_id
 				          WHERE r.from_id = i.id AND r.rel = 'requires') AS gates,
 				        (SELECT count(*)::int FROM ref r JOIN gate g ON g.id = r.to_id
-				          WHERE r.from_id = i.id AND r.rel = 'requires' AND ${newestPass('g.id')} IS TRUE) AS green,
+				          WHERE r.from_id = i.id AND r.rel = 'requires' AND ${NEWEST_PASS} IS TRUE) AS green,
 				        (SELECT count(*)::int FROM ref r JOIN todo t ON t.id = r.to_id
 				          WHERE r.from_id = i.id AND r.rel = 'todo') AS todos,
 				        (SELECT count(*)::int FROM ref r JOIN todo t ON t.id = r.to_id
@@ -569,7 +569,7 @@ export const intentOps = [
 					        g.strength, g.scope, g.baseline,
 					        (SELECT s.name FROM skill s WHERE s.id = g.skill_id) AS skill,
 					        EXISTS (SELECT 1 FROM ref r WHERE r.from_id = $1 AND r.rel = 'requires' AND r.to_id = g.id) AS required,
-					        ${newestPass('g.id')} AS pass
+					        ${NEWEST_PASS} AS pass
 					 FROM gate g
 					 WHERE (g.scope = 'global' AND g.state = 'active')
 					    OR g.id IN (SELECT to_id FROM ref WHERE from_id = $1 AND rel = 'requires')
