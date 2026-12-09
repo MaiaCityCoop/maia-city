@@ -24,7 +24,7 @@ const item = ({ agent, person, ...row }: Row) => ({
 });
 
 const COLUMNS = 'id, created_at AS at, agent, person';
-const here = 'project IS NOT DISTINCT FROM coalesce($1, project) OR project IS NULL';
+const HERE = 'project IS NOT DISTINCT FROM coalesce($1, project) OR project IS NULL';
 
 /** The wake of one session. Replies stay waiting until brain.shown says they were shown. */
 export async function wakeFor(ctx: OpContext, session: string, project: string | null) {
@@ -35,13 +35,13 @@ export async function wakeFor(ctx: OpContext, session: string, project: string |
 	// long weekend must not leave a session without one); then the other sessions' of 72 hours.
 	const [first = null] = await read(
 		`SELECT ${COLUMNS}, text, project FROM brain_handoff
-		 WHERE status = 'active' AND (${here})
+		 WHERE status = 'active' AND (${HERE})
 		 ORDER BY (session = $2) DESC, seq DESC LIMIT 1`,
 		[project, session]
 	);
 	const recent = await read(
 		`SELECT ${COLUMNS}, text, project FROM brain_handoff
-		 WHERE status = 'active' AND (${here}) AND id IS DISTINCT FROM $2
+		 WHERE status = 'active' AND (${HERE}) AND id IS DISTINCT FROM $2
 		   AND created_at > now() - interval '72 hours'
 		 ORDER BY seq DESC LIMIT 7`,
 		[project, first?.id ?? null]
@@ -54,14 +54,14 @@ export async function wakeFor(ctx: OpContext, session: string, project: string |
 	);
 	const changing = await read(
 		`SELECT ${COLUMNS}, impact AS text, project FROM brain_memory
-		 WHERE state <> 'archived' AND impact <> '' AND (${here})
+		 WHERE state <> 'archived' AND impact <> '' AND (${HERE})
 		 ORDER BY created_at DESC LIMIT 5`,
 		[project]
 	);
 	// I-109: a person's rules first, so newer agent-marked ones never push them out of the briefing.
 	const standing = await read(
 		`SELECT ${COLUMNS}, content AS text, project FROM brain_memory
-		 WHERE standing AND state <> 'archived' AND (${here})
+		 WHERE standing AND state <> 'archived' AND (${HERE})
 		 ORDER BY (agent = '') DESC, created_at DESC LIMIT 10`,
 		[project]
 	);
@@ -137,7 +137,7 @@ export const wakeOps = [
 				 FROM (SELECT *, (SELECT count(*) FROM unnest($2::text[]) w
 				         WHERE m.words @@ to_tsquery('simple', w)) AS hits
 				       FROM brain_memory m WHERE state IN ('active', 'dormant')) m
-				 WHERE hits >= 2 AND (${here})
+				 WHERE hits >= 2 AND (${HERE})
 				 ORDER BY hits DESC, created_at DESC LIMIT 10`,
 				[i.project, words]
 			);

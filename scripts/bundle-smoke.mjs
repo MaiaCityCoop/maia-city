@@ -20,7 +20,7 @@ for (const env of ['next', 'live']) {
 			API_URL: 'https://bundle-smoke.invalid',
 			DATABASE_URL: 'postgresql://u:p@127.0.0.1:1/db',
 			NEON_REALTIME_SECRET: 'nrt_live_1' + 'A'.repeat(43),
-			BETTER_AUTH_SECRET: 'bundle-smoke-secret-0123456789abcdef0123456789'
+			BETTER_AUTH_SECRET: 'bundle-smoke-secret-made-up-for-the-smoke-run-never-used-elsewhere'
 		}
 	});
 }
