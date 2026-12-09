@@ -1,8 +1,9 @@
 <script lang="ts">
-	// I-196: the one bottom bar. Left to right: back (detail views, I-119), the left aside's button,
-	// the centre (the nav pill when signed in, Sign in when not), the right aside's button. The aside
-	// buttons show only on a phone or tablet, where the asides are drawers, and only when the view has
-	// that aside. Every round button shares the pill's height and its distance from the bottom.
+	// I-196: the one bottom bar. Left to right: the left aside's button at the edge, back (detail
+	// views, I-119) beside it (Samuel, 2026-12-09), the centre (the nav pill when signed in), the right
+	// aside's button. The aside buttons show only on a phone or tablet, where the asides are drawers,
+	// and only when the view has that aside. Every round button shares the pill's height and its
+	// distance from the bottom.
 	import type { Snippet } from 'svelte';
 	import { BACK } from '../back';
 	import Icon from '../Icon.svelte';
@@ -15,11 +16,6 @@
 
 <div class="bar">
 	<div class="edge start">
-		{#if s.back}
-			<button class="round" aria-label={BACK[s.back.to]} onclick={s.back.onclick}>
-				<Icon name="back" size={20} />
-			</button>
-		{/if}
 		{#if s.left}
 			<button
 				class="round toggle"
@@ -28,6 +24,11 @@
 				onclick={() => toggle('left')}
 			>
 				<Icon name="panel-left" size={20} />
+			</button>
+		{/if}
+		{#if s.back}
+			<button class="round" aria-label={BACK[s.back.to]} onclick={s.back.onclick}>
+				<Icon name="back" size={20} />
 			</button>
 		{/if}
 	</div>
