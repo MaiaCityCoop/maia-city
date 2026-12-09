@@ -12,6 +12,7 @@ import { voiceRoutes } from './routes/voice';
 import { jobs } from './routes/jobs';
 import { polarWebhook } from './routes/polar';
 import { postmarkWebhook } from './routes/postmark';
+import { githubWebhook } from './routes/github';
 import { zernioWebhook } from './routes/zernio';
 import { opRoutes } from './routes/ops';
 import { streamRoutes } from './routes/stream';
@@ -140,6 +141,8 @@ app.all('/mcp', async (c) => {
 app.route('/jobs', jobs);
 // I-128: Zernio reports what happened to a post; signed, see api/routes/zernio.ts.
 app.route('/webhooks/zernio', zernioWebhook);
+// I-220: GitHub reports PR and workflow changes; the board and the reconcile pass act on them.
+app.route('/webhooks/github', githubWebhook);
 // I-134: Polar reports a customer's subscriptions; signed, see api/routes/polar.ts.
 app.route('/webhooks/polar', polarWebhook);
 // I-148: Postmark reports mail events and inbound mail; basic auth, see api/routes/postmark.ts.

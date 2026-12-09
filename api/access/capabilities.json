@@ -290,6 +290,10 @@
 			"description": "A live subscription to who holds which intent, for the board",
 			"offered": false
 		},
+		"intent.live_prs": {
+			"description": "A live subscription to what each open PR waits on, kept current by GitHub's webhook",
+			"offered": false
+		},
 		"intent.live_gates": {
 			"description": "A live subscription to which gates each intent requires, for the board",
 			"offered": false

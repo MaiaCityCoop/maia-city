@@ -29,6 +29,7 @@ import { maiaOps } from './maia';
 import { memberOps } from './members';
 import { onboardingOps } from './onboarding';
 import { prOps } from './prs';
+import { githubOps } from './github-events';
 import { observed } from './observe';
 import { OpError, type Emit, type Op, type OpContext } from './registry';
 import { releaseOps } from './release';
@@ -73,6 +74,7 @@ export const ops: (Op & { capability: string })[] = [
 	...stateOps,
 	...releaseOps,
 	...prOps,
+	...githubOps,
 	...syncOps,
 	...harnessOps,
 	...duplicateOps,
