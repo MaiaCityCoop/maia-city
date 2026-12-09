@@ -150,7 +150,10 @@ function appForge(appId: string, pem: string, repo: string): Forge {
 					accept: 'application/vnd.github+json',
 					authorization: `Bearer ${await installationToken()}`,
 					'x-github-api-version': '2022-11-28',
-					'content-type': 'application/json'
+					'content-type': 'application/json',
+					// A repeated dispatch is harmless (promote and cloud-draft find what is there), so
+					// egress may retry a busy GitHub (I-215).
+					'idempotency-key': crypto.randomUUID()
 				},
 				body: JSON.stringify({ event_type: event, client_payload: payload })
 			});

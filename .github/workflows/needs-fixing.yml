@@ -1,0 +1,43 @@
+# I-215: a cloud worker drives its intent home. A PR from an avenMAIA/ branch that needs its worker
+# (a CI or gate run failed, the judge's check failed, a conflict with main, a review asking for
+# changes, a worker gone quiet) is labeled needs-fixing as avenMAIA, and the Maia cloud worker task
+# fires on that label. A failed CI or Gates run labels its PR at once; every 15 minutes a sweep
+# finds the rest. Runs main's own script, never the PR's code, and installs nothing.
+name: Needs fixing
+
+on:
+  workflow_run:
+    workflows: [CI, Gates]
+    types: [completed]
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: needs-fixing-${{ github.event.workflow_run.head_branch || 'sweep' }}
+
+jobs:
+  label:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.event == 'pull_request' && startsWith(github.event.workflow_run.head_branch, 'avenMAIA/'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Mint the App token
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.MAIA_BOT_APP_ID }}
+          private-key: ${{ secrets.MAIA_BOT_PRIVATE_KEY }}
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          repository: MaiaCityCoop/maia.city
+          ref: main
+      - uses: oven-sh/setup-bun@v2
+      - name: Label what needs its worker
+        run: bun scripts/needs-fixing.ts
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          PR: ${{ github.event.workflow_run.pull_requests[0].number }}

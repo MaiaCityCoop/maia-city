@@ -5,13 +5,16 @@
 //     (forge.dispatch), once per new delegation; without the App (next, tests) nothing is sent;
 //   - the cloud-draft workflow opens the intent's draft PR as the App, from avenMAIA/i-<n> with one
 //     empty commit, named for the intent; the Maia cloud worker task fires on that draft;
-//   - a red CI or gate run on an avenMAIA/ PR labels it cloud-fix as the App, and the worker fires again
-//     to fix it; open-pr marks the draft ready when the worker is done.
+//   - a PR that needs its worker (a failed check, a conflict, a review asking for changes, a worker
+//     gone quiet) is labeled needs-fixing as the App, and the worker fires again to fix it; a person's
+//     question (needs-person) holds it; open-pr marks the draft ready when the worker is done;
+//   - an intent handed back after a red main or next asks for a fresh draft, so it is fixed forward.
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import type { Forge } from '../api/forge';
 import type { User } from '../api/identity';
 import { branchOf, delegated, draftFor } from '../scripts/cloud-draft';
+import { needs, QUIET_MS, type PrFacts } from '../scripts/needs-fixing';
 import { openFor } from '../scripts/open-pr';
 
 const admin: User = { id: 'u-fire', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
@@ -91,7 +94,9 @@ test('without the App nothing is asked; a refused dispatch is said and the deleg
 });
 
 /** A gh stand-in: answers by command, records every command and every PR it opens. */
-function fakeGh(answers: { openPr?: string; branch?: boolean; draft?: boolean } = {}) {
+function fakeGh(
+	answers: { openPr?: string; branch?: boolean; ahead?: number; draft?: boolean } = {}
+) {
 	const ran: string[][] = [];
 	const opened: Record<string, unknown>[] = [];
 	const sh = (cmd: string[]) => {
@@ -100,6 +105,8 @@ function fakeGh(answers: { openPr?: string; branch?: boolean; draft?: boolean } 
 		if (c.startsWith('gh pr list')) return { code: 0, out: answers.openPr ?? '', err: '' };
 		if (c.includes('git/ref/heads/avenMAIA/'))
 			return { code: answers.branch ? 0 : 1, out: '', err: '' };
+		if (c.includes('/compare/main...'))
+			return { code: 0, out: String(answers.ahead ?? 0), err: '' };
 		if (c.includes('git/ref/heads/main')) return { code: 0, out: 'mainsha', err: '' };
 		if (c.includes('git/commits/mainsha')) return { code: 0, out: 'treesha', err: '' };
 		if (c.includes('POST') && c.includes('/git/commits'))
@@ -133,6 +140,17 @@ test('the draft opens from avenMAIA/i-<n> with one empty commit, named for the i
 			draft: true
 		})
 	]);
+	// Its last PR merged and the intent came back: the branch starts again from main.
+	const back = fakeGh({ branch: true, ahead: 0 });
+	await draftFor(back.gh as never, 'o/r', d);
+	expect(back.ran.map((c) => c.slice(0, 5).join(' '))).toContain(
+		'gh api -X PATCH repos/o/r/git/refs/heads/avenMAIA/i-216'
+	);
+	// A branch with work of its own keeps it.
+	const kept = fakeGh({ branch: true, ahead: 2 });
+	await draftFor(kept.gh as never, 'o/r', d);
+	expect(kept.ran.some((c) => c.includes('-X'))).toBe(false);
+	expect(kept.opened).toHaveLength(1);
 	// Already open: found, nothing new.
 	const again = fakeGh({ openPr: '61' });
 	expect(await draftFor(again.gh as never, 'o/r', d)).toBe(61);
@@ -162,20 +180,66 @@ type Flow = {
 const flow = (f: string) => Bun.YAML.parse(readFileSync(f, 'utf8')) as Flow;
 const minted = (s: Step) => s.env?.GH_TOKEN === '${{ steps.app.outputs.token }}';
 
-test('the workflows: live dispatch opens the draft, a red run hands the fix back, both as the App', () => {
+test('the workflows: live dispatch opens the draft, a PR that needs it is labeled, both as the App', () => {
 	const draft = flow('.github/workflows/cloud-draft.yml');
 	expect(draft.on.repository_dispatch.types).toEqual(['intent-delegated']);
 	const opens = Object.values(draft.jobs).flatMap((j) => j.steps);
 	expect(opens.some((s) => s.uses?.startsWith('actions/create-github-app-token@'))).toBe(true);
 	expect(opens.filter((s) => s.run?.includes('scripts/cloud-draft.ts')).every(minted)).toBe(true);
 
-	const fix = flow('.github/workflows/cloud-fix.yml');
+	const fix = flow('.github/workflows/needs-fixing.yml');
+	// A failed run labels at once, a sweep finds the rest; never a pull_request event, whose job
+	// would run the PR's own copy of this workflow with the App's token.
+	expect(Object.keys(fix.on).sort()).toEqual(['schedule', 'workflow_dispatch', 'workflow_run']);
 	expect(fix.on.workflow_run.workflows).toEqual(['CI', 'Gates']);
 	const [job] = Object.values(fix.jobs);
 	expect(job.if).toContain("conclusion == 'failure'");
 	expect(job.if).toContain("startsWith(github.event.workflow_run.head_branch, 'avenMAIA/')");
-	// It runs no code of the PR: nothing is checked out.
-	expect(job.steps.some((s) => s.uses?.startsWith('actions/checkout@'))).toBe(false);
-	const label = job.steps.find((s) => s.run?.includes('labels[]=cloud-fix'));
-	expect(label && minted(label)).toBe(true);
+	const checkout = job.steps.find((s) => s.uses?.startsWith('actions/checkout@')) as
+		(Step & { with?: Record<string, string> }) | undefined;
+	expect(checkout?.with?.ref).toBe('main');
+	const runs = job.steps.find((s) => s.run?.includes('scripts/needs-fixing.ts'));
+	expect(runs && minted(runs)).toBe(true);
+	expect(existsSync('.github/workflows/cloud-fix.yml')).toBe(false);
+});
+
+const facts = (more: Partial<PrFacts>): PrFacts => ({
+	number: 9,
+	head: 'avenMAIA/i-216',
+	draft: false,
+	labels: [],
+	mergeable: 'clean',
+	pushedAt: '2026-12-09T10:00:00Z',
+	labeledAt: null,
+	checks: [{ name: 'ci', conclusion: 'success' }],
+	changesRequested: false,
+	...more
+});
+
+test('the sweep wakes the worker for every way a PR can need it, and only then', () => {
+	const now = Date.parse('2026-12-09T10:30:00Z');
+	expect(needs(facts({}), now)).toBeNull();
+	expect(needs(facts({ checks: [{ name: 'maia judge', conclusion: 'failure' }] }), now)).toBe(
+		'maia judge failure'
+	);
+	expect(needs(facts({ checks: [{ name: 'e2e', conclusion: 'timed_out' }] }), now)).toBe(
+		'e2e timed_out'
+	);
+	expect(needs(facts({ mergeable: 'dirty' }), now)).toBe('it conflicts with main');
+	expect(needs(facts({ changesRequested: true }), now)).toBe('a review asked for changes');
+	const quiet = now + QUIET_MS;
+	expect(needs(facts({ draft: true }), quiet)).toBe('its worker went quiet');
+	expect(needs(facts({ draft: true }), now)).toBeNull();
+	// Held: a person's question, a label within the hour, another session's branch.
+	const red = { checks: [{ name: 'ci', conclusion: 'failure' }] };
+	expect(needs(facts({ ...red, labels: ['needs-person'] }), now)).toBeNull();
+	expect(needs(facts({ ...red, labeledAt: '2026-12-09T10:00:00Z' }), now)).toBeNull();
+	expect(needs(facts({ ...red, head: 'claude/x' }), now)).toBeNull();
+});
+
+test('an intent handed back after a red main or next asks for a fresh draft', () => {
+	const ci = readFileSync('api/ops/ci.ts', 'utf8');
+	const back = ci.slice(ci.indexOf('async function handBack('));
+	expect(back.slice(0, back.indexOf('\n}\n'))).toMatch(/startWorker\(ctx, /);
+	expect(readFileSync('api/ops/claims.ts', 'utf8')).toMatch(/startWorker\(ctx, /);
 });

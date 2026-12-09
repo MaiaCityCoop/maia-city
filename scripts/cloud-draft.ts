@@ -4,6 +4,7 @@
 // draft PR from it named for the intent. The Maia cloud worker task fires on that draft (its GitHub
 // trigger), claims the intent and builds it on that branch; scripts/pr.ts marks it ready when done.
 // No package imports: this job never runs `bun install`.
+import { retry } from '../api/retry';
 import { openPrOf, tools } from './gh';
 
 type Gh = Pick<ReturnType<typeof tools>, 'sh' | 'must' | 'openPr'>;
@@ -28,12 +29,20 @@ export function delegated(env: Record<string, string | undefined>): Delegated {
 /** The branch a cloud worker builds an intent on. */
 export const branchOf = (name: string) => `avenMAIA/${name.toLowerCase()}`;
 
-/** Opens the intent's draft PR, or finds the one already open; returns its number. */
+/**
+ * Opens the intent's draft PR, or finds the one already open; returns its number. A branch that
+ * already exists but holds nothing main lacks (its last PR merged, then the intent was handed back)
+ * starts again from main; one with work of its own keeps it.
+ */
 export async function draftFor(gh: Gh, repo: string, d: Delegated): Promise<number> {
 	const branch = branchOf(d.name);
 	const open = openPrOf(gh.sh, branch);
 	if (open) return open;
-	if (gh.sh(['gh', 'api', `repos/${repo}/git/ref/heads/${branch}`]).code !== 0) {
+	const exists = gh.sh(['gh', 'api', `repos/${repo}/git/ref/heads/${branch}`]).code === 0;
+	const ahead = exists
+		? Number(gh.must(['gh', 'api', `repos/${repo}/compare/main...${branch}`, '-q', '.ahead_by']))
+		: 0;
+	if (!ahead) {
 		const main = gh.must(['gh', 'api', `repos/${repo}/git/ref/heads/main`, '-q', '.object.sha']);
 		const tree = gh.must(['gh', 'api', `repos/${repo}/git/commits/${main}`, '-q', '.tree.sha']);
 		const start = gh.must([
@@ -51,17 +60,31 @@ export async function draftFor(gh: Gh, repo: string, d: Delegated): Promise<numb
 			'-q',
 			'.sha'
 		]);
-		gh.must([
-			'gh',
-			'api',
-			'-X',
-			'POST',
-			`repos/${repo}/git/refs`,
-			'-f',
-			`ref=refs/heads/${branch}`,
-			'-f',
-			`sha=${start}`
-		]);
+		gh.must(
+			exists
+				? [
+						'gh',
+						'api',
+						'-X',
+						'PATCH',
+						`repos/${repo}/git/refs/heads/${branch}`,
+						'-f',
+						`sha=${start}`,
+						'-F',
+						'force=true'
+					]
+				: [
+						'gh',
+						'api',
+						'-X',
+						'POST',
+						`repos/${repo}/git/refs`,
+						'-f',
+						`ref=refs/heads/${branch}`,
+						'-f',
+						`sha=${start}`
+					]
+		);
 	}
 	return gh.openPr({
 		head: branch,
@@ -74,6 +97,12 @@ export async function draftFor(gh: Gh, repo: string, d: Delegated): Promise<numb
 
 if (import.meta.main) {
 	const repo = process.env.GITHUB_REPOSITORY ?? 'MaiaCityCoop/maia.city';
-	const pr = await draftFor(tools(process.argv[2] ?? '.'), repo, delegated(process.env));
+	const d = delegated(process.env);
+	// GitHub may be busy: try again; a second try finds what the first one made.
+	const pr = await retry(() => draftFor(tools(process.argv[2] ?? '.'), repo, d), {
+		attempts: 3,
+		baseMs: 2_000,
+		maxMs: 10_000
+	});
 	console.log(`https://github.com/${repo}/pull/${pr}`);
 }

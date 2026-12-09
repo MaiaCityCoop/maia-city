@@ -11,37 +11,8 @@ import {
 	LEASE_S,
 	moveIntent
 } from './intents';
-import { getForge } from '../forge';
 import { defineOp, OpError, type OpContext } from './registry';
-
-/**
- * I-215: a new delegation to Claude starts its own cloud session, from live's state alone. Live
- * asks GitHub, as the App, for the intent's draft PR (the cloud-draft workflow); the Maia cloud
- * worker task fires on that draft, claims the intent and builds it there. Where no App key is set
- * (next, tests, a laptop) nothing is asked. The intent says what happened.
- */
-async function startWorker(ctx: OpContext, intent: { id: string; name: string; title: string }) {
-	const dispatch = getForge()?.dispatch;
-	if (!dispatch) return;
-	const said = await dispatch('intent-delegated', {
-		intent: intent.id,
-		name: intent.name,
-		title: intent.title
-	}).then(
-		() => ({
-			kind: 'note',
-			title: `Cloud worker asked for ${intent.name}: its draft PR opens on GitHub`,
-			outcome: 'ok'
-		}),
-		(err: Error) => ({
-			kind: 'blocked',
-			title: `Cloud worker not started for ${intent.name}`,
-			description: err.message.slice(0, 280),
-			outcome: 'fail'
-		})
-	);
-	await appendTrace(ctx, { about: [intent.id], ...said });
-}
+import { startWorker } from './worker';
 
 /** States a session may hold: an idea it starts on, and the work before it lands. */
 const CLAIMABLE = ['idea', 'defined', 'working'];
