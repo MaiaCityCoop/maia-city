@@ -33,7 +33,7 @@ export async function buildInstructions(adapters: Adapters, user: User): Promise
 		`You are ${user.name} (${user.role}). These rules come from live's global gates and win over the repository.`,
 		[
 			'- `search` finds operations; `execute` runs them. Every query and change is an operation.',
-			'- Every piece of work is an intent: read it with `intent.get` first.',
+			'- Every piece of work is an intent: read it with `intent.get` first, and claim it with `intent.claim` before your first edit, an idea too.',
 			'- Gates are the spec. Measured gates run on every change; `gate.list` shows them.'
 		].join('\n'),
 		guidelines.length ? `## Guidelines\n\n${guidelines.join('\n\n')}` : ''
