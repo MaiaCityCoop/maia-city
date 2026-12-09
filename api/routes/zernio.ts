@@ -7,6 +7,7 @@ import type { User } from '../identity';
 import { contextFor } from '../ops';
 import { applyEvent } from '../ops/content-publish';
 import { verifySignature, type ZernioPost } from '../zernio';
+import { credential } from '../services';
 
 /** Zernio, as the writer of what it reports: no person, no agent, no role to act with. */
 const ZERNIO: User = {
@@ -22,7 +23,7 @@ export const zernioWebhook = new Hono();
 zernioWebhook.post('/', async (c) => {
 	const raw = await c.req.text();
 	if (
-		!verifySignature(config.zernio.webhookSecret, raw, c.req.header('x-zernio-signature') ?? null)
+		!verifySignature(credential('zernioWebhook'), raw, c.req.header('x-zernio-signature') ?? null)
 	)
 		return c.json({ error: 'bad_signature' }, 401);
 	const event = JSON.parse(raw) as { id?: string; event?: string; post?: ZernioPost };
