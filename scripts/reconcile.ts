@@ -175,6 +175,7 @@ async function served(env: 'next' | 'live') {
 	const commit = await fetch(`${HEALTH[env]}/health`, { signal: AbortSignal.timeout(10_000) })
 		.then((r) => r.json() as Promise<{ commit?: string | null }>)
 		.then((h) => h.commit ?? null)
+		// an unreachable /health leaves the commit unknown (null), which the reconcile reports
 		.catch(() => null);
 	return { env, commit };
 }

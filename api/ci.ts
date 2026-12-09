@@ -14,7 +14,10 @@ export const CI_WORKFLOW = `${CI_REPOSITORY}/.github/workflows/ci.yml@refs/heads
 /** I-133: the billing sync, from main only: it may ask for billing.sync and nothing else. */
 export const CI_BILLING_WORKFLOW = `${CI_REPOSITORY}/.github/workflows/billing-sync.yml@refs/heads/main`;
 
-/** I-215: the needs-fixing sweep, from main, on its schedule or by hand: it may ask for cloud.pending. */
+/**
+ * I-215, I-237: the needs-fixing sweep, from main, on its schedule, by hand or after a failed run
+ * (workflow_run always runs main's copy): it may ask for cloud.pending and cloud.prs.
+ */
 export const CI_CLOUD_WORKFLOW = `${CI_REPOSITORY}/.github/workflows/needs-fixing.yml@refs/heads/main`;
 
 export type CiClaims = {
@@ -75,7 +78,7 @@ export async function verifyCiToken(authorization: string | undefined): Promise<
 		return { sha, ref, pr: null, event: 'push', runId, branch: 'main', runner: 'billing' };
 	}
 	if (c.job_workflow_ref === CI_CLOUD_WORKFLOW) {
-		const swept = c.event_name === 'schedule' || c.event_name === 'workflow_dispatch';
+		const swept = ['schedule', 'workflow_dispatch', 'workflow_run'].includes(String(c.event_name));
 		if (!swept || ref !== 'refs/heads/main') throw untrusted('event');
 		return { sha, ref, pr: null, event: 'push', runId, branch: 'main', runner: 'cloud' };
 	}

@@ -2,6 +2,7 @@
 // in order: Zernio's caption track, which it reads only for videos of a channel connected to
 // Zernio; then Supadata for any public video, where its key is set; else none (partial). We
 // never read YouTube's caption endpoints ourselves: they refuse cloud addresses.
+import * as z from 'zod';
 import { NetError, textOf } from './net';
 import type { Adapter, AdapterContext, Cue, Source } from './types';
 
@@ -68,7 +69,13 @@ async function transcriptOf(id: string, ctx: AdapterContext): Promise<Source | n
 	return theirs ? readable(theirs) : null;
 }
 
-type OEmbed = { title?: string; author_name?: string; author_url?: string; thumbnail_url?: string };
+/** I-244: the fields of YouTube's oEmbed answer this adapter reads, checked before use. */
+const oEmbed = z.object({
+	title: z.string().optional(),
+	author_name: z.string().optional(),
+	author_url: z.string().optional(),
+	thumbnail_url: z.string().optional()
+});
 
 export const youtube: Adapter = {
 	id: 'youtube',
@@ -82,7 +89,10 @@ export const youtube: Adapter = {
 		);
 		// 401: embedding is off or the video is private; 404: it does not exist.
 		if (oembed.status !== 200) throw new NetError(`unreachable: YouTube answered ${oembed.status}`);
-		const o = JSON.parse(textOf(oembed)) as OEmbed;
+		const parsed = oEmbed.safeParse(JSON.parse(textOf(oembed)));
+		if (!parsed.success)
+			throw new NetError('unreachable: YouTube answered an oEmbed of another shape');
+		const o = parsed.data;
 		const source = await transcriptOf(id, ctx);
 		return {
 			metadata: {

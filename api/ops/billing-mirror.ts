@@ -103,6 +103,7 @@ export async function backfill(q: Q, polar: Polar): Promise<Mirrored> {
  */
 export async function keepInvoices(ctx: OpContext, polar: Polar, ids?: string[]) {
 	const done = { generated: 0, stored: 0, failed: 0 };
+	const kept: { id: string; hash: string }[] = [];
 	const orders = await ctx.db.query<{ id: string; ready: boolean }>(
 		`SELECT polar_id AS id, is_invoice_generated AS ready FROM billing_order
 		 WHERE invoice_blob IS NULL AND (is_invoice_generated OR paid)
@@ -120,14 +121,18 @@ export async function keepInvoices(ctx: OpContext, polar: Polar, ids?: string[])
 			const res = await egress('polarFiles', url);
 			if (!res.ok) throw new Error(`invoice download ${res.status}`);
 			const hash = await storeBlob(ctx, new Uint8Array(await res.arrayBuffer()), 'application/pdf');
-			await ctx.db.query('UPDATE billing_order SET invoice_blob = $2 WHERE polar_id = $1', [
-				o.id,
-				hash
-			]);
-			done.stored++;
+			kept.push({ id: o.id, hash });
 		} catch {
-			done.failed++;
+			done.failed++; // counted and healed by the next reconcile; one order never fails the rest
 		}
 	}
+	// I-244: every stored invoice is linked to its order in one statement.
+	if (kept.length)
+		await ctx.db.query(
+			`UPDATE billing_order o SET invoice_blob = u.hash
+			 FROM unnest($1::text[], $2::text[]) AS u(id, hash) WHERE o.polar_id = u.id`,
+			[kept.map((k) => k.id), kept.map((k) => k.hash)]
+		);
+	done.stored += kept.length;
 	return done;
 }
