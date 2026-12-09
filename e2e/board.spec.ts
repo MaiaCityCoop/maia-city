@@ -171,8 +171,8 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	const alice = await newUser(await browser.newContext());
 	await signUp(alice, `Alice-${run}`);
 	await roleIs(alice, 'admin');
-	// Admins land on the dashboard; its Intents card opens the board
-	await expect(alice.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+	// Admins land on the dashboard (I-196: the top bar names it 'Maia City'); its Intents card opens the board
+	await expect(alice.getByRole('heading', { name: 'Maia City', level: 1 })).toBeVisible();
 	await alice.getByRole('button', { name: 'Open intents' }).click();
 	await expect(alice.locator('.column[data-state=idea][data-status=live]')).toBeVisible();
 	// I-70: Live starts collapsed to a strip with no cards; a click opens it.
@@ -295,10 +295,10 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	// --- Gate viewer (I-17), now Skills (I-69): gates by Skill; a gate shows its source and who needs it
 	await alice.getByRole('button', { name: 'Home' }).click();
 	await alice.getByRole('button', { name: 'Open skills' }).click();
-	await expect(alice.getByRole('heading', { name: 'Skills', level: 2 })).toBeVisible();
+	await expect(alice.getByRole('heading', { name: 'Skills', level: 1 })).toBeVisible();
 	// I-84: a grid of Skills; opening one lists its gates, with a way back.
 	await alice.getByRole('button', { name: 'Open Delivery' }).click();
-	await expect(alice.getByRole('heading', { name: 'Delivery', level: 2 })).toBeVisible();
+	await expect(alice.getByRole('heading', { name: 'Delivery', level: 1 })).toBeVisible();
 	await alice.getByRole('button', { name: 'Back to Skills' }).click();
 	await alice.getByRole('button', { name: 'Open Delivery' }).click();
 	// I-117: a row is its title, status and numbers; the description opens on tap.
@@ -341,7 +341,12 @@ test('one account system, roles per environment, live board, storage', async ({ 
 
 	// --- Localhost environment: same accounts via hand-off, roles mirror live
 	await handoff(alice);
-	await expect(alice.getByText('localhost', { exact: true })).toBeVisible();
+	// I-196: the environment's name is in the account menu, not a badge in the top bar.
+	await alice.getByRole('button', { name: /^Account: / }).click();
+	await expect(
+		alice.getByRole('menu', { name: 'Account' }).getByText(/· localhost$/)
+	).toBeVisible();
+	await alice.keyboard.press('Escape');
 	await roleIs(alice, 'admin');
 	await handoff(bob);
 	await roleIs(bob, 'traveler');
@@ -536,6 +541,8 @@ test('one account system, roles per environment, live board, storage', async ({ 
 		expect(b.x + b.width).toBeLessThan(pill.x);
 	}
 	await alice.setViewportSize({ width: 390, height: 844 });
+	// I-196: on a phone the gates are in the right aside, a drawer opened from the bottom bar.
+	await alice.getByRole('button', { name: 'Details', exact: true }).click();
 	// Skill groups start collapsed (I-87) and a fresh read may redraw them: open, then click.
 	await expect(async () => {
 		await alice

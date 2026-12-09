@@ -87,7 +87,10 @@ test('the app registry, the dashboard and the view say Skills and list gates by 
 	expect(dash).toContain('aria-label="Open {app.title.toLowerCase()}"');
 	expect(dash).toMatch(/class="title">\{app\.title\}</);
 	const lib = readFileSync('src/lib/GateLibrary.svelte', 'utf8');
-	expect(lib).toMatch(/<h2>Skills<\/h2>/);
+	// I-196: the top bar says Skills, from the registry; the library draws no title of its own.
+	const { routeTitle } = await import('../src/lib/apps');
+	expect(routeTitle('gates')).toBe('Skills');
+	expect(lib).not.toMatch(/<h2>Skills<\/h2>/);
 	expect(lib).toMatch(/import \{[^}]*SKILLS[^}]*\} from '\.\/skills'/);
 	expect(lib).toMatch(/\{#each groups as group/);
 });
