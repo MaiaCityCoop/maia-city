@@ -14,7 +14,6 @@ const busy = Date.parse('2026-12-09T16:05:00Z');
 const quiet = Date.parse(pushedAt) + QUIET_MS + 1;
 const pr = (o: Partial<PrFacts>): PrFacts => ({
 	number: 511,
-	head: 'avenMAIA/i-206',
 	draft: false,
 	labels: [],
 	mergeable: 'blocked',
@@ -22,6 +21,7 @@ const pr = (o: Partial<PrFacts>): PrFacts => ({
 	labeledAt: null,
 	checks: [],
 	changesRequested: false,
+	intent: { name: 'I-206', held: false },
 	...o
 });
 const judge = (title: string) => ({ name: 'maia judge', conclusion: 'failure', output: { title } });

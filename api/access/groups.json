@@ -275,8 +275,8 @@
 			"grants": ["billing.backfill", "billing.sync"]
 		},
 		"cloud-runner": {
-			"description": "The needs-fixing sweep (I-215): which delegated intents still have no draft PR",
-			"grants": ["cloud.pending"]
+			"description": "The needs-fixing sweep (I-215, I-237): which delegated intents still have no draft PR, and which PRs belong to an intent nobody holds",
+			"grants": ["cloud.pending", "cloud.prs"]
 		}
 	}
 }

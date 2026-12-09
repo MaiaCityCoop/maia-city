@@ -6,7 +6,7 @@
 //     forces a check);
 //   - a request body (req.json(), req.text(), req.parseBody()) handed to anything but runOp, sseOp,
 //     runCiOp or a signature check.
-// Parse it with a zod schema (Schema.parse / safeParse) instead. Ratchet: 7 on 2026-12-09, only falls.
+// Parse it with a zod schema (Schema.parse / safeParse) instead. 7 on 2026-12-09; locked at 0 by I-244.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 

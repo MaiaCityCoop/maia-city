@@ -1,8 +1,10 @@
-// I-215: a cloud worker's PR that needs its worker wakes it again. This labels such a PR
-// needs-fixing as avenMAIA, taking the label off first so it is added anew; the Maia cloud worker
-// task fires on that label. With a PR number (a CI or gate run of that PR just failed) it labels
-// that PR. Without one (every 15 minutes) it looks at every open PR from an avenMAIA/ branch and
-// labels the ones that need it:
+// I-215, I-237: an intent's PR that needs its worker wakes it again, whoever opened the PR. This
+// labels such a PR needs-fixing as avenMAIA, taking the label off first so it is added anew; the Maia
+// cloud worker task fires on that label. Live decides which PRs those are: one it links to an intent
+// (intent.pr_number) whose claim no session holds (cloud.prs, asked with this job's OIDC token); the
+// branch name does not matter. With a PR number (a CI or gate run of that PR just failed) it labels
+// that PR. Without one (every 15 minutes) it looks at every open PR live links and labels the ones
+// that need it:
 //   - a check of its head commit failed (CI, the gates, the judge's own check), except a judge red
 //     only for the intent's open todos: that is the worker's own work in progress (I-225);
 //   - it no longer merges into main (a conflict);
@@ -10,8 +12,8 @@
 //   - its worker went quiet: nothing pushed for an hour while it is still a draft or its judge
 //     waits only on open todos (a fire that was skipped, a session that ended early).
 // A PR that waits on a person (needs-person) is left alone, and so is one labeled within the hour.
-// The sweep also asks live (cloud.pending, with this job's OIDC token) for intents delegated a while
-// ago that still have no PR, a draft that never opened, and opens each.
+// The sweep also asks live (cloud.pending) for intents delegated a while ago that still have no PR,
+// a draft that never opened, and opens each.
 // No package imports: this job never runs `bun install`.
 import { CHECK } from '../api/checks';
 import { draftFor, type Delegated } from './cloud-draft';
@@ -29,7 +31,6 @@ const FAILED = ['failure', 'timed_out', 'cancelled', 'action_required'];
 /** What the sweep knows of one PR. */
 export type PrFacts = {
 	number: number;
-	head: string;
 	draft: boolean;
 	labels: string[];
 	mergeable: string | null;
@@ -37,7 +38,12 @@ export type PrFacts = {
 	labeledAt: string | null;
 	checks: { name: string; conclusion: string | null; output?: { title?: string | null } }[];
 	changesRequested: boolean;
+	/** The intent live links to this PR and whether a session holds its claim; null: none. */
+	intent: Linked | null;
 };
+
+/** What live says of one PR's intent (cloud.prs). */
+type Linked = { name: string; held: boolean };
 
 /** The judge's title when only the intent's open todos hold it (api/ops/ci.ts writes it). */
 const OPEN_ONLY = /^0 failed, 0 not reported, [1-9]\d* open$/;
@@ -48,7 +54,7 @@ const openWorkOnly = (c: PrFacts['checks'][number]) =>
 
 /** Why the PR needs its worker again, or null when it does not. */
 export function needs(pr: PrFacts, now: number): string | null {
-	if (!pr.head.startsWith('avenMAIA/') || pr.labels.includes(PERSON)) return null;
+	if (!pr.intent || pr.intent.held || pr.labels.includes(PERSON)) return null;
 	if (pr.labeledAt && now - Date.parse(pr.labeledAt) < QUIET_MS) return null;
 	const red = pr.checks.filter((c) => FAILED.includes(c.conclusion ?? ''));
 	const failed = red.find((c) => !openWorkOnly(c));
@@ -85,7 +91,7 @@ type Pull = {
 };
 
 /** The facts of one open PR, from GitHub's REST API. */
-function factsOf(gh: Gh, repo: string, p: Pull): PrFacts {
+function factsOf(gh: Gh, repo: string, p: Pull, intent: Linked): PrFacts {
 	const full = json<Pull>(gh, `repos/${repo}/pulls/${p.number}`);
 	const commit = json<{ commit: { committer: { date: string } } }>(
 		gh,
@@ -103,33 +109,37 @@ function factsOf(gh: Gh, repo: string, p: Pull): PrFacts {
 	const labeled = events.filter((e) => e.event === 'labeled' && e.label?.name === LABEL);
 	return {
 		number: p.number,
-		head: p.head.ref,
 		draft: p.draft,
 		labels: p.labels.map((l) => l.name),
 		mergeable: full.mergeable_state ?? null,
 		pushedAt: commit.commit.committer.date,
 		labeledAt: labeled.at(-1)?.created_at ?? null,
 		checks: runs.check_runs,
-		changesRequested: reviews.at(-1)?.state === 'CHANGES_REQUESTED'
+		changesRequested: reviews.at(-1)?.state === 'CHANGES_REQUESTED',
+		intent
 	};
 }
 
-/** Labels every open avenMAIA/ PR that needs its worker; returns what it labeled and why. */
-export function sweep(gh: Gh, repo: string, now = Date.now()): string[] {
+/** Labels every open PR of an intent that needs its worker; returns what it labeled and why. */
+export async function sweep(gh: Gh, repo: string, now = Date.now()): Promise<string[]> {
 	const open = json<Pull[]>(gh, `repos/${repo}/pulls?state=open&per_page=100`);
+	const links = await linksOf(open.map((o) => o.number));
 	const done: string[] = [];
-	for (const p of open.filter((o) => o.head.ref.startsWith('avenMAIA/'))) {
-		const why = needs(factsOf(gh, repo, p), now);
+	for (const p of open) {
+		const intent = links.get(p.number);
+		// Only a PR live links to an intent nobody holds costs the requests its facts take.
+		if (!intent || intent.held) continue;
+		const why = needs(factsOf(gh, repo, p, intent), now);
 		if (!why) continue;
 		label(gh, repo, p.number);
-		done.push(`#${p.number}: ${why}`);
+		done.push(`#${p.number} (${intent.name}): ${why}`);
 	}
 	return done;
 }
 
 /**
- * True when live does not serve cloud.pending to this workflow yet: before the release that carries
- * the op and this workflow's trust, live answers unknown_op or untrusted: workflow. Then the sweep
+ * True when live does not serve an op (cloud.pending, cloud.prs) to this workflow yet: before the
+ * release that carries the op and this workflow's trust, live answers unknown_op or untrusted: workflow. Then the sweep
  * says so and goes on; any other answer is a real failure.
  */
 export const notServedYet = (e: unknown) =>
@@ -139,17 +149,40 @@ export const notServedYet = (e: unknown) =>
 
 type Pending = { id: string; name: string; title: string };
 
-/** The delegations live says have no draft yet. */
-async function pendingOf(): Promise<Pending[]> {
+/** Asks live with this job's token; before the release that serves the op, says so and answers null. */
+async function ask<T>(op: string, input: object): Promise<T | null> {
 	try {
-		return (await call<{ intents: Pending[] }>(await oidcToken(), 'cloud.pending', {})).intents;
+		return await call<T>(await oidcToken(), op, input);
 	} catch (e) {
 		if (!notServedYet(e)) throw e;
 		console.log(
-			`::warning::live does not serve cloud.pending to this workflow yet (${(e as OpCallError).code})`
+			`::warning::live does not serve ${op} to this workflow yet (${(e as OpCallError).code})`
 		);
-		return [];
+		return null;
 	}
+}
+
+/** The intents live links to these PRs (at most a page of 100), by PR number (cloud.prs). */
+async function linksOf(prs: number[]): Promise<Map<number, Linked>> {
+	const got = prs.length
+		? await ask<{ prs: ({ pr_number: number } & Linked)[] }>('cloud.prs', { prs })
+		: null;
+	return new Map((got?.prs ?? []).map((l) => [l.pr_number, { name: l.name, held: l.held }]));
+}
+
+/**
+ * A live released before I-237 refuses a failed run's token (untrusted: event): the run says so and
+ * leaves the PR to the next sweep instead of failing.
+ */
+function beforeRunTrust(e: unknown): Map<number, Linked> {
+	if (!(e instanceof OpCallError && e.status === 401 && e.code === 'untrusted: event')) throw e;
+	console.log('::warning::live does not trust a failed run yet; the next sweep looks at this PR');
+	return new Map();
+}
+
+/** The delegations live says have no draft yet. */
+async function pendingOf(): Promise<Pending[]> {
+	return (await ask<{ intents: Pending[] }>('cloud.pending', {}))?.intents ?? [];
 }
 
 /** Opens the drafts live asked for that never opened; draftFor finds one already there. */
@@ -172,12 +205,13 @@ if (import.meta.main) {
 	const pr = Number(process.env.PR ?? '');
 	if (Number.isInteger(pr) && pr > 0) {
 		const p = json<Pull>(gh, `repos/${repo}/pulls/${pr}`);
-		if (p.head.ref.startsWith('avenMAIA/') && !p.labels.some((l) => l.name === PERSON)) {
+		const intent = (await linksOf([pr]).catch(beforeRunTrust)).get(pr);
+		if (intent && !intent.held && !p.labels.some((l) => l.name === PERSON)) {
 			label(gh, repo, pr);
-			console.log(`#${pr}: a run failed, labeled ${LABEL}`);
+			console.log(`#${pr} (${intent.name}): a run failed, labeled ${LABEL}`);
 		}
 	} else {
-		for (const line of sweep(gh, repo)) console.log(line);
+		for (const line of await sweep(gh, repo)) console.log(line);
 		for (const line of await openMissing(gh, repo, await pendingOf())) console.log(line);
 	}
 }

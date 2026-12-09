@@ -121,6 +121,7 @@ const servedCommit = (env: string) =>
 	fetch(`${ENV_API[env]}/health`, { signal: AbortSignal.timeout(3_000) })
 		.then((r) => r.json() as Promise<{ commit?: string | null }>)
 		.then((h) => h.commit ?? undefined)
+		// an unreachable /health leaves the commit unknown, and the caller says so
 		.catch(() => undefined);
 
 /** Waits until the environment's /health reports this commit: a finished deploy is not yet serving it. */
@@ -354,7 +355,10 @@ async function reportBatch(batch: { gate: Gate; report: Result }[]) {
 async function reportAll(gates: Gate[], get: (g: Gate) => Promise<Result | undefined>) {
 	const measured: { gate: Gate; report: Result }[] = [];
 	for (const g of gates) {
-		const r = await get(g).catch(() => undefined);
+		const r = await get(g).catch((e: unknown) => {
+			console.log(`::warning::${g.name} was not measured: ${e instanceof Error ? e.message : e}`);
+			return undefined;
+		});
 		if (!r) results.push({ gate: g, error: 'not measured' });
 		else measured.push({ gate: g, report: r });
 	}
@@ -443,6 +447,7 @@ if (pushed === 'next') {
 	// I-153: measuring needs only the tree, so it runs while next deploys and settles. Its error,
 	// if any, surfaces where it is awaited; nothing is proposed before every gate is green.
 	const measuring = measureGates();
+	// not dropped: the error surfaces where measuring is awaited
 	measuring.catch(() => {});
 	// I-24: next must pass its smoke check before its train moves on. Neon keeps the old version
 	// answering for up to a minute after a deploy: look again every 2 s, not with a growing backoff.
@@ -479,7 +484,9 @@ if (pushed === 'next') {
 	console.log(`::error::next is red at ${SHA.slice(0, 7)}: ${failed.join(', ')}`);
 	// Only a blamed intent is held back; without one the whole train waits.
 	if (await blameTrain(failed)) await advanceBranch('next');
-	await measuring.catch(() => []);
+	await measuring.catch((e: unknown) =>
+		console.log(`::warning::measuring failed too: ${e instanceof Error ? e.message : e}`)
+	);
 	await exitStage(1);
 }
 if (pushed) {
@@ -611,6 +618,7 @@ async function smokeLocally(sha: string, failed: string[]) {
 				if (!r.ok) throw new Error(`health ${r.status}`);
 			},
 			{ attempts: Number.POSITIVE_INFINITY, baseMs: 250, maxMs: 2_000, deadlineMs: 60_000 }
+			// a health that never answers is reported by the smoke run below
 		).catch(() => {});
 		return (await smoke(url, sha)).filter((f) => failed.includes(f));
 	} finally {

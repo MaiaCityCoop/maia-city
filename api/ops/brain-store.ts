@@ -70,9 +70,16 @@ export async function current(q: Q, id: string): Promise<Memory> {
 		[id]
 	);
 	if (!start) throw new OpError(404, 'not_found');
-	let m: Memory | undefined;
-	for (let next: string | null = start.id; next; next = m.superseded_by)
-		[m] = await q<Memory>(`SELECT ${MEMORY_ROW} FROM brain_memory WHERE id = $1`, [next]);
+	// I-244: the live version along corrections, followed in one statement.
+	const [m] = await q<Memory>(
+		`WITH RECURSIVE ahead AS (
+		   SELECT id, superseded_by, 0 AS depth FROM brain_memory WHERE id = $1
+		   UNION ALL SELECT n.id, n.superseded_by, ahead.depth + 1 FROM brain_memory n
+		     JOIN ahead ON n.id = ahead.superseded_by)
+		 SELECT ${MEMORY_ROW} FROM brain_memory
+		 WHERE id = (SELECT id FROM ahead ORDER BY depth DESC LIMIT 1)`,
+		[start.id]
+	);
 	if (!m || m.archive_reason === 'forgotten') throw new OpError(404, 'not_found');
 	return m;
 }
@@ -82,14 +89,6 @@ export function mayChange(ctx: OpContext, m: Memory) {
 	if (m.standing && m.agent === '') authorize(ctx.user, 'brain.person_rule');
 }
 
-export const linkCount = async (q: Q, id: string) =>
-	(
-		await q<{ n: number }>(
-			'SELECT count(*)::int AS n FROM brain_link WHERE source_id = $1 OR target_id = $1',
-			[id]
-		)
-	)[0].n;
-
 /**
  * Reinforces memories shown to a reader, at most once per session each, and links the first 15
  * of them co_activated (never supports). Writes no version. Every memory shown wakes, claimed or
@@ -97,24 +96,48 @@ export const linkCount = async (q: Q, id: string) =>
  * does, even when a forget or correction commits while the reader was being ranked (B12).
  */
 export async function reinforce(q: Q, session: string, ids: string[]) {
-	const claimed: string[] = [];
-	for (const id of ids) {
-		const [c] = await q(
-			`INSERT INTO brain_reinforcement (session, memory_id) VALUES ($1, $2)
-			 ON CONFLICT DO NOTHING RETURNING memory_id`,
-			[session, id]
-		);
-		if (!c) continue;
-		claimed.push(id);
-		const [m] = await q<Memory>(`SELECT ${MEMORY_ROW} FROM brain_memory WHERE id = $1`, [id]);
-		const r = reconsolidate(m, await linkCount(q, id));
+	// I-244: claim, read and reinforce the set in three statements, not three per memory.
+	const won = new Set(
+		(
+			await q<{ memory_id: string }>(
+				`INSERT INTO brain_reinforcement (session, memory_id)
+				 SELECT $1, unnest($2::uuid[]) ON CONFLICT DO NOTHING RETURNING memory_id`,
+				[session, ids]
+			)
+		).map((c) => c.memory_id)
+	);
+	const claimed = [...new Set(ids)].filter((id) => won.has(id));
+	const shown = claimed.length
+		? await q<Memory & { links: number }>(
+				`SELECT ${MEMORY_ROW}, (SELECT count(*)::int FROM brain_link l
+				   WHERE l.source_id = brain_memory.id OR l.target_id = brain_memory.id) AS links
+				 FROM brain_memory WHERE id = ANY($1::uuid[])`,
+				[claimed]
+			)
+		: [];
+	if (shown.length)
 		await q(
-			`UPDATE brain_memory SET strength = $2, stability = $3, accessibility = $4,
-			 reconsolidation_count = $5, access_count = access_count + 1, last_accessed = now()
-			 WHERE id = $1 AND (archive_reason IS NULL OR archive_reason = 'decay')`,
-			[id, r.strength, r.stability, r.accessibility, r.reconsolidation_count]
+			`UPDATE brain_memory m SET strength = u.strength, stability = u.stability,
+			   accessibility = u.accessibility, reconsolidation_count = u.reconsolidation_count,
+			   access_count = m.access_count + 1, last_accessed = now()
+			 FROM jsonb_to_recordset($1::jsonb) AS u(id uuid, strength float8, stability float8,
+			   accessibility float8, reconsolidation_count int)
+			 WHERE m.id = u.id AND (m.archive_reason IS NULL OR m.archive_reason = 'decay')`,
+			[
+				JSON.stringify(
+					shown.map((m) => {
+						const r = reconsolidate(m, m.links);
+						return {
+							id: m.id,
+							strength: r.strength,
+							stability: r.stability,
+							accessibility: r.accessibility,
+							reconsolidation_count: r.reconsolidation_count
+						};
+					})
+				)
+			]
 		);
-	}
 	await q(
 		`UPDATE brain_memory SET state = 'active', archive_reason = NULL, archived_at = NULL,
 		 accessibility = greatest(accessibility, 0.8)

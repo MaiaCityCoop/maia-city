@@ -60,21 +60,30 @@ async function indexOne(q: Q, m: Row, deadline: number): Promise<boolean> {
 			)
 		: null;
 	if (missing.length && (!got || got.vectors.some((v) => !v))) return false;
-	for (const h of have.filter((h) => !keep.has(`${h.part}:${h.text_hash}`)))
-		await q('DELETE FROM brain_passage WHERE item_id = $1 AND model = $2 AND part = $3', [
-			m.id,
-			e.model,
-			h.part
-		]);
-	for (const [k, p] of missing.entries()) {
-		const v = got!.vectors[k]!;
+	// I-244: the stale parts go in one statement, the missing ones come in one.
+	const stale = have.filter((h) => !keep.has(`${h.part}:${h.text_hash}`)).map((h) => h.part);
+	if (stale.length)
+		await q(
+			'DELETE FROM brain_passage WHERE item_id = $1 AND model = $2 AND part = ANY($3::int[])',
+			[m.id, e.model, stale]
+		);
+	if (missing.length) {
+		const vectors = missing.map((_, k) => got!.vectors[k]!);
 		await q(
 			`INSERT INTO brain_passage (item_id, model, part, text_hash, dims, embedding)
-			 VALUES ($1, $2, $3, $4, $6, $5::vector)
+			 SELECT $1, $2, u.part, u.hash, u.dims, u.v::vector
+			 FROM unnest($3::int[], $4::text[], $5::int[], $6::text[]) AS u(part, hash, dims, v)
 			 ON CONFLICT (item_id, model, part)
 			 DO UPDATE SET text_hash = EXCLUDED.text_hash, dims = EXCLUDED.dims,
 			   embedding = EXCLUDED.embedding, at = now()`,
-			[m.id, e.model, p.part, p.hash, toVector(v), v.length]
+			[
+				m.id,
+				e.model,
+				missing.map((p) => p.part),
+				missing.map((p) => p.hash),
+				vectors.map((v) => v.length),
+				vectors.map(toVector)
+			]
 		);
 	}
 	return true;
@@ -180,27 +189,26 @@ export async function uncommon(q: Q, words: string[]): Promise<string[]> {
 	return held.filter((h) => h.df <= n * COMMON.share).map((h) => h.w);
 }
 
-/** The links and states around the seeds, two hops out. */
+/** The links and states one hop out from a ring of memories. */
+async function hop(q: Q, ring: string[]) {
+	const ls = await q<{ source_id: string; target_id: string; relation: string; strength: number }>(
+		`SELECT source_id, target_id, relation, strength FROM brain_link
+		 WHERE source_id = ANY($1::uuid[]) OR target_id = ANY($1::uuid[])`,
+		[ring]
+	);
+	const ns = await q<Node>(
+		`SELECT id, state FROM brain_memory WHERE state IN ('active', 'dormant')
+		 AND id = ANY($1::uuid[])`,
+		[[...new Set([...ring, ...ls.flatMap((l) => [l.source_id, l.target_id])])]]
+	);
+	return { ls, ns };
+}
+
+/** The links and states around the seeds, two hops out (I-244: two set reads, never one per node). */
 async function graph(q: Q, seeds: string[]) {
 	const links: Link[] = [];
 	const nodes = new Map<string, Node>();
-	let ring = seeds;
-	for (let hop = 0; hop < 2 && ring.length; hop++) {
-		const ls = await q<{
-			source_id: string;
-			target_id: string;
-			relation: string;
-			strength: number;
-		}>(
-			`SELECT source_id, target_id, relation, strength FROM brain_link
-			 WHERE source_id = ANY($1::uuid[]) OR target_id = ANY($1::uuid[])`,
-			[ring]
-		);
-		const ns = await q<Node>(
-			`SELECT id, state FROM brain_memory WHERE state IN ('active', 'dormant')
-			 AND id = ANY($1::uuid[])`,
-			[[...new Set([...ring, ...ls.flatMap((l) => [l.source_id, l.target_id])])]]
-		);
+	const add = ({ ls, ns }: Awaited<ReturnType<typeof hop>>, ring: string[]) => {
 		for (const n of ns) nodes.set(n.id, n);
 		for (const l of ls)
 			links.push({
@@ -209,8 +217,11 @@ async function graph(q: Q, seeds: string[]) {
 				relation: l.relation,
 				strength: Number(l.strength)
 			});
-		ring = ns.map((n) => n.id).filter((id) => !ring.includes(id));
-	}
+		return ns.map((n) => n.id).filter((id) => !ring.includes(id));
+	};
+	if (!seeds.length) return { links, nodes };
+	const second = add(await hop(q, seeds), seeds);
+	if (second.length) add(await hop(q, second), second);
 	return { links, nodes };
 }
 

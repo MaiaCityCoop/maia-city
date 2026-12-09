@@ -49,16 +49,18 @@ export async function askPass(q: Q, now: Date, lived: Set<string>) {
 		 ORDER BY m.accessibility, m.created_at LIMIT 50`,
 		[UPKEEP.teachBelow]
 	);
-	for (const m of fading) {
-		if (asked >= ASK.perCycle.fading) break;
-		if (livedHours(new Date(m.created_at), now, lived) < UPKEEP.teachAfterLivedH) continue;
+	const due = fading
+		.filter((m) => livedHours(new Date(m.created_at), now, lived) >= UPKEEP.teachAfterLivedH)
+		.slice(0, ASK.perCycle.fading);
+	// I-244: their open impact questions go in one statement; the new question replaces them.
+	if (due.length)
 		await q(
-			`DELETE FROM brain_question WHERE target_id = $1 AND kind = 'impact' AND answered_at IS NULL`,
-			[m.id]
+			`DELETE FROM brain_question WHERE target_id = ANY($1::uuid[]) AND kind = 'impact'
+			 AND answered_at IS NULL`,
+			[due.map((m) => m.id)]
 		);
-		await open(q, m.kind === 'semantic' ? 'fact' : 'lesson', m.id);
-		asked++;
-	}
+	for (const m of due) await open(q, m.kind === 'semantic' ? 'fact' : 'lesson', m.id);
+	asked += due.length;
 	// New memories with no impact, among the newest; never one already asked about.
 	const fresh = await q<{ id: string }>(
 		`SELECT m.id FROM (SELECT id, impact, created_at FROM brain_memory WHERE state = 'active' AND NOT standing

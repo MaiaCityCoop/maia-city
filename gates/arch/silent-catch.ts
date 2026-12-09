@@ -2,8 +2,7 @@
 // mods and src, every place that swallows a failure without saying why: an empty catch block, and a
 // rejection handler that only returns a fallback (.catch(() => null | undefined | [] | false | {}),
 // .then(ok, () => {})), unless a comment on its line or the line above says why the failure is safe
-// to drop. Say why, log it (api/log.ts), or let it fail. Ratchet: 29 on 2026-12-09 (api at 0;
-// scripts and src not yet), only falls.
+// to drop. Say why, log it (api/log.ts), or let it fail. 29 on 2026-12-09; locked at 0 by I-244.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 

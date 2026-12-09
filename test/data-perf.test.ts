@@ -86,8 +86,8 @@ describe('rule 9: no query per item', () => {
 		expect(r.count).toBe(1);
 		expect(r.log).toContain('api/ops/a.ts:3 queries once per item of the loop at line 2');
 	});
-	test('this repository stays within its ratchet', () =>
-		expect(measure('queries-in-loops').count).toBeLessThanOrEqual(14));
+	test('this repository has none (locked at 0 by I-244)', () =>
+		expect(measure('queries-in-loops').count).toBe(0));
 });
 
 describe('rule 12: several writes, one transaction', () => {
@@ -114,8 +114,8 @@ describe('rule 12: several writes, one transaction', () => {
 		expect(r.count).toBe(1);
 		expect(r.log).toContain('a.two writes 2 times outside a transaction');
 	});
-	test('this repository stays within its ratchet', () =>
-		expect(measure('writes-outside-tx').count).toBeLessThanOrEqual(4));
+	test('this repository has none (locked at 0 by I-244)', () =>
+		expect(measure('writes-outside-tx').count).toBe(0));
 });
 
 describe('rule 13: no unbounded fan-out', () => {
