@@ -9,6 +9,7 @@
 	import AsideMeta from './shell/AsideMeta.svelte';
 	import AsideSection from './shell/AsideSection.svelte';
 	import { useShell } from './shell/slots.svelte';
+	import ResourceAuthors, { type Author } from './ResourceAuthors.svelte';
 	import {
 		op,
 		resourceGroup,
@@ -22,11 +23,20 @@
 	let {
 		id,
 		onClose,
-		onIntent
-	}: { id: string; onClose: () => void; onIntent: (name: string) => void } = $props();
+		onIntent,
+		onIdentity = () => {}
+	}: {
+		id: string;
+		onClose: () => void;
+		onIntent: (name: string) => void;
+		/** I-189: open an author's identity. */
+		onIdentity?: (id: string) => void;
+	} = $props();
 
 	type Full = LibraryResource & {
 		target_name: string | null;
+		/** I-189: who made it, in order: each account it came from and the identity behind it. */
+		authors: Author[];
 		referenced_by: {
 			intents: { id: string; name: string; title: string; state: string }[];
 			trace: { id: string; kind: string; title: string; at: string; intent: string | null }[];
@@ -154,41 +164,49 @@
 
 {#snippet details()}
 	{#if r}
-		<AsideMeta
-			heading="Resource"
-			rows={[
-				{ label: 'Kind', value: r.kind },
-				{ label: 'Source', value: r.subtype ? subtypeLabel(r.subtype) : '' },
-				{ label: 'Added', value: `${since(r.created_at)} ago` },
-				{ label: 'Type', value: r.blob_type ?? '' },
-				{ label: 'BLAKE3', value: r.blob_hash ?? '' },
-				{ label: 'Address', value: r.url ?? '' },
-				{ label: 'Locator', value: r.locator ?? '' }
-			]}
-		/>
+		<div class="facts">
+			<AsideMeta
+				heading="Resource"
+				rows={[
+					{ label: 'Kind', value: r.kind },
+					{ label: 'Source', value: r.subtype ? subtypeLabel(r.subtype) : '' },
+					{ label: 'Added', value: `${since(r.created_at)} ago` },
+					{ label: 'Type', value: r.blob_type ?? '' },
+					{ label: 'BLAKE3', value: r.blob_hash ?? '' },
+					{ label: 'Address', value: r.url ?? '' },
+					{ label: 'Locator', value: r.locator ?? '' }
+				]}
+			/>
 
-		<AsideSection heading="Referenced by">
-			<ul>
-				{#each r.referenced_by.intents as i (i.id)}
-					<li>
-						<button class="ref" onclick={() => onIntent(i.name)}>
-							<span class="tag">{i.name}</span>{i.title}
-						</button>
-					</li>
-				{/each}
-				{#each r.referenced_by.trace as t (t.id)}
-					<li>
-						<button class="ref" disabled={!t.intent} onclick={() => t.intent && onIntent(t.intent)}>
-							<span class="tag">{t.kind}</span>{t.title}{#if t.intent}
-								<span class="in">in {t.intent}</span>{/if}
-						</button>
-					</li>
-				{/each}
-				{#if !r.referenced_by.intents.length && !r.referenced_by.trace.length}
-					<li class="empty">Nothing references it.</li>
-				{/if}
-			</ul>
-		</AsideSection>
+			<ResourceAuthors authors={r.authors ?? []} {onIdentity} />
+
+			<AsideSection heading="Referenced by">
+				<ul>
+					{#each r.referenced_by.intents as i (i.id)}
+						<li>
+							<button class="ref" onclick={() => onIntent(i.name)}>
+								<span class="tag">{i.name}</span>{i.title}
+							</button>
+						</li>
+					{/each}
+					{#each r.referenced_by.trace as t (t.id)}
+						<li>
+							<button
+								class="ref"
+								disabled={!t.intent}
+								onclick={() => t.intent && onIntent(t.intent)}
+							>
+								<span class="tag">{t.kind}</span>{t.title}{#if t.intent}
+									<span class="in">in {t.intent}</span>{/if}
+							</button>
+						</li>
+					{/each}
+					{#if !r.referenced_by.intents.length && !r.referenced_by.trace.length}
+						<li class="empty">Nothing references it.</li>
+					{/if}
+				</ul>
+			</AsideSection>
+		</div>
 	{/if}
 {/snippet}
 
@@ -298,33 +316,35 @@
 		font-size: 0.75rem;
 		color: var(--muted);
 	}
-	ul {
+	/* The reference lists of the right aside and of its author list (ResourceAuthors). */
+	.facts :global(ul) {
 		list-style: none;
 		margin: 0;
 		padding: 0;
 	}
-	.ref {
+	.facts :global(.ref) {
 		all: unset;
 		cursor: pointer;
 		display: block;
 		padding: 0.35rem 0;
 		font-size: 0.88rem;
 		color: var(--ink);
+		overflow-wrap: anywhere;
 	}
-	.ref:disabled {
+	.facts :global(.ref:disabled) {
 		cursor: default;
 	}
-	.ref:hover:not(:disabled) {
+	.facts :global(.ref:hover:not(:disabled)) {
 		text-decoration: underline;
 	}
-	.tag {
+	.facts :global(.tag) {
 		font-size: 0.62rem;
 		letter-spacing: 0.12em;
 		text-transform: uppercase;
 		color: var(--muted);
 		margin-right: 0.45rem;
 	}
-	.in {
+	.facts :global(.in) {
 		color: var(--muted);
 		font-size: 0.78rem;
 		margin-left: 0.35rem;

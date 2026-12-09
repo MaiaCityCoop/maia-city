@@ -173,7 +173,7 @@
 		</section>
 	</div>
 {:else if !error}
-	<p class="empty">Loading...</p>
+	<p class="empty" role="status">Loading...</p>
 {/if}
 
 {#snippet prLink()}
@@ -331,7 +331,7 @@
 		overflow-wrap: anywhere;
 	}
 	.hero .eyebrow {
-		color: rgb(244 238 226 / 70%);
+		color: color-mix(in srgb, var(--bg) 70%, transparent);
 		margin: 0;
 	}
 	.stepper {
@@ -348,8 +348,8 @@
 		gap: 0.4rem;
 		padding: 0.15rem 0.55rem 0.15rem 0.15rem;
 		border-radius: 999px;
-		border: 1px solid rgb(244 238 226 / 18%);
-		color: rgb(244 238 226 / 55%);
+		border: 1px solid color-mix(in srgb, var(--bg) 18%, transparent);
+		color: color-mix(in srgb, var(--bg) 55%, transparent);
 		font-size: 0.7rem;
 	}
 	.stepper .dot {
@@ -358,10 +358,10 @@
 		border-radius: 50%;
 		display: grid;
 		place-items: center;
-		background: rgb(244 238 226 / 10%);
+		background: color-mix(in srgb, var(--bg) 10%, transparent);
 	}
 	.stepper li.done {
-		color: rgb(244 238 226 / 85%);
+		color: color-mix(in srgb, var(--bg) 85%, transparent);
 	}
 	.stepper li.now {
 		background: var(--amber);
@@ -370,13 +370,13 @@
 		font-weight: 600;
 	}
 	.stepper li.now .dot {
-		background: rgb(22 41 74 / 12%);
+		background: color-mix(in srgb, var(--ink) 12%, transparent);
 	}
 	.progress-line {
 		flex: 1 1 100%;
 		min-width: 0;
 		--progress-height: 6px;
-		--progress-track: rgb(244 238 226 / 14%);
+		--progress-track: color-mix(in srgb, var(--bg) 14%, transparent);
 		--progress-fill: var(--amber);
 	}
 	.progress-line p {
@@ -384,7 +384,7 @@
 		font-size: 0.6rem;
 		letter-spacing: 0.14em;
 		text-transform: uppercase;
-		color: rgb(244 238 226 / 70%);
+		color: color-mix(in srgb, var(--bg) 70%, transparent);
 	}
 	.big {
 		font-family: var(--serif);
@@ -440,7 +440,7 @@
 	.clamp {
 		max-height: 9rem;
 		overflow: hidden;
-		mask-image: linear-gradient(to bottom, #000 60%, transparent);
+		mask-image: linear-gradient(to bottom, black 60%, transparent);
 	}
 
 	ul,
@@ -497,7 +497,7 @@
 	.todos li.done .box {
 		background: var(--green);
 		border-color: var(--green);
-		color: #fff;
+		color: var(--white);
 	}
 	.skill summary {
 		display: flex;

@@ -59,7 +59,7 @@
 	.top {
 		position: sticky;
 		top: 0.5rem;
-		z-index: 30;
+		z-index: var(--z-header);
 		display: flex;
 		align-items: center;
 		margin-bottom: 1rem;
@@ -134,7 +134,7 @@
 			bottom: 0;
 			max-height: none;
 			width: min(var(--aside-width), 85vw);
-			z-index: 45;
+			z-index: var(--z-nav);
 			border-radius: 0;
 			padding: calc(1rem + env(safe-area-inset-top)) 1rem calc(var(--bar-room) + 1rem);
 			visibility: hidden;
@@ -158,7 +158,7 @@
 			display: block;
 			position: fixed;
 			inset: 0;
-			z-index: 44;
+			z-index: var(--z-pane-over);
 			padding: 0;
 			border: 0;
 			border-radius: 0;

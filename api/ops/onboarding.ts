@@ -9,6 +9,7 @@ import { sendMail } from '../mail';
 import { inviteValid, levelOf } from '../onboarding/levels';
 import { CITIZEN_SQL } from './citizen';
 import { audit, emailOf } from './members';
+import { ensureMemberIdentity } from './identities';
 import { defineOp, OpError, type OpContext } from './registry';
 import { may } from '../access';
 
@@ -54,11 +55,12 @@ async function isCitizen(ctx: OpContext, userId: string) {
  */
 async function remember(ctx: OpContext) {
 	if (!ctx.user.email) return;
-	await ctx.db.query(
+	const [m] = await ctx.db.query<{ inserted: boolean }>(
 		`INSERT INTO member (user_id, name, live_role, email) VALUES ($1, $2, $3, $4)
-		 ON CONFLICT (user_id) DO UPDATE SET email = excluded.email`,
+		 ON CONFLICT (user_id) DO UPDATE SET email = excluded.email RETURNING (xmax = 0) AS inserted`,
 		[ctx.user.id, ctx.user.name, ctx.user.liveRole, ctx.user.email]
 	);
+	if (m?.inserted) await ensureMemberIdentity(ctx.db, ctx.user);
 	const first = await ctx.db.query(
 		`UPDATE member SET level2_mailed_at = now()
 		 WHERE user_id = $1 AND level2_mailed_at IS NULL RETURNING user_id`,

@@ -58,7 +58,8 @@
 		grid-template-columns: 1fr auto 1fr;
 		align-items: center;
 		gap: 0.5rem;
-		z-index: 46;
+		/* above an open drawer, so its button closes it again */
+		z-index: var(--z-nav-menu);
 		/* Only the buttons take taps: the content shows and scrolls between them. */
 		pointer-events: none;
 	}

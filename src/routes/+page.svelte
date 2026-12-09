@@ -34,13 +34,15 @@
 	 *  ?v=game (the citizens' screen, where a paid checkout returns, I-136),
 	 *  ?v=journey (levels, invite, village: the onboarding, I-146),
 	 *  ?v=inbox (every mail in and out, admins only, I-148),
-	 *  ?v=automations (every mail flow, admins only, I-149). */
+	 *  ?v=automations (every mail flow, admins only, I-149),
+	 *  ?v=identities&p=<uuid> (every author and its accounts, admins only, I-189). */
 	type View =
 		| 'home'
 		| 'intents'
 		| 'resources'
 		| 'gates'
 		| 'members'
+		| 'identities'
 		| 'brain'
 		| 'stories'
 		| 'membership'
@@ -57,6 +59,8 @@
 		k: Kind | Screen | null;
 		m: string | null;
 		c: string | null;
+		/** I-189: an open identity. */
+		p: string | null;
 	};
 	const VIEWS: View[] = [
 		'home',
@@ -64,6 +68,7 @@
 		'resources',
 		'gates',
 		'members',
+		'identities',
 		'brain',
 		'stories',
 		'membership',
@@ -93,17 +98,29 @@
 			s,
 			k: brain.kind,
 			m: brain.memory,
-			c: p.get('c')
+			c: p.get('c'),
+			p: p.get('p')
 		};
 	}
 	let route = $state<Route>(readRoute());
 
 	function go(next: Partial<Route>) {
-		route = { v: 'home', i: null, r: null, g: null, s: null, k: null, m: null, c: null, ...next };
+		route = {
+			v: 'home',
+			i: null,
+			r: null,
+			g: null,
+			s: null,
+			k: null,
+			m: null,
+			c: null,
+			p: null,
+			...next
+		};
 		const url = new URL(location.href);
-		for (const k of ['v', 'i', 'r', 'g', 's', 'k', 'm', 'c']) url.searchParams.delete(k);
+		for (const k of ['v', 'i', 'r', 'g', 's', 'k', 'm', 'c', 'p']) url.searchParams.delete(k);
 		if (route.v !== 'home') url.searchParams.set('v', route.v);
-		for (const k of ['i', 'r', 'g', 'k', 'm', 'c'] as const)
+		for (const k of ['i', 'r', 'g', 'k', 'm', 'c', 'p'] as const)
 			if (route[k]) url.searchParams.set(k, route[k]);
 		if (route.s) url.searchParams.set('s', route.s);
 		// I-72: a new release is out, so this navigation loads it instead of staying on old code.
@@ -177,7 +194,6 @@
 	}
 
 	onMount(async () => {
-		addEventListener('popstate', () => (route = readRoute()));
 		const remembered = handoffTo ? null : rememberedMe();
 		if (remembered) {
 			me = remembered;
@@ -188,6 +204,7 @@
 	});
 </script>
 
+<svelte:window onpopstate={() => (route = readRoute())} />
 <svelte:document onvisibilitychange={reloadIfAway} />
 
 {#if !me && !handoffTo}
@@ -242,6 +259,18 @@
 			{:else if me}
 				{#if view === 'members'}
 					<Members {me} />
+				{:else if view === 'identities'}
+					<!-- I-189: every author, with its accounts; its own chunk, fetched when opened. -->
+					{#key route.p}
+						{#await import('#lib/Identities.svelte') then { default: Identities }}
+							<Identities
+								identity={route.p}
+								onOpen={(p) => go({ v: 'identities', p })}
+								onClose={() => go({ v: 'identities' })}
+								onResource={(r) => go({ v: 'resources', r })}
+							/>
+						{/await}
+					{/key}
 				{:else if view === 'home'}
 					<Dashboard role={me.role} onGo={(v) => go({ v })} />
 				{:else if view === 'brain'}
@@ -298,6 +327,7 @@
 							id={route.r}
 							onClose={() => go({ v: 'resources' })}
 							onIntent={(i) => go({ v: 'intents', i })}
+							onIdentity={(p) => go({ v: 'identities', p })}
 						/>
 					{/key}
 				{:else if view === 'resources'}
@@ -351,13 +381,17 @@
 		width: min(560px, calc(100vw - 24px));
 		box-sizing: border-box;
 		padding: 40px 40px 36px;
-		border: 1px solid rgba(255, 244, 220, 0.16);
+		border: 1px solid color-mix(in srgb, var(--cream) 16%, transparent);
 		border-radius: 28px;
 		background:
-			radial-gradient(120% 80% at 100% 0%, rgba(243, 154, 30, 0.16), transparent 60%),
-			linear-gradient(180deg, #121c40, #0c1830);
-		color: #fff4dc;
-		box-shadow: 0 30px 80px rgba(4, 8, 24, 0.55);
+			radial-gradient(
+				120% 80% at 100% 0%,
+				color-mix(in srgb, var(--ember) 16%, transparent),
+				transparent 60%
+			),
+			linear-gradient(180deg, var(--night-2), var(--night));
+		color: var(--cream);
+		box-shadow: 0 30px 80px color-mix(in srgb, var(--shade) 55%, transparent);
 	}
 	.account[open] {
 		animation: rise 0.22s ease-out;
@@ -373,10 +407,10 @@
 		margin: 3rem auto;
 		padding: 40px;
 		border-radius: 28px;
-		background: linear-gradient(180deg, #121c40, #0c1830);
+		background: linear-gradient(180deg, var(--night-2), var(--night));
 	}
 	.account::backdrop {
-		background: rgba(6, 10, 28, 0.62);
+		background: color-mix(in srgb, var(--shade) 62%, transparent);
 		backdrop-filter: blur(6px);
 	}
 	.close {
@@ -386,15 +420,15 @@
 		width: 40px;
 		height: 40px;
 		padding: 0;
-		border: 1.5px solid rgba(255, 244, 220, 0.22);
+		border: 1.5px solid color-mix(in srgb, var(--cream) 22%, transparent);
 		border-radius: 999px;
 		background: none;
-		color: #fff4dc;
+		color: var(--cream);
 		font-size: 20px;
 		line-height: 1;
 	}
 	.close:hover {
-		border-color: #fff4dc;
+		border-color: var(--cream);
 	}
 	@media (max-width: 560px) {
 		.account {

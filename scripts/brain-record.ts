@@ -6,15 +6,16 @@
 // bun scripts/brain-calibrate.ts.
 import { writeFileSync } from 'node:fs';
 import { hosted } from '../api/brain/embed';
+import { config } from '../api/config';
 import { textHash } from '../api/brain/passages';
 import { encode, loadSet, RECORDING_FILE, textsOf } from '../test/brain/recall-set';
 
 const env = process.env;
 const key = env.BRAIN_EMBED_KEY ?? env.REDPILL_API_KEY;
 if (!key) throw new Error('set REDPILL_API_KEY (or BRAIN_EMBED_KEY)');
-const url = env.BRAIN_EMBED_URL ?? env.REDPILL_BASE_URL ?? 'https://tee.redpill.ai/v1';
-const model = env.BRAIN_EMBED_MODEL ?? 'qwen/qwen3-embedding-8b';
-const e = hosted(url, key, model, Number(env.BRAIN_EMBED_DIMS ?? 1024));
+// I-182 (rule 58): the model, its size and its endpoint come from the registry, api/config.ts.
+const { baseUrl, model, dims: size } = config.embed;
+const e = hosted(baseUrl, key, model, size);
 const texts = textsOf(loadSet());
 const vectors: Record<string, string> = {};
 let dims = 0;

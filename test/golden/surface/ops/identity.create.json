@@ -1,0 +1,34 @@
+{
+	"name": "identity.create",
+	"kind": "mutation",
+	"capability": "identity.create",
+	"input": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"kind": {
+				"type": "string",
+				"enum": ["human", "agent", "coop"]
+			},
+			"name": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 120
+			},
+			"note": {
+				"type": "string",
+				"maxLength": 1000
+			},
+			"links": {
+				"maxItems": 20,
+				"type": "array",
+				"items": {
+					"type": "string",
+					"maxLength": 2000,
+					"pattern": "^https?:\\/\\/"
+				}
+			}
+		},
+		"required": ["kind", "name"]
+	}
+}

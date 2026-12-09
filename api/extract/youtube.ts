@@ -49,6 +49,7 @@ export function cuesToText(cues: Cue[]): string {
 }
 
 async function fromZernio(id: string, ctx: AdapterContext): Promise<Source | null> {
+	// Zernio unreachable: none of our channels is asked; the other sources still are.
 	const accounts = await ctx.zernio.accounts().catch(() => []);
 	for (const a of accounts.filter((a) => a.platform === 'youtube' && a.active)) {
 		const track = await ctx.zernio.captions(a.id, id);
@@ -87,6 +88,7 @@ export const youtube: Adapter = {
 			metadata: {
 				title: o.title?.trim() || `YouTube video ${id}`,
 				author: o.author_name,
+				by: o.author_url ? [{ name: o.author_name ?? '', url: o.author_url }] : [],
 				thumbnailUrl: o.thumbnail_url ?? `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
 				extra: { videoId: id, channel: o.author_name, channelUrl: o.author_url }
 			},

@@ -4,6 +4,7 @@ import * as z from 'zod';
 import type { PrFacts } from '../../src/lib/waiting';
 import { getForge } from '../forge';
 import { defineOp } from './registry';
+import { log } from '../log';
 
 export const prOps = [
 	defineOp({
@@ -21,7 +22,7 @@ export const prOps = [
 			const status: Record<string, PrFacts> = {};
 			if (!forge || !open.length) return status;
 			const pulls = await forge.pulls(open.map((i) => i.pr_number)).catch((e) => {
-				console.warn(`intent.pr_status: ${e instanceof Error ? e.message : e}`);
+				log('warn', 'intent.pr_status.unreadable', { error: e });
 				return {} as Record<number, PrFacts>;
 			});
 			for (const i of open) {

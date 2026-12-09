@@ -115,7 +115,7 @@
 
 <svelte:window onkeydown={keys} />
 
-<div class="notebook" class:reading={memory}>
+<div class="notebook" class:reading={memory} aria-busy={!s && !error}>
 	<div class="desk">
 		<section class="list" aria-label={b.ROOM_LABEL[kind as b.Room]}>
 			{#if error}<p class="error" role="alert">{error}</p>{/if}
