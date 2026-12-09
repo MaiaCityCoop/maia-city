@@ -256,14 +256,15 @@
 		grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
 		gap: 0.8rem;
 	}
-	.card {
+	/* Also the cards ResourceAbout renders inside the grid. */
+	.grid :global(.card) {
 		padding: 1rem 1.2rem;
 		margin-bottom: 0.8rem;
 		border-radius: var(--radius);
 		background: var(--card);
 		box-shadow: var(--shadow);
 	}
-	.card h3 {
+	.grid :global(.card h3) {
 		margin: 0 0 0.6rem;
 	}
 	.main {

@@ -45,16 +45,6 @@
 {/if}
 
 <style>
-	.card {
-		padding: 1rem 1.2rem;
-		margin-bottom: 0.8rem;
-		border-radius: var(--radius);
-		background: var(--card);
-		box-shadow: var(--shadow);
-	}
-	.card h3 {
-		margin: 0 0 0.6rem;
-	}
 	.about :global(p) {
 		margin: 0 0 0.6rem;
 	}
