@@ -40,13 +40,15 @@
 	 *  ?v=game (the citizens' screen, where a paid checkout returns, I-136),
 	 *  ?v=journey (levels, invite, village: the onboarding, I-146),
 	 *  ?v=inbox (every mail in and out, admins only, I-148),
-	 *  ?v=automations (every mail flow, admins only, I-149). */
+	 *  ?v=automations (every mail flow, admins only, I-149),
+	 *  ?v=identities&p=<uuid> (every author and its accounts, admins only, I-189). */
 	type View =
 		| 'home'
 		| 'intents'
 		| 'resources'
 		| 'gates'
 		| 'members'
+		| 'identities'
 		| 'brain'
 		| 'stories'
 		| 'membership'
@@ -63,6 +65,8 @@
 		k: Kind | Screen | null;
 		m: string | null;
 		c: string | null;
+		/** I-189: an open identity. */
+		p: string | null;
 	};
 	const VIEWS: View[] = [
 		'home',
@@ -70,6 +74,7 @@
 		'resources',
 		'gates',
 		'members',
+		'identities',
 		'brain',
 		'stories',
 		'membership',
@@ -99,17 +104,29 @@
 			s,
 			k: brain.kind,
 			m: brain.memory,
-			c: p.get('c')
+			c: p.get('c'),
+			p: p.get('p')
 		};
 	}
 	let route = $state<Route>(readRoute());
 
 	function go(next: Partial<Route>) {
-		route = { v: 'home', i: null, r: null, g: null, s: null, k: null, m: null, c: null, ...next };
+		route = {
+			v: 'home',
+			i: null,
+			r: null,
+			g: null,
+			s: null,
+			k: null,
+			m: null,
+			c: null,
+			p: null,
+			...next
+		};
 		const url = new URL(location.href);
-		for (const k of ['v', 'i', 'r', 'g', 's', 'k', 'm', 'c']) url.searchParams.delete(k);
+		for (const k of ['v', 'i', 'r', 'g', 's', 'k', 'm', 'c', 'p']) url.searchParams.delete(k);
 		if (route.v !== 'home') url.searchParams.set('v', route.v);
-		for (const k of ['i', 'r', 'g', 'k', 'm', 'c'] as const)
+		for (const k of ['i', 'r', 'g', 'k', 'm', 'c', 'p'] as const)
 			if (route[k]) url.searchParams.set(k, route[k]);
 		if (route.s) url.searchParams.set('s', route.s);
 		// I-72: a new release is out, so this navigation loads it instead of staying on old code.
@@ -251,14 +268,21 @@
 					{/await}
 				</Waitlist>
 			{/if}
-			<!-- I-71: no account in the top bar; travelers sign out here. -->
-			<p class="leave">
-				Signed in as {me.name} · <strong class={me.role}>{me.role}</strong>
-				<button onclick={signOut}>Sign out</button>
-			</p>
 		{:else if me}
 			{#if view === 'members'}
 				<Members {me} />
+			{:else if view === 'identities'}
+				<!-- I-189: every author, with its accounts; its own chunk, fetched when opened. -->
+				{#key route.p}
+					{#await import('#lib/Identities.svelte') then { default: Identities }}
+						<Identities
+							identity={route.p}
+							onOpen={(p) => go({ v: 'identities', p })}
+							onClose={() => go({ v: 'identities' })}
+							onResource={(r) => go({ v: 'resources', r })}
+						/>
+					{/await}
+				{/key}
 			{:else if view === 'home'}
 				<Dashboard role={me.role} onGo={(v) => go({ v })} />
 			{:else if view === 'brain'}
@@ -315,6 +339,7 @@
 						id={route.r}
 						onClose={() => go({ v: 'resources' })}
 						onIntent={(i) => go({ v: 'intents', i })}
+						onIdentity={(p) => go({ v: 'identities', p })}
 					/>
 				{/key}
 			{:else if view === 'resources'}
@@ -335,22 +360,25 @@
 			{:else}
 				<IntentBoard onOpen={(i) => go({ v: 'intents', i })} />
 			{/if}
-			<!-- I-71: the account lives in the pill's right wing (admins; G-47 keeps the pill theirs). -->
+		{:else}
+			<!-- Our sign-in is drawn for the navy brand, so it keeps a navy card on the paper app. -->
+			<div class="account-card"><Auth onSignedIn={loadMe} /></div>
+		{/if}
+		{#if me && !loading && !handoffTo}
+			<!-- I-195: every signed-in view has the pill, so home is always one tap away; the account
+			     is its right wing (I-71). The star and the chat stay the admins' (G-47). -->
 			<NavPill
 				{me}
 				onHome={() => go({ v: 'home' })}
-				onMaia={() => (chatOpen = !chatOpen)}
+				onMaia={isAdmin ? () => (chatOpen = !chatOpen) : undefined}
 				onSignOut={signOut}
 			/>
-			{#if chatOpen}
+			{#if isAdmin && chatOpen}
 				<MaiaChat
 					onClose={() => (chatOpen = false)}
 					onIntent={(i) => ((chatOpen = false), go({ v: 'intents', i }))}
 				/>
 			{/if}
-		{:else}
-			<!-- Our sign-in is drawn for the navy brand, so it keeps a navy card on the paper app. -->
-			<div class="account-card"><Auth onSignedIn={loadMe} /></div>
 		{/if}
 	</main>
 {/if}
@@ -456,17 +484,6 @@
 	.env[data-env='live'] {
 		background: #e2eedb;
 		color: var(--green);
-	}
-	.leave {
-		margin-top: 1.5rem;
-		color: var(--muted);
-		display: flex;
-		gap: 0.6rem;
-		align-items: center;
-		justify-content: center;
-	}
-	.leave .traveler {
-		color: var(--navy);
 	}
 	.handoff {
 		background: var(--card);
