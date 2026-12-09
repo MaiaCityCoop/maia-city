@@ -88,6 +88,7 @@
 		"members.list",
 		"members.set_role",
 		"onboarding.invite",
+		"onboarding.invite.self",
 		"onboarding.invite.without_citizenship",
 		"onboarding.status",
 		"ref.add",
