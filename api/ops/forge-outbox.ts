@@ -9,6 +9,7 @@
 import { getFire } from '../cloud-worker';
 import { config } from '../config';
 import { type AutoMerge, type Check, getForge } from '../forge';
+import type { Action } from '../reconcile';
 import { canonical } from '../gates';
 import { log } from '../log';
 import type { OpContext } from './registry';
@@ -17,7 +18,7 @@ import type { OpContext } from './registry';
 export const BUDGET = { perMinute: 60, perHour: 400 };
 /** The services writes go to, each with the kinds it takes and its budget. */
 const SERVICE = {
-	github: { kinds: ['check', 'dispatch', 'automerge'], ...BUDGET },
+	github: { kinds: ['check', 'dispatch', 'automerge', 'heal'], ...BUDGET },
 	task: { kinds: ['fire'], perMinute: 10, perHour: config.cloudWorker.firesPerHour }
 } as const;
 type Service = keyof typeof SERVICE;
@@ -37,17 +38,28 @@ export type Write =
 	  }
 	/** I-251: switch a PR's auto-merge on (or merge it when it is already clean). */
 	| { kind: 'automerge'; pr: AutoMerge }
+	/** I-252: one action of the healing pass (re-run, cancel, start, reopen, land, drop). */
+	| { kind: 'heal'; action: Exclude<Action, { do: 'alarm' }> }
 	/** I-250: a fire of the cloud worker's task, naming the intent it starts. */
 	| { kind: 'fire'; intent: string; text: string };
 
 /** sent: the service has it; queued: it waits in the outbox; none: no forge here (tests, next). */
 export type Sent = 'sent' | 'queued' | 'none';
 
+/** What one healing action is about: a run, a PR, or a workflow on a branch. */
+const healSubject = (a: Exclude<Action, { do: 'alarm' }>) =>
+	a.do === 'rerun' || a.do === 'cancel'
+		? `${a.do}:${a.run}`
+		: a.do === 'dispatch'
+			? `dispatch:${a.workflow}@${a.ref}`
+			: `${a.do}:${a.pr}`;
+
 /** Two unsent writes with the same key are one: the newest body wins. */
 export function keyOf(w: Write): string {
 	if (w.kind === 'check') return `check:${w.check.sha}:${w.check.name}`;
 	if (w.kind === 'fire') return `fire:${w.intent}`;
 	if (w.kind === 'automerge') return `automerge:${w.pr.number}`;
+	if (w.kind === 'heal') return `heal:${healSubject(w.action)}`;
 	return `dispatch:${w.event}:${w.subject ?? canonical(w.payload)}`;
 }
 
@@ -72,6 +84,23 @@ export async function send(ctx: OpContext, w: Write): Promise<Sent> {
 		[row!.id]
 	);
 	return after?.sent ? 'sent' : 'queued';
+}
+
+/**
+ * I-252: records many writes in one statement (a healing pass's actions), then sends what the
+ * budget allows. Says how many were recorded; none where the service cannot be reached.
+ */
+export async function sendAll(ctx: OpContext, writes: Write[]): Promise<number> {
+	const ws = writes.filter((w) => reachable(serviceOf(w.kind)));
+	if (!ws.length) return 0;
+	await ctx.db.query(
+		`INSERT INTO forge_outbox (key, kind, body)
+		 SELECT k, kind, body FROM unnest($1::text[], $2::text[], $3::jsonb[]) AS u(k, kind, body)
+		 ON CONFLICT (key) WHERE sent_at IS NULL DO UPDATE SET body = excluded.body`,
+		[ws.map(keyOf), ws.map((w) => w.kind), ws.map((w) => JSON.stringify(w))]
+	);
+	await drain(ctx);
+	return ws.length;
 }
 
 /**
@@ -110,6 +139,10 @@ async function deliver(w: Write) {
 	if (w.kind === 'automerge') {
 		if (!forge.autoMerge) throw new Error('no_auto_merge');
 		return forge.autoMerge(w.pr);
+	}
+	if (w.kind === 'heal') {
+		if (!forge.heal) throw new Error('no_heal');
+		return forge.heal(w.action);
 	}
 	if (!forge.dispatch) throw new Error('no_dispatch');
 	return forge.dispatch(w.event, w.payload);

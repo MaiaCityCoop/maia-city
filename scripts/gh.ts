@@ -51,7 +51,9 @@ export function tools(dir: string) {
 export type Sh = (cmd: string[]) => { code: number | null; out: string; err: string };
 
 /** GitHub's merge states in which a PR can be merged now (I-163). */
-export const MERGEABLE_NOW = new Set(['CLEAN', 'UNSTABLE', 'HAS_HOOKS']);
+// I-252: one set, in the planner live and the reconcile script share.
+export { MERGEABLE_NOW } from '../api/reconcile';
+import { MERGEABLE_NOW } from '../api/reconcile';
 
 /**
  * GitHub's mergeStateStatus once it has computed it, or null when it cannot say. A PR opened on a

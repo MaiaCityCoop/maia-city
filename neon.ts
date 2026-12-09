@@ -85,6 +85,13 @@ export default defineConfig({
 			cron: '*/2 * * * *',
 			functionPath: '/jobs/forge-outbox'
 		},
+		// I-252: the pipeline's healing pass, from live (it replaces reconcile.yml's schedule).
+		reconcile: {
+			type: 'schedule',
+			function: 'api',
+			cron: '*/10 * * * *',
+			functionPath: '/jobs/reconcile'
+		},
 		// I-134: read citizenship back from Polar (webhooks can be missed); next only has a key.
 		'billing-reconcile': {
 			type: 'schedule',
