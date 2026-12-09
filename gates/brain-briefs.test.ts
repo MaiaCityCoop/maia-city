@@ -33,16 +33,20 @@ const agent: User = {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let run: (name: string, input: object, user?: User) => Promise<any>;
 
-/** What Claude Code hands the mod: its MCP connection, the session, and inert UI and clock. */
+/** What Claude Code hands the mod: the session's live MCP (I-200), the session, inert UI and clock. */
 const $ = new Proxy(
 	{
+		tool: { list: async () => [{ name: 'mcp__live__search' }, { name: 'mcp__live__execute' }] },
 		mcp: {
-			connect: async () => ({ isConnected: true, server: 'maia' }),
 			call: async (
 				_server: string,
-				_tool: string,
+				tool: string,
 				args: { calls: { op: string; input?: object }[] }
 			) => {
+				if (tool === 'search')
+					return {
+						content: [{ type: 'text', text: JSON.stringify({ env: 'live', operations: [] }) }]
+					};
 				const results = [];
 				for (const c of args.calls) {
 					sent.push(c.op);

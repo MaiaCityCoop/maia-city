@@ -1,8 +1,0 @@
-{
-	"mcpServers": {
-		"maia": {
-			"type": "http",
-			"url": "https://br-silent-hall-bh3dqkli-api.compute.c-10.eu-central-1.aws.neon.tech/mcp"
-		}
-	}
-}
