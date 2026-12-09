@@ -3,9 +3,9 @@
 // beside the ones live already holds, and an instant start. So:
 //   - delegating an intent to Claude makes live send 'intent-delegated' through the GitHub App
 //     (forge.dispatch), once per new delegation; without the App (next, tests) nothing is sent;
-//   - the cloud-draft workflow opens the intent's draft PR as the App, from cloud/i-<n> with one
+//   - the cloud-draft workflow opens the intent's draft PR as the App, from avenMAIA/i-<n> with one
 //     empty commit, named for the intent; the Maia cloud worker task fires on that draft;
-//   - a red CI or gate run on a cloud/ PR labels it cloud-fix as the App, and the worker fires again
+//   - a red CI or gate run on an avenMAIA/ PR labels it cloud-fix as the App, and the worker fires again
 //     to fix it; open-pr marks the draft ready when the worker is done.
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
@@ -98,7 +98,7 @@ function fakeGh(answers: { openPr?: string; branch?: boolean; draft?: boolean } 
 		ran.push(cmd);
 		const c = cmd.join(' ');
 		if (c.startsWith('gh pr list')) return { code: 0, out: answers.openPr ?? '', err: '' };
-		if (c.includes('git/ref/heads/cloud/'))
+		if (c.includes('git/ref/heads/avenMAIA/'))
 			return { code: answers.branch ? 0 : 1, out: '', err: '' };
 		if (c.includes('git/ref/heads/main')) return { code: 0, out: 'mainsha', err: '' };
 		if (c.includes('git/commits/mainsha')) return { code: 0, out: 'treesha', err: '' };
@@ -112,22 +112,22 @@ function fakeGh(answers: { openPr?: string; branch?: boolean; draft?: boolean } 
 	return { gh: { sh, must, openPr }, ran, opened };
 }
 
-test('the draft opens from cloud/i-<n> with one empty commit, named for the intent, as a draft', async () => {
+test('the draft opens from avenMAIA/i-<n> with one empty commit, named for the intent, as a draft', async () => {
 	const d = delegated({
 		INTENT: '874829f9-2140-4230-8f61-3244fad9c41f',
 		NAME: 'i-216',
 		TITLE: 'Small claim'
 	});
-	expect(branchOf(d.name)).toBe('cloud/i-216');
+	expect(branchOf(d.name)).toBe('avenMAIA/i-216');
 	const f = fakeGh();
 	expect(await draftFor(f.gh as never, 'o/r', d)).toBe(77);
 	const posts = f.ran.filter((c) => c.includes('POST')).map((c) => c[4]);
 	expect(posts).toEqual(['repos/o/r/git/commits', 'repos/o/r/git/refs']);
 	expect(f.ran.flat()).toContain('parents[]=mainsha');
-	expect(f.ran.flat()).toContain('ref=refs/heads/cloud/i-216');
+	expect(f.ran.flat()).toContain('ref=refs/heads/avenMAIA/i-216');
 	expect(f.opened).toEqual([
 		expect.objectContaining({
-			head: 'cloud/i-216',
+			head: 'avenMAIA/i-216',
 			base: 'main',
 			title: 'Small claim (I-216)',
 			draft: true
@@ -147,7 +147,7 @@ test('the draft opens from cloud/i-<n> with one empty commit, named for the inte
 
 test('open-pr marks the draft ready when the worker is done, and leaves a ready PR as it is', async () => {
 	const draft = fakeGh({ openPr: '77', draft: true });
-	await openFor(draft.gh as never, { branch: 'cloud/i-216', title: 'T (I-216)', body: 'b' });
+	await openFor(draft.gh as never, { branch: 'avenMAIA/i-216', title: 'T (I-216)', body: 'b' });
 	expect(draft.ran.map((c) => c.join(' '))).toContain('gh pr ready 77');
 	const ready = fakeGh({ openPr: '78', draft: false });
 	await openFor(ready.gh as never, { branch: 'feat/x', title: 'T (I-1)', body: 'b' });
@@ -173,7 +173,7 @@ test('the workflows: live dispatch opens the draft, a red run hands the fix back
 	expect(fix.on.workflow_run.workflows).toEqual(['CI', 'Gates']);
 	const [job] = Object.values(fix.jobs);
 	expect(job.if).toContain("conclusion == 'failure'");
-	expect(job.if).toContain("startsWith(github.event.workflow_run.head_branch, 'cloud/')");
+	expect(job.if).toContain("startsWith(github.event.workflow_run.head_branch, 'avenMAIA/')");
 	// It runs no code of the PR: nothing is checked out.
 	expect(job.steps.some((s) => s.uses?.startsWith('actions/checkout@'))).toBe(false);
 	const label = job.steps.find((s) => s.run?.includes('labels[]=cloud-fix'));

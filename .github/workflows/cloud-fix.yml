@@ -1,5 +1,5 @@
-# I-215: a cloud worker drives its intent home. When CI or the gate run of a PR from a cloud/
-# branch (one live opened for a delegated intent) fails, this labels the PR cloud-fix as avenMAIA,
+# I-215: a cloud worker drives its intent home. When CI or the gate run of a PR from an
+# avenMAIA/ branch (one live opened for a delegated intent) fails, this labels the PR cloud-fix as avenMAIA,
 # taking the label off first so it is added anew; the Maia cloud worker task fires on that label,
 # reads what failed and fixes it on the same branch (after three rounds it asks a person). Runs no
 # code of the PR and never installs or tests anything.
@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   label:
-    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.event == 'pull_request' && startsWith(github.event.workflow_run.head_branch, 'cloud/')
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.event == 'pull_request' && startsWith(github.event.workflow_run.head_branch, 'avenMAIA/')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency: cloud-fix-${{ github.event.workflow_run.head_branch }}

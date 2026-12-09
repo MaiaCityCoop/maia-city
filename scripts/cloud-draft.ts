@@ -1,6 +1,6 @@
 // I-215: live's state starts a cloud worker. A new delegation to Claude makes live send the
 // 'intent-delegated' dispatch through the App (forge.dispatch); the cloud-draft workflow runs this
-// with the App's short-lived token: a branch cloud/i-<n> off main with one empty commit, and a
+// with the App's short-lived token: a branch avenMAIA/i-<n> off main with one empty commit, and a
 // draft PR from it named for the intent. The Maia cloud worker task fires on that draft (its GitHub
 // trigger), claims the intent and builds it on that branch; scripts/pr.ts marks it ready when done.
 // No package imports: this job never runs `bun install`.
@@ -26,7 +26,7 @@ export function delegated(env: Record<string, string | undefined>): Delegated {
 }
 
 /** The branch a cloud worker builds an intent on. */
-export const branchOf = (name: string) => `cloud/${name.toLowerCase()}`;
+export const branchOf = (name: string) => `avenMAIA/${name.toLowerCase()}`;
 
 /** Opens the intent's draft PR, or finds the one already open; returns its number. */
 export async function draftFor(gh: Gh, repo: string, d: Delegated): Promise<number> {

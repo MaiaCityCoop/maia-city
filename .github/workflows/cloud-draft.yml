@@ -1,6 +1,6 @@
 # I-215: a new delegation to Claude starts its own cloud session, from live's state alone. Live
 # sends the 'intent-delegated' dispatch through the App; this job mints the App's token and opens
-# the intent's draft PR (branch cloud/i-<n>, one empty commit) as avenMAIA. The Maia cloud worker
+# the intent's draft PR (branch avenMAIA/i-<n>, one empty commit) as avenMAIA. The Maia cloud worker
 # task fires on that draft. Runs main's own scripts and never installs or tests anything.
 name: Cloud draft
 
