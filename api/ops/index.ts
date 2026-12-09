@@ -30,6 +30,7 @@ import { memberOps } from './members';
 import { onboardingOps } from './onboarding';
 import { prOps } from './prs';
 import { githubOps } from './github-events';
+import { observed } from './observe';
 import { OpError, type Emit, type Op, type OpContext } from './registry';
 import { releaseOps } from './release';
 import { rulesOps } from './rules';
@@ -120,11 +121,14 @@ export async function runOp(
 	user: User,
 	emit?: Emit
 ): Promise<unknown> {
-	const op = byName.get(name);
-	if (!op) throw new OpError(404, 'unknown_op');
-	// I-173: the one check. CI ops are granted to no person, only to runOp's CI twin below.
-	authorize(user, op.capability);
-	return op.run({ ...contextFor(user), emit }, parse(op, rawInput));
+	return observed(name, user.agent ? 'agent' : 'person', async () => {
+		const op = byName.get(name);
+		if (!op) throw new OpError(404, 'unknown_op');
+		// I-173: the one check. CI ops are granted to no person, only to runOp's CI twin below.
+		authorize(user, op.capability);
+		const input = parse(op, rawInput);
+		return [input, await op.run({ ...contextFor(user), emit }, input)];
+	});
 }
 
 /** The gate runner's identity: no account, only what its verified token says. */
@@ -132,11 +136,14 @@ const CI_USER: User = { id: 'ci', name: 'CI', role: 'traveler', liveRole: 'trave
 
 /** Runs a CI op for a verified GitHub OIDC token (see api/ci.ts). Nothing else may call CI ops. */
 export async function runCiOp(name: string, rawInput: unknown, ci: CiClaims): Promise<unknown> {
-	const op = byName.get(name);
-	if (!op) throw new OpError(404, 'unknown_op');
-	// I-68, I-133: each runner holds its own ops (api/access/groups.json); none holds another's.
-	authorizeCi(ci, op.capability);
-	return op.run({ ...contextFor(CI_USER), ci }, parse(op, rawInput));
+	return observed(name, 'ci', async () => {
+		const op = byName.get(name);
+		if (!op) throw new OpError(404, 'unknown_op');
+		// I-68, I-133: each runner holds its own ops (api/access/groups.json); none holds another's.
+		authorizeCi(ci, op.capability);
+		const input = parse(op, rawInput);
+		return [input, await op.run({ ...contextFor(CI_USER), ci }, input)];
+	});
 }
 
 function parse(op: Op, rawInput: unknown) {

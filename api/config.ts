@@ -170,7 +170,9 @@ export const config = {
 	 */
 	supadata: {
 		baseUrl: 'https://api.supadata.ai/v1'
-	}
+	},
+	/** I-211: under bun test, a broken invariant throws; while serving it is logged and counted. */
+	strictInvariants: process.env.NODE_ENV === 'test'
 };
 
 export const isLocalOrigin = (origin: string) => LOCAL_ORIGIN.test(origin);

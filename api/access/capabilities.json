@@ -82,13 +82,13 @@
 		},
 		"brain.dream_claim": {
 			"description": "Dreaming is always on (I-123)",
-			"clients": ["Claude Code"],
-			"denied": "claude_code_only"
+			"clients": ["Claude"],
+			"denied": "claude_only"
 		},
 		"brain.dream_done": {
-			"description": "End a dream this Claude Code session took with brain.dream_claim, so the lease frees and the 4-hour wait starts (I-123)",
-			"clients": ["Claude Code"],
-			"denied": "claude_code_only"
+			"description": "End a dream this Claude session took with brain.dream_claim, so the lease frees and the 4-hour wait starts (I-123)",
+			"clients": ["Claude"],
+			"denied": "claude_only"
 		},
 		"brain.dream_material": {
 			"description": "For the Dreamer, the dedicated Claude session that dreams and keeps quiet hours"
