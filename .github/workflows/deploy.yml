@@ -10,6 +10,9 @@ on:
 
 permissions:
   contents: write
+  # I-219: the deploy attests what it builds (Sigstore through GitHub's OIDC).
+  id-token: write
+  attestations: write
 
 env:
   NEON_PROJECT_ID: summer-wind-84184820

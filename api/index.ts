@@ -42,6 +42,8 @@ app.get('/health', (c) =>
 			env: config.env,
 			// The deployed commit (I-9): an intent is live only once live serves its commit.
 			commit: config.commit,
+			// I-219: the digest of the bundle serving this answer; its attestation names the commit.
+			bundle: config.bundle,
 			accountSystem: config.isAccountSystem,
 			authUrl: config.authUrl,
 			...(accountSystemError ? { accountSystemError } : {})
