@@ -31,6 +31,7 @@ import { onboardingOps } from './onboarding';
 import { prOps } from './prs';
 import { OpError, type Emit, type Op, type OpContext } from './registry';
 import { releaseOps } from './release';
+import { rulesOps } from './rules';
 import { storageOps } from './storage';
 import { syncOps } from './sync';
 
@@ -58,6 +59,7 @@ export const ops: (Op & { capability: string })[] = [
 	...intentOps,
 	...claimOps,
 	...gateOps,
+	...rulesOps,
 	...libraryOps,
 	...identityOps,
 	...maiaOps,

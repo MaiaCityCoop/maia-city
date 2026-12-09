@@ -342,7 +342,7 @@ export type BrainCall = { op: string; input?: Record<string, unknown> };
 export type BrainExec = (calls: BrainCall[]) => Promise<unknown[]>;
 
 /** Resolves with the first op's result, or null on failure or past the deadline. */
-async function ask<T>(exec: BrainExec, call: BrainCall, ms: number): Promise<T | null> {
+export async function ask<T>(exec: BrainExec, call: BrainCall, ms: number): Promise<T | null> {
 	const signal = AbortSignal.timeout(ms);
 	const late = new Promise<null>((res) => signal.addEventListener('abort', () => res(null)));
 	try {
