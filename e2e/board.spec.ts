@@ -22,12 +22,8 @@ async function newUser(context: BrowserContext): Promise<Page> {
 	return page;
 }
 
-/** I-71: admins see their role in the pill's account menu; travelers on the waitlist page. */
+/** I-71, I-195: everyone signed in sees their role in the pill's account menu. */
 async function roleIs(page: Page, role: 'admin' | 'traveler') {
-	if (role === 'traveler') {
-		await expect(page.locator('.leave strong.traveler')).toBeVisible();
-		return;
-	}
 	await page.getByRole('button', { name: /^Account: / }).click();
 	await expect(page.getByRole('menu', { name: 'Account' }).locator(`strong.${role}`)).toBeVisible();
 	await page.keyboard.press('Escape');
@@ -40,11 +36,7 @@ async function signUp(page: Page, name: string) {
 	await page.getByRole('button', { name: 'Join the waitlist' }).click();
 	await page.getByPlaceholder('Your name').fill(name);
 	await page.getByRole('button', { name: 'Claim my place' }).click();
-	await expect(
-		page
-			.getByRole('button', { name: `Account: ${name}` })
-			.or(page.locator('.leave', { hasText: `Signed in as ${name}` }))
-	).toBeVisible();
+	await expect(page.getByRole('button', { name: `Account: ${name}` })).toBeVisible();
 }
 
 /** Localhost has no passkeys: it borrows the live session through the hand-off. */
