@@ -86,15 +86,23 @@ export async function withChanges<T extends { gate_id: string }>(
 ): Promise<T[]> {
 	if (ci.pr == null) return planned;
 	const byGate = new Map(planned.map((g) => [g.gate_id, g]));
-	for (const change of await proposedChanges(ctx, ci)) {
+	const changes = await proposedChanges(ctx, ci);
+	const versions = changes.filter((c) => c.def_hash);
+	// I-244: every proposed version is read in one statement.
+	const rows = versions.length
+		? await ctx.db.query<T & { def_hash: string }>(
+				`SELECT g.id AS gate_id, 'G-' || g.seq AS name, g.title, d.def_hash, d.runner, d.spec, d.rule, d.source_hash
+				 FROM gate g JOIN gate_def d ON d.gate_id = g.id
+				 JOIN unnest($1::uuid[], $2::text[]) AS u(gate_id, def_hash)
+				   ON g.id = u.gate_id AND d.def_hash = u.def_hash
+				 WHERE d.runner = ANY($3::text[])`,
+				[versions.map((c) => c.gate_id), versions.map((c) => c.def_hash), runnable]
+			)
+		: [];
+	const found = new Map(rows.map((r) => [`${r.gate_id}:${r.def_hash}`, r]));
+	for (const change of changes) {
 		byGate.delete(change.gate_id);
-		if (!change.def_hash) continue;
-		const [row] = await ctx.db.query<T>(
-			`SELECT g.id AS gate_id, 'G-' || g.seq AS name, g.title, d.def_hash, d.runner, d.spec, d.rule, d.source_hash
-			 FROM gate g JOIN gate_def d ON d.gate_id = g.id
-			 WHERE g.id = $1 AND d.def_hash = $2 AND d.runner = ANY($3::text[])`,
-			[change.gate_id, change.def_hash, runnable]
-		);
+		const row = change.def_hash ? found.get(`${change.gate_id}:${change.def_hash}`) : undefined;
 		if (row) byGate.set(change.gate_id, row);
 	}
 	return [...byGate.values()];

@@ -162,6 +162,6 @@ describe('rule 17: outside data is checked by a schema', () => {
 		expect(r.log).toContain('api/routes/x.ts:1 casts parsed JSON');
 		expect(r.log).toContain('api/routes/x.ts:3 uses a request body');
 	});
-	test('this repository stays within its ratchet', () =>
-		expect(measure('unchecked-input').count).toBeLessThanOrEqual(7));
+	test('this repository has none (locked at 0 by I-244)', () =>
+		expect(measure('unchecked-input').count).toBe(0));
 });

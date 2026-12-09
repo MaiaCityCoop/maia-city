@@ -53,5 +53,6 @@ export async function forget() {
 	} catch {
 		/* ignore */
 	}
+	// the seed cache is only a speed-up; a store that cannot clear is emptied on the next load
 	await seedStore.clear().catch(() => {});
 }

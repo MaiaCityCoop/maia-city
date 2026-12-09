@@ -23,10 +23,10 @@ import { tx, type Q, M_MEMORY_ROW } from './brain-store';
 import { defineOp, OpError, type OpContext } from './registry';
 import { offsetOf, paged, PAGING } from './page';
 
-const livedDays = async (q: Q) =>
-	new Set(
-		(await q<{ day: string }>(`SELECT day::text AS day FROM brain_lived_day`)).map((d) => d.day)
-	);
+const livedDays = async (q: Q) => {
+	const days = await q<{ day: string }>(`SELECT day::text AS day FROM brain_lived_day`);
+	return new Set(days.map((d) => d.day));
+};
 
 /** One decay pass over every active and dormant memory that is not standing (Brain 1's law). */
 export async function decayPass(q: Q, now: Date) {
@@ -39,6 +39,13 @@ export async function decayPass(q: Q, now: Date) {
 		 FROM brain_memory m WHERE m.state IN ('active', 'dormant') AND NOT m.standing`
 	);
 	const stats = { seen: rows.length, changed: 0, dormant: 0, archived: 0 };
+	const moved: {
+		id: string;
+		accessibility: number;
+		strength: number;
+		stability: number;
+		state: string;
+	}[] = [];
 	for (const m of rows) {
 		const ageH = livedHours(new Date(m.last_accessed), now, lived);
 		const d = decayStep(m, { ageH, windowH, links: m.links });
@@ -50,13 +57,30 @@ export async function decayPass(q: Q, now: Date) {
 		if (same) continue;
 		stats.changed++;
 		if (d.state !== m.state) stats[d.state as 'dormant' | 'archived']++;
-		await q(
-			`UPDATE brain_memory SET accessibility = $2, strength = $3, stability = $4, state = $5,
-			 archive_reason = CASE WHEN $5 = 'archived' THEN 'decay' END,
-			 archived_at = CASE WHEN $5 = 'archived' THEN now() END WHERE id = $1`,
-			[m.id, d.accessibility, d.strength, d.stability, d.state]
-		);
+		moved.push({ id: m.id, ...d });
 	}
+	// I-244: every changed memory in one statement.
+	if (moved.length)
+		await q(
+			`UPDATE brain_memory m SET accessibility = u.accessibility, strength = u.strength,
+			   stability = u.stability, state = u.state,
+			   archive_reason = CASE WHEN u.state = 'archived' THEN 'decay' END,
+			   archived_at = CASE WHEN u.state = 'archived' THEN now() END
+			 FROM jsonb_to_recordset($1::jsonb)
+			   AS u(id uuid, accessibility float8, strength float8, stability float8, state text)
+			 WHERE m.id = u.id`,
+			[
+				JSON.stringify(
+					moved.map((d) => ({
+						id: d.id,
+						accessibility: d.accessibility,
+						strength: d.strength,
+						stability: d.stability,
+						state: d.state
+					}))
+				)
+			]
+		);
 	return stats;
 }
 
@@ -119,22 +143,35 @@ async function meaningLinks(q: Q, rows: Row[]) {
 	const model = getEmbedder()?.model;
 	if (!model || !rows.length) return 0;
 	await indexPending(q, INDEX.upkeep);
+	// I-244: every row's nearest in one statement. Each row keeps its first new partners in order,
+	// skipping a pair an earlier row of this pass already linked (as one query per row would see).
+	const near = await q<{ src: string; id: string; tags: string[] }>(
+		`SELECT x.src, n.id, n.tags FROM unnest($1::uuid[]) WITH ORDINALITY AS x(src, ord)
+		 CROSS JOIN LATERAL (
+		   SELECT o.item_id AS id, c.tags, max(1 - (o.embedding <=> p.embedding)) AS cos
+		   FROM brain_passage p
+		   JOIN brain_passage o ON o.model = p.model AND o.dims = p.dims AND o.item_id <> p.item_id
+		   JOIN brain_memory c ON c.id = o.item_id AND c.state = 'active'
+		   WHERE p.item_id = x.src AND p.model = $2
+		     AND NOT EXISTS (SELECT 1 FROM brain_link l WHERE (l.source_id = x.src AND l.target_id = c.id)
+		       OR (l.source_id = c.id AND l.target_id = x.src))
+		   GROUP BY o.item_id, c.tags HAVING max(1 - (o.embedding <=> p.embedding)) >= $3
+		   ORDER BY max(1 - (o.embedding <=> p.embedding)) DESC LIMIT $4
+		 ) n ORDER BY x.ord, n.cos DESC`,
+		[rows.map((m) => m.id), model, UPKEEP.meaningFloor, UPKEEP.newLinksPerMemory + rows.length]
+	);
+	const linked = new Set<string>();
+	const pair = (a: string, b: string) => (a < b ? `${a}:${b}` : `${b}:${a}`);
 	let made = 0;
 	for (const m of rows) {
-		const near = await q<{ id: string; tags: string[] }>(
-			`SELECT o.item_id AS id, c.tags FROM brain_passage p
-			 JOIN brain_passage o ON o.model = p.model AND o.dims = p.dims AND o.item_id <> p.item_id
-			 JOIN brain_memory c ON c.id = o.item_id AND c.state = 'active'
-			 WHERE p.item_id = $1 AND p.model = $2
-			   AND NOT EXISTS (SELECT 1 FROM brain_link l WHERE (l.source_id = $1 AND l.target_id = c.id)
-			     OR (l.source_id = c.id AND l.target_id = $1))
-			 GROUP BY o.item_id, c.tags HAVING max(1 - (o.embedding <=> p.embedding)) >= $3
-			 ORDER BY max(1 - (o.embedding <=> p.embedding)) DESC LIMIT $4`,
-			[m.id, model, UPKEEP.meaningFloor, UPKEEP.newLinksPerMemory]
-		);
-		for (const c of near)
+		const picks = near
+			.filter((c) => c.src === m.id && !linked.has(pair(m.id, c.id)))
+			.slice(0, UPKEEP.newLinksPerMemory);
+		for (const c of picks) {
+			linked.add(pair(m.id, c.id));
 			await coLink(q, m.id, c.id, linkStrength(m.tags, c.tags), 'consolidation');
-		made += near.length;
+		}
+		made += picks.length;
 	}
 	return made;
 }

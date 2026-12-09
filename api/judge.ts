@@ -309,13 +309,29 @@ export async function applyGateChanges(ctx: OpContext, pr: number) {
 		 WHERE i.pr_number = $1 AND c.applied_at IS NULL ORDER BY g.seq`,
 		[pr]
 	);
-	for (const c of changes) {
+	for (const c of changes)
 		await setVersion(ctx, c.gate_id, c.def_hash, c.def_hash ? 'active' : 'retired');
+	// I-244: every applied change is marked, with what it replaced, in one statement.
+	if (changes.length)
 		await ctx.db.query(
-			`UPDATE gate_change SET applied_at = now(), prev_def_hash = $3, prev_state = $4,
-			   applied_sha = $5 WHERE intent_id = $1 AND gate_id = $2`,
-			[c.intent_id, c.gate_id, c.prev_def_hash, c.prev_state, ctx.ci?.sha ?? null]
+			`UPDATE gate_change c SET applied_at = now(), prev_def_hash = u.prev_def_hash,
+			   prev_state = u.prev_state, applied_sha = $1
+			 FROM jsonb_to_recordset($2::jsonb)
+			   AS u(intent_id uuid, gate_id uuid, prev_def_hash text, prev_state text)
+			 WHERE c.intent_id = u.intent_id AND c.gate_id = u.gate_id`,
+			[
+				ctx.ci?.sha ?? null,
+				JSON.stringify(
+					changes.map((c) => ({
+						intent_id: c.intent_id,
+						gate_id: c.gate_id,
+						prev_def_hash: c.prev_def_hash,
+						prev_state: c.prev_state
+					}))
+				)
+			]
 		);
+	for (const c of changes) {
 		await appendTrace(ctx, {
 			about: [c.intent_id, c.gate_id],
 			kind: 'decided',

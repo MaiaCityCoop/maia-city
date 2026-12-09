@@ -26,6 +26,22 @@ import { offsetOf, paged, PAGING } from './page';
 export { maiaToolsFor } from './maia-tools';
 
 /** Her turn's budget ran out (I-182): what ran is listed, and she can go on when asked. */
+/** I-244: a tool call's arguments, checked before they run; a call keeps keys it should not have,
+ * so the op door can say where they belong (G-277). */
+const toolArgs = z.object({
+	query: z.string().optional(),
+	calls: z
+		.array(
+			z.looseObject({
+				op: z.string(),
+				input: z.record(z.string(), z.unknown()).optional(),
+				each: z.array(z.record(z.string(), z.unknown())).optional(),
+				fields: z.array(z.string()).optional()
+			})
+		)
+		.optional()
+});
+
 export const STOPPED = 'I stopped at the limit of one turn; ask me to continue.';
 /** I-221: when the budget ends her turn right after a failed call, she says that call's error. */
 const stoppedReply = (steps: Step[]) => {
@@ -64,24 +80,22 @@ async function runTool(
 }> {
 	const input = (() => {
 		try {
-			return JSON.parse(args || '{}') as {
-				query?: string;
-				calls?: OpCall[];
-			};
+			const parsed = toolArgs.safeParse(JSON.parse(args || '{}'));
+			return parsed.success ? parsed.data : null;
 		} catch {
-			return null;
+			return null; // not JSON: answered below as arguments that are not JSON
 		}
 	})();
 	if (!input)
 		return {
 			ok: false,
-			error: `${name} (arguments are not JSON)`,
+			error: `${name} (arguments are not JSON in the tool's shape)`,
 			changed: [],
-			result: { error: 'arguments are not JSON' }
+			result: { error: "arguments are not JSON in the tool's shape" }
 		};
 	const { executeOps, searchOps, isMutation } = await ops();
 	if (name === 'search') return { ok: true, changed: [], result: searchOps(user, input.query) };
-	if (name === 'execute' && Array.isArray(input.calls)) {
+	if (name === 'execute' && input.calls) {
 		const calls: OpCall[] = input.calls.slice(0, 20);
 		const r = await executeOps(user, calls);
 		const changed = changesOf(calls, r.results, isMutation);

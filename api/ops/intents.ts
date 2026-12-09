@@ -6,6 +6,7 @@ import { bytesToHex } from '@noble/hashes/utils.js';
 import * as z from 'zod';
 import { prerequisites } from '../../mods/maia/hooks/board';
 import { names, overlapping, touchesOf } from '../overlaps';
+import { tx } from './brain-store';
 import { intentTwins } from './duplicates';
 import { recheckTodo } from './judge-check';
 import { DELIVERED, openWork } from './open-work';
@@ -923,10 +924,11 @@ export const intentOps = [
 				[id]
 			);
 			if (built) throw new OpError(400, 'open_work: drop the todo with a reason instead');
-			await ctx.db.query('DELETE FROM ref WHERE to_id = $1 OR from_id = $1', [id]);
-			return one(
-				await ctx.db.query<Write>(`DELETE FROM todo WHERE id = $1 RETURNING id, ${TXID}`, [id])
-			);
+			// I-244: the links and the todo go together, or neither does.
+			return tx(ctx, async (q) => {
+				await q('DELETE FROM ref WHERE to_id = $1 OR from_id = $1', [id]);
+				return one(await q<Write>(`DELETE FROM todo WHERE id = $1 RETURNING id, ${TXID}`, [id]));
+			});
 		}
 	}),
 
