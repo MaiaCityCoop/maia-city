@@ -3,6 +3,7 @@
 // op's ceiling is refused; and no collection op in the golden surface is left without a limit.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { User } from '../api/identity';
+import { resolve } from 'node:path';
 
 let runOp: (name: string, input: unknown, user: User) => Promise<unknown>;
 let stop = async () => {};
@@ -68,7 +69,9 @@ test('maia.history pages from the newest message back, each page shown oldest fi
 });
 
 test('the golden surface has no collection op without a limit (G-230 reads 0)', () => {
-	const r = Bun.spawnSync(['bun', 'gates/arch/unpaged-lists.ts']);
+	const r = Bun.spawnSync(['bun', 'gates/arch/unpaged-lists.ts'], {
+		cwd: resolve(import.meta.dir, '..')
+	});
 	expect(r.stderr.toString()).toBe('');
 	expect(Number(r.stdout.toString().trim())).toBe(0);
 });
