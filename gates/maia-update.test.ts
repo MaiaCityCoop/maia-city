@@ -56,7 +56,7 @@ test('a traveler’s avenMAIA may not, because the traveler may not', async () =
 });
 
 test('her role prompt names intent.update and no longer limits it to ideas', () => {
-	const src = readFileSync(new URL('../api/ops/maia.ts', import.meta.url), 'utf8');
+	const src = readFileSync(new URL('../api/prompts.ts', import.meta.url), 'utf8');
 	expect(src).toMatch(/intent\.update/);
 	expect(src).not.toMatch(/intent\.update with only intent, title and description/);
 });
