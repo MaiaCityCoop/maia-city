@@ -10,7 +10,6 @@ import { getFire } from '../cloud-worker';
 import { config } from '../config';
 import { type Check, getForge } from '../forge';
 import { canonical } from '../gates';
-import { type Check, getForge } from '../forge';
 import { log } from '../log';
 import type { OpContext } from './registry';
 
