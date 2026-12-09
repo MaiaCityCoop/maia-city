@@ -73,6 +73,22 @@ export const config = {
 	mcpUrl: `${self}/mcp`,
 	databaseUrl: required('DATABASE_URL'),
 	bucket: 'data',
+	/** The deployed commit (I-9), set by the deploy: an intent is live once live serves it. */
+	get commit(): string | null {
+		return process.env.MAIA_COMMIT ?? null;
+	},
+	/** Better Auth's signing secret: the account system (live) refuses to start without it. */
+	auth: {
+		get secret() {
+			return process.env.BETTER_AUTH_SECRET ?? '';
+		}
+	},
+	/** Neon Realtime's sealing secret: the Neon adapters refuse to start without it. */
+	realtime: {
+		get secret() {
+			return process.env.NEON_REALTIME_SECRET ?? '';
+		}
+	},
 	/**
 	 * I-133, I-150: Polar. next holds the sandbox org's key, live the production org's; without a key
 	 * there is no billing. The server is production only where POLAR_SERVER says so.

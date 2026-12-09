@@ -30,7 +30,7 @@ export async function accountRole(userId: string): Promise<Role> {
 /** Every environment's MCP that live issues agent tokens for (the token audience). */
 const MCP_RESOURCES = [...new Set([config.mcpUrl, `${NEXT_API_URL}/mcp`, `${LOCAL_API_URL}/mcp`])];
 
-const secret = process.env.BETTER_AUTH_SECRET;
+const secret = config.auth.secret;
 if (!secret) throw new Error('Missing required env var BETTER_AUTH_SECRET');
 
 export const auth = betterAuth({
