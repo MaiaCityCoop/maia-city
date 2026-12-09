@@ -6,7 +6,7 @@
 // No package imports: the job never runs `bun install`.
 import { landPr, MERGEABLE_NOW, tools } from './gh';
 import { API as HEALTH } from './provenance';
-import { BRANCHES, requiredOn } from '../api/checks';
+import { BRANCHES, HEALED_WORKFLOWS, requiredOn } from '../api/checks';
 
 type Workflow = 'ci' | 'gates' | 'deploy';
 type Run = {
@@ -160,7 +160,7 @@ export function reconcile(
 
 const REPO = process.env.GITHUB_REPOSITORY ?? 'MaiaCityCoop/maia.city';
 const FILE: Record<Workflow, string> = { ci: 'ci.yml', gates: 'gates.yml', deploy: 'deploy.yml' };
-const BY_NAME: Record<string, Workflow> = { CI: 'ci', Gates: 'gates', Deploy: 'deploy' };
+const BY_NAME: Record<string, Workflow> = HEALED_WORKFLOWS;
 
 function gh(args: string[]) {
 	const p = Bun.spawnSync(['gh', ...args]);

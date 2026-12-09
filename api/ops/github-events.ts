@@ -6,6 +6,7 @@
 // delivery is lost: the schedules stay, as the fallback.
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import * as z from 'zod';
+import { HEALED_WORKFLOWS } from '../checks';
 import { getForge } from '../forge';
 import { log } from '../log';
 import { defineOp, type OpContext } from './registry';
@@ -24,7 +25,7 @@ type Payload = {
 	check_run?: { head_sha: string; pull_requests: { number: number; head: { ref: string } }[] };
 	check_suite?: { head_sha: string; pull_requests: { number: number; head: { ref: string } }[] };
 	sha?: string;
-	workflow_run?: { head_branch: string };
+	workflow_run?: { name?: string; head_branch: string };
 };
 
 /** The PRs an event touches, each with the head it names when the payload says. */
@@ -47,9 +48,13 @@ export async function touched(
 	return [];
 }
 
-/** Whether an event can move a promotion or a branch the reconcile pass watches. */
+/**
+ * Whether an event can move a promotion or a branch the reconcile pass watches. I-246: only a
+ * completed run of a workflow it heals; never its own, which woke the next run without end.
+ */
 export function wakesReconcile(event: string, p: Payload) {
-	if (event === 'workflow_run') return p.action === 'completed';
+	if (event === 'workflow_run')
+		return p.action === 'completed' && Object.hasOwn(HEALED_WORKFLOWS, p.workflow_run?.name ?? '');
 	const heads = [
 		p.pull_request?.head.ref,
 		...(p.check_run?.pull_requests ?? []).map((r) => r.head.ref),
@@ -85,8 +90,27 @@ export async function refresh(
 	return open.length;
 }
 
+/** I-246: a burst of deliveries wakes Reconcile once per window; the next window wakes it again. */
+export const WAKE_WINDOW_MS = 60_000;
+
+/** Claims this window's one wake: true for the first caller only (one row per window). */
+async function claimWake(ctx: OpContext, now: number) {
+	const [won] = await ctx.db.query(
+		`INSERT INTO github_delivery (id, event) VALUES ($1, 'reconcile-now')
+		 ON CONFLICT (id) DO NOTHING RETURNING id`,
+		[`reconcile-now:${Math.floor(now / WAKE_WINDOW_MS)}`]
+	);
+	return Boolean(won);
+}
+
 /** One delivery: once per id; the PRs it touches refreshed; a promotion's event wakes reconcile. */
-export async function applyDelivery(ctx: OpContext, id: string, event: string, p: Payload) {
+export async function applyDelivery(
+	ctx: OpContext,
+	id: string,
+	event: string,
+	p: Payload,
+	now = Date.now()
+) {
 	const [fresh] = await ctx.db.query(
 		`INSERT INTO github_delivery (id, event) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING RETURNING id`,
 		[id, event]
@@ -95,7 +119,7 @@ export async function applyDelivery(ctx: OpContext, id: string, event: string, p
 	const prs = await touched(ctx, event, p);
 	const closed = p.pull_request && p.action === 'closed' ? [p.pull_request.number] : [];
 	const refreshed = await refresh(ctx, prs, closed);
-	const wake = wakesReconcile(event, p);
+	const wake = wakesReconcile(event, p) && (await claimWake(ctx, now));
 	if (wake)
 		await getForge()
 			?.dispatch?.('reconcile-now', {})
