@@ -47,6 +47,33 @@
 		--radius: 20px;
 		--radius-sm: 12px;
 		--shadow: 0 1px 2px rgb(22 41 74 / 4%), 0 8px 24px rgb(22 41 74 / 6%);
+		/* I-184: the night palette of the landing, the sign-in and the account sheet. A shade of a
+		   token is color-mix(in srgb, var(--token) N%, transparent), never a literal (rule 34). */
+		--night: #0c1830;
+		--night-2: #121c40;
+		--shade: #060a1c;
+		--cream: #fff4dc;
+		--glow: #ffcf6b;
+		--glow-soft: #ffdb8f;
+		--ember: #f39a1e;
+		--coral: #ff9a7a;
+		--mint: #e2eedb;
+		--white: #fff;
+		/* Type beyond the body and headings: the landing's display face, its grotesque, its mono. */
+		--display: 'Unbounded Variable', sans-serif;
+		--grotesque: 'Bricolage Grotesque Variable', system-ui, sans-serif;
+		--mono: 'IBM Plex Mono', monospace;
+		/* I-184: the one stacking scale (rule 36), lowest first. */
+		--z-below: -1;
+		--z-raised: 1;
+		--z-sticky: 2;
+		--z-pane: 20;
+		--z-header: 30;
+		--z-pane-over: 35;
+		--z-nav: 40;
+		--z-nav-menu: 41;
+		--z-modal: 50;
+		--z-modal-top: 51;
 	}
 	:global(body) {
 		margin: 0;
