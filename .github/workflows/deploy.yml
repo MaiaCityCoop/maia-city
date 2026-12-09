@@ -64,10 +64,15 @@ jobs:
         with:
           neon-branch: ${{ github.ref_name }}
 
-      # The Neon half of the adapter contract (database + live queries), on staging only.
+      # The Neon half of the adapter contract (database, live queries and files), on staging only.
+      # I-199: the files part needs Neon Object Storage's keys, which the deploy's own env pull
+      # leaves out (the functions get theirs from Neon); they are pulled for this step alone.
       - name: Adapter contract against Neon
         if: github.ref_name == 'next'
-        run: CONTRACT_TARGET=neon bun --env-file=.env.deploy test test/contract.test.ts
+        run: |
+          bunx neon@latest env pull --project-id "$NEON_PROJECT_ID" --branch "${{ github.ref_name }}" \
+            --services object-storage --file .env.storage
+          CONTRACT_TARGET=neon bun --env-file=.env.deploy --env-file=.env.storage test test/contract.test.ts
 
       - if: github.ref_name == 'live'
         uses: peaceiris/actions-gh-pages@v4
