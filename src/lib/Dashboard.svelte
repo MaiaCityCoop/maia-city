@@ -53,10 +53,6 @@
 	});
 </script>
 
-<section class="hero">
-	<p class="eyebrow">Maia City</p>
-	<h2>Dashboard</h2>
-</section>
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 
 <div class="grid">
@@ -100,17 +96,6 @@
 </div>
 
 <style>
-	.hero {
-		margin: 0.2rem 0 0.9rem;
-	}
-	.hero .eyebrow {
-		margin: 0;
-	}
-	h2 {
-		margin: 0.1rem 0 0;
-		font-size: clamp(1.8rem, 3vw, 2.4rem);
-		line-height: 1;
-	}
 	.error {
 		color: var(--red);
 	}

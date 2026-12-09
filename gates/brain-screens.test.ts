@@ -102,7 +102,8 @@ test('the screens read only, take no input, and the view shows mood and refreshe
 	expect(new Set(called)).toEqual(new Set(['brain.checks', 'brain.jobs', 'brain.list']));
 	expect(screens).not.toMatch(/<(input|textarea|select)\b|contenteditable/);
 	const view = readFileSync('src/lib/BrainView.svelte', 'utf8');
-	expect(view).toMatch(/\{#each b\.ROOMS as r/);
+	// I-196: the rooms are the shell's left aside, one AsideNav row each.
+	expect(view).toMatch(/items=\{b\.ROOMS\.map\(/);
 	expect(view).toMatch(/x\.mood/);
 	expect(view).toMatch(/setInterval\([\s\S]*document\.hidden[\s\S]*20_000\)/);
 });
