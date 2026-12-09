@@ -1,9 +1,10 @@
 // I-191: the one way out to a third party. egress(service, url, init) refuses a host the service
 // does not declare (api/services/registry.ts), aborts each attempt after the service's timeout,
 // retries only what is safe to repeat (GET, HEAD, or a request with an Idempotency-Key) on a
-// network error, a 429 or a 5xx, with backoff and jitter, and records each call's duration and
-// outcome. It never logs a request's headers or body. RedPill's attested connection (api/ai.ts,
-// api/asr.ts) is its own transport: it verifies the TEE and pins TLS end to end. G-222 holds this.
+// network error, a 429 or a 5xx, with backoff and jitter (never sooner than a Retry-After the
+// provider sent, I-224), and records each call's duration and outcome. It never logs a request's
+// headers or body. RedPill's attested connection (api/ai.ts, api/asr.ts) is its own transport: it
+// verifies the TEE and pins TLS end to end. G-222 holds this.
 import { retry } from '../retry';
 import { SERVICES, type ServiceName } from './registry';
 
@@ -51,6 +52,17 @@ class Retryable extends Error {
 	}
 }
 
+/** Longest Retry-After we sit out: past it the caller is better off failing and coming back. */
+const RETRY_AFTER_MAX_MS = 30_000;
+
+/** A Retry-After header (seconds or an HTTP date) in milliseconds, capped; 0 when absent. */
+export function retryAfterMs(res: Response, now = Date.now()): number {
+	const h = res.headers.get('retry-after')?.trim();
+	if (!h) return 0;
+	const ms = /^\d+$/.test(h) ? Number(h) * 1000 : Date.parse(h) - now;
+	return Number.isFinite(ms) ? Math.min(Math.max(ms, 0), RETRY_AFTER_MAX_MS) : 0;
+}
+
 /** The third party's answer; throws when the host is not the service's or every attempt failed. */
 export async function egress(
 	service: ServiceName,
@@ -66,9 +78,12 @@ export async function egress(
 	const stat = stats.get(service) ?? { calls: 0, failures: 0, totalMs: 0 };
 	stats.set(service, stat);
 	stat.calls++;
+	// The provider's own Retry-After, when it sent one: no retry comes sooner than it asked.
+	let wait = 0;
 	try {
 		return await retry(
 			async (attempt) => {
+				wait = 0;
 				// The caller gave up: no attempt is started for it, and none is retried.
 				if (init.signal?.aborted) throw new Stop(init.signal.reason);
 				const timeout = AbortSignal.timeout(timeoutMs);
@@ -76,13 +91,14 @@ export async function egress(
 				// Read at call time, so a test that swaps globalThis.fetch is seen.
 				const res = await globalThis.fetch(target, { ...init, signal });
 				if (retryable(res.status) && attempt < tries) {
+					wait = retryAfterMs(res);
 					await res.body?.cancel();
 					throw new Retryable(res);
 				}
 				if (!res.ok) stat.failures++;
 				return res;
 			},
-			{ attempts: tries, baseMs: 250, maxMs: 4_000 }
+			{ attempts: tries, baseMs: 250, maxMs: 4_000, minMs: () => wait }
 		);
 	} catch (e) {
 		stat.failures++;

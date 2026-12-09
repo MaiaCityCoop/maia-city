@@ -18,7 +18,8 @@ export const ops = async () => {
 };
 
 /** changed: the mutations that succeeded, from the op results (I-55); absent on older steps. */
-export type Step = { tool: string; input: string; ok: boolean; changed?: string[] };
+/** error: the failed op and its code (I-221), for the reply when the budget ends the turn. */
+export type Step = { tool: string; input: string; ok: boolean; changed?: string[]; error?: string };
 
 /** Her two tools, as the model sees them: the same execute as every agent's (I-171). */
 export function maiaToolsFor(user: User): ToolDef[] {
@@ -46,6 +47,8 @@ export function maiaToolsFor(user: User): ToolDef[] {
 							items: {
 								type: 'object',
 								required: ['op'],
+								// I-221: the op's own inputs belong inside input, never beside it.
+								additionalProperties: false,
 								properties: {
 									op: { type: 'string' },
 									input: { type: 'object' },
@@ -77,7 +80,13 @@ export async function runCalls(o: {
 		user: User,
 		name: string,
 		args: string
-	) => Promise<{ ok: boolean; refused?: string; changed: string[]; result: unknown }>;
+	) => Promise<{
+		ok: boolean;
+		refused?: string;
+		error?: string;
+		changed: string[];
+		result: unknown;
+	}>;
 	calls: ToolCall[];
 	round: number;
 	steps: Step[];
@@ -88,7 +97,7 @@ export async function runCalls(o: {
 		const input = c.function.arguments.slice(0, 2000);
 		o.emit('step-started', { round: o.round, tool: c.function.name, input });
 		const r = await o.run(o.as, c.function.name, c.function.arguments);
-		o.steps.push({ tool: c.function.name, input, ok: r.ok, changed: r.changed });
+		o.steps.push({ tool: c.function.name, input, ok: r.ok, changed: r.changed, error: r.error });
 		o.emit('step-done', { round: o.round, tool: c.function.name, ok: r.ok });
 		o.convo.push({
 			role: 'tool',

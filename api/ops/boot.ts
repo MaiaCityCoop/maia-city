@@ -2,6 +2,7 @@
 // board subscribes to on start. Sealing is local work, so this costs one round trip.
 import * as z from 'zod';
 import { BOARD_SQL, CLAIMS_SQL, REQUIRES_SQL } from './intents';
+import { PRS_SQL } from './github-events';
 import { defineOp } from './registry';
 import { may } from '../access';
 
@@ -9,7 +10,9 @@ import { may } from '../access';
 const START_QUERIES = {
 	'intent.live': BOARD_SQL,
 	'intent.live_gates': REQUIRES_SQL,
-	'intent.live_claims': CLAIMS_SQL
+	'intent.live_claims': CLAIMS_SQL,
+	// I-220: each open PR's state, written by GitHub's webhook.
+	'intent.live_prs': PRS_SQL
 };
 
 export const bootOps = [

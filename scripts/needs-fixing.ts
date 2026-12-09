@@ -3,15 +3,17 @@
 // task fires on that label. With a PR number (a CI or gate run of that PR just failed) it labels
 // that PR. Without one (every 15 minutes) it looks at every open PR from an avenMAIA/ branch and
 // labels the ones that need it:
-//   - a check of its head commit failed (CI, the gates, the judge's own check);
+//   - a check of its head commit failed (CI, the gates, the judge's own check), except a judge red
+//     only for the intent's open todos: that is the worker's own work in progress (I-225);
 //   - it no longer merges into main (a conflict);
 //   - its last review asked for changes;
-//   - its worker went quiet: still a draft, nothing pushed for an hour (a fire that was skipped, a
-//     session that ended early).
+//   - its worker went quiet: nothing pushed for an hour while it is still a draft or its judge
+//     waits only on open todos (a fire that was skipped, a session that ended early).
 // A PR that waits on a person (needs-person) is left alone, and so is one labeled within the hour.
 // The sweep also asks live (cloud.pending, with this job's OIDC token) for intents delegated a while
 // ago that still have no PR, a draft that never opened, and opens each.
 // No package imports: this job never runs `bun install`.
+import { CHECK } from '../api/checks';
 import { draftFor, type Delegated } from './cloud-draft';
 import { tools } from './gh';
 import { call, oidcToken } from './live-call';
@@ -33,19 +35,28 @@ export type PrFacts = {
 	mergeable: string | null;
 	pushedAt: string;
 	labeledAt: string | null;
-	checks: { name: string; conclusion: string | null }[];
+	checks: { name: string; conclusion: string | null; output?: { title?: string | null } }[];
 	changesRequested: boolean;
 };
+
+/** The judge's title when only the intent's open todos hold it (api/ops/ci.ts writes it). */
+const OPEN_ONLY = /^0 failed, 0 not reported, [1-9]\d* open$/;
+
+/** A judge red only because the intent's todos are open: every gate passed (I-225). */
+const openWorkOnly = (c: PrFacts['checks'][number]) =>
+	c.name === CHECK.judge.name && OPEN_ONLY.test(c.output?.title ?? '');
 
 /** Why the PR needs its worker again, or null when it does not. */
 export function needs(pr: PrFacts, now: number): string | null {
 	if (!pr.head.startsWith('avenMAIA/') || pr.labels.includes(PERSON)) return null;
 	if (pr.labeledAt && now - Date.parse(pr.labeledAt) < QUIET_MS) return null;
-	const failed = pr.checks.find((c) => FAILED.includes(c.conclusion ?? ''));
+	const red = pr.checks.filter((c) => FAILED.includes(c.conclusion ?? ''));
+	const failed = red.find((c) => !openWorkOnly(c));
 	if (failed) return `${failed.name} ${failed.conclusion}`;
 	if (pr.mergeable === 'dirty') return 'it conflicts with main';
 	if (pr.changesRequested) return 'a review asked for changes';
-	if (pr.draft && now - Date.parse(pr.pushedAt) > QUIET_MS) return 'its worker went quiet';
+	const waits = pr.draft || red.length > 0;
+	if (waits && now - Date.parse(pr.pushedAt) > QUIET_MS) return 'its worker went quiet';
 	return null;
 }
 
@@ -80,7 +91,7 @@ function factsOf(gh: Gh, repo: string, p: Pull): PrFacts {
 		gh,
 		`repos/${repo}/commits/${p.head.sha}`
 	);
-	const runs = json<{ check_runs: { name: string; conclusion: string | null }[] }>(
+	const runs = json<{ check_runs: PrFacts['checks'] }>(
 		gh,
 		`repos/${repo}/commits/${p.head.sha}/check-runs?per_page=100`
 	);

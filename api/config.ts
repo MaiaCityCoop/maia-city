@@ -132,7 +132,9 @@ export const config = {
 		 */
 		budgets: {
 			maiaTurn: { steps: 8, tokens: 600_000 },
-			artifactWrite: { steps: 1, tokens: 30_000 }
+			artifactWrite: { steps: 1, tokens: 30_000 },
+			/** I-212: one play of a rule-eval task (test/evals/rule-set.ts). */
+			ruleEval: { steps: 6, tokens: 60_000 }
 		}
 	},
 	/**
@@ -170,7 +172,9 @@ export const config = {
 	 */
 	supadata: {
 		baseUrl: 'https://api.supadata.ai/v1'
-	}
+	},
+	/** I-211: under bun test, a broken invariant throws; while serving it is logged and counted. */
+	strictInvariants: process.env.NODE_ENV === 'test'
 };
 
 export const isLocalOrigin = (origin: string) => LOCAL_ORIGIN.test(origin);

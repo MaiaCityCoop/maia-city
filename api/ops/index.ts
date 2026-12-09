@@ -29,6 +29,8 @@ import { maiaOps } from './maia';
 import { memberOps } from './members';
 import { onboardingOps } from './onboarding';
 import { prOps } from './prs';
+import { githubOps } from './github-events';
+import { observed } from './observe';
 import { OpError, type Emit, type Op, type OpContext } from './registry';
 import { releaseOps } from './release';
 import { rulesOps } from './rules';
@@ -72,6 +74,7 @@ export const ops: (Op & { capability: string })[] = [
 	...stateOps,
 	...releaseOps,
 	...prOps,
+	...githubOps,
 	...syncOps,
 	...harnessOps,
 	...duplicateOps,
@@ -118,11 +121,14 @@ export async function runOp(
 	user: User,
 	emit?: Emit
 ): Promise<unknown> {
-	const op = byName.get(name);
-	if (!op) throw new OpError(404, 'unknown_op');
-	// I-173: the one check. CI ops are granted to no person, only to runOp's CI twin below.
-	authorize(user, op.capability);
-	return op.run({ ...contextFor(user), emit }, parse(op, rawInput));
+	return observed(name, user.agent ? 'agent' : 'person', async () => {
+		const op = byName.get(name);
+		if (!op) throw new OpError(404, 'unknown_op');
+		// I-173: the one check. CI ops are granted to no person, only to runOp's CI twin below.
+		authorize(user, op.capability);
+		const input = parse(op, rawInput);
+		return [input, await op.run({ ...contextFor(user), emit }, input)];
+	});
 }
 
 /** The gate runner's identity: no account, only what its verified token says. */
@@ -130,11 +136,14 @@ const CI_USER: User = { id: 'ci', name: 'CI', role: 'traveler', liveRole: 'trave
 
 /** Runs a CI op for a verified GitHub OIDC token (see api/ci.ts). Nothing else may call CI ops. */
 export async function runCiOp(name: string, rawInput: unknown, ci: CiClaims): Promise<unknown> {
-	const op = byName.get(name);
-	if (!op) throw new OpError(404, 'unknown_op');
-	// I-68, I-133: each runner holds its own ops (api/access/groups.json); none holds another's.
-	authorizeCi(ci, op.capability);
-	return op.run({ ...contextFor(CI_USER), ci }, parse(op, rawInput));
+	return observed(name, 'ci', async () => {
+		const op = byName.get(name);
+		if (!op) throw new OpError(404, 'unknown_op');
+		// I-68, I-133: each runner holds its own ops (api/access/groups.json); none holds another's.
+		authorizeCi(ci, op.capability);
+		const input = parse(op, rawInput);
+		return [input, await op.run({ ...contextFor(CI_USER), ci }, input)];
+	});
 }
 
 function parse(op: Op, rawInput: unknown) {
@@ -148,11 +157,26 @@ function parse(op: Op, rawInput: unknown) {
  * with kinds, descriptions and input JSON schemas.
  */
 export function catalog(filter?: string, user?: User) {
-	const f = filter?.toLowerCase();
+	// I-221: each word of the query matches on its own, so one search answers every op it names;
+	// ops matching more words come first, and a word found in the name counts above the description.
+	const words = (filter ?? '')
+		.toLowerCase()
+		.split(/[\s,]+/)
+		.filter(Boolean);
+	const score = (op: (typeof ops)[number]) => {
+		const name = op.name.toLowerCase();
+		const text = op.description.toLowerCase();
+		return words.reduce(
+			(s, w) => s + (name === w ? 4 : name.includes(w) ? 2 : text.includes(w) ? 1 : 0),
+			0
+		);
+	};
 	return ops
 		.filter((op) => (user ? listedFor(user, op.capability) : forAgents(op.capability)))
-		.filter((op) => !f || `${op.name} ${op.description}`.toLowerCase().includes(f))
-		.map((op) => ({
+		.map((op) => ({ op, score: score(op) }))
+		.filter((x) => !words.length || x.score > 0)
+		.sort((a, b) => b.score - a.score)
+		.map(({ op }) => ({
 			name: op.name,
 			kind: op.kind,
 			description: op.description,

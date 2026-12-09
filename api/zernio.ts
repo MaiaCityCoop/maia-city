@@ -5,6 +5,7 @@
 // planned time. Pure apart from fetch, so the mapping and the signature check are tested directly.
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { config } from './config';
+import { retry } from './retry';
 import { credential, egress } from './services';
 
 /** Zernio's status of a post, and of one platform target in it (openapi-v2.json Post, *PostLeg). */
@@ -133,9 +134,58 @@ export function verifySignature(secret: string, rawBody: string, header: string 
 	return a.length === b.length && timingSafeEqual(a, b);
 }
 
-/** The real client: Zernio's REST API v2 with the live key. */
-export function zernioPublisher(apiKey: string, base = config.zernio.baseUrl): Publisher {
-	const call = async <T>(path: string, init: RequestInit = {}, key?: string): Promise<T> => {
+/** v2's one error body (docs.zernio.com, Errors): every field optional, as a body may be cut. */
+type V2Error = {
+	code?: string;
+	type?: string;
+	message?: string;
+	param?: string;
+	retryable?: boolean;
+	requestId?: string;
+};
+
+/**
+ * A refused or failed Zernio call (I-224): v2's error fields as Zernio sent them. The message keeps
+ * method, path, status and code only; Zernio's own message may echo what we sent.
+ */
+export class ZernioError extends Error {
+	readonly code: string;
+	readonly type: string | null;
+	readonly param: string | null;
+	readonly retryable: boolean;
+	readonly requestId: string | null;
+	constructor(
+		readonly method: string,
+		readonly path: string,
+		readonly status: number,
+		e: V2Error = {}
+	) {
+		super(`zernio ${method} ${path}: ${status} ${e.code ?? ''}`.trim());
+		this.name = 'ZernioError';
+		this.code = e.code ?? '';
+		this.type = e.type ?? null;
+		this.param = e.param ?? null;
+		this.retryable = e.retryable === true;
+		this.requestId = e.requestId ?? null;
+	}
+}
+
+/** v2's long work (202): a job read at /jobs/{jobId} until it succeeded or failed. */
+type Job = { id?: string; jobId?: string; status?: string; result?: unknown; error?: V2Error };
+
+export type ClientOptions = {
+	/** Injected in tests; retry() waits by itself otherwise. */
+	sleep?: (ms: number) => Promise<void>;
+};
+
+/**
+ * How every v2 answer is read (I-224): `call` for one request (typed errors, retryable retries,
+ * 202 jobs waited for), `pages` for a list followed by cursor.
+ */
+function v2Client(apiKey: string, base: string, o: ClientOptions) {
+	/** One request: v2's error body as a ZernioError, 204 as {}, anything else as its JSON. */
+	const once = async (path: string, init: RequestInit, key?: string) => {
+		const method = init.method ?? 'GET';
 		const res = await egress('zernio', `${base}${path}`, {
 			...init,
 			headers: {
@@ -145,20 +195,86 @@ export function zernioPublisher(apiKey: string, base = config.zernio.baseUrl): P
 			}
 		});
 		if (!res.ok) {
-			// v2's one error body: { error: { code, message, requestId } }; the code is what we keep.
-			const body = (await res.json().catch(() => null)) as { error?: { code?: string } } | null;
-			const code = body?.error?.code ?? '';
-			throw new Error(`zernio ${init.method ?? 'GET'} ${path}: ${res.status} ${code}`.trim());
+			// A body that is not JSON still fails the call: only its v2 fields are missing then.
+			const body = (await res.json().catch(() => null)) as { error?: V2Error } | null;
+			throw new ZernioError(method, path, res.status, body?.error);
 		}
-		return (res.status === 204 ? {} : await res.json()) as T;
+		return { status: res.status, body: res.status === 204 ? {} : await res.json() };
 	};
+	// egress already retries 429 and 5xx (after Retry-After); here only what Zernio marks retryable
+	// besides those, such as a 409 while the same Idempotency-Key is in flight, and only when the
+	// call is safe to repeat: a read, or a write carrying its key.
+	const retried = (path: string, init: RequestInit, key?: string) => {
+		const safe = (init.method ?? 'GET') === 'GET' || !!key;
+		return retry(() => once(path, init, key), {
+			attempts: safe ? 3 : 1,
+			baseMs: 500,
+			maxMs: 4_000,
+			sleep: o.sleep,
+			retryIf: (e) => e instanceof ZernioError && e.retryable && e.status !== 429 && e.status < 500
+		});
+	};
+	/** A 202's job, read until it succeeded (its result) or failed (its error, thrown). */
+	const settle = async (job: Job) => {
+		const id = job.jobId ?? job.id;
+		if (!id) throw new ZernioError('GET', '/jobs', 202, { code: 'job_without_id' });
+		const path = `/jobs/${encodeURIComponent(id)}`;
+		return retry(
+			async () => {
+				const { body } = await retried(path, {});
+				const j = body as Job;
+				if (j.status === 'succeeded') return j.result;
+				if (j.status === 'failed') throw new ZernioError('GET', path, 200, j.error ?? {});
+				throw new Error(`zernio job ${id}: ${j.status ?? 'unknown'}`);
+			},
+			{
+				attempts: 20,
+				baseMs: 500,
+				maxMs: 5_000,
+				deadlineMs: 120_000,
+				sleep: o.sleep,
+				retryIf: (e) => !(e instanceof ZernioError)
+			}
+		);
+	};
+	const call = async <T>(path: string, init: RequestInit = {}, key?: string): Promise<T> => {
+		const { status, body } = await retried(path, init, key);
+		return (status === 202 ? await settle(body as Job) : body) as T;
+	};
+	/** Every item of a v2 list: send pagination.nextCursor back until hasMore is false. */
+	const pages = async <T>(path: string): Promise<T[]> => {
+		type Page = { data?: T[]; pagination?: { nextCursor?: string | null; hasMore?: boolean } };
+		const all: T[] = [];
+		let cursor: string | null | undefined = null;
+		// A bound, so a provider that always says hasMore cannot hold a request forever.
+		for (let n = 0; n < 50; n++) {
+			const sep = path.includes('?') ? '&' : '?';
+			const r: Page = await call<Page>(
+				cursor ? `${path}${sep}cursor=${encodeURIComponent(cursor)}` : path
+			);
+			all.push(...(r.data ?? []));
+			cursor = r.pagination?.nextCursor;
+			if (!r.pagination?.hasMore || !cursor) return all;
+		}
+		throw new ZernioError('GET', path, 200, { code: 'too_many_pages' });
+	};
+	return { call, pages };
+}
+
+/** The real client: Zernio's REST API v2 with the live key. */
+export function zernioPublisher(
+	apiKey: string,
+	base = config.zernio.baseUrl,
+	o: ClientOptions = {}
+): Publisher {
+	const { call, pages } = v2Client(apiKey, base, o);
 	return {
 		real: true,
 		accounts: async () => {
-			const r = await call<{ data?: { id: string; platform: string; status?: string }[] }>(
+			const r = await pages<{ id: string; platform: string; status?: string }>(
 				'/accounts?limit=100'
 			);
-			return (r.data ?? []).map((a) => ({
+			return r.map((a) => ({
 				id: a.id,
 				platform: a.platform,
 				active: a.status === 'connected'

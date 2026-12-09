@@ -1,4 +1,5 @@
-// I-61: every card with an open PR says why it waits.
+// I-61: every card with an open PR says why it waits. I-220: what it waits on is stored as GitHub's
+// webhook (or the reconcile pass's refresh) reports it, and the board follows it live.
 import { afterAll, expect, test } from 'bun:test';
 
 let stop = async () => {};
@@ -24,7 +25,7 @@ test('each blocker is named, and no open PR is without a reason', async () => {
 	expect(waitingReason(pr, 'Which colour?')).toMatch(/person.*decision/);
 });
 
-test('live reads the facts of every open PR, and the card shows the reason', async () => {
+test('live keeps the facts of every open PR, and the card shows the reason', async () => {
 	const { startLocal } = await import('../api/local');
 	const filesDir = `/tmp/maia-waiting-${process.pid}`;
 	stop = (await startLocal({ dataDir: 'memory://', apiUrl: 'http://localhost:0', filesDir })).stop;
@@ -43,12 +44,17 @@ test('live reads the facts of every open PR, and the card shows the reason', asy
 			return { 7: { ...pr, conflict: true } };
 		}
 	});
+	// Read from GitHub once (here the refresh; on live mostly the webhook), then from the table.
+	const { refreshOpen } = await import('../api/ops/github-events');
+	await refreshOpen(ops.contextFor(admin));
+	expect(asked).toEqual([[7]]);
 	const status = await run('intent.pr_status');
 	expect(asked).toEqual([[7]]);
 	expect(status[open.id]).toMatchObject({ conflict: true });
 	expect(Object.keys(status)).toEqual([open.id]);
+	setForge(null);
 
 	const board = await Bun.file('src/lib/IntentBoard.svelte').text();
-	expect(board).toContain('intent.pr_status');
+	expect(board).toContain('board.prs[i.pr_number]');
 	expect(board).toContain('waitingReason(');
 });

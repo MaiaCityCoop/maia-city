@@ -21,9 +21,13 @@ description: at most 3 sentences in one paragraph: what it is, who made it and w
 summary: Markdown. First an overview of 1 or 2 short paragraphs: the context, how it gets to its answer, the answer itself and who it matters to. Then a blank line and 3 to 7 bullets ("- "), each one key point, figure, claim or step, under 25 words each.
 Write in English.`;
 
+/** I-212: the agent that plays one task of the rule-eval set, with or without one rule as context. */
+const EVAL_AGENT = `You are a coding agent working in the maia.city repository, a Bun and TypeScript project whose work is tracked as intents on a board. You get one task. Act only through the tools; their answers are what really happened. When the task is done, answer in one short sentence without calling a tool.`;
+
 export const PROMPTS = {
 	maiaRole: prompt('maia.role', 2, MAIA_ROLE),
 	/** I-85: after a claim with no call, the next answer must call a tool. */
 	maiaNudge: prompt('maia.nudge', 1, NO_CALL_NUDGE),
-	artifactWrite: prompt('artifact.write', 1, ARTIFACT_WRITE)
+	artifactWrite: prompt('artifact.write', 1, ARTIFACT_WRITE),
+	evalAgent: prompt('eval.agent', 1, EVAL_AGENT)
 } as const;
