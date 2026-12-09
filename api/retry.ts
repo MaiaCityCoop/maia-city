@@ -15,6 +15,8 @@ export type RetryOptions = {
 	random?: () => number;
 	sleep?: (ms: number) => Promise<void>;
 	onRetry?: (attempt: number, error: unknown, delayMs: number) => void;
+	/** Whether this error is worth another try; every error is when left out. */
+	retryIf?: (error: unknown) => boolean;
 };
 
 /** The delay before retry `n` (1-based): a random point in [0, min(maxMs, baseMs * 2^(n-1))]. */
@@ -33,7 +35,7 @@ export async function retry<T>(fn: (attempt: number) => Promise<T>, o: RetryOpti
 		} catch (e) {
 			const delay = Math.max(o.minMs?.() ?? 0, backoffDelay(attempt, o));
 			const late = o.deadlineMs !== undefined && Date.now() - started + delay > o.deadlineMs;
-			if (attempt >= o.attempts || late) throw e;
+			if (attempt >= o.attempts || late || (o.retryIf && !o.retryIf(e))) throw e;
 			o.onRetry?.(attempt, e, delay);
 			await sleep(delay);
 		}
