@@ -23,7 +23,7 @@ beforeAll(async () => {
 	});
 	stop = local.stop;
 	({ runOp, runCiOp, catalog } = (await import('../api/ops')) as never);
-	const app = (await import('../api/index')).default;
+	const app = (await import('../api/index')).app;
 	fetchApp = async (req) => app.fetch(req);
 });
 afterAll(() => stop());

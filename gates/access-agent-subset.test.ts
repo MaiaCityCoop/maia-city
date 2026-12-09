@@ -11,7 +11,6 @@ import capabilitiesJson from '../api/access/capabilities.json';
 import groupsJson from '../api/access/groups.json';
 import { authorize, effective, may, roleGroups } from '../api/access';
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 const CAPS = Object.keys(capabilitiesJson.capabilities);
 const ROLES = [...Object.keys(groupsJson.roles), null, 'no-such-role'];
 const CLIENTS = [...Object.keys(groupsJson.clients), 'Claude Code', 'Some Other Agent', null];

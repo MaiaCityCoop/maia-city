@@ -22,8 +22,8 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { openFor } from '../scripts/open-pr';
 
 const admin: User = { id: 'u-fire', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
-let run: (name: string, input: object) => Promise<any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-let runCi: (name: string, input: object, ci: object) => Promise<any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+let run: (name: string, input: object) => Promise<any>;
+let runCi: (name: string, input: object, ci: object) => Promise<any>;
 let sql: (q: string, p?: unknown[]) => Promise<unknown[]>;
 let stop = async () => {};
 let setForge: (f: Forge | null) => void = () => {};

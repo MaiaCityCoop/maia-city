@@ -9,7 +9,6 @@ import type { User } from '../api/identity';
 import type { AiGateway } from '../api/ai';
 import type { Fetched } from '../api/extract/net';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let run: (name: string, input?: object) => Promise<any>;
 let stop = async () => {};
 const admin: User = { id: 'u-ingest', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };

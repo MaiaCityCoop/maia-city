@@ -9,7 +9,6 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
 import { citizenshipOf, verifyWebhook } from '../api/billing/polar-events';
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 const SECRET = 'polar_whs_test_secret';
 const PRODUCT = 'prod_citizen';
 let app: any;
@@ -67,7 +66,7 @@ beforeAll(async () => {
 	).stop;
 	const { getAdapters } = await import('../api/adapters');
 	sql = (q, p = []) => getAdapters().db.query(q, p);
-	app = (await import('../api/index')).default;
+	app = (await import('../api/index')).app;
 	const { setPolar } = await import('../api/billing/polar');
 	// The fake answers as the 2026-10 SDK does: snake_case, the external id positional.
 	const empty = (u: string) => ({ id: `cus_${u}`, external_id: u, active_subscriptions: [] });

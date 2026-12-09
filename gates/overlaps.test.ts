@@ -6,7 +6,6 @@
 // intent.overlaps shows the overlaps before anyone moves.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let runOp: (name: string, input: unknown, user: any) => Promise<any>;
 let stop = async () => {};
 const ada = { id: 'u-ovl-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };

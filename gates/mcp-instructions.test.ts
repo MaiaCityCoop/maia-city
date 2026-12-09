@@ -5,9 +5,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { activeGate } from '../test/helpers/active-gate';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let runOp: (name: string, input: unknown, user: any) => Promise<any>;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let handleMcp: (req: Request, user: any) => Promise<Response>;
 let stop = async () => {};
 const admin = {

@@ -7,11 +7,8 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { claimsAction, trueTitles } from '../api/maia-ground';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let runOp: (name: string, input: unknown, user: any) => Promise<any>;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let setAiGateway: (g: any) => void;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let sql: (q: string, p?: unknown[]) => Promise<any[]>;
 let stop = async () => {};
 const admin = { id: 'u-honest', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };

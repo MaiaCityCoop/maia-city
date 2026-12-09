@@ -10,7 +10,6 @@ import { expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { ada, useBrain } from '../test/helpers/brain';
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 const { run, sql } = useBrain('members-admin');
 const traveler = { ...ada, id: 'u-trav', name: 'Trav', role: 'traveler', liveRole: 'traveler' };
 

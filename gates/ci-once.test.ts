@@ -10,7 +10,6 @@ import { readFileSync } from 'node:fs';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose';
 import type { CiClaims } from '../api/ci';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
 let verify: (claims: Record<string, unknown>) => Promise<CiClaims>;
 let stop = async () => {};

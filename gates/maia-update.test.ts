@@ -6,7 +6,6 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 let runOp: (name: string, input: unknown, user: any) => Promise<any>;
 let stop = async () => {};
 const admin = { id: 'u-upd', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };

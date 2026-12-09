@@ -78,7 +78,7 @@ test('the queue leaves out claimed, PR and waiting intents, and answers the held
 	expect(q.held).toMatchObject({ id: withPr, state: 'idea', pr_number: 77 });
 });
 
-type F = (...a: any[]) => any; // eslint-disable-line @typescript-eslint/no-explicit-any
+type F = (...a: any[]) => any;
 
 test('the mod reads intent.queue and says on the status line when a read answers no JSON', async () => {
 	const src = readFileSync(new URL('../mods/maia/hooks/register.tsx', import.meta.url), 'utf8');
