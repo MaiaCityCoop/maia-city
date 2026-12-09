@@ -295,17 +295,15 @@ if (import.meta.main) {
 	const required = Object.fromEntries(BRANCHES.map((b) => [b, requiredOn(b).map((c) => c.name)]));
 	const actions = reconcile(await facts(), { graceMs: 10 * 60_000, hungMs: 45 * 60_000, required });
 	if (!actions.length) console.log('All current: nothing to do.');
-	let alarms = 0;
 	for (const a of actions) {
 		console.log(JSON.stringify(a));
 		try {
 			await act(a);
 		} catch (e) {
 			const msg = e instanceof Error ? e.message : String(e);
-			if (a.do === 'alarm') alarms++;
 			console.log(`::${a.do === 'alarm' ? 'error' : 'warning'}::${msg}`);
 		}
 	}
 	// I-213: a stalled release turns this run red, where it is seen.
-	if (alarms) process.exit(1);
+	if (actions.some((a) => a.do === 'alarm')) process.exit(1);
 }
