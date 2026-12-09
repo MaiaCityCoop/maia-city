@@ -100,20 +100,17 @@ test('live: initial rows, then each committed write; txid becomes visible', asyn
 	feed.close();
 }, 30_000);
 
-// I-199: on neon this needs the storage keys, which the deploy job does not pass yet.
-test.skipIf(target === 'neon' && !process.env.AWS_ACCESS_KEY_ID)(
-	'files: put, get back, then download via expiring URL',
-	async () => {
-		const key = `contract/${crypto.randomUUID()}.txt`;
-		await adapters.files.put(key, new TextEncoder().encode('hello contract'), 'text/plain');
-		expect(new TextDecoder().decode((await adapters.files.get(key))!)).toBe('hello contract');
-		expect(await adapters.files.get(`contract/${crypto.randomUUID()}-missing.txt`)).toBeNull();
-		const url = await adapters.files.downloadUrl(key, 60);
-		const serve = (
-			adapters.files as unknown as { serve?: (r: Request) => Promise<Response | null> }
-		).serve;
-		const res = serve ? await serve(new Request(url)) : await fetch(url);
-		expect(await res!.text()).toBe('hello contract');
-		if (serve) expect(await serve(new Request(url.replace(/sig=[^&]+/, 'sig=forged')))).toBeNull();
-	}
-);
+// I-199: runs on every target. On neon the deploy job pulls Neon Object Storage's keys for this
+// step; without them the put below fails, and so does the contract.
+test('files: put, get back, then download via expiring URL', async () => {
+	const key = `contract/${crypto.randomUUID()}.txt`;
+	await adapters.files.put(key, new TextEncoder().encode('hello contract'), 'text/plain');
+	expect(new TextDecoder().decode((await adapters.files.get(key))!)).toBe('hello contract');
+	expect(await adapters.files.get(`contract/${crypto.randomUUID()}-missing.txt`)).toBeNull();
+	const url = await adapters.files.downloadUrl(key, 60);
+	const serve = (adapters.files as unknown as { serve?: (r: Request) => Promise<Response | null> })
+		.serve;
+	const res = serve ? await serve(new Request(url)) : await fetch(url);
+	expect(await res!.text()).toBe('hello contract');
+	if (serve) expect(await serve(new Request(url.replace(/sig=[^&]+/, 'sig=forged')))).toBeNull();
+});
