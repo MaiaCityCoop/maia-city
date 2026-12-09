@@ -146,7 +146,7 @@ describe('access (api/access)', () => {
 
 	test('a principal with no known role holds nothing', () =>
 		forAll(
-			(r) => ({ ...user(r), role: pick(r, ['nobody', null]), agent: false }) as User,
+			(r) => ({ ...user(r), role: pick(r, ['nobody', null]), agent: false }) as unknown as User,
 			(u) => expect(caps.some((c) => may(u, c))).toBe(false)
 		));
 
