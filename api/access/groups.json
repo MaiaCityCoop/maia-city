@@ -252,6 +252,7 @@
 				"gate.reuse",
 				"gate.source",
 				"gate.sources",
+				"runtime.report",
 				"stage.report",
 				"state.advance",
 				"state.candidates",

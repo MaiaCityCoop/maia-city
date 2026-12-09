@@ -7,6 +7,17 @@ import type { OpContext } from './registry';
 /** v0 runs these runners in CI; review, proof and manual gates are judged elsewhere. */
 export const RUNNABLE = ['test', 'metric'];
 
+/**
+ * I-67, I-222: gates a push job reports after merge, by the spec.path each must name: a stage's
+ * time, and the runtime invariant count on next. Never planned, and never open work on their own
+ * PR, which cannot have measured them.
+ */
+export const REPORTED: Record<string, RegExp> = {
+	duration: /^stage\/(main|next|live)$/,
+	runtime: /^runtime\/invariants$/
+};
+export const POST_MERGE = Object.keys(REPORTED);
+
 /** States an intent reaches only with nothing open, in order after working. */
 export const DELIVERED = ['merged', 'proposal', 'shipping', 'live'] as const;
 
@@ -14,7 +25,7 @@ export const DELIVERED = ['merged', 'proposal', 'shipping', 'live'] as const;
  * The open work of an intent, as 'todo: <title>' and 'gate: G-n', in board order. With a run,
  * a gate counts green only with a passing newest verdict on that run's commit, whichever version
  * the run measured (a gate CI does not run, such as a review, by its newest verdict anywhere);
- * without a run, by its newest verdict.
+ * without a run, by its newest verdict. A gate measured only after merge (POST_MERGE) is never open.
  */
 export async function openWork(
 	ctx: OpContext,
@@ -29,13 +40,14 @@ export async function openWork(
 	const gates = await ctx.db.query<{ name: string }>(
 		`SELECT 'G-' || g.seq AS name FROM ref r JOIN gate g ON g.id = r.to_id
 		 WHERE r.from_id = $1 AND r.rel = 'requires' AND g.state <> 'retired'
+		   AND NOT g.runner = ANY($5::text[])
 		   AND (SELECT v.pass FROM verdict v
 		        WHERE v.gate_id = g.id
 		          AND ($2::text IS NULL OR NOT g.runner = ANY($4::text[])
 		               OR (v.commit_sha = $2 AND v.ref = $3))
 		        ORDER BY v.at DESC, v.xmin::text::bigint DESC LIMIT 1) IS NOT TRUE
 		 ORDER BY g.seq`,
-		[intent, run?.sha ?? null, run?.ref ?? null, RUNNABLE]
+		[intent, run?.sha ?? null, run?.ref ?? null, RUNNABLE, POST_MERGE]
 	);
 	return [...todos.map((t) => `todo: ${t.title}`), ...gates.map((g) => `gate: ${g.name}`)];
 }

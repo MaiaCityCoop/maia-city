@@ -76,3 +76,14 @@ export async function smoke(
 	}
 	return failed;
 }
+
+/**
+ * I-222: how many runtime invariants broke in the instance answering `url`'s /health, read after
+ * the smoke run so its requests count. Throws when /health does not answer a count.
+ */
+export async function invariantCount(url: string): Promise<number> {
+	const r = await fetch(`${url}/health`, { signal: timeout() });
+	const h = (await r.json()) as { invariants?: unknown };
+	if (!r.ok || typeof h.invariants !== 'number') throw new Error(`/health: no invariant count`);
+	return h.invariants;
+}

@@ -33,7 +33,7 @@ import {
 import { call, LIVE, oidcToken } from './live-call';
 import { inParallel } from './pool';
 import { retry } from '../api/retry';
-import { smoke } from './smoke';
+import { invariantCount, smoke } from './smoke';
 import { trainRange } from './train';
 import { OpCallError, tolerant } from './state-sync';
 import { branchReport, holds } from './branch-intents';
@@ -455,10 +455,20 @@ if (pushed === 'next') {
 	});
 	if (!failed.length) {
 		console.log(`next passes its smoke check at ${SHA.slice(0, 7)}`);
+		// I-222: the invariants next broke while serving, the smoke run's requests included. The
+		// count must be readable; an older live without runtime.report only warns.
+		const invariants = await invariantCount(ENV_API.next);
+		const runtime = await tolerant('runtime.report', () =>
+			call<{ verdicts: Verdict[] }>(token, 'runtime.report', { invariants })
+		);
+		const runtimeRed = (runtime?.verdicts ?? []).filter((v) => !v.pass).map((v) => v.gate);
+		console.log(
+			`next broke ${invariants} runtime invariants${runtimeRed.length ? `: ${runtimeRed.join(', ')} FAIL` : ''}`
+		);
 		const carried = await advanceBranch('next');
 		// I-56: next measures every gate; all green, the carried intents wait for a signature.
 		const measuredOnNext = await measuring;
-		if (!measuredOnNext.every((r) => r.verdict?.pass)) {
+		if (runtimeRed.length || !measuredOnNext.every((r) => r.verdict?.pass)) {
 			console.log(`::error::gates red on next at ${SHA.slice(0, 7)}: nothing is proposed`);
 			await exitStage(1);
 		}
