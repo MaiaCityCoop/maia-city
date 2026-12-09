@@ -52,8 +52,8 @@
 	<p class="note">Read only. Answer through your agent.</p>
 {:else if screen === 'settings'}
 	<p class="note">
-		Dreaming is always on: a Claude Code session dreams every few hours when something is new. The
-		jobs above are read only.
+		Dreaming is always on: a Claude session dreams every few hours when something is new. The jobs
+		above are read only.
 	</p>
 {/if}
 

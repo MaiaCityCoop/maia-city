@@ -1,13 +1,16 @@
-// G (I-123) Dreaming is always on and runs only in Claude Code sessions, through the maia mod.
-// Samuel, 2026-12-08: dreaming is not a setting; only via Claude Code sessions and our mod, never
-// RedPill. So dream is no job a person switches: brain.jobs and brain.job_set know only own_hour
-// and days_work, and the material always says enabled. One Claude Code session at a time takes a
-// due dream (a lease): at most every 4 hours, at most 6 in any 24 hours, and only when something new
-// has come in since the last one. Any other agent (avenMAIA's RedPill model, Codex) and any person
-// is refused, and no server code takes a dream. The mod asks after a turn, while it holds no intent.
+// G (I-123, I-218) Dreaming is always on and runs only in Claude sessions.
+// Samuel, 2026-12-08: dreaming is not a setting; only via Claude sessions, never RedPill. So dream is
+// no job a person switches: brain.jobs and brain.job_set know only own_hour and days_work, and the
+// material always says enabled. One Claude session at a time takes a due dream (a lease): at most
+// every 4 hours, at most 6 in any 24 hours, and only when something new has come in since the last
+// one. Samuel, 2026-12-09 (I-218): a Claude reaching live through the claude.ai connector (client
+// 'Claude': the Maia dreaming cloud task) may dream too, as Claude Code with the maia mod may. Any
+// other agent (avenMAIA's RedPill model, Codex, a lookalike name) and any person is refused, and no
+// server code takes a dream. The mod asks after a turn, while it holds no intent.
 import { expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { may } from '../api/access';
 import { ada, bob, useBrain } from '../test/helpers/brain';
 import { dreamBrief, DREAM_EVERY_MS } from '../mods/maia/hooks/dream';
 
@@ -28,9 +31,15 @@ test('dreaming is not a setting: no switch, no limit, always enabled', async () 
 	expect(screens).toMatch(/Dreaming is always on/);
 });
 
-test('only a Claude Code session takes a dream: RedPill, Codex and people are refused', async () => {
-	for (const who of [maia, bob, person])
-		await expect(run('brain.dream_claim', {}, who)).rejects.toThrow(/claude_code_only/);
+test('only a Claude session takes a dream: RedPill, Codex, lookalikes and people are refused', async () => {
+	for (const who of [maia, bob, person, { ...ada, id: 'u-ette', client: 'Claudette' }])
+		await expect(run('brain.dream_claim', {}, who)).rejects.toThrow(/claude_only/);
+});
+
+test('Claude Code and the claude.ai connector (client Claude) may both dream', () => {
+	for (const client of ['Claude Code', 'Claude'])
+		for (const op of ['brain.dream_claim', 'brain.dream_done'])
+			expect(may({ ...ada, client } as never, op)).toBe(true);
 });
 
 test('one session at a time, every 4 hours, 6 in 24 hours, only when something is new', async () => {
