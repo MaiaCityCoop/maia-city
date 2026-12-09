@@ -1,12 +1,14 @@
-// I-188: every secret this API holds, ours and third parties', declared once. Each has the one file
-// allowed to ask for it (its owner) and the hosts it may be sent to. Nothing outside api/services
-// names a secret or reads one; an owner asks credential(name) and gets the value at call time, so a
-// key set later (a test, a rotated secret) is seen on the next call. G-221 holds this.
+// I-188: every secret this codebase touches, ours and third parties', declared once. Each has the
+// files allowed to use it (its owners) and the hosts it may be sent to. In api and src nothing
+// outside api/services names a secret; an owner there asks credential(name) and gets the value at
+// call time, so a key set later (a test, a rotated secret) is seen on the next call. I-193: CI
+// scripts and mods read theirs from the job's environment, and may name only the secrets they own.
+// G-221 holds both.
 
 export type Secret = {
 	/** The environment variable that carries it. */
 	env: string;
-	/** The files allowed to call credential() for it: the service's seam, nothing else. */
+	/** The files allowed to use it: in api, the seam that calls credential(); in scripts, the job. */
 	owners: string[];
 	/** Where it may be sent; empty for one that never leaves this process (a signing key). */
 	hosts: string[];
@@ -16,38 +18,38 @@ export type Secret = {
 export const SECRETS = {
 	database: {
 		env: 'DATABASE_URL',
-		owners: ['api/adapters/index.ts'],
+		owners: ['api/adapters/index.ts', 'scripts/bundle-smoke.mjs'],
 		hosts: ['neon.tech'],
 		description: "This environment's Postgres: the pool the Neon adapters open."
 	},
 	realtime: {
 		env: 'NEON_REALTIME_SECRET',
-		owners: ['api/adapters/index.ts'],
+		owners: ['api/adapters/index.ts', 'scripts/bundle-smoke.mjs'],
 		hosts: [],
 		description: 'Seals the live queries a browser may subscribe to (Neon Realtime).'
 	},
 	auth: {
 		env: 'BETTER_AUTH_SECRET',
-		owners: ['api/auth.ts'],
+		owners: ['api/auth.ts', 'scripts/bundle-smoke.mjs'],
 		hosts: [],
 		description:
 			"Better Auth's signing secret: the account system (live) refuses to start without it."
 	},
 	redpill: {
 		env: 'REDPILL_API_KEY',
-		owners: ['api/ai.ts', 'api/asr.ts', 'api/ops/brain-recall.ts'],
+		owners: ['api/ai.ts', 'api/asr.ts', 'api/ops/brain-recall.ts', 'scripts/brain-record.ts'],
 		hosts: ['tee.redpill.ai'],
 		description: "avenMAIA's model, speech to text and the brain's embeddings, set on live only."
 	},
 	embed: {
 		env: 'BRAIN_EMBED_KEY',
-		owners: ['api/ops/brain-recall.ts'],
+		owners: ['api/ops/brain-recall.ts', 'scripts/brain-record.ts'],
 		hosts: ['tee.redpill.ai'],
 		description: "The only key PGlite (dev, tests) embeds with; it never borrows RedPill's."
 	},
 	polar: {
 		env: 'POLAR_API_KEY',
-		owners: ['api/billing/polar.ts'],
+		owners: ['api/billing/polar.ts', 'scripts/env-secrets.ts'],
 		hosts: ['api.polar.sh', 'sandbox-api.polar.sh'],
 		description: "Polar's organization key: next the sandbox org's, live the production org's."
 	},
@@ -71,21 +73,53 @@ export const SECRETS = {
 	},
 	zernio: {
 		env: 'ZERNIO_API_KEY',
-		owners: ['api/zernio.ts'],
+		owners: ['api/zernio.ts', 'scripts/zernio-webhook.ts'],
 		hosts: ['api.zernio.com'],
 		description: 'Publishing through Zernio (live only); without it a fake publishes nowhere.'
 	},
 	zernioWebhook: {
 		env: 'ZERNIO_WEBHOOK_SECRET',
-		owners: ['api/routes/zernio.ts'],
-		hosts: [],
-		description: "Checks Zernio's webhook signature; never sent anywhere."
+		owners: ['api/routes/zernio.ts', 'scripts/zernio-webhook.ts'],
+		hosts: ['api.zernio.com'],
+		description:
+			"Checks Zernio's webhook signature; CI hands it to Zernio once, when it registers the webhook."
 	},
 	supadata: {
 		env: 'SUPADATA_API_KEY',
 		owners: ['api/extract/supadata.ts'],
 		hosts: ['api.supadata.ai'],
 		description: "Transcripts of other channels' YouTube videos (live only)."
+	},
+	postmarkMail: {
+		env: 'POSTMARK_MAIL_KEY',
+		owners: ['scripts/postmark-sync.ts', 'scripts/postmark-state.ts', 'scripts/env-secrets.ts'],
+		hosts: ['api.postmarkapp.com'],
+		description:
+			"CI only: the token of this environment's Postmark server (a GitHub environment secret)."
+	},
+	postmarkAccount: {
+		env: 'POSTMARK_API_KEY',
+		owners: ['scripts/postmark-sync.ts'],
+		hosts: ['api.postmarkapp.com'],
+		description: "CI only: Postmark's account token, for live's sending domain."
+	},
+	hetzner: {
+		env: 'HETZNER_API_KEY',
+		owners: ['scripts/postmark-sync.ts', 'scripts/hetzner-dns.sh'],
+		hosts: ['api.hetzner.cloud', 'dns.hetzner.com'],
+		description: "CI only: maia.city's DNS at Hetzner (DKIM, Return-Path, DMARC)."
+	},
+	githubToken: {
+		env: 'GH_TOKEN',
+		owners: ['scripts/gh.ts'],
+		hosts: ['api.github.com'],
+		description: "CI only: the App's short-lived token minted in a job; the gh CLI reads it itself."
+	},
+	actionsOidc: {
+		env: 'ACTIONS_ID_TOKEN_REQUEST_TOKEN',
+		owners: ['scripts/live-call.ts'],
+		hosts: ['actions.githubusercontent.com'],
+		description: "CI only: GitHub's runtime token for asking an OIDC token that live's /ci trusts."
 	}
 } as const satisfies Record<string, Secret>;
 

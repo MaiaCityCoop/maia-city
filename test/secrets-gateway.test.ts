@@ -47,18 +47,22 @@ describe('credential(): the one door', () => {
 });
 
 describe('G-221: nothing goes around the door', () => {
-	test('a named secret, a stranger asking, and a direct env read are each found', () => {
+	test('a named secret, a stranger asking, a direct env read and a script naming a secret it does not own are each found', () => {
 		const dir = mkdtempSync(join(tmpdir(), 'i188-'));
 		const files: Record<string, string> = {
 			// The measure imports the real registry from the tree it runs in.
-			'api/services/registry.ts': `export const SECRETS = { zernio: { env: 'ZERNIO_API_KEY', owners: ['api/zernio.ts'], hosts: [] } } as const;\n`,
+			'api/services/registry.ts': `export const SECRETS = { zernio: { env: 'ZERNIO_API_KEY', owners: ['api/zernio.ts', 'scripts/zernio-webhook.ts'], hosts: [] } } as const;\n`,
 			'api/zernio.ts': "const key = credential('zernio');\n",
 			'api/ops/a.ts':
 				'const k = process.env.ZERNIO_API_KEY;\n// ZERNIO_API_KEY in a comment is fine\n',
 			'api/ops/b.ts': "const k = credential('zernio');\n",
 			'api/ops/c.ts': "const v = readEnv('ANYTHING');\n",
 			'api/local.ts': "process.env.ZERNIO_API_KEY ??= '';\n",
-			'api/ops/d.test.ts': "process.env.ZERNIO_API_KEY = 'x';\n"
+			'api/ops/d.test.ts': "process.env.ZERNIO_API_KEY = 'x';\n",
+			// A CI script reads the secrets it owns, and only those.
+			'scripts/zernio-webhook.ts': 'const key = process.env.ZERNIO_API_KEY;\n',
+			'scripts/other.ts': 'const key = process.env.ZERNIO_API_KEY;\n',
+			'scripts/dns.sh': '# ZERNIO_API_KEY in a shell comment is fine\n'
 		};
 		try {
 			for (const [path, text] of Object.entries(files)) {
@@ -72,12 +76,15 @@ describe('G-221: nothing goes around the door', () => {
 			);
 			const r = Bun.spawnSync(['bun', 'gates/arch/secrets-outside-gateway.ts'], { cwd: dir });
 			const log = r.stderr.toString();
-			expect(Number(r.stdout.toString().trim())).toBe(3);
+			expect(Number(r.stdout.toString().trim())).toBe(4);
 			expect(log).toContain('api/ops/a.ts:1 names the secret ZERNIO_API_KEY');
 			expect(log).toContain(
-				"api/ops/b.ts:1 asks for the secret 'zernio' but is not its owner (api/zernio.ts)"
+				"api/ops/b.ts:1 asks for the secret 'zernio' but is not its owner (api/zernio.ts, scripts/zernio-webhook.ts)"
 			);
 			expect(log).toContain('api/ops/c.ts:1 reads the environment directly');
+			expect(log).toContain(
+				'scripts/other.ts:1 names the secret ZERNIO_API_KEY but is not one of its owners'
+			);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
