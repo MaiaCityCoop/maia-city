@@ -3,6 +3,7 @@ import { betterAuth } from 'better-auth';
 import { emailOTP, jwt } from 'better-auth/plugins';
 import { passkey } from '@better-auth/passkey';
 import { mcp } from '@better-auth/mcp';
+import { APIError } from 'better-auth/api';
 import { config, JWT_AUDIENCE, LOCAL_API_URL, NEXT_API_URL } from './config';
 import { getAdapters } from './adapters';
 import { handoff } from './handoff';
@@ -28,6 +29,22 @@ export async function accountRole(userId: string): Promise<Role> {
 	return rows[0]?.role ?? 'traveler';
 }
 
+/**
+ * I-236: a person may delete their own account, but never the last admin: the city would be left
+ * with nobody to sign a release. account_role goes with the user (ON DELETE CASCADE).
+ */
+export async function refuseLastAdmin(user: { id: string }): Promise<void> {
+	if ((await accountRole(user.id)) !== 'admin') return;
+	const { rows } = await getAdapters().db.pool.query<{ n: number }>(
+		"SELECT count(*)::int AS n FROM account_role WHERE role = 'admin' AND user_id <> $1",
+		[user.id]
+	);
+	if (!rows[0]?.n)
+		throw new APIError('BAD_REQUEST', {
+			message: 'You are the last admin. Make someone else an admin first.'
+		});
+}
+
 /** Every environment's MCP that live issues agent tokens for (the token audience). */
 const MCP_RESOURCES = [...new Set([config.mcpUrl, `${NEXT_API_URL}/mcp`, `${LOCAL_API_URL}/mcp`])];
 
@@ -47,6 +64,18 @@ export const auth = betterAuth({
 		];
 	},
 	emailAndPassword: { enabled: false },
+	// I-236: the profile page. Deleting needs a session younger than a day (Better Auth's freshAge).
+	user: { deleteUser: { enabled: true, beforeDelete: refuseLastAdmin } },
+	// I-236: a name typed on the profile page is cleaned like a new account's.
+	databaseHooks: {
+		user: {
+			update: {
+				before: async (user) => ({
+					data: 'name' in user ? { ...user, name: displayName(user.name) } : user
+				})
+			}
+		}
+	},
 	rateLimit: { enabled: true, storage: 'database', window: 60, max: 60 },
 	plugins: [
 		passkey({
