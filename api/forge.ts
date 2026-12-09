@@ -5,6 +5,8 @@ import { createPrivateKey } from 'node:crypto';
 import { SignJWT } from 'jose';
 import type { PrCheck, PrFacts } from '../src/lib/waiting';
 import { config } from './config';
+import { credential } from './services';
+import { egress } from './services/transport';
 
 export const CHECK_NAME = 'maia judge';
 /** I-68: CI passed this tree on main; next and live require it instead of re-running CI. */
@@ -41,15 +43,17 @@ export function setForge(f: Forge | null) {
 /** The forge, or null where no App key is set (everywhere but live). */
 export function getForge(): Forge | null {
 	if (installed) return installed;
-	if (!config.github.appId || !config.github.privateKey) return null;
-	installed = appForge(config.github.appId, config.github.privateKey, config.github.repository);
+	const appId = credential('githubAppId');
+	const key = credential('githubKey');
+	if (!appId || !key) return null;
+	installed = appForge(appId, key, config.github.repository);
 	return installed;
 }
 
 const API = 'https://api.github.com';
 
 async function gh<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
-	const res = await fetch(`${API}${path}`, {
+	const res = await egress('github', `${API}${path}`, {
 		...init,
 		headers: {
 			accept: 'application/vnd.github+json',
@@ -134,7 +138,7 @@ function appForge(appId: string, pem: string, repo: string): Forge {
 			return found;
 		},
 		async dispatch(event, payload) {
-			const res = await fetch(`${API}/repos/${repo}/dispatches`, {
+			const res = await egress('github', `${API}/repos/${repo}/dispatches`, {
 				method: 'POST',
 				headers: {
 					accept: 'application/vnd.github+json',

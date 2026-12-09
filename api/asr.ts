@@ -3,6 +3,7 @@
 // the audio goes to POST /audio/transcriptions through the pinned transport, and the answer's
 // receipt is verified before the transcript is used. Tests install a scripted gateway instead.
 import { config } from './config';
+import { credential } from './services';
 
 export type AsrResult = { text: string; verified: boolean; receiptId?: string };
 export type AsrGateway = { transcribe(audio: Blob): Promise<AsrResult> };
@@ -17,7 +18,7 @@ export function setAsrGateway(g: AsrGateway | null) {
 /** The gateway, or null when this environment has no key. */
 export function getAsrGateway(): AsrGateway | null {
 	if (installed) return installed;
-	if (!config.ai.apiKey) return null;
+	if (!credential('redpill')) return null;
 	installed = redpillAsr();
 	return installed;
 }
@@ -51,7 +52,7 @@ function redpillAsr(): AsrGateway {
 			form.append('model', config.ai.asrModel);
 			const res = await aci.fetch(`${aci.baseURL.replace(/\/$/, '')}/audio/transcriptions`, {
 				method: 'POST',
-				headers: { authorization: `Bearer ${config.ai.apiKey}` },
+				headers: { authorization: `Bearer ${credential('redpill')}` },
 				body: form
 			});
 			if (!res.ok) throw new Error(`transcription failed: ${res.status}`);

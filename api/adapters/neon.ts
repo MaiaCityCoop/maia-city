@@ -6,9 +6,8 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import type { Adapters } from './types';
 import { pgDatabase } from './pg';
 
-export function neonAdapters(databaseUrl: string, bucket: string): Adapters {
-	const secret = process.env.NEON_REALTIME_SECRET;
-	if (!secret) throw new Error('Missing required env var NEON_REALTIME_SECRET');
+export function neonAdapters(databaseUrl: string, bucket: string, secret: string): Adapters {
+	if (!secret) throw new Error('Neon Realtime needs its sealing secret');
 	const realtime = createRealtime({
 		secret,
 		db: new URL(databaseUrl).pathname.slice(1) || 'neondb'
