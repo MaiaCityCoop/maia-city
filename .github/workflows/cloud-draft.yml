@@ -1,0 +1,51 @@
+# I-215: a new delegation to Claude starts its own cloud session, from live's state alone. Live
+# sends the 'intent-delegated' dispatch through the App; this job mints the App's token and opens
+# the intent's draft PR (branch cloud/i-<n>, one empty commit) as avenMAIA. The Maia cloud worker
+# task fires on that draft. Runs main's own scripts and never installs or tests anything.
+name: Cloud draft
+
+on:
+  repository_dispatch:
+    types: [intent-delegated]
+  workflow_dispatch:
+    inputs:
+      intent:
+        description: The intent's id
+        required: true
+      name:
+        description: The intent's name (I-<n>)
+        required: true
+      title:
+        description: The intent's title
+        required: true
+
+permissions:
+  contents: read
+
+concurrency: cloud-draft-${{ github.event.client_payload.name || inputs.name }}
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Mint the App token
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.MAIA_BOT_APP_ID }}
+          private-key: ${{ secrets.MAIA_BOT_PRIVATE_KEY }}
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          repository: MaiaCityCoop/maia.city
+          ref: main
+          token: ${{ steps.app.outputs.token }}
+      - uses: oven-sh/setup-bun@v2
+      - name: Open the intent's draft PR as avenMAIA
+        run: bun scripts/cloud-draft.ts .
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          INTENT: ${{ github.event.client_payload.intent || inputs.intent }}
+          NAME: ${{ github.event.client_payload.name || inputs.name }}
+          TITLE: ${{ github.event.client_payload.title || inputs.title }}

@@ -40,8 +40,6 @@ export default defineConfig({
 				POLAR_ORGANIZATION_ID: { value: process.env.POLAR_ORGANIZATION_ID, required: false },
 				POLAR_SERVER: { value: process.env.POLAR_SERVER, required: false },
 				ZERNIO_WEBHOOK_SECRET: { value: process.env.ZERNIO_WEBHOOK_SECRET, required: false },
-				// I-215: the Maia cloud worker's trigger token, live only; unset, delegating fires nothing.
-				CLAUDE_WORKER_TOKEN: { value: process.env.CLAUDE_WORKER_TOKEN, required: false },
 				// I-169: Supadata transcripts for videos not on our channel; unset, they are kept partial.
 				SUPADATA_API_KEY: { value: process.env.SUPADATA_API_KEY, required: false },
 				// I-147: the environment's Postmark server token (next sandbox, live production).

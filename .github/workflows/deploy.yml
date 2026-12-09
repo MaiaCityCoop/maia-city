@@ -24,8 +24,6 @@ env:
   # environment get none, so they publish to a fake that cannot post.
   ZERNIO_API_KEY: ${{ github.ref_name == 'live' && secrets.ZERNIO_API_KEY || '' }}
   ZERNIO_WEBHOOK_SECRET: ${{ github.ref_name == 'live' && secrets.ZERNIO_WEBHOOK_SECRET || '' }}
-  # I-215: the Maia cloud worker's trigger token: a new delegation to Claude fires it. Live only.
-  CLAUDE_WORKER_TOKEN: ${{ github.ref_name == 'live' && secrets.CLAUDE_WORKER_TOKEN || '' }}
   # I-169: transcripts of other people's YouTube videos (Supadata's free plan): live only.
   SUPADATA_API_KEY: ${{ github.ref_name == 'live' && secrets.SUPADATA_API_KEY || '' }}
   # I-150: Polar on both environments; the org and the server follow the branch. The key is an

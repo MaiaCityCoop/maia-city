@@ -11,19 +11,28 @@ import {
 	LEASE_S,
 	moveIntent
 } from './intents';
-import { fireWorker } from '../cloud-worker';
+import { getForge } from '../forge';
 import { defineOp, OpError, type OpContext } from './registry';
 
-/** I-215: a new delegation to Claude starts its own cloud session; the intent says what happened. */
-async function startWorker(ctx: OpContext, intent: { id: string; name: string }) {
-	const said = await fireWorker(intent).then(
-		(fired) =>
-			fired && {
-				kind: 'note',
-				title: `Cloud worker started for ${intent.name}`,
-				summary: `The cloud session that claims and builds it: ${fired.url}`,
-				outcome: 'ok'
-			},
+/**
+ * I-215: a new delegation to Claude starts its own cloud session, from live's state alone. Live
+ * asks GitHub, as the App, for the intent's draft PR (the cloud-draft workflow); the Maia cloud
+ * worker task fires on that draft, claims the intent and builds it there. Where no App key is set
+ * (next, tests, a laptop) nothing is asked. The intent says what happened.
+ */
+async function startWorker(ctx: OpContext, intent: { id: string; name: string; title: string }) {
+	const dispatch = getForge()?.dispatch;
+	if (!dispatch) return;
+	const said = await dispatch('intent-delegated', {
+		intent: intent.id,
+		name: intent.name,
+		title: intent.title
+	}).then(
+		() => ({
+			kind: 'note',
+			title: `Cloud worker asked for ${intent.name}: its draft PR opens on GitHub`,
+			outcome: 'ok'
+		}),
 		(err: Error) => ({
 			kind: 'blocked',
 			title: `Cloud worker not started for ${intent.name}`,
@@ -31,7 +40,7 @@ async function startWorker(ctx: OpContext, intent: { id: string; name: string })
 			outcome: 'fail'
 		})
 	);
-	if (said) await appendTrace(ctx, { about: [intent.id], ...said });
+	await appendTrace(ctx, { about: [intent.id], ...said });
 }
 
 /** States a session may hold: an idea it starts on, and the work before it lands. */
@@ -176,7 +185,7 @@ export const claimOps = [
 		name: 'intent.delegate',
 		kind: 'mutation',
 		description:
-			"Delegate an intent (usually an idea) to an agent kind ('claude'), or null to take it back. On live a new delegation to Claude starts its own cloud session (I-215), which claims it and writes the definition itself; the trace links that session.",
+			"Delegate an intent (usually an idea) to an agent kind ('claude'), or null to take it back. On live a new delegation to Claude starts its own cloud session (I-215): a draft PR opens for it on GitHub and the Maia cloud worker, fired by that draft, claims it and builds it there.",
 		input: z.object({
 			intent: intentKey,
 			to: z.enum(['claude']).nullable(),
@@ -184,10 +193,12 @@ export const claimOps = [
 		}),
 		run: async (ctx, i) => {
 			const id = await intentId(ctx, i.intent);
-			const [row] = await ctx.db.query<{ state: string; delegate_to: string | null; name: string }>(
-				`SELECT state, delegate_to, 'I-' || seq AS name FROM intent WHERE id = $1`,
-				[id]
-			);
+			const [row] = await ctx.db.query<{
+				state: string;
+				delegate_to: string | null;
+				name: string;
+				title: string;
+			}>(`SELECT state, delegate_to, 'I-' || seq AS name, title FROM intent WHERE id = $1`, [id]);
 			if (!row) throw new OpError(404, 'not_found');
 			if (i.to && !['idea', 'defined', 'working'].includes(row.state))
 				throw new OpError(400, `not_delegable: ${row.state}`);
@@ -203,7 +214,7 @@ export const claimOps = [
 				description: i.note
 			});
 			if (i.to === 'claude' && row.delegate_to !== 'claude')
-				await startWorker(ctx, { id, name: row.name });
+				await startWorker(ctx, { id, name: row.name, title: row.title });
 			return done;
 		}
 	}),
