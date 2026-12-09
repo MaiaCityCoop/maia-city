@@ -78,7 +78,7 @@ export const SECRETS = {
 		description: 'Publishing through Zernio (live only); without it a fake publishes nowhere.'
 	},
 	githubWebhook: {
-		env: 'GITHUB_WEBHOOK_SECRET',
+		env: 'MAIA_GITHUB_WEBHOOK_SECRET',
 		owners: ['api/routes/github.ts'],
 		hosts: [],
 		description:
