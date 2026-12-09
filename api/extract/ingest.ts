@@ -5,7 +5,7 @@
 import { getPublisher } from '../zernio';
 import { getTranscriber } from './supadata';
 import { getGet, type Get } from './net';
-import type { Adapter, Source } from './types';
+import type { Author, Adapter, Source } from './types';
 import { web } from './web';
 import { writeUp } from './write';
 import { youtube } from './youtube';
@@ -43,6 +43,8 @@ export type Extracted = {
 	thumbnail: { bytes: Uint8Array; type: string } | null;
 	meta: Record<string, unknown>;
 	status: 'ready' | 'partial';
+	/** I-189: the accounts the source credits, in order, made the resource's authors. */
+	by: Author[];
 };
 
 async function thumbnailOf(url: string | undefined, get: Get) {
@@ -81,6 +83,7 @@ export async function extract({ adapter, url }: Plan): Promise<Extracted> {
 			sourceVia: source?.via,
 			writtenBy: written.by
 		}),
-		status: source ? 'ready' : 'partial'
+		status: source ? 'ready' : 'partial',
+		by: metadata.by ?? []
 	};
 }

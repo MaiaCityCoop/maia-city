@@ -7,6 +7,7 @@
 	import Icon from './Icon.svelte';
 	import Markdown from './Markdown.svelte';
 	import ResourceAbout from './ResourceAbout.svelte';
+	import ResourceAuthors, { type Author } from './ResourceAuthors.svelte';
 	import {
 		op,
 		resourceGroup,
@@ -20,11 +21,20 @@
 	let {
 		id,
 		onClose,
-		onIntent
-	}: { id: string; onClose: () => void; onIntent: (name: string) => void } = $props();
+		onIntent,
+		onIdentity = () => {}
+	}: {
+		id: string;
+		onClose: () => void;
+		onIntent: (name: string) => void;
+		/** I-189: open an author's identity. */
+		onIdentity?: (id: string) => void;
+	} = $props();
 
 	type Full = LibraryResource & {
 		target_name: string | null;
+		/** I-189: who made it, in order: each account it came from and the identity behind it. */
+		authors: Author[];
 		referenced_by: {
 			intents: { id: string; name: string; title: string; state: string }[];
 			trace: { id: string; kind: string; title: string; at: string; intent: string | null }[];
@@ -165,6 +175,8 @@
 						<dd class="hash">{r.locator}</dd>{/if}
 				</dl>
 			</section>
+
+			<ResourceAuthors authors={r.authors ?? []} {onIdentity} />
 
 			<section class="card">
 				<h3 class="eyebrow">Referenced by</h3>
@@ -338,33 +350,35 @@
 		font-size: 0.75rem;
 		overflow-wrap: anywhere;
 	}
-	ul {
+	/* The reference lists of this view and of its card components (ResourceAuthors). */
+	.grid :global(ul) {
 		list-style: none;
 		margin: 0;
 		padding: 0;
 	}
-	.ref {
+	.grid :global(.ref) {
 		all: unset;
 		cursor: pointer;
 		display: block;
 		padding: 0.35rem 0;
 		font-size: 0.88rem;
 		color: var(--ink);
+		overflow-wrap: anywhere;
 	}
-	.ref:disabled {
+	.grid :global(.ref:disabled) {
 		cursor: default;
 	}
-	.ref:hover:not(:disabled) {
+	.grid :global(.ref:hover:not(:disabled)) {
 		text-decoration: underline;
 	}
-	.tag {
+	.grid :global(.tag) {
 		font-size: 0.62rem;
 		letter-spacing: 0.12em;
 		text-transform: uppercase;
 		color: var(--muted);
 		margin-right: 0.45rem;
 	}
-	.in {
+	.grid :global(.in) {
 		color: var(--muted);
 		font-size: 0.78rem;
 		margin-left: 0.35rem;

@@ -40,13 +40,15 @@
 	 *  ?v=game (the citizens' screen, where a paid checkout returns, I-136),
 	 *  ?v=journey (levels, invite, village: the onboarding, I-146),
 	 *  ?v=inbox (every mail in and out, admins only, I-148),
-	 *  ?v=automations (every mail flow, admins only, I-149). */
+	 *  ?v=automations (every mail flow, admins only, I-149),
+	 *  ?v=identities&p=<uuid> (every author and its accounts, admins only, I-189). */
 	type View =
 		| 'home'
 		| 'intents'
 		| 'resources'
 		| 'gates'
 		| 'members'
+		| 'identities'
 		| 'brain'
 		| 'stories'
 		| 'membership'
@@ -63,6 +65,8 @@
 		k: Kind | Screen | null;
 		m: string | null;
 		c: string | null;
+		/** I-189: an open identity. */
+		p: string | null;
 	};
 	const VIEWS: View[] = [
 		'home',
@@ -70,6 +74,7 @@
 		'resources',
 		'gates',
 		'members',
+		'identities',
 		'brain',
 		'stories',
 		'membership',
@@ -99,17 +104,29 @@
 			s,
 			k: brain.kind,
 			m: brain.memory,
-			c: p.get('c')
+			c: p.get('c'),
+			p: p.get('p')
 		};
 	}
 	let route = $state<Route>(readRoute());
 
 	function go(next: Partial<Route>) {
-		route = { v: 'home', i: null, r: null, g: null, s: null, k: null, m: null, c: null, ...next };
+		route = {
+			v: 'home',
+			i: null,
+			r: null,
+			g: null,
+			s: null,
+			k: null,
+			m: null,
+			c: null,
+			p: null,
+			...next
+		};
 		const url = new URL(location.href);
-		for (const k of ['v', 'i', 'r', 'g', 's', 'k', 'm', 'c']) url.searchParams.delete(k);
+		for (const k of ['v', 'i', 'r', 'g', 's', 'k', 'm', 'c', 'p']) url.searchParams.delete(k);
 		if (route.v !== 'home') url.searchParams.set('v', route.v);
-		for (const k of ['i', 'r', 'g', 'k', 'm', 'c'] as const)
+		for (const k of ['i', 'r', 'g', 'k', 'm', 'c', 'p'] as const)
 			if (route[k]) url.searchParams.set(k, route[k]);
 		if (route.s) url.searchParams.set('s', route.s);
 		// I-72: a new release is out, so this navigation loads it instead of staying on old code.
@@ -254,6 +271,18 @@
 		{:else if me}
 			{#if view === 'members'}
 				<Members {me} />
+			{:else if view === 'identities'}
+				<!-- I-189: every author, with its accounts; its own chunk, fetched when opened. -->
+				{#key route.p}
+					{#await import('#lib/Identities.svelte') then { default: Identities }}
+						<Identities
+							identity={route.p}
+							onOpen={(p) => go({ v: 'identities', p })}
+							onClose={() => go({ v: 'identities' })}
+							onResource={(r) => go({ v: 'resources', r })}
+						/>
+					{/await}
+				{/key}
 			{:else if view === 'home'}
 				<Dashboard role={me.role} onGo={(v) => go({ v })} />
 			{:else if view === 'brain'}
@@ -310,6 +339,7 @@
 						id={route.r}
 						onClose={() => go({ v: 'resources' })}
 						onIntent={(i) => go({ v: 'intents', i })}
+						onIdentity={(p) => go({ v: 'identities', p })}
 					/>
 				{/key}
 			{:else if view === 'resources'}
