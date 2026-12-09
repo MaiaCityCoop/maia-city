@@ -13,7 +13,8 @@ test('app.boot says who you are and opens the board, its gates and its claims li
 	expect(Object.keys(boot.live).sort()).toEqual([
 		'intent.live',
 		'intent.live_claims',
-		'intent.live_gates'
+		'intent.live_gates',
+		'intent.live_prs'
 	]);
 	const traveler = { ...ada, id: 'u-trav', role: 'traveler', liveRole: 'traveler', agent: false };
 	expect((await run('app.boot', {}, traveler)).live).toEqual({});

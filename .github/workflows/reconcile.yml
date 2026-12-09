@@ -8,6 +8,10 @@
 name: Reconcile
 
 on:
+  # I-220: GitHub's webhook wakes this at once when a promotion or a workflow run changes; the
+  # schedule stays as the fallback. Runs queue in the reconcile group, so a burst is one run more.
+  repository_dispatch:
+    types: [reconcile-now]
   schedule:
     - cron: '*/10 * * * *'
   workflow_dispatch:

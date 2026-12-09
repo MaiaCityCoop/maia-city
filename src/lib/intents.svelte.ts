@@ -5,6 +5,7 @@ import { SCHEMA, seedStore, takeHandle, userKey } from './session';
 
 export { STATE_HINT, STATE_LABEL, STATES, type State } from './stages';
 import type { State } from './stages';
+import type { PrFacts } from './waiting';
 
 export type IntentCard = {
 	id: string;
@@ -138,6 +139,8 @@ export class Board {
 	intents = $state<IntentCard[]>([]);
 	requires = $state<{ from_id: string; to_id: string }[]>([]);
 	claims = $state<ClaimRow[]>([]);
+	/** I-220: what each open PR waits on, by PR number, pushed as GitHub's webhook reports it. */
+	prs = $state<Record<number, PrFacts>>({});
 	status = $state<LiveStatus>('connecting');
 	error = $state<string | null>(null);
 
@@ -169,7 +172,15 @@ export class Board {
 			seedKey(user, 'intent.live_claims', SCHEMA)
 		);
 		claims.onChange(({ rows }) => (this.claims = rows));
-		this.#subs = [this.#main, gates, claims] as LiveSubscription<unknown>[];
+		const prs = seeded<{ pr_number: number; facts: PrFacts }>(
+			() => subscribeLive(firstFromBoot('intent.live_prs')),
+			seedStore,
+			seedKey(user, 'intent.live_prs', SCHEMA)
+		);
+		prs.onChange(
+			({ rows }) => (this.prs = Object.fromEntries(rows.map((r) => [r.pr_number, r.facts])))
+		);
+		this.#subs = [this.#main, gates, claims, prs] as LiveSubscription<unknown>[];
 	}
 
 	stop() {
