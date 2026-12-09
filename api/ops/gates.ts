@@ -4,6 +4,7 @@ import * as z from 'zod';
 import { owningSkill, SKILLS, type Skill } from '../../src/lib/skills';
 import { gateTwins } from './duplicates';
 import { defHash, isLooser, parseRule } from '../gates';
+import { buildInstructions } from '../instructions';
 import { propose, withdraw } from './gate-changes';
 import { RUNNABLE } from './open-work';
 import { editable, intentId, intentKey, storeBlob } from './intents';
@@ -389,5 +390,14 @@ export const gateOps = [
 			]);
 			return { ...gate, defs, baselines, verdicts, required_by: intents };
 		}
+	}),
+	// I-214: a claude.ai connector drops the MCP's instructions, so a session reads the rules here.
+	defineOp({
+		name: 'rules.get',
+		kind: 'query',
+		description:
+			"The rules every agent session works by, as Markdown in text: the same text the MCP sends on connect (live's global guidelines in full, the measured gates by a pointer). Read it first when your context holds no '# Maia City' rules, as through a claude.ai connector or in a cloud session.",
+		input: z.object({}),
+		run: async (ctx) => ({ text: await buildInstructions(ctx, ctx.user) })
 	})
 ];

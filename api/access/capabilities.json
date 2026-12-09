@@ -378,6 +378,9 @@
 			"humanOnly": true,
 			"denied": "humans_only: a person signs a release, never an agent"
 		},
+		"rules.get": {
+			"description": "The rules every agent session works by: what the MCP sends on connect (I-214)"
+		},
 		"artifact.add": {
 			"description": "Add an artifact and link it to an intent (or to any entity, as about)"
 		},
