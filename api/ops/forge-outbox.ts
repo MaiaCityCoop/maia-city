@@ -4,7 +4,7 @@
 // schedule (/jobs/forge-outbox). The budget stays under GitHub's limits for content-creating
 // requests (about 80 a minute, 500 an hour per App), so no loop or burst in live can spend them;
 // a refused write (403, 429, a network error) waits with backoff and is sent again, never lost.
-import { canonical } from '../gates/def-hash';
+import { canonical } from '../gates';
 import { type Check, getForge } from '../forge';
 import { log } from '../log';
 import type { OpContext } from './registry';
