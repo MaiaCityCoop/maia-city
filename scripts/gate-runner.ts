@@ -30,7 +30,7 @@ import {
 	testValue,
 	type Result
 } from './gate-results';
-import { call, LIVE, oidcToken } from './live-call';
+import { callLive, LIVE } from './live-call';
 import { inParallel } from './pool';
 import { retry } from '../api/retry';
 import { invariantCount, smoke } from './smoke';
@@ -101,8 +101,9 @@ async function measure(g: Gate) {
 	return { value, ms: r.ms, log: r.log };
 }
 
-// The measuring job has no token, and must not need one.
-const token = MODE === 'measure' ? '' : await oidcToken();
+// The measuring job has no token, and must not need one. I-246: the others hold none either: each
+// call to live asks live-call.ts for one, fetched again before it expires.
+const HAS_TOKEN = MODE !== 'measure';
 const REF = process.env.GITHUB_REF ?? '';
 const SHA = process.env.GITHUB_SHA ?? '';
 /** Where each environment's API answers /health with the commit it serves (I-9). */
@@ -148,7 +149,7 @@ async function waitServed(branch: 'next' | 'live') {
 async function advanceBranch(branch: 'next' | 'live'): Promise<string[]> {
 	await waitServed(branch);
 	const c = await tolerant('state.candidates', () =>
-		call<{ candidates: { intent: string; merge_sha: string }[] }>(token, 'state.candidates', {})
+		callLive<{ candidates: { intent: string; merge_sha: string }[] }>('state.candidates', {})
 	);
 	if (!c) return [];
 	const contained = c.candidates.filter(
@@ -162,7 +163,7 @@ async function advanceBranch(branch: 'next' | 'live'): Promise<string[]> {
 	if (!contained.length) return [];
 	const shas = contained.map((x) => x.merge_sha);
 	const r = await tolerant('state.advance', () =>
-		call<{ moved: string[] }>(token, 'state.advance', { shas })
+		callLive<{ moved: string[] }>('state.advance', { shas })
 	);
 	if (r) console.log(`moved ${r.moved.join(', ') || 'nothing'}`);
 	return shas;
@@ -182,7 +183,7 @@ async function syncStates() {
 	try {
 		const report = branchReport(WS, { main: 'origin/main', next, live });
 		const r = await tolerant('state.sync', () =>
-			call<{ moved: string[] }>(token, 'state.sync', report)
+			callLive<{ moved: string[] }>('state.sync', report)
 		);
 		if (r) console.log(`git says: moved ${r.moved.join(', ') || 'nothing'}`);
 	} catch (e) {
@@ -193,7 +194,7 @@ async function syncStates() {
 
 type Plan = { commit: string; ref: string; intent: string | null; gates: Gate[] };
 const fetchPlan = async () => {
-	const p = await call<Plan>(token, 'gate.plan', {});
+	const p = await callLive<Plan>('gate.plan', {});
 	console.log(
 		`Gates for ${p.ref} @ ${p.commit.slice(0, 7)}${p.intent ? ` (${p.intent})` : ''}: ${p.gates.length}`
 	);
@@ -208,7 +209,7 @@ async function fetchSources(gates: Gate[]) {
 	const hashes = [...new Set(gates.map((g) => g.source_hash))].filter((h) => !sources.has(h));
 	for (let i = 0; i < hashes.length; i += 100) {
 		const r = await tolerant('gate.sources', () =>
-			call<{ sources: Record<string, string> }>(token, 'gate.sources', {
+			callLive<{ sources: Record<string, string> }>('gate.sources', {
 				hashes: hashes.slice(i, i + 100)
 			})
 		);
@@ -223,7 +224,7 @@ async function fetchSources(gates: Gate[]) {
 async function placeSource(g: Gate) {
 	let bytes = sources.get(g.source_hash);
 	if (!bytes) {
-		const src = await call<{ base64: string }>(token, 'gate.source', { hash: g.source_hash });
+		const src = await callLive<{ base64: string }>('gate.source', { hash: g.source_hash });
 		bytes = new Uint8Array(Buffer.from(src.base64, 'base64'));
 		if (bytesToHex(blake3(bytes)) !== g.source_hash) throw new Error('source_mismatch');
 		sources.set(g.source_hash, bytes);
@@ -253,7 +254,7 @@ async function measured(g: Gate): Promise<Result> {
 async function measureAll(gates: Gate[]): Promise<Result[]> {
 	const placed = new Set<string>();
 	// The measuring job holds no token: its sources came from the plan job.
-	if (token) await fetchSources(gates).catch(() => {});
+	if (HAS_TOKEN) await fetchSources(gates).catch(() => {});
 	for (const g of gates)
 		await placeSource(g).then(
 			() => placed.add(g.gate_id),
@@ -274,7 +275,7 @@ type Reuse = {
 };
 /** I-66: asks the judge whether this tree was already judged; it decides from its own verdicts. */
 async function reuse(): Promise<Reuse | null> {
-	const r = await tolerant('gate.reuse', () => call<Reuse>(token, 'gate.reuse', {}));
+	const r = await tolerant('gate.reuse', () => callLive<Reuse>('gate.reuse', {}));
 	if (r?.reused)
 		console.log(
 			`Already judged: the same tree passed at ${r.from.map((s) => s.slice(0, 7)).join(', ')}; nothing to measure.`
@@ -320,7 +321,7 @@ const wire = ({ gate_id, def_hash, value, ms, log }: Result) => ({
 
 /** One gate at a time, for a live that does not serve gate.reports yet. */
 async function reportOne(gate: Gate, r: Result) {
-	await call<Verdict>(token, 'gate.report', wire(r)).then(
+	await callLive<Verdict>('gate.report', wire(r)).then(
 		(verdict) => results.push({ gate, verdict }),
 		(e) => results.push({ gate, error: why(e) })
 	);
@@ -330,7 +331,7 @@ async function reportBatch(batch: { gate: Gate; report: Result }[]) {
 	let answer: { results: Reported[] } | null;
 	try {
 		answer = await tolerant('gate.reports', () =>
-			call<{ results: Reported[] }>(token, 'gate.reports', {
+			callLive<{ results: Reported[] }>('gate.reports', {
 				reports: batch.map((b) => wire(b.report))
 			})
 		);
@@ -384,12 +385,12 @@ async function measureGates() {
 /** I-53: the judge posts the required check 'maia judge' for this run. */
 async function finishRun() {
 	const head = process.env.PR_HEAD_SHA;
-	const r = await call<{
+	const r = await callLive<{
 		conclusion: string;
 		missing: string[];
 		failing: string[];
 		posted: boolean;
-	}>(token, 'gate.finish', head ? { head_sha: head } : {}).catch((e: Error) => {
+	}>('gate.finish', head ? { head_sha: head } : {}).catch((e: Error) => {
 		console.log(`::warning::gate.finish failed: ${e.message}`);
 		return null;
 	});
@@ -400,7 +401,7 @@ async function finishRun() {
 async function propose(carried: string[]) {
 	if (!carried.length) return;
 	const r = await tolerant('state.propose', () =>
-		call<{ moved: string[] }>(token, 'state.propose', { shas: carried })
+		callLive<{ moved: string[] }>('state.propose', { shas: carried })
 	);
 	if (r) console.log(`proposed ${r.moved.join(', ') || 'nothing'}`);
 }
@@ -410,7 +411,7 @@ const QUEUED = process.env.GITHUB_EVENT_NAME === 'merge_group';
 
 /** Tells live where the queued PR stands; an older live without the op only warns. */
 async function queue(status: 'queued' | 'dropped', gates: string[]) {
-	await tolerant('state.queue', () => call(token, 'state.queue', { status, gates }));
+	await tolerant('state.queue', () => callLive('state.queue', { status, gates }));
 }
 
 /**
@@ -424,7 +425,7 @@ async function exitStage(code: number): Promise<never> {
 	if (!/^refs\/heads\/(main|next|live)$/.test(REF)) process.exit(code);
 	const seconds = Math.max(1, Math.round(Date.now() / 1000 - STAGE_STARTED));
 	const r = await tolerant('stage.report', () =>
-		call<{ stage: string; verdicts: Verdict[] }>(token, 'stage.report', { seconds })
+		callLive<{ stage: string; verdicts: Verdict[] }>('stage.report', { seconds })
 	).catch((e: Error) => {
 		console.log(`::warning::stage.report failed: ${e.message}`);
 		return null;
@@ -440,7 +441,7 @@ const pushed = /^refs\/heads\/(next|live)$/.exec(REF)?.[1] as 'next' | 'live' | 
 if (pushed === 'next') {
 	// I-68: the judge posts 'maia ci' on this commit when CI passed its tree on main; the live
 	// promotion PR's head is this commit, so live does not run CI again.
-	const ci = await tolerant('ci.carry', () => call<{ pass: boolean }>(token, 'ci.carry', {})).catch(
+	const ci = await tolerant('ci.carry', () => callLive<{ pass: boolean }>('ci.carry', {})).catch(
 		(e: Error) => (console.log(`::warning::ci.carry failed: ${e.message}`), null)
 	);
 	if (ci) console.log(`maia ci on next: ${ci.pass ? 'carried' : 'no CI pass for this tree'}`);
@@ -464,7 +465,7 @@ if (pushed === 'next') {
 		// count must be readable; an older live without runtime.report only warns.
 		const invariants = await invariantCount(ENV_API.next);
 		const runtime = await tolerant('runtime.report', () =>
-			call<{ verdicts: Verdict[] }>(token, 'runtime.report', { invariants })
+			callLive<{ verdicts: Verdict[] }>('runtime.report', { invariants })
 		);
 		const runtimeRed = (runtime?.verdicts ?? []).filter((v) => !v.pass).map((v) => v.gate);
 		console.log(
@@ -506,7 +507,7 @@ if (MODE === 'plan') {
 	for (const g of plan.gates) {
 		let bytes: Uint8Array | undefined = sources.get(g.source_hash);
 		if (!bytes) {
-			const src = await call<{ base64: string }>(token, 'gate.source', { hash: g.source_hash });
+			const src = await callLive<{ base64: string }>('gate.source', { hash: g.source_hash });
 			bytes = Buffer.from(src.base64, 'base64');
 		}
 		writeFileSync(join(dir, 'sources', g.source_hash), bytes);
@@ -559,14 +560,14 @@ const pr =
 			})
 		: null;
 // I-14: the merge activates the gate changes its intent proposed, before main is planned.
-if (pr) await tolerant('gate.apply', () => call(token, 'gate.apply', { pr }));
+if (pr) await tolerant('gate.apply', () => callLive('gate.apply', { pr }));
 
 await measureGates();
 // Its intent becomes merged (I-9).
 if (REF === 'refs/heads/main') {
 	if (pr) {
 		const r = await tolerant('state.merged', () =>
-			call<{ moved: string[] }>(token, 'state.merged', { pr })
+			callLive<{ moved: string[] }>('state.merged', { pr })
 		);
 		if (r)
 			console.log(`PR #${pr} landed: ${r.moved.join(', ') || 'no intent in working'} -> merged`);
@@ -653,7 +654,7 @@ async function blameTrain(failed: string[]): Promise<boolean> {
 	}
 	console.log(`Red train on next: blamed ${guilty.sha.slice(0, 7)} "${guilty.subject}"`);
 	const r = await tolerant('state.red_train', () =>
-		call<{ moved: string[] }>(token, 'state.red_train', {
+		callLive<{ moved: string[] }>('state.red_train', {
 			pr: guilty.pr,
 			sha: guilty.sha,
 			checks: failed
@@ -672,7 +673,7 @@ async function blameTrain(failed: string[]): Promise<boolean> {
  */
 async function blame(red: { gate: Gate; limit: number }[]) {
 	const last = await tolerant('state.last_green', () =>
-		call<{ sha: string | null }>(token, 'state.last_green', {})
+		callLive<{ sha: string | null }>('state.last_green', {})
 	);
 	if (!last) return;
 	const good = last.sha;
@@ -700,7 +701,7 @@ async function blame(red: { gate: Gate; limit: number }[]) {
 	console.log(`Red on main: blamed ${guilty.sha.slice(0, 7)} "${guilty.subject}"`);
 	if (guilty.pr == null) return;
 	const r = await tolerant('state.red', () =>
-		call<{ moved: string[] }>(token, 'state.red', { pr: guilty.pr, sha: guilty.sha, gates: names })
+		callLive<{ moved: string[] }>('state.red', { pr: guilty.pr, sha: guilty.sha, gates: names })
 	);
 	if (r) console.log(`PR #${guilty.pr}: ${r.moved.join(', ') || 'no delivered intent'} -> working`);
 	// I-22: the revert job (a later job, with the App token) opens the revert PR.
