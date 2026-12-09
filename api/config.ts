@@ -155,6 +155,16 @@ export const config = {
 		repository: 'MaiaCityCoop/maia.city'
 	},
 	/**
+	 * I-250: the cloud worker's scheduled task ("avenMAIA - ClaudeCloud") and its run API. Live fires
+	 * it with a text naming the intent; its token is the secret cloudWorkerFire.
+	 */
+	cloudWorker: {
+		task: 'trig_01CDpCSTw3HzbKjYNHE81kqi',
+		fireUrl: 'https://api.anthropic.com/v1/claude_code/routines',
+		/** Fires an hour, below the task's own limit of 30 (API, Run now and re-runs together). */
+		firesPerHour: 20
+	},
+	/**
 	 * I-128: publishing through Zernio. The key and the webhook secret are set on live only; without
 	 * the key every environment publishes to a fake that never leaves the process.
 	 */
