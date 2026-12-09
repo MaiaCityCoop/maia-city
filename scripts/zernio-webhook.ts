@@ -7,7 +7,7 @@
 // api/zernio.ts checks. The secret is sent to Zernio and compared in memory, and never logged.
 import { createHash } from 'node:crypto';
 import { ZERNIO_WEBHOOK_URL } from '../api/urls';
-import { retry } from './retry';
+import { retry } from '../api/retry';
 
 export const WEBHOOK_NAME = 'maia.city live';
 
