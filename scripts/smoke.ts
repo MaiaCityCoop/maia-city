@@ -71,6 +71,7 @@ export async function smoke(
 				throw new Error(r);
 			},
 			{ attempts, baseMs: waitMs, maxMs: maxWaitMs, sleep }
+			// a check that never passes is named in failed below
 		).catch(() => false);
 		if (!passed) failed.push(c.name);
 	}

@@ -139,8 +139,13 @@ test('an event that can move a promotion wakes the reconcile pass at once; other
 			pull_requests: [{ number: 803, head: { ref: 'promote/live-c1' } }]
 		}
 	});
-	await deliver('workflow_run', { action: 'completed', workflow_run: { head_branch: 'next' } });
-	await deliver('workflow_run', { action: 'requested', workflow_run: { head_branch: 'next' } });
+	// I-246: one wake per window; clear it so the next completion wakes again.
+	await sql(`DELETE FROM github_delivery WHERE id LIKE 'reconcile-now:%'`);
+	const run = (action: string, name: string) =>
+		deliver('workflow_run', { action, workflow_run: { name, head_branch: 'next' } });
+	await run('completed', 'Gates');
+	await run('requested', 'Gates');
+	await run('completed', 'Reconcile');
 	expect(dispatched).toEqual(['reconcile-now', 'reconcile-now']);
 	const wf = read('.github/workflows/reconcile.yml');
 	expect(wf).toMatch(/repository_dispatch:\s*\n\s*types: \[reconcile-now\]/);

@@ -39,28 +39,38 @@ export const brainLifeOps = [
 				);
 				return { belief: b.id, confidence: 0.4 };
 			}
-			const [b] = await ctx.db.query<{ confidence: number; status: string }>(
-				'SELECT confidence, status FROM brain_belief WHERE id = $1',
-				[i.belief]
-			);
-			if (!b) throw new OpError(404, 'not_found');
-			if (b.status === 'retired') throw new OpError(400, 'bad_input: retired');
-			if (i.verdict === 'decline' || i.verdict === 'not_now')
-				return { belief: i.belief, confidence: b.confidence };
-			const to =
-				i.verdict === 'retire' ? 0 : Math.round(Math.min(0.99, b.confidence + 0.05) * 1e4) / 1e4;
-			const revision = { at: new Date().toISOString(), from: b.confidence, to, verdict: i.verdict };
-			await ctx.db.query(
-				`UPDATE brain_belief SET confidence = $2, status = $3, last_revised = now(),
-				 last_challenged = now(), revisions = revisions || $4::jsonb WHERE id = $1`,
-				[
-					i.belief,
+			const belief = i.belief;
+			// I-244: read and write the confidence in one transaction, the row locked, so two verdicts
+			// at once both count.
+			return tx(ctx, async (q) => {
+				const [b] = await q<{ confidence: number; status: string }>(
+					'SELECT confidence, status FROM brain_belief WHERE id = $1 FOR UPDATE',
+					[belief]
+				);
+				if (!b) throw new OpError(404, 'not_found');
+				if (b.status === 'retired') throw new OpError(400, 'bad_input: retired');
+				if (i.verdict === 'decline' || i.verdict === 'not_now')
+					return { belief, confidence: b.confidence };
+				const to =
+					i.verdict === 'retire' ? 0 : Math.round(Math.min(0.99, b.confidence + 0.05) * 1e4) / 1e4;
+				const revision = {
+					at: new Date().toISOString(),
+					from: b.confidence,
 					to,
-					i.verdict === 'retire' ? 'retired' : 'active',
-					JSON.stringify([{ ...revision, reason: i.reason, ...who }])
-				]
-			);
-			return { belief: i.belief, confidence: to };
+					verdict: i.verdict
+				};
+				await q(
+					`UPDATE brain_belief SET confidence = $2, status = $3, last_revised = now(),
+					 last_challenged = now(), revisions = revisions || $4::jsonb WHERE id = $1`,
+					[
+						belief,
+						to,
+						i.verdict === 'retire' ? 'retired' : 'active',
+						JSON.stringify([{ ...revision, reason: i.reason, ...who }])
+					]
+				);
+				return { belief, confidence: to };
+			});
 		}
 	}),
 	defineOp({

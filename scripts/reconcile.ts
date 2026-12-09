@@ -6,7 +6,7 @@
 // No package imports: the job never runs `bun install`.
 import { landPr, MERGEABLE_NOW, tools } from './gh';
 import { API as HEALTH } from './provenance';
-import { BRANCHES, requiredOn } from '../api/checks';
+import { BRANCHES, HEALED_WORKFLOWS, requiredOn } from '../api/checks';
 
 type Workflow = 'ci' | 'gates' | 'deploy';
 type Run = {
@@ -160,7 +160,7 @@ export function reconcile(
 
 const REPO = process.env.GITHUB_REPOSITORY ?? 'MaiaCityCoop/maia.city';
 const FILE: Record<Workflow, string> = { ci: 'ci.yml', gates: 'gates.yml', deploy: 'deploy.yml' };
-const BY_NAME: Record<string, Workflow> = { CI: 'ci', Gates: 'gates', Deploy: 'deploy' };
+const BY_NAME: Record<string, Workflow> = HEALED_WORKFLOWS;
 
 function gh(args: string[]) {
 	const p = Bun.spawnSync(['gh', ...args]);
@@ -175,6 +175,7 @@ async function served(env: 'next' | 'live') {
 	const commit = await fetch(`${HEALTH[env]}/health`, { signal: AbortSignal.timeout(10_000) })
 		.then((r) => r.json() as Promise<{ commit?: string | null }>)
 		.then((h) => h.commit ?? null)
+		// an unreachable /health leaves the commit unknown (null), which the reconcile reports
 		.catch(() => null);
 	return { env, commit };
 }

@@ -6,6 +6,7 @@ import { verifyAuthenticationResponse } from '@simplewebauthn/server';
 import * as z from 'zod';
 import { config } from '../config';
 import { RELEASE_CHECK_NAME } from '../forge';
+import { tx } from './brain-store';
 import { send } from './forge-outbox';
 import { appendTrace, moveIntent } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
@@ -287,17 +288,28 @@ export const releaseOps = [
 				throw new OpError(401, `bad_signature: ${e.message}`);
 			});
 			if (!v.verified) throw new OpError(401, 'bad_signature');
-			await ctx.db.query('UPDATE passkey SET counter = $2 WHERE id = $1', [
-				key.id,
-				v.authenticationInfo.newCounter
-			]);
-			const [done] = await ctx.db.query<{ signed_at: string }>(
-				`UPDATE release SET state = 'signed', challenge = NULL, signed_by = $2, signer_name = $3,
-				   credential_id = $4, assertion = $5, signed_at = now()
-				 WHERE id = $1 AND state = 'pending' AND challenge = $6 RETURNING signed_at`,
-				[r.id, ctx.user.id, ctx.user.name, key.credentialID, JSON.stringify(response), r.challenge]
-			);
-			if (!done) throw new OpError(400, 'already_signed');
+			// I-244: the passkey counter moves only with the signature; already_signed rolls both back.
+			const done = await tx(ctx, async (q) => {
+				await q('UPDATE passkey SET counter = $2 WHERE id = $1', [
+					key.id,
+					v.authenticationInfo.newCounter
+				]);
+				const [row] = await q<{ signed_at: string }>(
+					`UPDATE release SET state = 'signed', challenge = NULL, signed_by = $2, signer_name = $3,
+					   credential_id = $4, assertion = $5, signed_at = now()
+					 WHERE id = $1 AND state = 'pending' AND challenge = $6 RETURNING signed_at`,
+					[
+						r.id,
+						ctx.user.id,
+						ctx.user.name,
+						key.credentialID,
+						JSON.stringify(response),
+						r.challenge
+					]
+				);
+				if (!row) throw new OpError(400, 'already_signed');
+				return row;
+			});
 			await afterSigning(ctx, r);
 			return {
 				release: r.id,

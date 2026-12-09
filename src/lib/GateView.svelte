@@ -63,6 +63,7 @@
 
 	async function openLog(id: string, hash: string) {
 		if (log?.id === id) return (log = null);
+		// an unreadable log is shown as such below
 		const text = (await op<{ text: string }>('blob.text', { hash }).catch(() => null))?.text;
 		log = { id, text: text ?? 'The log could not be read.' };
 	}
@@ -118,6 +119,7 @@
 				g.defs.find((d) => d.def_hash === g!.def_hash)?.source_hash ?? g.defs[0]?.source_hash;
 			if (hash)
 				source =
+					// an unreadable source is shown as none
 					(await op<{ text: string }>('blob.text', { hash }).catch(() => null))?.text ?? null;
 		} catch (e) {
 			error = errorText(e);
