@@ -67,13 +67,9 @@ export async function openRelease(ctx: OpContext, nextSha: string) {
 	return id;
 }
 
-/** I-181: every column of a release row, named (no SELECT *). */
-const RELEASE_ROW =
-	'id, seq, next_sha, intents, digest, state, nonce, challenge, challenge_user, challenge_expires, signed_by, signer_name, credential_id, assertion, signed_at, created_at';
-
 async function pendingRelease(ctx: OpContext, id: string) {
 	const [r] = await ctx.db.query<Release>(
-		`SELECT ${RELEASE_ROW} FROM release WHERE id = $1 AND state = 'pending'`,
+		`SELECT * FROM release WHERE id = $1 AND state = 'pending'`,
 		[id]
 	);
 	if (!r) throw new OpError(404, 'no_pending_release');

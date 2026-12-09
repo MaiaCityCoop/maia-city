@@ -19,7 +19,7 @@ import type { Memory } from '../brain/types';
 import { getEmbedder } from '../brain/embed';
 import { askPass } from './brain-ask';
 import { indexPending, INDEX } from './brain-recall';
-import { tx, type Q, M_MEMORY_ROW } from './brain-store';
+import { tx, type Q } from './brain-store';
 import { defineOp, OpError, type OpContext } from './registry';
 import { offsetOf, paged, PAGING } from './page';
 
@@ -34,7 +34,7 @@ export async function decayPass(q: Q, now: Date) {
 	const [last] = await q<{ at: Date | null }>('SELECT max(at) AS at FROM brain_cycle');
 	const windowH = last.at ? livedHours(new Date(last.at), now, lived) : Infinity;
 	const rows = await q<Memory & { links: number }>(
-		`SELECT ${M_MEMORY_ROW}, (SELECT count(*)::int FROM brain_link l
+		`SELECT m.*, (SELECT count(*)::int FROM brain_link l
 		   WHERE l.source_id = m.id OR l.target_id = m.id) AS links
 		 FROM brain_memory m WHERE m.state IN ('active', 'dormant') AND NOT m.standing`
 	);
@@ -146,7 +146,7 @@ async function meaningLinks(q: Q, rows: Row[]) {
 async function teachPass(q: Q, now: Date, cap: number) {
 	const lived = await livedDays(q);
 	const rows = await q<Memory>(
-		`SELECT ${M_MEMORY_ROW} FROM brain_memory m
+		`SELECT m.* FROM brain_memory m
 		 WHERE m.state = 'active' AND NOT m.standing AND NOT m.lesson AND m.agent <> ''
 		   AND m.accessibility < $1 AND NOT EXISTS (SELECT 1 FROM brain_link l
 		     WHERE l.source_id = m.id AND l.relation = 'distilled_into')

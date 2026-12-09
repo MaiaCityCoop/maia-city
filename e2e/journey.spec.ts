@@ -26,11 +26,7 @@ async function signUp(browser: Browser, name: string): Promise<Page> {
 	await page.getByRole('button', { name: 'Join the waitlist' }).click();
 	await page.getByPlaceholder('Your name').fill(name);
 	await page.getByRole('button', { name: 'Claim my place' }).click();
-	await expect(
-		page
-			.getByRole('button', { name: `Account: ${name}` })
-			.or(page.locator('.leave', { hasText: `Signed in as ${name}` }))
-	).toBeVisible();
+	await expect(page.getByRole('button', { name: `Account: ${name}` })).toBeVisible();
 	return page;
 }
 
@@ -38,7 +34,15 @@ test('fresh traveler never sees a checkout before level 3', async ({ browser }) 
 	// The first account on a fresh live is an admin; make sure ours is a traveler.
 	await signUp(browser, `First-${run}`);
 	const page = await signUp(browser, `Fresh-${run}`);
-	await expect(page.locator('.leave strong.traveler')).toBeVisible();
+	// I-195: the traveler has the pill too: home, and the account with their role.
+	await expect(page.getByRole('navigation', { name: 'Quick' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Talk to avenMAIA' })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'avenMAIA (admins only)' })).toBeDisabled();
+	await page.getByRole('button', { name: /^Account: / }).click();
+	await expect(
+		page.getByRole('menu', { name: 'Account' }).locator('strong.traveler')
+	).toBeVisible();
+	await page.keyboard.press('Escape');
 
 	const level1 = page.getByRole('heading', { name: 'Level 1 · Traveler' });
 	const checkout = page.getByRole('button', { name: /^Become a citizen(:|$)/ });

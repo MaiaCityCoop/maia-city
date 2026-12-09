@@ -247,6 +247,6 @@ test('avenMAIA may ingest a link, and is told to when one is pasted', async () =
 	const her = { id: 'u-ri', name: 'Sam', role: 'admin', agent: true, client: 'avenMAIA' };
 	expect(() => authorize(her as never, 'resource.ingest')).not.toThrow();
 	const { readFileSync } = await import('node:fs');
-	const maia = readFileSync(new URL('../api/ops/maia.ts', import.meta.url), 'utf8');
+	const maia = readFileSync(new URL('../api/prompts.ts', import.meta.url), 'utf8');
 	expect(maia).toMatch(/pastes a link[^.]*resource\.ingest/);
 });

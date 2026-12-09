@@ -2,8 +2,10 @@
 // 'Samuel · admin' and Sign out while the pill's right wing showed initials that did nothing.
 // Now the top bar holds neither; the pill's right wing is a button with the signed-in person's
 // initial that opens a small menu above it (name, role, Sign out), closed by Escape or a click
-// outside and kept inside the screen. v2: the pill stays the admins' (G-47), so travelers on the
-// waitlist sign out from that page, never from the top bar.
+// outside and kept inside the screen. v3 (I-195, Samuel 2026-12-09: "ensure every view has the
+// navPill bottom center ui, so we can always get back to home"): every signed-in view has the
+// pill, travelers' journey and membership included; it is drawn once, after the view chain, so no
+// view can lose it; the traveler-only 'Signed in as' line is gone. The star stays the admins' (G-47).
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 
@@ -35,12 +37,19 @@ test('the menu shows name and role, signs out, closes on Escape or outside, stay
 	expect(pill).toMatch(/b\.left \+ b\.width \/ 2 - w \/ 2/);
 });
 
-test('admins have the account in the pill (G-47); travelers sign out on the waitlist page', () => {
-	const admin = page.indexOf('{:else if me}');
+test('every signed-in view has the pill, drawn once after the view chain (I-195)', () => {
+	expect(page.match(/<NavPill\b/g)).toHaveLength(1);
 	const at = page.indexOf('<NavPill');
-	expect(at).toBeGreaterThan(admin);
+	// After the last view of the chain closes, so every branch (journey, travelers, admins) gets it.
+	const chainEnd = page.lastIndexOf('{/if}', at);
+	expect(page.indexOf('<Auth onSignedIn={loadMe}')).toBeLessThan(chainEnd);
+	const guard = page.slice(page.lastIndexOf('{#if', at), at);
+	expect(guard).toMatch(/\{#if me && !loading && !handoffTo\}/);
 	expect(page.slice(at, page.indexOf('/>', at))).toMatch(/onSignOut=\{signOut\}/);
-	const waitlist = page.slice(page.indexOf('<Waitlist'), admin);
-	expect(waitlist).toMatch(/class="leave"/);
-	expect(waitlist).toMatch(/onclick=\{signOut\}>Sign out</);
+	expect(page.slice(at, page.indexOf('/>', at))).toMatch(
+		/onHome=\{\(\) => go\(\{ v: 'home' \}\)\}/
+	);
+	// One way to sign out: the pill's account menu, never a line under the journey.
+	expect(page).not.toMatch(/class="leave"/);
+	expect(page.match(/onclick=\{signOut\}/g) ?? []).toHaveLength(0);
 });

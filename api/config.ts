@@ -111,7 +111,25 @@ export const config = {
 		/** Asked when the first is at capacity (I-121): also served in RedPill's TEE. */
 		fallbackModel: process.env.AVENMAIA_FALLBACK_MODEL ?? 'phala/qwen3.8-27b-uncensored',
 		/** Speech to text for the chat's voice input (I-39): the larger Qwen ASR, served in a TEE. */
-		asrModel: process.env.AVENMAIA_ASR_MODEL ?? 'qwen/qwen3-asr-1.7b'
+		asrModel: process.env.AVENMAIA_ASR_MODEL ?? 'qwen/qwen3-asr-1.7b',
+		/**
+		 * I-182 (rule 59): what a chat model costs, USD per million tokens read and written, from
+		 * RedPill's model list (api.redpill.ai/v1/models, 2026-12-09). A model without a price is
+		 * recorded with no cost.
+		 */
+		prices: {
+			'phala/qwen4-35b-a3b-uncensored': { input: 0.06, output: 0.36 },
+			'phala/qwen3.8-27b-uncensored': { input: 0.3, output: 1.5 }
+		} as Record<string, { input: number; output: number }>,
+		/**
+		 * I-182 (rules 54, 55): each loop's limits. avenMAIA's turn: 8 rounds of tool calls and
+		 * 600k tokens (her window is 100k a call, so it binds only on a turn that keeps a full window
+		 * for six rounds). A resource's write-up: one call, its 48k-character original and answer.
+		 */
+		budgets: {
+			maiaTurn: { steps: 8, tokens: 600_000 },
+			resourceWrite: { steps: 1, tokens: 30_000 }
+		}
 	},
 	/**
 	 * The brain's embedding model (I-98): Qwen3 Embedding 8B in RedPill's TEE, on the same key as
@@ -120,6 +138,9 @@ export const config = {
 	 * (dev, tests) never borrows avenMAIA's key: it embeds only with BRAIN_EMBED_KEY.
 	 */
 	embed: {
+		/** Where scripts/brain-record.ts embeds; the API embeds through config.ai.baseUrl. */
+		baseUrl:
+			process.env.BRAIN_EMBED_URL ?? process.env.REDPILL_BASE_URL ?? 'https://tee.redpill.ai/v1',
 		model: process.env.BRAIN_EMBED_MODEL ?? 'qwen/qwen3-embedding-8b',
 		dims: Number(process.env.BRAIN_EMBED_DIMS ?? 1024)
 	},

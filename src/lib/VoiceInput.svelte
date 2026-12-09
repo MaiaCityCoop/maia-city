@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { errorText } from './error-text';
+	import Icon from './Icon.svelte';
 	// Voice input for the avenMAIA chat (I-39). Press to record, press again to stop: the audio
 	// goes to POST /api/voice/transcribe (the larger Qwen ASR on RedPill, receipt verified) and
 	// the transcript is handed to the chat, which sends it as the admin's prompt like typed text.
@@ -85,24 +86,13 @@
 	class="voice"
 	class:recording={phase === 'recording'}
 	disabled={(disabled && phase === 'idle') || phase === 'transcribing'}
+	aria-busy={phase === 'transcribing'}
 	aria-pressed={phase === 'recording'}
 	aria-label={phase === 'recording' ? 'Stop and send the voice message' : 'Record a voice message'}
 	title={phase === 'recording' ? 'Stop and send' : 'Speak instead of typing'}
 	onclick={() => (phase === 'recording' ? stop() : start())}
 >
-	<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-		{#if phase === 'recording'}
-			<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" />
-		{:else}
-			<path
-				d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Zm-7 9a7 7 0 0 0 14 0M12 19v3"
-				fill="none"
-				stroke="currentColor"
-				stroke-width="2"
-				stroke-linecap="round"
-			/>
-		{/if}
-	</svg>
+	<Icon name={phase === 'recording' ? 'recording' : 'mic'} size={16} />
 	<span>
 		{phase === 'recording' ? `${seconds} s` : phase === 'transcribing' ? 'Transcribing' : 'Voice'}
 	</span>

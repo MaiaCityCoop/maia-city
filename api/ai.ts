@@ -1,9 +1,17 @@
 // avenMAIA's model (I-29), behind one seam. On live it is RedPill's attested gateway: the
 // connection verifies the TEE attestation and pins its TLS key, and every answer's signed
 // receipt is verified before anything acts on it. Tests install a scripted gateway instead.
+// I-182 (rules 52-59 of I-175): this is the only file that talks to a model (chat, embeddings,
+// transcription), and ask() the only way to chat: a versioned prompt, a step and token budget, a
+// schema for a structured answer, and one ai_call row per call with its tokens, cost and latency.
+import type * as z from 'zod';
 import { firstFree } from './busy';
 import { config } from './config';
+import { log } from './log';
+import { OpError } from './ops/registry';
+import { type Prompt, promptTag } from './prompts';
 import { credential } from './services';
+import { egress } from './services/transport';
 
 export type ToolCall = {
 	id: string;
@@ -20,7 +28,16 @@ export type ToolDef = {
 	type: 'function';
 	function: { name: string; description: string; parameters: Record<string, unknown> };
 };
-export type AiAnswer = { message: AiMessage; verified: boolean; receiptId?: string };
+/** Tokens a call read and wrote, as the provider counted them. */
+export type Usage = { input: number; output: number };
+export type AiAnswer = {
+	message: AiMessage;
+	verified: boolean;
+	receiptId?: string;
+	/** I-182: the model that answered and what it counted; absent from scripted gateways. */
+	model?: string;
+	usage?: Usage;
+};
 /**
  * onDelta, when given, receives the answer's text as the model writes it (I-33). It is not
  * verified yet: the answer, and with it every tool call, counts only once `verified` is true.
@@ -95,27 +112,36 @@ function redpill(): AiGateway {
 			// checked after the last chunk covers exactly what was streamed.
 			// I-121: a busy model is waited out, then the second private model answers. Only the
 			// request is retried, before any text; the SDK's own retries are off.
-			const stream = await firstFree([config.ai.model, config.ai.fallbackModel], (model) =>
-				client.chat.completions.create(
-					{
-						model,
-						// eslint-disable-next-line @typescript-eslint/no-explicit-any
-						messages: messages as any,
-						// I-169: a call without tools (the ingest write step) sends none, not an empty list.
-						// eslint-disable-next-line @typescript-eslint/no-explicit-any
-						...(tools.length ? { tools: tools as any } : {}),
-						...(toolChoice ? { tool_choice: toolChoice } : {}),
-						stream: true
-					},
-					{ maxRetries: 0 }
-				)
+			const { stream, model } = await firstFree(
+				[config.ai.model, config.ai.fallbackModel],
+				(model) =>
+					client.chat.completions
+						.create(
+							{
+								model,
+								// eslint-disable-next-line @typescript-eslint/no-explicit-any
+								messages: messages as any,
+								// I-169: a call without tools (the ingest write step) sends none, not an empty list.
+								// eslint-disable-next-line @typescript-eslint/no-explicit-any
+								...(tools.length ? { tools: tools as any } : {}),
+								...(toolChoice ? { tool_choice: toolChoice } : {}),
+								stream: true,
+								// I-182: the last chunk carries the call's token counts.
+								stream_options: { include_usage: true }
+							},
+							{ maxRetries: 0 }
+						)
+						.then((stream) => ({ stream, model }))
 			);
-			const message = await collect(stream, onDelta);
+			let usage: Usage | undefined;
+			const message = await collect(stream, onDelta, (u) => (usage = u));
 			const audit = await aci.verifyReceipt();
 			return {
 				message,
 				verified: audit.transcript.verdict.verified,
-				receiptId: audit.receiptId
+				receiptId: audit.receiptId,
+				model,
+				usage
 			};
 		}
 	};
@@ -146,6 +172,7 @@ export function attestedEmbeddings(apiKey: string, model: string, dims: number) 
 }
 
 type Chunk = {
+	usage?: { prompt_tokens: number; completion_tokens: number } | null;
 	choices: {
 		delta?: {
 			content?: string | null;
@@ -161,11 +188,14 @@ type Chunk = {
 /** Joins a streamed completion into one message; text deltas are passed on as they come. */
 export async function collect(
 	stream: AsyncIterable<Chunk>,
-	onDelta?: (text: string) => void
+	onDelta?: (text: string) => void,
+	onUsage?: (u: Usage) => void
 ): Promise<AiMessage> {
 	let content = '';
 	const calls: ToolCall[] = [];
 	for await (const chunk of stream) {
+		if (chunk.usage)
+			onUsage?.({ input: chunk.usage.prompt_tokens, output: chunk.usage.completion_tokens });
 		const delta = chunk.choices[0]?.delta;
 		if (delta?.content) {
 			content += delta.content;
@@ -186,5 +216,156 @@ export async function collect(
 		role: 'assistant',
 		content: content || null,
 		tool_calls: calls.filter(Boolean)
+	};
+}
+
+/** A loop's limits (rules 54, 55): at most `steps` model calls and `tokens` read and written. */
+export type Budget = { steps: number; tokens: number; spent: { steps: number; tokens: number } };
+export const budget = (limit: { steps: number; tokens: number }): Budget => ({
+	...limit,
+	spent: { steps: 0, tokens: 0 }
+});
+/** True once a loop may not ask again: its steps are used up or its tokens are. */
+export const spent = (b: Budget) => b.spent.steps >= b.steps || b.spent.tokens >= b.tokens;
+
+/** About four characters a token (as I-35's window does) where the provider did not count. */
+const estimate = (value: unknown) => Math.ceil(JSON.stringify(value).length / 4);
+
+/** One model call as ai_call keeps it (rule 59). */
+export type AiCall = {
+	prompt: string;
+	model: string | null;
+	inputTokens: number;
+	outputTokens: number;
+	costUsd: number | null;
+	ms: number;
+	ok: boolean;
+	verified: boolean;
+	error: string | null;
+};
+
+/** What a call cost in USD, from config.ai.prices; null for a model without a price. */
+export function costOf(model: string | null, u: Usage): number | null {
+	const price = model ? config.ai.prices[model] : undefined;
+	return price ? (u.input * price.input + u.output * price.output) / 1e6 : null;
+}
+
+async function record(call: AiCall) {
+	try {
+		const { recordAiCall } = await import('./ops/ai-calls');
+		await recordAiCall(call);
+	} catch (error) {
+		// The record must never cost the answer: a call that could not be kept is logged instead.
+		log('warn', 'ai_call.unrecorded', { prompt: call.prompt, error });
+	}
+}
+
+/** The JSON object in an answer, checked by the schema; null when there is none or it does not fit. */
+export function parseWith<T>(schema: z.ZodType<T>, content: string | null): T | null {
+	const json = content?.slice(content.indexOf('{'), content.lastIndexOf('}') + 1);
+	let value: unknown;
+	try {
+		value = JSON.parse(json ?? '');
+	} catch {
+		return null; // not JSON at all: the caller falls back as for any unusable answer
+	}
+	const got = schema.safeParse(value);
+	return got.success ? got.data : null;
+}
+
+/** A note to the model in the middle of a turn, from a versioned prompt (rule 57). */
+export const note = (p: Prompt): AiMessage => ({ role: 'system', content: p.text });
+
+/**
+ * The one way to chat with a model. The prompt (with any context after it) leads the messages;
+ * the budget is checked before the call, with this request's own size, and charged after it;
+ * every call, answered or not, is kept in ai_call. With a schema the answer's JSON object is
+ * parsed into `data` (null when it is not verified or does not fit).
+ */
+export async function ask<T = undefined>(o: {
+	gateway: AiGateway;
+	prompt: Prompt;
+	context?: string;
+	messages: AiMessage[];
+	tools?: ToolDef[];
+	budget: Budget;
+	schema?: z.ZodType<T>;
+	onDelta?: (text: string) => void;
+	toolChoice?: 'required';
+}): Promise<AiAnswer & { data: T | null }> {
+	const system = o.context ? `${o.prompt.text}\n\n${o.context}` : o.prompt.text;
+	const messages: AiMessage[] = [{ role: 'system', content: system }, ...o.messages];
+	const tools = o.tools ?? [];
+	const input = estimate(messages) + (tools.length ? estimate(tools) : 0);
+	if (spent(o.budget) || o.budget.spent.tokens + input > o.budget.tokens)
+		throw new OpError(400, 'ai_budget');
+	const started = performance.now();
+	const answer = await o.gateway
+		.chat({ messages, tools, onDelta: o.onDelta, toolChoice: o.toolChoice })
+		.catch((error: unknown) => ({ error }));
+	const ms = Math.round(performance.now() - started);
+	const failed = 'error' in answer;
+	const usage = (!failed && answer.usage) || {
+		input,
+		output: failed ? 0 : estimate(answer.message)
+	};
+	o.budget.spent.steps++;
+	o.budget.spent.tokens += usage.input + usage.output;
+	const model = (!failed && answer.model) || null;
+	await record({
+		prompt: promptTag(o.prompt),
+		model,
+		inputTokens: usage.input,
+		outputTokens: usage.output,
+		costUsd: costOf(model, usage),
+		ms,
+		ok: !failed,
+		verified: !failed && answer.verified,
+		error: failed ? String((answer.error as Error)?.message ?? answer.error).slice(0, 500) : null
+	});
+	if (failed) throw answer.error;
+	const data = o.schema && answer.verified ? parseWith(o.schema, answer.message.content) : null;
+	return { ...answer, data };
+}
+
+/** A plain OpenAI-compatible /embeddings endpoint (scripts/brain-record.ts records with it). */
+export const hostedEmbeddings =
+	(baseUrl: string, apiKey: string, model: string, dims: number) =>
+	async (texts: string[]): Promise<number[][]> => {
+		const res = await egress('redpill', `${baseUrl.replace(/\/$/, '')}/embeddings`, {
+			method: 'POST',
+			headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
+			body: JSON.stringify({ model, input: texts, dimensions: dims })
+		});
+		if (!res.ok) throw new Error(`embeddings ${res.status}`);
+		const body = (await res.json()) as { data: { index: number; embedding: number[] }[] };
+		return body.data.sort((a, b) => a.index - b.index).map((d) => d.embedding);
+	};
+
+/**
+ * Speech to text (I-39) through the same attested connection as chat: the audio goes to POST
+ * /audio/transcriptions through the pinned transport, and the answer's receipt is verified before
+ * the transcript is used.
+ */
+export function attestedTranscribe(apiKey: string) {
+	const connection = attested(apiKey);
+	return async (audio: Blob, fileName: string) => {
+		const { aci } = await connection();
+		const form = new FormData();
+		form.append('file', audio, fileName);
+		form.append('model', config.ai.asrModel);
+		const res = await aci.fetch(`${aci.baseURL.replace(/\/$/, '')}/audio/transcriptions`, {
+			method: 'POST',
+			headers: { authorization: `Bearer ${apiKey}` },
+			body: form
+		});
+		if (!res.ok) throw new Error(`transcription failed: ${res.status}`);
+		const { text } = (await res.json()) as { text?: string };
+		const audit = await aci.verifyReceipt();
+		return {
+			text: text ?? '',
+			verified: audit.transcript.verdict.verified,
+			receiptId: audit.receiptId
+		};
 	};
 }
