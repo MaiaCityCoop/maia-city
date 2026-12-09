@@ -22,11 +22,10 @@ const SEAM = {
 		admins: `SELECT count(*)::int AS n FROM account_role WHERE role = 'admin' AND user_id <> $1`,
 		inherit: false,
 		async write(ctx: OpContext, id: string, role: Role | null) {
-			await ctx.db.query('UPDATE account_role SET role = $2 WHERE user_id = $1', [id, role]);
-			await ctx.db.query('UPDATE member SET live_role = $2, role = NULL WHERE user_id = $1', [
-				id,
-				role
-			]);
+			await tx(ctx, async (q) => {
+				await q('UPDATE account_role SET role = $2 WHERE user_id = $1', [id, role]);
+				await q('UPDATE member SET live_role = $2, role = NULL WHERE user_id = $1', [id, role]);
+			});
 		}
 	},
 	env: {

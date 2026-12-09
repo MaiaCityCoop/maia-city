@@ -58,12 +58,17 @@ export async function openRelease(ctx: OpContext, nextSha: string) {
 		)
 	).map((r) => r.id);
 	if (!intents.length) return null;
-	await ctx.db.query(`UPDATE release SET state = 'superseded' WHERE state = 'pending'`);
 	const id = crypto.randomUUID();
-	await ctx.db.query(
-		'INSERT INTO release (id, next_sha, intents, digest) VALUES ($1, $2, $3, $4)',
-		[id, nextSha, intents, await digestOf(ctx, id, nextSha, intents)]
-	);
+	const digest = await digestOf(ctx, id, nextSha, intents);
+	await tx(ctx, async (q) => {
+		await q(`UPDATE release SET state = 'superseded' WHERE state = 'pending'`);
+		await q('INSERT INTO release (id, next_sha, intents, digest) VALUES ($1, $2, $3, $4)', [
+			id,
+			nextSha,
+			intents,
+			digest
+		]);
+	});
 	return id;
 }
 
@@ -190,17 +195,28 @@ export const releaseOps = [
 				throw new OpError(401, `bad_signature: ${e.message}`);
 			});
 			if (!v.verified) throw new OpError(401, 'bad_signature');
-			await ctx.db.query('UPDATE passkey SET counter = $2 WHERE id = $1', [
-				key.id,
-				v.authenticationInfo.newCounter
-			]);
-			const [done] = await ctx.db.query<{ signed_at: string }>(
-				`UPDATE release SET state = 'signed', challenge = NULL, signed_by = $2, signer_name = $3,
-				   credential_id = $4, assertion = $5, signed_at = now()
-				 WHERE id = $1 AND state = 'pending' AND challenge = $6 RETURNING signed_at`,
-				[r.id, ctx.user.id, ctx.user.name, key.credentialID, JSON.stringify(response), r.challenge]
-			);
-			if (!done) throw new OpError(400, 'already_signed');
+			// The passkey's counter and the signature land together, or neither does.
+			const done = await tx(ctx, async (q) => {
+				await q('UPDATE passkey SET counter = $2 WHERE id = $1', [
+					key.id,
+					v.authenticationInfo.newCounter
+				]);
+				const [row] = await q<{ signed_at: string }>(
+					`UPDATE release SET state = 'signed', challenge = NULL, signed_by = $2, signer_name = $3,
+					   credential_id = $4, assertion = $5, signed_at = now()
+					 WHERE id = $1 AND state = 'pending' AND challenge = $6 RETURNING signed_at`,
+					[
+						r.id,
+						ctx.user.id,
+						ctx.user.name,
+						key.credentialID,
+						JSON.stringify(response),
+						r.challenge
+					]
+				);
+				if (!row) throw new OpError(400, 'already_signed');
+				return row;
+			});
 			for (const intent of r.intents)
 				await appendTrace(ctx, {
 					about: [intent],

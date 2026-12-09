@@ -12,6 +12,10 @@ import { appendTrace, linkPrByTitle, moveIntent } from './intents';
 import { openWork } from './open-work';
 import { openRelease } from './release';
 import { defineOp, OpError, type OpContext } from './registry';
+import { inParallel } from '../../scripts/pool';
+
+/** Blobs read from the store at once for gate.sources. */
+const SOURCES_AT_ONCE = 8;
 
 type Planned = { gate_id: string; name: string; def_hash: string };
 
@@ -182,9 +186,17 @@ export const ciOps = [
 		description: "I-96: many gate versions' sources in one call, by hash, as base64.",
 		input: z.object({ hashes: z.array(sha64).max(500) }),
 		run: async (ctx, { hashes }) => {
-			const found = await Promise.all(
-				hashes.map(async (h) => [h, await sourceOf(ctx, h)] as const)
+			// Which hashes some version names, in one read (rule 9); the blobs a few at a time (rule 13).
+			const known = await ctx.db.query<{ h: string }>(
+				'SELECT DISTINCT source_hash AS h FROM gate_def WHERE source_hash = ANY($1::text[])',
+				[hashes]
 			);
+			const named = new Set(known.map((k) => k.h));
+			const found = await inParallel(hashes, SOURCES_AT_ONCE, async (h) => {
+				const bytes = named.has(h) ? await ctx.files.get(`blobs/${h}`) : null;
+				if (!bytes) throw new OpError(404, 'not_found');
+				return [h, Buffer.from(bytes).toString('base64')] as const;
+			});
 			return { sources: Object.fromEntries(found) };
 		}
 	}),

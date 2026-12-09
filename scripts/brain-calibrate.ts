@@ -4,6 +4,7 @@
 // is the highest one that loses no hit; set MEANING.floor in api/brain/rank.ts to it.
 //   bun scripts/brain-calibrate.ts
 import { passages } from '../api/brain/passages';
+import { inParallel } from './pool';
 import { meaningOrder, MEANING } from '../api/brain/rank';
 import { loadRecording, loadSet, replay } from '../test/brain/recall-set';
 
@@ -13,15 +14,14 @@ if (!rec) throw new Error('no recording: run scripts/brain-record.ts first');
 const e = replay(rec);
 const dot = (a: number[], b: number[]) => a.reduce((s, x, i) => s + x * b[i], 0);
 
-const items = await Promise.all(
-	set.memories.map(async (m) => ({
-		key: m.key,
-		vectors: await e.embed(passages(m.text, m.impact ?? '').map((p) => p.text))
-	}))
-);
-const queries = await Promise.all(
-	set.queries.map(async (q) => ({ ...q, v: (await e.embed([q.q]))[0] }))
-);
+const items = await inParallel(set.memories, 8, async (m) => ({
+	key: m.key,
+	vectors: await e.embed(passages(m.text, m.impact ?? '').map((p) => p.text))
+}));
+const queries = await inParallel(set.queries, 8, async (q) => ({
+	...q,
+	v: (await e.embed([q.q]))[0]
+}));
 const scored = queries.map((q) => ({
 	hits: q.hits,
 	all: items.map((it) => ({

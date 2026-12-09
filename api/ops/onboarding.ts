@@ -54,16 +54,18 @@ async function isCitizen(ctx: OpContext, userId: string) {
  */
 async function remember(ctx: OpContext) {
 	if (!ctx.user.email) return;
-	await ctx.db.query(
-		`INSERT INTO member (user_id, name, live_role, email) VALUES ($1, $2, $3, $4)
-		 ON CONFLICT (user_id) DO UPDATE SET email = excluded.email`,
-		[ctx.user.id, ctx.user.name, ctx.user.liveRole, ctx.user.email]
-	);
-	const first = await ctx.db.query(
-		`UPDATE member SET level2_mailed_at = now()
-		 WHERE user_id = $1 AND level2_mailed_at IS NULL RETURNING user_id`,
-		[ctx.user.id]
-	);
+	const first = await tx(ctx, async (q) => {
+		await q(
+			`INSERT INTO member (user_id, name, live_role, email) VALUES ($1, $2, $3, $4)
+			 ON CONFLICT (user_id) DO UPDATE SET email = excluded.email`,
+			[ctx.user.id, ctx.user.name, ctx.user.liveRole, ctx.user.email]
+		);
+		return q(
+			`UPDATE member SET level2_mailed_at = now()
+			 WHERE user_id = $1 AND level2_mailed_at IS NULL RETURNING user_id`,
+			[ctx.user.id]
+		);
+	});
 	if (first.length)
 		await sendMail(ctx.user.email, 'level-2', { name: ctx.user.name }, { userId: ctx.user.id });
 }

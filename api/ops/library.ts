@@ -16,6 +16,10 @@ import {
 	type Write
 } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
+import { inParallel } from '../../scripts/pool';
+
+/** Thumbnail links signed at once (rule 13, I-181). */
+const LINKS_AT_ONCE = 16;
 
 const TXID = 'pg_current_xact_id()::text AS txid';
 const MAX_TEXT = 256 * 1024;
@@ -43,14 +47,12 @@ async function withThumbnails<R extends { thumbnail_hash?: string | null }>(
 	ctx: OpContext,
 	rows: R[]
 ): Promise<(R & { thumbnail_url: string | null })[]> {
-	return Promise.all(
-		rows.map(async (r) => ({
-			...r,
-			thumbnail_url: r.thumbnail_hash
-				? await ctx.files.downloadUrl(`blobs/${r.thumbnail_hash}`, 60)
-				: null
-		}))
-	);
+	return inParallel(rows, LINKS_AT_ONCE, async (r) => ({
+		...r,
+		thumbnail_url: r.thumbnail_hash
+			? await ctx.files.downloadUrl(`blobs/${r.thumbnail_hash}`, 60)
+			: null
+	}));
 }
 
 const utf8 = (text: string) => new TextEncoder().encode(text);

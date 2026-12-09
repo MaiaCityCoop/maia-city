@@ -309,13 +309,24 @@ export async function applyGateChanges(ctx: OpContext, pr: number) {
 		 WHERE i.pr_number = $1 AND c.applied_at IS NULL ORDER BY g.seq`,
 		[pr]
 	);
-	for (const c of changes) {
+	for (const c of changes)
 		await setVersion(ctx, c.gate_id, c.def_hash, c.def_hash ? 'active' : 'retired');
-		await ctx.db.query(
-			`UPDATE gate_change SET applied_at = now(), prev_def_hash = $3, prev_state = $4,
-			   applied_sha = $5 WHERE intent_id = $1 AND gate_id = $2`,
-			[c.intent_id, c.gate_id, c.prev_def_hash, c.prev_state, ctx.ci?.sha ?? null]
-		);
+	// One write for every change applied (rule 9, I-181): what each replaced, and at which commit.
+	await ctx.db.query(
+		`UPDATE gate_change c SET applied_at = now(), prev_def_hash = u.prev_def_hash,
+		   prev_state = u.prev_state, applied_sha = $5
+		 FROM unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[])
+		   AS u(intent_id, gate_id, prev_def_hash, prev_state)
+		 WHERE c.intent_id = u.intent_id AND c.gate_id = u.gate_id`,
+		[
+			changes.map((c) => c.intent_id),
+			changes.map((c) => c.gate_id),
+			changes.map((c) => c.prev_def_hash),
+			changes.map((c) => c.prev_state),
+			ctx.ci?.sha ?? null
+		]
+	);
+	for (const c of changes) {
 		await appendTrace(ctx, {
 			about: [c.intent_id, c.gate_id],
 			kind: 'decided',

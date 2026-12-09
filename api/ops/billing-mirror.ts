@@ -109,6 +109,7 @@ export async function keepInvoices(ctx: OpContext, polar: Polar, ids?: string[])
 		   AND ($1::text[] IS NULL OR polar_id = ANY($1))`,
 		[ids ?? null]
 	);
+	const stored: { id: string; hash: string }[] = [];
 	for (const o of orders) {
 		try {
 			if (!o.ready) {
@@ -120,14 +121,17 @@ export async function keepInvoices(ctx: OpContext, polar: Polar, ids?: string[])
 			const res = await egress('polarFiles', url);
 			if (!res.ok) throw new Error(`invoice download ${res.status}`);
 			const hash = await storeBlob(ctx, new Uint8Array(await res.arrayBuffer()), 'application/pdf');
-			await ctx.db.query('UPDATE billing_order SET invoice_blob = $2 WHERE polar_id = $1', [
-				o.id,
-				hash
-			]);
-			done.stored++;
+			stored.push({ id: o.id, hash });
 		} catch {
 			done.failed++;
 		}
 	}
+	// Every stored invoice linked in one write (rule 9, I-181); a blob left unlinked is fetched again.
+	await ctx.db.query(
+		`UPDATE billing_order o SET invoice_blob = s.hash
+		 FROM unnest($1::text[], $2::text[]) AS s(id, hash) WHERE o.polar_id = s.id`,
+		[stored.map((s) => s.id), stored.map((s) => s.hash)]
+	);
+	done.stored = stored.length;
 	return done;
 }

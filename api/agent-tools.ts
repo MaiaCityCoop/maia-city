@@ -6,6 +6,7 @@ import { config } from './config';
 import type { User } from './identity';
 import { catalog, kindFor, OpError, runOp } from './ops';
 import { log } from './log';
+import { inParallel } from '../scripts/pool';
 
 export const SEARCH_DESCRIPTION = (user: User) =>
 	`Find the queries and mutations available in the "${config.env}" environment. Returns the operations you may run: each one's name, kind and JSON input schema. You are ${user.name} with role "${user.role}" here.`;
@@ -57,20 +58,6 @@ const codeOf = (e: unknown) => {
 	return e instanceof OpError ? e.code : 'internal';
 };
 
-/** Runs fn over items, at most `limit` at once, and answers in their order. */
-async function inOrder<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>) {
-	const out: R[] = new Array(items.length);
-	let next = 0;
-	const worker = async () => {
-		while (next < items.length) {
-			const i = next++;
-			out[i] = await fn(items[i]);
-		}
-	};
-	await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-	return out;
-}
-
 async function runCall(user: User, call: OpCall) {
 	// One check for every caller (the MCP's schema, avenMAIA's model output): a model may send junk.
 	const fields = Array.isArray(call.fields) ? call.fields.filter((f) => typeof f === 'string') : [];
@@ -80,7 +67,7 @@ async function runCall(user: User, call: OpCall) {
 		throw new OpError(400, 'bad_input: each is a list of inputs');
 	if (kindFor(call.op, user) !== 'query') throw new OpError(400, 'each_is_for_queries');
 	if (call.each.length > EACH_MAX) throw new OpError(400, 'each_too_long');
-	return inOrder(call.each, EACH_AT_ONCE, (item) =>
+	return inParallel(call.each, EACH_AT_ONCE, (item) =>
 		runOp(call.op, { ...call.input, ...item }, user).then(shape, (e) => ({ error: codeOf(e) }))
 	);
 }

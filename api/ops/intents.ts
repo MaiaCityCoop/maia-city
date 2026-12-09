@@ -839,10 +839,10 @@ export const intentOps = [
 				[id]
 			);
 			if (built) throw new OpError(400, 'open_work: drop the todo with a reason instead');
-			await ctx.db.query('DELETE FROM ref WHERE to_id = $1 OR from_id = $1', [id]);
-			return one(
-				await ctx.db.query<Write>(`DELETE FROM todo WHERE id = $1 RETURNING id, ${TXID}`, [id])
-			);
+			return tx(ctx, async (q) => {
+				await q('DELETE FROM ref WHERE to_id = $1 OR from_id = $1', [id]);
+				return one(await q<Write>(`DELETE FROM todo WHERE id = $1 RETURNING id, ${TXID}`, [id]));
+			});
 		}
 	}),
 

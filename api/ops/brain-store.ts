@@ -6,25 +6,7 @@ import { reconsolidate } from '../brain/laws';
 import { OpError, type OpContext } from './registry';
 import { authorize } from '../access';
 
-/** A query inside one transaction. */
-export type Q = <R = Record<string, unknown>>(sql: string, params?: unknown[]) => Promise<R[]>;
-
-/** Runs fn in one transaction: a failed write leaves nothing. */
-export async function tx<T>(ctx: OpContext, fn: (q: Q) => Promise<T>): Promise<T> {
-	const client = await ctx.db.pool.connect();
-	const q: Q = async (sql, params) => (await client.query(sql, params)).rows;
-	try {
-		await client.query('BEGIN');
-		const out = await fn(q);
-		await client.query('COMMIT');
-		return out;
-	} catch (e) {
-		await client.query('ROLLBACK');
-		throw e;
-	} finally {
-		client.release();
-	}
-}
+export { tx, type Q } from './tx';
 
 /** Who writes: the agent's client and the person it acts for. */
 export const author = (ctx: OpContext) => ({

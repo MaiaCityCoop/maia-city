@@ -57,6 +57,7 @@ async function syncProducts(ctx: OpContext, polar: Polar) {
 		...(organizationId ? { organization_id: organizationId } : {}),
 		limit: 100
 	});
+	const ids: string[] = [];
 	for (const w of PRODUCTS) {
 		const { id, did } = await put(
 			polar,
@@ -64,12 +65,7 @@ async function syncProducts(ctx: OpContext, polar: Polar) {
 			w
 		);
 		if (did) done[did]++;
-		await ctx.db.query(
-			`INSERT INTO billing_product (key, polar_id, name, amount, currency, interval)
-			 VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (key) DO UPDATE SET polar_id = $2, name = $3,
-			 amount = $4, currency = $5, interval = $6, archived = false, updated_at = now()`,
-			[w.key, id, w.name, w.amount, w.currency, w.interval]
-		);
+		ids.push(id);
 	}
 	// Ours (they carry a key) but no longer in the file. Anything else is not touched.
 	const wanted: string[] = PRODUCTS.map((w) => w.key);
@@ -79,9 +75,26 @@ async function syncProducts(ctx: OpContext, polar: Polar) {
 		await polar.products.update(p.id, { is_archived: true });
 		done.archived++;
 	}
+	// The mirror in one statement (rules 9 and 12, I-181): every product of the file upserted, the
+	// rest archived, together or not at all.
 	await ctx.db.query(
-		'UPDATE billing_product SET archived = true, updated_at = now() WHERE NOT key = ANY($1)',
-		[wanted]
+		`WITH up AS (
+		   INSERT INTO billing_product (key, polar_id, name, amount, currency, interval)
+		   SELECT k, p, n, a, c, i
+		   FROM unnest($1::text[], $2::text[], $3::text[], $4::int[], $5::text[], $6::text[]) AS u(k, p, n, a, c, i)
+		   ON CONFLICT (key) DO UPDATE SET polar_id = excluded.polar_id, name = excluded.name,
+		     amount = excluded.amount, currency = excluded.currency, interval = excluded.interval,
+		     archived = false, updated_at = now()
+		   RETURNING key)
+		 UPDATE billing_product SET archived = true, updated_at = now() WHERE NOT key = ANY($1)`,
+		[
+			wanted,
+			ids,
+			PRODUCTS.map((w) => w.name),
+			PRODUCTS.map((w) => w.amount),
+			PRODUCTS.map((w) => w.currency),
+			PRODUCTS.map((w) => w.interval)
+		]
 	);
 	return done;
 }
