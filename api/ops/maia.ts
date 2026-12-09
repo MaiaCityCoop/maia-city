@@ -4,13 +4,7 @@
 // her group, capped by her person's (I-176).
 import * as z from 'zod';
 import { isRefusal } from '../access';
-import {
-	EXECUTE_DESCRIPTION,
-	executeOps,
-	type OpCall,
-	SEARCH_DESCRIPTION,
-	searchOps
-} from '../agent-tools';
+import type { OpCall } from '../agent-tools';
 import { getAiGateway, type AiGateway, type AiMessage, type ToolDef } from '../ai';
 import type { User } from '../identity';
 import { buildInstructions } from '../instructions';
@@ -24,8 +18,20 @@ import {
 	trueTitles,
 	WITHDRAWN_PAST
 } from '../maia-ground';
-import { isMutation } from './index';
 import { defineOp, OpError, type OpContext } from './registry';
+import { EXECUTE_DESCRIPTION, SEARCH_DESCRIPTION } from '../tool-descriptions';
+
+/**
+ * Her tools run ops through the op registry (./index), and the registry lists this op: both load
+ * when she runs, never at import, so the two form no import cycle (I-183).
+ */
+const ops = async () => {
+	const [{ executeOps, searchOps }, { isMutation }] = await Promise.all([
+		import('../agent-tools'),
+		import('./index')
+	]);
+	return { executeOps, searchOps, isMutation };
+};
 
 const MAX_ROUNDS = 8;
 const BUSY_AFTER_STEPS =
@@ -90,6 +96,7 @@ export function maiaToolsFor(user: User): ToolDef[] {
 
 /** An intent's title by its number, read as she reads it; undefined when it cannot be read. */
 async function titleOf(user: User, seq: string) {
+	const { executeOps } = await ops();
 	const r = await executeOps(user, [{ op: 'intent.get', input: { intent: `I-${seq}` } }]);
 	const first = r.results[0];
 	return first?.ok ? (first.result as { title?: string }).title : undefined;
@@ -115,6 +122,7 @@ async function runTool(
 		}
 	})();
 	if (!input) return { ok: false, changed: [], result: { error: 'arguments are not JSON' } };
+	const { executeOps, searchOps, isMutation } = await ops();
 	if (name === 'search') return { ok: true, changed: [], result: searchOps(user, input.query) };
 	if (name === 'execute' && Array.isArray(input.calls)) {
 		const calls: OpCall[] = input.calls.slice(0, 20);
@@ -220,6 +228,7 @@ type WakeResult = Record<string, WakeItem | WakeItem[] | string | null | undefin
  * brain holds nothing or cannot be read.
  */
 export async function brainWake(user: User): Promise<string> {
+	const { executeOps } = await ops();
 	const r = await executeOps(asMaia(user), [{ op: 'brain.wake', input: { project: 'maia.city' } }]);
 	const first = r.results[0];
 	if (!first?.ok) return '';

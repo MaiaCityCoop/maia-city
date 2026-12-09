@@ -1,6 +1,8 @@
 // I-98 Brain 2: meaning, behind one seam. An embedder turns texts into unit vectors of one model.
 // Meaning is a rebuildable cache: words always work. A slow or failing embedder never holds or
 // fails a write or a recall; it costs at most the budget and then recall ranks by words alone.
+// Not through api/services: its index reads config at load, and embedding must load before the
+// environment is set (G-160 imports this first).
 import { egress } from '../services/transport';
 
 export type Embedder = {

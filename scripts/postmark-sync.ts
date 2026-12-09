@@ -13,7 +13,7 @@ import { AccountClient, ServerClient } from 'postmark';
 import { postmarkWebhookAuth } from '../api/mail/webhook';
 import { hetznerDns, type Dns, type DnsRecord } from './hetzner-dns';
 import { apiUrl, wanted, ZONE, type Env } from './postmark-state';
-import { retry } from './retry';
+import { retry } from '../api/retry';
 
 export { hetznerValue, type Dns, type DnsRecord } from './hetzner-dns';
 

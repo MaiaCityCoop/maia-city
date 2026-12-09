@@ -3,8 +3,7 @@
 import * as z from 'zod';
 import { owningSkill, SKILLS, type Skill } from '../../src/lib/skills';
 import { gateTwins } from './duplicates';
-import { defHash } from '../gates/def-hash';
-import { isLooser, parseRule } from '../gates/rule';
+import { defHash, isLooser, parseRule } from '../gates';
 import { propose, withdraw } from './gate-changes';
 import { RUNNABLE } from './open-work';
 import { intentId, intentKey, storeBlob } from './intents';

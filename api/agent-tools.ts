@@ -7,11 +7,6 @@ import type { User } from './identity';
 import { catalog, kindFor, OpError, runOp } from './ops';
 import { log } from './log';
 
-export const SEARCH_DESCRIPTION = (user: User) =>
-	`Find the queries and mutations available in the "${config.env}" environment. Returns the operations you may run: each one's name, kind and JSON input schema. You are ${user.name} with role "${user.role}" here.`;
-export const EXECUTE_DESCRIPTION =
-	'Run operations from `search`, in order. Stops at the first error and reports it; earlier calls stay applied. Mutations return { id, txid }. Any call may give fields (paths to keep, such as "trace.title"; arrays are walked through). A query may give each (inputs merged over input, at most 200): it runs once per item and answers a list in order, with { error } in the slot of an item that failed.';
-
 /** The most items one call's each may run. */
 export const EACH_MAX = 200;
 /** How many of them run at once. */
