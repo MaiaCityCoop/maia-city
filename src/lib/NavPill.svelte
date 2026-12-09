@@ -4,8 +4,8 @@
 	// The bottom navigation pill (I-30): home, avenMAIA (the star) and who you are. I-195: everyone
 	// sees the star; only admins are handed onMaia, so for anyone else it is there but disabled.
 	// I-71: the right wing is the account: the signed-in person's initial; it opens a small panel
-	// centred above the logo (I-89) with name, role and Sign out. No profile settings exist yet, so none are
-	// shown. A click outside or Escape closes it; the panel is kept inside the screen.
+	// centred above the logo (I-89) with name, role, the profile page (I-236) and Sign out. A click
+	// outside or Escape closes it; the panel is kept inside the screen.
 	import { resolve } from '$app/paths';
 	import { ENV_NAME } from './api';
 
@@ -88,6 +88,7 @@
 	<div class="account" role="menu" aria-label="Account" bind:this={panel} style:left={`${left}px`}>
 		<p class="name">{me.name}</p>
 		<p class="role"><strong class={me.role}>{me.role}</strong> · {ENV_NAME}</p>
+		<a role="menuitem" class="profile" href={resolve('profile/')}>Profile</a>
 		<button role="menuitem" class="out" onclick={onSignOut}>Sign out</button>
 		<!-- I-196: the bottom bar holds the screen's edge, so the legal links live here. -->
 		<p class="legal">
@@ -202,8 +203,21 @@
 	.legal a:hover {
 		color: var(--ink);
 	}
-	.out {
+	.profile {
+		display: block;
 		margin-top: 0.8rem;
+		padding: 0.45rem 0;
+		border-radius: 8px;
+		text-align: center;
+		text-decoration: none;
+		color: var(--ink);
+		border: 1px solid var(--line, currentColor);
+	}
+	.profile:hover {
+		background: color-mix(in srgb, var(--ink) 6%, transparent);
+	}
+	.out {
+		margin-top: 0.5rem;
 		width: 100%;
 		padding: 0.45rem 0;
 		border-radius: 8px;
