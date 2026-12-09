@@ -206,6 +206,7 @@ type Earlier = { id: string; gate_id: string; def_hash: string; value: number; c
 async function sameTree(ctx: OpContext, ci: CiClaims): Promise<string[]> {
 	const forge = getForge();
 	if (!forge?.commit) return [];
+	// An unreadable commit has no known twin: it is measured on its own.
 	const me = await forge.commit(ci.sha).catch(() => null);
 	if (!me) return [];
 	const [last] =
@@ -220,6 +221,7 @@ async function sameTree(ctx: OpContext, ci: CiClaims): Promise<string[]> {
 	// The commit itself counts too: the merge queue measured exactly what main now holds.
 	const same: string[] = [ci.sha];
 	for (const sha of others) {
+		// An unreadable commit is simply not counted as the same tree.
 		const c = await forge.commit(sha).catch(() => null);
 		if (c?.tree === me.tree) same.push(sha);
 	}

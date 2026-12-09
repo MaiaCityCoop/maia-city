@@ -24,6 +24,7 @@ export async function buildInstructions(adapters: Adapters, user: User): Promise
 	);
 	const guidelines: string[] = [];
 	for (const g of gates) {
+		// A missing blob falls back to the gate's description.
 		const bytes = await adapters.files.get(`blobs/${g.source_hash}`).catch(() => null);
 		const text = bytes ? new TextDecoder().decode(bytes).trim() : g.description;
 		guidelines.push(`### G-${g.seq} ${g.title}\n\n${text}`);
