@@ -5,7 +5,7 @@
 //     outbox, when it opens, reopens, becomes ready and on every push (a push can switch it off);
 //   - unsent switches for one PR merge into the newest head;
 //   - drafts, other bases and forks are left alone;
-//   - a PR GitHub calls already clean is merged at the head live saw, as a squash.
+//   - a PR GitHub calls already clean (or unstable, I-96) is merged at the head live saw, as a squash.
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
 import { generateKeyPairSync } from 'node:crypto';
 import type { AutoMerge, Forge } from '../api/forge';

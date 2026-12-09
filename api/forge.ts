@@ -245,8 +245,10 @@ function appForge(appId: string, pem: string, repo: string): Forge {
 			});
 			if (!res.errors?.length) return 'enabled';
 			const why = res.errors.map((e) => e.message).join('; ');
-			// Auto-merge cannot wait for checks that already passed: merge now, at the head seen.
-			if (!/clean status/i.test(why)) throw new Error(`github auto-merge #${pr.number}: ${why}`);
+			// Auto-merge cannot wait for checks that already passed (clean, or unstable with a check
+			// still reporting, I-96): merge now, at the head seen.
+			if (!/(clean|unstable) status/i.test(why))
+				throw new Error(`github auto-merge #${pr.number}: ${why}`);
 			await gh(`/repos/${repo}/pulls/${pr.number}/merge`, token, {
 				method: 'PUT',
 				body: JSON.stringify({ merge_method: 'squash', sha: pr.head })
