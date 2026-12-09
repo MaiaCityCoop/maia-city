@@ -48,7 +48,19 @@ export type Resource = {
 	target_id: string | null;
 	blob_size?: number | null;
 	blob_type?: string | null;
+	/** I-169: set on links read by resource.ingest. */
+	subtype?: string | null;
+	description?: string | null;
+	summary?: string | null;
+	source_hash?: string | null;
+	thumbnail_url?: string | null;
+	status?: 'ready' | 'partial';
+	meta?: Record<string, unknown>;
 };
+
+/** I-169: how a resource's source is named in the browser. */
+export const SUBTYPE_LABEL: Record<string, string> = { youtube: 'YouTube', web: 'Web' };
+export const subtypeLabel = (s: string) => SUBTYPE_LABEL[s] ?? s;
 
 /** The repository commits, PRs, branches and paths point into. */
 export const REPO = 'https://github.com/MaiaCityCoop/maia.city';

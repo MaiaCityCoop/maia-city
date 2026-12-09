@@ -98,7 +98,7 @@ export async function intentId(ctx: OpContext, key: z.infer<typeof intentKey>): 
 }
 
 /** Links two entities; harmless if the link exists. Returns the txid. */
-async function link(ctx: OpContext, from: string, rel: string, to: string) {
+export async function link(ctx: OpContext, from: string, rel: string, to: string) {
 	const [row] = await ctx.db.query<{ txid: string }>(
 		`INSERT INTO ref (from_id, rel, to_id, position)
 		 VALUES ($1, $2, $3, (SELECT coalesce(max(position), 0) + 1 FROM ref WHERE from_id = $1 AND rel = $2))

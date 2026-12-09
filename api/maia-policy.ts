@@ -21,6 +21,8 @@ const MAIA_OPS = new Set([
 	'resource.list',
 	'resource.get',
 	'resource.library',
+	// I-169: a link pasted in her chat becomes a resource, read from its source.
+	'resource.ingest',
 	'dashboard.summary'
 ]);
 

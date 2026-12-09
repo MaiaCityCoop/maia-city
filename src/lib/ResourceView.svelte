@@ -6,12 +6,14 @@
 	import { blobUrl as urlOf, openBlob } from './blobs';
 	import Icon from './Icon.svelte';
 	import Markdown from './Markdown.svelte';
+	import ResourceAbout from './ResourceAbout.svelte';
 	import {
 		op,
 		resourceGroup,
 		resourceHref,
 		resourceSource,
 		since,
+		subtypeLabel,
 		type LibraryResource
 	} from './intents.svelte';
 
@@ -73,7 +75,10 @@
 {#if r}
 	<section class="head" data-group={group}>
 		<div>
-			<p class="eyebrow">{r.kind} · added {since(r.created_at)} ago</p>
+			<p class="eyebrow">
+				{r.kind}{#if r.subtype}
+					· {subtypeLabel(r.subtype)}{/if} · added {since(r.created_at)} ago
+			</p>
 			<h2>{r.title}</h2>
 			<p class="source">{resourceSource(r)}</p>
 			{#if r.note}<p class="note">{r.note}</p>{/if}
@@ -93,49 +98,54 @@
 	</section>
 
 	<div class="grid">
-		<section class="card preview">
-			<h3 class="eyebrow">Preview</h3>
-			{#if isImage && blobUrl}
-				<img src={blobUrl} alt={r.title} />
-			{:else if isPdf && blobUrl}
-				<iframe src={blobUrl} title={r.title}></iframe>
-			{:else if text != null}
-				{#if isMarkdown}<Markdown {text} />{:else}<pre>{text}</pre>{/if}
-			{:else if group === 'link' && r.url}
-				<div class="linkcard">
-					<span class="site">{site}</span>
-					<span class="url">{r.url}</span>
-					<span class="hint">Links open on their own site; nothing is fetched from here.</span>
-				</div>
-			{:else if r.locator}
-				<!-- A commit, PR, branch or path saved before I-50. -->
-				<div class="linkcard">
-					<span class="site">
-						<Icon
-							name={r.kind === 'pr'
-								? 'pr'
-								: r.kind === 'branch'
-									? 'branch'
-									: r.kind === 'commit'
-										? 'commit'
-										: 'path'}
-							size={18}
-						/>
-						{r.kind}
-					</span>
-					<span class="url">{r.locator}</span>
-					<span class="hint">
-						{href ? 'In MaiaCityCoop/maia.city on GitHub.' : 'A note, not a link.'}
-					</span>
-				</div>
-			{:else if group === 'intent'}
-				<div class="linkcard">
-					<span class="site">Intent {r.target_name}</span>
-				</div>
-			{:else}
-				<p class="empty">No preview for {type || 'this file'}.</p>
-			{/if}
-		</section>
+		<div class="main">
+			<section class="card preview">
+				<h3 class="eyebrow">Preview</h3>
+				{#if isImage && blobUrl}
+					<img src={blobUrl} alt={r.title} />
+				{:else if isPdf && blobUrl}
+					<iframe src={blobUrl} title={r.title}></iframe>
+				{:else if text != null}
+					{#if isMarkdown}<Markdown {text} />{:else}<pre>{text}</pre>{/if}
+				{:else if r.thumbnail_url}
+					<img src={r.thumbnail_url} alt={r.title} />
+				{:else if group === 'link' && r.url}
+					<div class="linkcard">
+						<span class="site">{site}</span>
+						<span class="url">{r.url}</span>
+						<span class="hint">Links open on their own site.</span>
+					</div>
+				{:else if r.locator}
+					<!-- A commit, PR, branch or path saved before I-50. -->
+					<div class="linkcard">
+						<span class="site">
+							<Icon
+								name={r.kind === 'pr'
+									? 'pr'
+									: r.kind === 'branch'
+										? 'branch'
+										: r.kind === 'commit'
+											? 'commit'
+											: 'path'}
+								size={18}
+							/>
+							{r.kind}
+						</span>
+						<span class="url">{r.locator}</span>
+						<span class="hint">
+							{href ? 'In MaiaCityCoop/maia.city on GitHub.' : 'A note, not a link.'}
+						</span>
+					</div>
+				{:else if group === 'intent'}
+					<div class="linkcard">
+						<span class="site">Intent {r.target_name}</span>
+					</div>
+				{:else}
+					<p class="empty">No preview for {type || 'this file'}.</p>
+				{/if}
+			</section>
+			<ResourceAbout {r} />
+		</div>
 
 		<aside>
 			<section class="card">
@@ -246,15 +256,19 @@
 		grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
 		gap: 0.8rem;
 	}
-	.card {
+	/* Also the cards ResourceAbout renders inside the grid. */
+	.grid :global(.card) {
 		padding: 1rem 1.2rem;
 		margin-bottom: 0.8rem;
 		border-radius: var(--radius);
 		background: var(--card);
 		box-shadow: var(--shadow);
 	}
-	.card h3 {
+	.grid :global(.card h3) {
 		margin: 0 0 0.6rem;
+	}
+	.main {
+		min-width: 0;
 	}
 	.preview img {
 		display: block;
