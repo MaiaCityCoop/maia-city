@@ -10,6 +10,14 @@ import { config } from '../config';
 import type { User } from '../identity';
 import { buildInstructions } from '../instructions';
 import {
+	checkImages,
+	dataUrls,
+	type ImageRef,
+	imageNote,
+	keepImages,
+	MAX_IMAGES
+} from './maia-images';
+import {
 	changeNote,
 	changesOf,
 	claimsAction,
@@ -95,7 +103,7 @@ async function runTool(
 	return { ok: false, error, changed: [], result: { error } };
 }
 
-type Turn = { role: 'user' | 'assistant'; content: string; steps?: Step[] };
+type Turn = { role: 'user' | 'assistant'; content: string; steps?: Step[]; images?: ImageRef[] };
 
 /** A deliberately rough token estimate (about 4 characters a token), with no tokenizer. */
 export const estimateTokens = (text: string) => Math.ceil(text.length / 4) + 4;
@@ -127,7 +135,7 @@ export function fitWindow<T extends { content: string }>(
  */
 const asContext = (t: Turn): AiMessage => ({
 	role: t.role,
-	content: t.role === 'assistant' ? pastAnswer(t) : t.content
+	content: t.role === 'assistant' ? pastAnswer(t) : t.content + imageNote(t.images?.length ?? 0)
 });
 
 /**
@@ -158,7 +166,7 @@ const changedIn = (steps: Step[] = []) => steps.flatMap((s) => s.changed ?? []);
 const history = async (ctx: OpContext, limit: number | null = null, offset = 0) =>
 	(
 		await ctx.db.query<Turn & { at: string }>(
-			`SELECT role, content, steps, at FROM maia_message WHERE user_id = $1
+			`SELECT role, content, steps, images, at FROM maia_message WHERE user_id = $1
 			 ORDER BY seq DESC LIMIT $2 OFFSET $3`,
 			[ctx.user.id, limit, offset]
 		)
@@ -167,8 +175,16 @@ const history = async (ctx: OpContext, limit: number | null = null, offset = 0) 
 const remember = async (ctx: OpContext, t: Turn) => {
 	const id = crypto.randomUUID();
 	await ctx.db.query(
-		`INSERT INTO maia_message (id, user_id, role, content, steps) VALUES ($1, $2, $3, $4, $5)`,
-		[id, ctx.user.id, t.role, t.content, JSON.stringify(t.steps ?? [])]
+		`INSERT INTO maia_message (id, user_id, role, content, steps, images)
+		 VALUES ($1, $2, $3, $4, $5, $6)`,
+		[
+			id,
+			ctx.user.id,
+			t.role,
+			t.content,
+			JSON.stringify(t.steps ?? []),
+			JSON.stringify(t.images ?? [])
+		]
 	);
 	return id;
 };
@@ -298,7 +314,7 @@ export const maiaOps = [
 		name: 'maia.chat',
 		kind: 'mutation',
 		description:
-			"Talk to avenMAIA: send the new message; your conversation with her is kept on live and she sees its newest turns within 100k tokens. She answers and acts through search and execute as you, marked as agent avenMAIA; every answer's receipt from the attested model is verified before any tool runs.",
+			"Talk to avenMAIA: send the new message, with up to 4 images stored by blob.put (png, jpeg, webp, gif; each kept as an image artifact and read by the model in this turn); your conversation with her is kept on live and she sees its newest turns within 100k tokens. She answers and acts through search and execute as you, marked as agent avenMAIA; every answer's receipt from the attested model is verified before any tool runs.",
 		input: z
 			.object({
 				message: text.optional(),
@@ -307,6 +323,11 @@ export const maiaOps = [
 					.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(20_000) }))
 					.min(1)
 					.max(40)
+					.optional(),
+				/** I-232: images stored with blob.put (png, jpeg, webp, gif), by hash. */
+				images: z
+					.array(z.string().regex(/^[0-9a-f]{64}$/))
+					.max(MAX_IMAGES)
 					.optional()
 			})
 			.refine((i) => i.message ?? i.messages, { message: 'message is required' }),
@@ -314,21 +335,28 @@ export const maiaOps = [
 			const gateway = getAiGateway();
 			if (!gateway) throw new OpError(400, 'ai_unavailable');
 			const message = i.message ?? i.messages!.at(-1)!.content;
-			const asked = await remember(ctx, { role: 'user', content: message });
+			// I-232: every image is checked before anything is kept, then kept as an artifact.
+			const images = await keepImages(ctx, await checkImages(ctx, i.images ?? []));
+			const asked = await remember(ctx, { role: 'user', content: message, images });
 			const wake = await brainWake(ctx.user);
 			const context = `${await buildInstructions(ctx, ctx.user)}${wake ? `\n\n${wake}` : ''}`;
 			const turns = fitWindow(`${PROMPTS.maiaRole.text}\n\n${context}`, await history(ctx));
-			const result = await converse(
-				ctx,
-				gateway,
-				context + ledger(turns),
-				turns.map(asContext)
-			).catch(async (e) => {
-				// I-121: nothing ran and the chat gives the message back, so it is not kept twice.
-				if (isCode(e, 'ai_busy'))
-					await ctx.db.query('DELETE FROM maia_message WHERE id = $1', [asked]);
-				throw e;
-			});
+			const convo = turns.map(asContext);
+			// The model reads the images in the turn they were sent in; later turns get a note.
+			if (images.length)
+				convo[convo.length - 1] = {
+					role: 'user',
+					content: message,
+					images: await dataUrls(ctx, images)
+				};
+			const result = await converse(ctx, gateway, context + ledger(turns), convo).catch(
+				async (e) => {
+					// I-121: nothing ran and the chat gives the message back, so it is not kept twice.
+					if (isCode(e, 'ai_busy'))
+						await ctx.db.query('DELETE FROM maia_message WHERE id = $1', [asked]);
+					throw e;
+				}
+			);
 			await remember(ctx, { role: 'assistant', content: result.reply, steps: result.steps });
 			return result;
 		}

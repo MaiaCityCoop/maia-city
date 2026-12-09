@@ -159,7 +159,7 @@ const REFERENCED = (
  * Stores an artifact and links it to `owner`. I-192: an artifact is a file we store or a link
  * elsewhere; an intent or a gate is named with an about link, never stored as an artifact.
  */
-async function attach(ctx: OpContext, owner: string | null, r: ArtifactIn): Promise<Write> {
+export async function attach(ctx: OpContext, owner: string | null, r: ArtifactIn): Promise<Write> {
 	if ([r.url, r.blob_hash].filter((v) => v !== undefined).length !== 1)
 		throw new OpError(400, 'bad_input: give exactly one of url, blob_hash');
 	const [w] = await ctx.db.query<Write>(
