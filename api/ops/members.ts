@@ -3,6 +3,7 @@ import { inviteValid, levelOf } from '../onboarding/levels';
 import { CITIZEN_SQL, PAID_SQL } from './citizen';
 import { defineOp, OpError, type OpContext } from './registry';
 import { may, roleGroups } from '../access';
+import { offsetOf, paged, PAGING } from './page';
 
 type Role = 'admin' | 'traveler';
 
@@ -102,9 +103,10 @@ export const memberOps = [
 		name: 'members.list',
 		kind: 'query',
 		description:
-			"Every account (on live, the account system: all of live's accounts; elsewhere the people who used this environment) with its live role and this environment's override, its onboarding stage (traveler, verified, invited with invite_expires_at, citizen, villager), whether it is a citizen, paid_incomplete: paying without having finished the onboarding, which is not citizenship (I-159, I-165), and invite: whether you may invite them now ('ready', 'no_email': they need a verified email first, or null) (I-177).",
-		input: z.object({}),
-		run: async (ctx) => {
+			"Every account (on live, the account system: all of live's accounts; elsewhere the people who used this environment) with its live role and this environment's override, its onboarding stage (traveler, verified, invited with invite_expires_at, citizen, villager), whether it is a citizen, paid_incomplete: paying without having finished the onboarding, which is not citizenship (I-159, I-165), and invite: whether you may invite them now ('ready', 'no_email': they need a verified email first, or null) (I-177)." +
+			PAGING(500),
+		input: z.object(paged(500, 500)),
+		run: async (ctx, i) => {
 			const rows = await ctx.db.query<Row>(
 				`WITH people AS (${SEAM[side(ctx)].people})
 				 SELECT p.id, p.name, p.email, p.live_role, p.override,
@@ -120,7 +122,8 @@ export const memberOps = [
 				         OR (p.email IS NOT NULL AND lower(i.invitee_email) = p.email)
 				      ORDER BY expires_at DESC LIMIT 1) i ON true
 				   LEFT JOIN village_member v ON v.user_id = p.id
-				  ORDER BY p.last_seen DESC NULLS LAST, p.name LIMIT 500`
+				  ORDER BY p.last_seen DESC NULLS LAST, p.name, p.id LIMIT $1 OFFSET $2`,
+				[i.limit, offsetOf(i.cursor)]
 			);
 			const now = new Date();
 			return {

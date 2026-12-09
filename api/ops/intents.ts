@@ -10,6 +10,7 @@ import { intentTwins } from './duplicates';
 import { recheckTodo } from './judge-check';
 import { DELIVERED, openWork } from './open-work';
 import { defineOp, OpError, type OpContext } from './registry';
+import { offsetOf, paged, PAGING } from './page';
 
 /** I-162: how many free intents of each kind (delegated to Claude, other) intent.queue returns. */
 const QUEUE_EACH = 20;
@@ -64,6 +65,9 @@ export const CLAIMS_SQL = `SELECT intent_id, agent, actor, claimed_at, expires_a
 /** The newest verdict's pass of the gate g (a constant fragment: values go in as $n). */
 const NEWEST_PASS = `(SELECT v.pass FROM verdict v WHERE v.gate_id = g.id ORDER BY v.at DESC LIMIT 1)`;
 const MAX_BLOB = 5 * 1024 * 1024;
+/** I-181: every column of an intent row, named (no SELECT *). */
+const INTENT_ROW =
+	'id, seq, title, description, goal, research, state, position, branch, pr_number, created_by, created_at, updated_at, state_since, merge_sha, delegate_to, delegated_at, needs_decision, queued_at, next_at';
 
 const state = z.enum(STATES);
 const title = (max: number) => z.string().trim().min(1).max(max);
@@ -188,6 +192,87 @@ async function attach(ctx: OpContext, owner: string | null, r: ResourceIn): Prom
 /** Who holds a claim (I-8): an agent's MCP session, else the account. */
 export const holderOf = (ctx: OpContext) => ctx.user.session ?? `user:${ctx.user.id}`;
 
+/** I-8: how long a claim lasts without a heartbeat or an edit by its holder. */
+export const LEASE_S = 600;
+
+type Holding = { holder: string; agent: string | null; actor: string | null; expires_at: string };
+
+/**
+ * I-201: one intent, one builder. While another session's lease on an intent runs, nobody else
+ * edits it (goal, state, todos, trace, gates): refused with claimed, naming who holds it, so a
+ * second session stops before its first edit. Talk to the holder with intent.message. The
+ * holder's own edit is a heartbeat: it renews the lease, so the claim lasts the whole build.
+ */
+export async function fence(ctx: OpContext, ids: string[]) {
+	if (!ids.length) return;
+	const held = await ctx.db.query<Holding>(
+		`SELECT holder, agent, actor, expires_at FROM claim
+		 WHERE intent_id = ANY($1::uuid[]) AND holder IS NOT NULL AND expires_at > now()`,
+		[ids]
+	);
+	const other = held.find((c) => c.holder !== holderOf(ctx));
+	if (other)
+		throw new OpError(
+			403,
+			`claimed: ${other.agent ?? other.actor ?? 'another session'} builds this intent (lease until ${new Date(other.expires_at).toISOString()}); stop before any edit and leave a message with intent.message instead (I-201)`
+		);
+	if (held.length)
+		await ctx.db.query(
+			`UPDATE claim SET expires_at = greatest(expires_at, now() + make_interval(secs => $3))
+			 WHERE intent_id = ANY($1::uuid[]) AND holder = $2`,
+			[ids, holderOf(ctx), LEASE_S]
+		);
+}
+
+/** The intent a key names, once fence lets this session edit it (I-201). */
+export async function editable(ctx: OpContext, key: z.infer<typeof intentKey>) {
+	const id = await intentId(ctx, key);
+	await fence(ctx, [id]);
+	return id;
+}
+
+/** The intents among these ids (a ref's from, a todo's owners), for fence. */
+export async function intentsAmong(ctx: OpContext, ids: string[]) {
+	const rows = await ctx.db.query<{ id: string }>(
+		'SELECT id FROM intent WHERE id = ANY($1::uuid[])',
+		[ids]
+	);
+	return rows.map((r) => r.id);
+}
+
+/** The intents a todo belongs to, for fence. */
+async function todoOwners(ctx: OpContext, todo: string) {
+	const rows = await ctx.db.query<{ id: string }>(
+		`SELECT r.from_id AS id FROM ref r JOIN intent i ON i.id = r.from_id
+		 WHERE r.to_id = $1 AND r.rel = 'todo'`,
+		[todo]
+	);
+	return rows.map((r) => r.id);
+}
+
+/**
+ * I-204: a claimed intent takes a PR by its title only when the PR comes from the branch its
+ * holder set on it (intent.update branch, which only the holder may write since I-201). Another
+ * session's PR naming it is left unlinked, and the intent's trace says so.
+ */
+async function notTheHolders(ctx: OpContext, seq: string, pr: number, branch: string | null) {
+	const [c] = await ctx.db.query<{ id: string; branch: string | null; by: string }>(
+		`SELECT i.id, i.branch, coalesce(c.agent, c.actor, 'another session') AS by
+		 FROM intent i JOIN claim c ON c.intent_id = i.id
+		 WHERE i.seq = $1 AND i.pr_number IS NULL AND c.holder IS NOT NULL AND c.expires_at > now()`,
+		[seq]
+	);
+	if (!c || (c.branch && c.branch === branch)) return false;
+	await appendTrace(ctx, {
+		about: [c.id],
+		kind: 'note',
+		title: `PR #${pr} names this intent but was not linked`,
+		description: `${c.by} holds the claim on branch ${c.branch ?? '(none set)'}; the PR comes from ${branch ?? 'an unknown branch'} (I-204).`,
+		outcome: 'open'
+	});
+	return true;
+}
+
 /** True while the caller holds a running claim on the intent. */
 async function holds(ctx: OpContext, id: string) {
 	const [c] = await ctx.db.query(
@@ -290,9 +375,15 @@ export const intentOfTitle = (title: string) => /\(I-(\d+)\)\s*$/.exec(title)?.[
  * no PR yet, so the PR's first gate run plans with the intent's own gate versions. Returns the
  * intent's id, or null when the title names none that may take it.
  */
-export async function linkPrByTitle(ctx: OpContext, pr: number, title: string) {
+export async function linkPrByTitle(
+	ctx: OpContext,
+	pr: number,
+	title: string,
+	branch: string | null
+) {
 	const seq = intentOfTitle(title);
 	if (!seq) return null;
+	if (await notTheHolders(ctx, seq, pr, branch)) return null;
 	const [w] = await ctx.db.query<{ id: string; state: string; was_delegated: string | null }>(
 		`WITH before AS (SELECT id, delegate_to FROM intent WHERE seq = $1)
 		 UPDATE intent SET pr_number = $2, delegate_to = NULL, delegated_at = NULL, updated_at = now()
@@ -425,9 +516,10 @@ export const intentOps = [
 		name: 'intent.list',
 		kind: 'query',
 		description:
-			'All intents that are not archived, ordered by position, with how many gates each references, whether it is delegated (delegate_to, delegated_at), the question it waits on a person for (needs_decision) and who holds its claim (claim_agent, claim_actor, claimed_at, claim_expires_at). Pass archived: true for the archived ones instead.',
-		input: z.object({ archived: z.boolean().optional() }),
-		run: (ctx, { archived }) =>
+			'All intents that are not archived, ordered by position, with how many gates each references, whether it is delegated (delegate_to, delegated_at), the question it waits on a person for (needs_decision) and who holds its claim (claim_agent, claim_actor, claimed_at, claim_expires_at). Pass archived: true for the archived ones instead.' +
+			PAGING(100),
+		input: z.object({ archived: z.boolean().optional(), ...paged(500, 500) }),
+		run: (ctx, { archived, limit, cursor }) =>
 			ctx.db.query(
 				`SELECT i.id, 'I-' || i.seq AS name, i.title, i.description, i.state, i.position, i.branch,
 				        i.pr_number, i.state_since, i.delegate_to, i.delegated_at, i.needs_decision, i.queued_at, i.next_at,
@@ -435,8 +527,8 @@ export const intentOps = [
 				        c.agent AS claim_agent, c.actor AS claim_actor, c.claimed_at, c.expires_at AS claim_expires_at
 				 FROM intent i
 				 LEFT JOIN claim c ON c.intent_id = i.id AND c.holder IS NOT NULL AND c.expires_at > now()
-				 WHERE (i.state = 'archived') = $1 ORDER BY i.position, i.seq`,
-				[archived ?? false]
+				 WHERE (i.state = 'archived') = $1 ORDER BY i.position, i.seq LIMIT $2 OFFSET $3`,
+				[archived ?? false, limit, offsetOf(cursor)]
 			)
 	}),
 	defineOp({
@@ -540,7 +632,10 @@ export const intentOps = [
 		input: z.object({ intent: intentKey }),
 		run: async (ctx, input) => {
 			const id = await intentId(ctx, input.intent);
-			const [intent] = await ctx.db.query<Intent>('SELECT * FROM intent WHERE id = $1', [id]);
+			const [intent] = await ctx.db.query<Intent>(
+				`SELECT ${INTENT_ROW} FROM intent WHERE id = $1`,
+				[id]
+			);
 			if (!intent) throw new OpError(404, 'not_found');
 			const [todos, resources, trace, gates, [claim], referenced_by] = await Promise.all([
 				ctx.db.query(
@@ -656,7 +751,7 @@ export const intentOps = [
 			pr_number: z.number().int().positive().nullable().optional()
 		}),
 		run: async (ctx, i) => {
-			const id = await intentId(ctx, i.intent);
+			const id = await editable(ctx, i.intent);
 			// I-43: an open PR ends the delegation; the agent's work now lives on the PR.
 			const [w] = await ctx.db.query<Write & { was_delegated: string | null; state: string }>(
 				`WITH before AS (SELECT delegate_to FROM intent WHERE id = $1)
@@ -701,7 +796,7 @@ export const intentOps = [
 			position: z.number().optional()
 		}),
 		run: async (ctx, i) => {
-			const id = await intentId(ctx, i.intent);
+			const id = await editable(ctx, i.intent);
 			const [before] = await ctx.db.query<{
 				state: string;
 				research: string;
@@ -786,6 +881,7 @@ export const intentOps = [
 		run: async (ctx, i) => {
 			const owner = i.about ?? (i.intent !== undefined ? await intentId(ctx, i.intent) : null);
 			if (!owner) throw new OpError(400, 'bad_input: intent or about is required');
+			await fence(ctx, await intentsAmong(ctx, [owner]));
 			const id = crypto.randomUUID();
 			await ctx.db.query('INSERT INTO todo (id, title, created_by) VALUES ($1, $2, $3)', [
 				id,
@@ -812,6 +908,7 @@ export const intentOps = [
 			if (i.drop !== undefined && i.done !== undefined)
 				throw new OpError(400, 'bad_input: give done or drop, not both');
 			const done = i.drop !== undefined ? true : (i.done ?? null);
+			await fence(ctx, await todoOwners(ctx, i.id));
 			const written = one(
 				await ctx.db.query<Write>(
 					`UPDATE todo SET title = coalesce($2, title), done = coalesce($3, done),
@@ -833,6 +930,7 @@ export const intentOps = [
 			"Delete a todo and every link to it. Refused (open_work) once its intent is past defined: close it with todo.update's drop and a reason instead (I-144).",
 		input: z.object({ id: uuid }),
 		run: async (ctx, { id }) => {
+			await fence(ctx, await todoOwners(ctx, id));
 			const [built] = await ctx.db.query(
 				`SELECT 1 FROM ref r JOIN intent i ON i.id = r.from_id
 				 WHERE r.to_id = $1 AND r.rel = 'todo' AND i.state NOT IN ('idea', 'defined', 'archived')`,
@@ -886,15 +984,17 @@ export const intentOps = [
 	defineOp({
 		name: 'resource.list',
 		kind: 'query',
-		description: 'All resources, newest first. q finds words in the title, note, URL or locator.',
-		input: z.object({ q: z.string().max(200).optional() }),
-		run: (ctx, { q }) =>
+		description:
+			'All resources, newest first. q finds words in the title, note, URL or locator.' +
+			PAGING(500),
+		input: z.object({ q: z.string().max(200).optional(), ...paged(500, 500) }),
+		run: (ctx, { q, limit, cursor }) =>
 			ctx.db.query(
 				`SELECT id, kind, title, note, url, locator, blob_hash, target_id, created_at FROM resource
 				 WHERE $1::text IS NULL
 				    OR title || ' ' || note || ' ' || coalesce(url, '') || ' ' || coalesce(locator, '') ILIKE '%' || $1 || '%'
-				 ORDER BY created_at DESC LIMIT 500`,
-				[q ?? null]
+				 ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3`,
+				[q ?? null, limit, offsetOf(cursor)]
 			)
 	}),
 
@@ -909,7 +1009,10 @@ export const intentOps = [
 			rel: z.enum(['todo', 'resource', 'requires', 'about']),
 			to: uuid
 		}),
-		run: async (ctx, i) => ({ id: i.to, txid: await link(ctx, i.from, i.rel, i.to) })
+		run: async (ctx, i) => {
+			await fence(ctx, await intentsAmong(ctx, [i.from]));
+			return { id: i.to, txid: await link(ctx, i.from, i.rel, i.to) };
+		}
 	}),
 	defineOp({
 		name: 'ref.remove',
@@ -922,6 +1025,7 @@ export const intentOps = [
 			to: uuid
 		}),
 		run: async (ctx, i) => {
+			await fence(ctx, await intentsAmong(ctx, [i.from]));
 			if (i.rel === 'requires') await refuseDelivered(ctx, i.from);
 			const [row] = await ctx.db.query<{ txid: string }>(
 				`DELETE FROM ref WHERE from_id = $1 AND rel = $2 AND to_id = $3 RETURNING ${TXID}`,
@@ -953,6 +1057,7 @@ export const intentOps = [
 			const about = [...(i.about ?? [])];
 			if (i.intent !== undefined) about.unshift(await intentId(ctx, i.intent));
 			if (!about.length) throw new OpError(400, 'bad_input: intent or about is required');
+			await fence(ctx, await intentsAmong(ctx, about));
 			return appendTrace(ctx, { ...i, about });
 		}
 	}),
@@ -962,15 +1067,16 @@ export const intentOps = [
 		name: 'gate.list',
 		kind: 'query',
 		description:
-			'All gates: global ones apply to every intent; referenced ones only to the intents that require them. Read the global gates as working instructions.',
-		input: z.object({ scope: z.enum(['global', 'referenced']).optional() }),
-		run: (ctx, { scope }) =>
+			'All gates: global ones apply to every intent; referenced ones only to the intents that require them. Read the global gates as working instructions.' +
+			PAGING(100),
+		input: z.object({ scope: z.enum(['global', 'referenced']).optional(), ...paged(100, 500) }),
+		run: (ctx, { scope, limit, cursor }) =>
 			ctx.db.query(
 				`SELECT g.id, 'G-' || g.seq AS name, g.title, g.description, g.runner, g.spec, g.rule,
 				        g.strength, g.scope, g.baseline, g.state, g.def_hash,
 				        (SELECT count(*)::int FROM ref r WHERE r.to_id = g.id AND r.rel = 'requires') AS required_by
-				 FROM gate g WHERE $1::text IS NULL OR g.scope = $1 ORDER BY g.scope DESC, g.seq`,
-				[scope ?? null]
+				 FROM gate g WHERE $1::text IS NULL OR g.scope = $1 ORDER BY g.scope DESC, g.seq LIMIT $2 OFFSET $3`,
+				[scope ?? null, limit, offsetOf(cursor)]
 			)
 	}),
 	defineOp({
@@ -979,7 +1085,7 @@ export const intentOps = [
 		description: 'Make an intent require a gate (by gate id). Undo with ref.remove (rel requires).',
 		input: z.object({ intent: intentKey, gate: uuid }),
 		run: async (ctx, i) => {
-			const id = await intentId(ctx, i.intent);
+			const id = await editable(ctx, i.intent);
 			const [g] = await ctx.db.query('SELECT 1 FROM gate WHERE id = $1', [i.gate]);
 			if (!g) throw new OpError(404, 'not_found');
 			return { id, txid: await link(ctx, id, 'requires', i.gate) };

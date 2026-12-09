@@ -33,8 +33,10 @@ test('no tab bar: the page and its views have no Main nav and no tab buttons', (
 	const shown = markup(page);
 	expect(shown).not.toContain('aria-label="Main"');
 	expect(shown).not.toMatch(/class:on=\{view === /);
-	// The header keeps the brand and nothing to navigate with.
-	const header = shown.slice(shown.indexOf('<header>'), shown.indexOf('</header>'));
+	// The header keeps the brand and nothing to navigate with. I-196: it is the shell's top bar.
+	const shell = read('src/lib/shell/Shell.svelte');
+	const header = shell.slice(shell.indexOf('<header class="top">'), shell.indexOf('</header>'));
+	expect(header).toContain('<Logo ');
 	expect(header).not.toMatch(/<nav\b|<button\b|go\(/);
 	// Only the nav pill is a nav (I-30); no other view draws a second menu.
 	for (const f of readdirSync(join(root, 'src/lib')).filter((f) => f.endsWith('.svelte'))) {
@@ -81,7 +83,7 @@ test('the home button always leads to the Dashboard; back still works inside an 
 	expect(page).toMatch(/: 'home',\n/);
 	// The detail views keep their back button to their app.
 	for (const f of ['IntentDetail', 'ResourceView', 'GateView', 'StoryPage'])
-		expect(read(`src/lib/${f}.svelte`), f).toContain('<BackButton ');
+		expect(read(`src/lib/${f}.svelte`), f).toMatch(/back: [^\n]*\{ to: '\w+', onclick: /);
 });
 
 test('each registered app has its card on the grid, sized by the registry', () => {

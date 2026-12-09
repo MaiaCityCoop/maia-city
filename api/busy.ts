@@ -1,6 +1,6 @@
 // I-121: a model at capacity is waited out with backoff, then the next private model is asked.
 // When all are busy the caller hears one thing: ai_busy.
-import { retry, type RetryOptions } from '../scripts/retry';
+import { retry, type RetryOptions } from './retry';
 import { OpError } from './ops/registry';
 
 /** True for an answer that says "later", not "no". */

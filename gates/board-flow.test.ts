@@ -81,8 +81,11 @@ test('anyone else defining it leaves it in defined', async () => {
 	const held = await readyIdea('Held by Ada, defined by Bob');
 	await run('intent.delegate', { intent: held.id, to: 'claude' });
 	await run('intent.claim', { intent: held.id });
-	await run('intent.move', { intent: held.id, state: 'defined' }, bob);
-	expect(await state(held.id)).toBe('defined');
+	// I-201: while Ada holds it, Bob may not define it at all.
+	await expect(run('intent.move', { intent: held.id, state: 'defined' }, bob)).rejects.toThrow(
+		'claimed'
+	);
+	expect(await state(held.id)).toBe('idea');
 });
 
 test('an open PR on a defined intent means working; other updates leave the state', async () => {

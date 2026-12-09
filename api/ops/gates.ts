@@ -3,12 +3,13 @@
 import * as z from 'zod';
 import { owningSkill, SKILLS, type Skill } from '../../src/lib/skills';
 import { gateTwins } from './duplicates';
-import { defHash } from '../gates/def-hash';
-import { isLooser, parseRule } from '../gates/rule';
+import { defHash, isLooser, parseRule } from '../gates';
 import { propose, withdraw } from './gate-changes';
 import { RUNNABLE } from './open-work';
-import { intentId, intentKey, storeBlob } from './intents';
+import { editable, intentId, intentKey, storeBlob } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
+import { DEF_ROW, D_DEF_ROW, G_GATE_ROW } from './gate-columns';
+import { offsetOf, paged, PAGING } from './page';
 
 const TXID = 'pg_current_xact_id()::text AS txid';
 const uuid = z.uuid();
@@ -91,7 +92,7 @@ type Def = {
 /** A new version may never loosen the active rule, however it is activated (I-6). */
 async function refuseLooser(ctx: OpContext, id: string, next: Def) {
 	const [cur] = await ctx.db.query<Def>(
-		`SELECT d.* FROM gate g JOIN gate_def d ON d.gate_id = g.id AND d.def_hash = g.def_hash
+		`SELECT ${D_DEF_ROW} FROM gate g JOIN gate_def d ON d.gate_id = g.id AND d.def_hash = g.def_hash
 		 WHERE g.id = $1 AND g.state = 'active'`,
 		[id]
 	);
@@ -178,7 +179,7 @@ export const gateOps = [
 			const def_hash = defHash(def);
 			if (g.id && g.intent === undefined)
 				throw new OpError(400, 'bad_input: a new version of a gate is proposed on an intent');
-			const intent = g.intent === undefined ? null : await intentId(ctx, g.intent);
+			const intent = g.intent === undefined ? null : await editable(ctx, g.intent);
 			const id = g.id ? await gateId(ctx, g.id) : crypto.randomUUID();
 			const owner =
 				owningSkill(g.spec.path) ??
@@ -244,7 +245,7 @@ export const gateOps = [
 		input: z.object({ id: gateKey, intent: intentKey }),
 		run: async (ctx, i) => {
 			const id = await gateId(ctx, i.id);
-			return { id, txid: await propose(ctx, await intentId(ctx, i.intent), id, null) };
+			return { id, txid: await propose(ctx, await editable(ctx, i.intent), id, null) };
 		}
 	}),
 	defineOp({
@@ -255,7 +256,7 @@ export const gateOps = [
 		input: z.object({ id: gateKey, intent: intentKey }),
 		run: async (ctx, i) => {
 			const id = await gateId(ctx, i.id);
-			return { id, txid: await withdraw(ctx, await intentId(ctx, i.intent), id) };
+			return { id, txid: await withdraw(ctx, await editable(ctx, i.intent), id) };
 		}
 	}),
 	// I-56: people are asked on the board, not in a chat.
@@ -263,13 +264,15 @@ export const gateOps = [
 		name: 'decision.list',
 		kind: 'query',
 		description:
-			"What waits for a person: intents that asked a question (intent.ask), newest first. Gate changes wait for no one: they travel with their intent's PR (I-73).",
-		input: z.object({}),
-		run: async (ctx) => ({
+			"What waits for a person: intents that asked a question (intent.ask), newest first. Gate changes wait for no one: they travel with their intent's PR (I-73)." +
+			PAGING(50),
+		input: z.object(paged(50, 200)),
+		run: async (ctx, i) => ({
 			intents: await ctx.db.query(
 				`SELECT id, 'I-' || seq AS name, title, needs_decision AS question, updated_at
 				 FROM intent WHERE needs_decision IS NOT NULL AND state <> 'archived'
-				 ORDER BY updated_at DESC`
+				 ORDER BY updated_at DESC, seq DESC LIMIT $1 OFFSET $2`,
+				[i.limit, offsetOf(i.cursor)]
 			)
 		})
 	}),
@@ -277,9 +280,10 @@ export const gateOps = [
 		name: 'gate.library',
 		kind: 'query',
 		description:
-			"Every gate for the Skills view, global ones first: its Skill (I-69) and that Skill's line (I-103: the skill table is the one source), rule, strength, state, baseline, active def_hash, its latest verdict (pass, value, limit, commit), its trend (the values of its last 20 verdicts on main, oldest first) and how many intents require it.",
-		input: z.object({}),
-		run: (ctx) =>
+			"Every gate for the Skills view, global ones first: its Skill (I-69) and that Skill's line (I-103: the skill table is the one source), rule, strength, state, baseline, active def_hash, its latest verdict (pass, value, limit, commit), its trend (the values of its last 20 verdicts on main, oldest first) and how many intents require it." +
+			PAGING(100),
+		input: z.object(paged(100, 500)),
+		run: (ctx, i) =>
 			ctx.db.query(
 				`SELECT g.id, 'G-' || g.seq AS name, g.title, g.description, g.runner, g.rule, g.strength,
 				        g.scope, g.state, g.baseline, g.def_hash, g.updated_at, g.skill_id,
@@ -294,7 +298,8 @@ export const gateOps = [
 				            ORDER BY v.at DESC, tx DESC LIMIT 20) t) AS trend,
 				        (SELECT count(*)::int FROM ref r WHERE r.to_id = g.id AND r.rel = 'requires') AS required_by
 				 FROM gate g
-				 ORDER BY (g.scope = 'global') DESC, g.seq`
+				 ORDER BY (g.scope = 'global') DESC, g.seq LIMIT $1 OFFSET $2`,
+				[i.limit, offsetOf(i.cursor)]
 			)
 	}),
 	defineOp({
@@ -357,12 +362,15 @@ export const gateOps = [
 		run: async (ctx, i) => {
 			const id = await gateId(ctx, i.id);
 			const [gate] = await ctx.db.query(
-				`SELECT g.*, 'G-' || g.seq AS name FROM gate g WHERE g.id = $1`,
+				`SELECT ${G_GATE_ROW}, 'G-' || g.seq AS name FROM gate g WHERE g.id = $1`,
 				[id]
 			);
 			if (!gate) throw new OpError(404, 'not_found');
 			const [defs, baselines, verdicts, intents] = await Promise.all([
-				ctx.db.query('SELECT * FROM gate_def WHERE gate_id = $1 ORDER BY created_at DESC', [id]),
+				ctx.db.query(
+					`SELECT ${DEF_ROW} FROM gate_def WHERE gate_id = $1 ORDER BY created_at DESC`,
+					[id]
+				),
 				ctx.db.query('SELECT value, commit_sha, at FROM baseline WHERE gate_id = $1 ORDER BY at', [
 					id
 				]),

@@ -22,8 +22,15 @@ function must(dir: string, ...args: string[]): string {
 }
 
 /**
- * Reverts `guilty` on `revert/<intent>` (or `revert/pr-N`) from `base`, main's current tip,
- * then pushes, opens the PR into main and turns auto-merge on.
+ * I-202: one revert branch per red commit, named only by the commit (its PR, else its sha). The
+ * main run and the next run blame the same commit; one knew its intent, the other did not, so
+ * revert/I-184 and revert/pr-453 were both opened 20 s apart (#461, #462).
+ */
+export const revertBranch = (g: Guilty) => `revert/${g.pr ? `pr-${g.pr}` : g.sha.slice(0, 12)}`;
+
+/**
+ * Reverts `guilty` on its revert branch from `base`, main's current tip, then pushes, opens the
+ * PR into main and turns auto-merge on. A branch another run pushed meanwhile is skipped too.
  */
 export async function openRevert(o: {
 	dir: string;
@@ -36,7 +43,7 @@ export async function openRevert(o: {
 	const { dir, base, guilty, intent, gates, forge } = o;
 	// Two reverts in a row mean a person must look.
 	if (/^Revert "/.test(guilty.subject)) return { skipped: 'revert_of_revert' };
-	const branch = `revert/${intent ?? `pr-${guilty.pr}`}`;
+	const branch = revertBranch(guilty);
 	if (await forge.branchExists(branch)) return { skipped: 'branch_exists' };
 	const reverted = must(
 		dir,
@@ -55,7 +62,13 @@ export async function openRevert(o: {
 		git(dir, 'branch', '-D', branch);
 		return { skipped: 'conflict' };
 	}
-	await forge.push(branch);
+	try {
+		await forge.push(branch);
+	} catch (e) {
+		// Another run pushed the same branch between our check and our push: that one is the revert.
+		if (await forge.branchExists(branch)) return { skipped: 'branch_exists' };
+		throw e;
+	}
 	const pr = await forge.openPr({
 		branch,
 		base: 'main',

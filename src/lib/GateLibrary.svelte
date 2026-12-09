@@ -1,13 +1,15 @@
 <script lang="ts">
-	import BackButton from './BackButton.svelte';
 	import { errorText } from './error-text';
 	// Every gate, grouped by its Skill (I-69): the law of the system, read-only (I-17). Measured
 	// gates lead with their numbers: the latest value large beside its limit, and its trend on
 	// main (I-52).
 	import { onMount } from 'svelte';
 	import GateRow from './GateRow.svelte';
-	import { op, since } from './intents.svelte';
+	import { allPages, since } from './intents.svelte';
 	import { SKILLS } from './skills';
+	import AsideMeta from './shell/AsideMeta.svelte';
+	import AsideNav from './shell/AsideNav.svelte';
+	import { useShell } from './shell/slots.svelte';
 
 	// I-84: a grid of Skills first; opening one lists its gates and guidelines.
 	let {
@@ -104,9 +106,21 @@
 			.join(' · ');
 	const measured = (g: LibraryGate) => g.runner === 'test' || g.runner === 'metric';
 
+	// I-196: an open Skill names the top bar, its filters are the left aside, its facts the right.
+	useShell(() =>
+		skill
+			? {
+					title: skill,
+					back: { to: 'skills', onclick: () => onSkill(null) },
+					left: filters,
+					right: facts
+				}
+			: {}
+	);
+
 	onMount(async () => {
 		try {
-			all = await op<LibraryGate[]>('gate.library');
+			all = await allPages<LibraryGate>('gate.library');
 		} catch (e) {
 			error = errorText(e);
 		} finally {
@@ -118,14 +132,6 @@
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 
 {#if !skill}
-	<section class="hero">
-		<p class="eyebrow">Maia City · Law</p>
-		<h2>Skills</h2>
-		<p class="sub">
-			What must be true before work counts as done, by Skill: gates measured in CI and judged on
-			live, and guidelines.
-		</p>
-	</section>
 	<div class="grid">
 		{#each groups as group (group.skill)}
 			{@const guidelines = group.gates.filter(isGuideline).length}
@@ -149,19 +155,6 @@
 		{/each}
 	</div>
 {:else}
-	<BackButton to="skills" onclick={() => onSkill(null)} />
-	<section class="hero">
-		<p class="eyebrow">Skill</p>
-		<h2>{skill}</h2>
-		{#if current?.line}<p class="sub">{current.line}</p>{/if}
-	</section>
-	<div class="filters" role="group" aria-label="Filter gates">
-		{#each FILTERS as f (f)}
-			<button class="chip" class:on={filter === f} onclick={() => (filter = f)}>
-				{f} <span>{count(f)}</span>
-			</button>
-		{/each}
-	</div>
 	<ul class="list">
 		{#each shown as g (g.id)}
 			<li>
@@ -182,6 +175,32 @@
 		{/each}
 	</ul>
 {/if}
+
+{#snippet filters()}
+	<AsideNav
+		heading="Filter gates"
+		items={FILTERS.map((f) => ({
+			key: f,
+			label: f,
+			count: count(f),
+			on: filter === f,
+			pick: () => (filter = f)
+		}))}
+	/>
+{/snippet}
+
+{#snippet facts()}
+	{@const guides = (current?.gates ?? []).filter(isGuideline).length}
+	<AsideMeta
+		heading="Skill"
+		rows={[
+			{ label: 'About', value: current?.line ?? '' },
+			{ label: 'Gates', value: (current?.gates.length ?? 0) - guides },
+			{ label: 'Guidelines', value: guides },
+			{ label: 'State', value: current ? stateOf(current.gates) : '' }
+		]}
+	/>
+{/snippet}
 
 <style>
 	.grid {
@@ -235,48 +254,12 @@
 		font-size: 0.82rem;
 		color: var(--muted);
 	}
-	.hero {
-		margin: 0.2rem 0 0.8rem;
-	}
-	.hero .eyebrow {
-		margin: 0;
-	}
-	h2 {
-		margin: 0.1rem 0 0.3rem;
-		font-size: clamp(1.8rem, 3vw, 2.4rem);
-		line-height: 1;
-	}
-	.sub {
-		margin: 0;
-		color: var(--muted);
-	}
 	.error {
 		color: var(--red);
 	}
 	.empty {
 		color: var(--muted);
 		padding: 1rem;
-	}
-	.filters {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.35rem;
-		margin-bottom: 0.9rem;
-	}
-	.chip {
-		font-size: 0.8rem;
-	}
-	.chip span {
-		color: var(--muted);
-		margin-left: 0.2rem;
-	}
-	.chip.on {
-		background: var(--navy);
-		border-color: var(--navy);
-		color: var(--navy-ink);
-	}
-	.chip.on span {
-		color: rgb(244 238 226 / 70%);
 	}
 	.list {
 		list-style: none;

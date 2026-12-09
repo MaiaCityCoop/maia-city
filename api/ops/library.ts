@@ -4,6 +4,7 @@ import * as z from 'zod';
 import { columnOf, COLUMNS, type Column, type PostState } from '../../src/lib/content';
 import { resourceGroup, type ResourceGroup } from '../../src/lib/resource-group';
 import { extract, plan } from '../extract/ingest';
+import { accountFor, AUTHORS_OF } from './identities';
 import { NetError } from '../extract/net';
 import {
 	intentId,
@@ -16,6 +17,7 @@ import {
 	type Write
 } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
+import { offsetOf, paged, PAGING } from './page';
 
 const TXID = 'pg_current_xact_id()::text AS txid';
 const MAX_TEXT = 256 * 1024;
@@ -110,16 +112,17 @@ export const libraryOps = [
 		name: 'resource.library',
 		kind: 'query',
 		description:
-			'Every resource, newest first, with its blob size and type and how many things reference it. Filter by kind. A referenced intent or gate is listed as itself (target_name I-n or G-n), never as a copy (I-88).',
-		input: z.object({ kind: resourceKind.optional() }),
-		run: async (ctx, { kind }) =>
+			'Every resource, newest first, with its blob size and type and how many things reference it. Filter by kind. A referenced intent or gate is listed as itself (target_name I-n or G-n), never as a copy (I-88).' +
+			PAGING(1000),
+		input: z.object({ kind: resourceKind.optional(), ...paged(1000, 1000) }),
+		run: async (ctx, { kind, limit, cursor }) =>
 			withThumbnails(
 				ctx,
 				await ctx.db.query<{ thumbnail_hash: string | null }>(
 					`SELECT * FROM (SELECT ${RESOURCE_COLUMNS} FROM resource s LEFT JOIN blob b ON b.hash = s.blob_hash
 					               UNION ALL ${REFERENCED_RECORDS}) s
-					 WHERE $1::text IS NULL OR s.kind = $1 ORDER BY s.created_at DESC LIMIT 1000`,
-					[kind ?? null]
+					 WHERE $1::text IS NULL OR s.kind = $1 ORDER BY s.created_at DESC, s.id DESC LIMIT $2 OFFSET $3`,
+					[kind ?? null, limit, offsetOf(cursor)]
 				)
 			)
 	}),
@@ -127,7 +130,7 @@ export const libraryOps = [
 		name: 'resource.get',
 		kind: 'query',
 		description:
-			'One resource with what references it: intents that list it, and trace records that rest on it (with their intents).',
+			'One resource with its authors (each account it came from and the identity behind it, I-189) and what references it: intents that list it, and trace records that rest on it (with their intents).',
 		input: z.object({ id: uuid }),
 		run: async (ctx, { id }) => {
 			const [found] = await ctx.db.query<{ thumbnail_hash: string | null }>(
@@ -136,7 +139,7 @@ export const libraryOps = [
 			);
 			if (!found) throw new OpError(404, 'not_found');
 			const [resource] = await withThumbnails(ctx, [found]);
-			const [intents, trace] = await Promise.all([
+			const [intents, trace, authors] = await Promise.all([
 				ctx.db.query(
 					`SELECT i.id, 'I-' || i.seq AS name, i.title, i.state FROM ref r JOIN intent i ON i.id = r.from_id
 					 WHERE r.to_id = $1 AND r.rel = 'resource' ORDER BY i.seq`,
@@ -149,16 +152,17 @@ export const libraryOps = [
 					 FROM ref r JOIN trace t ON t.id = r.from_id
 					 WHERE r.to_id = $1 AND r.rel = 'resource' ORDER BY t.at DESC, t.seq DESC`,
 					[id]
-				)
+				),
+				ctx.db.query(AUTHORS_OF, [id])
 			]);
-			return { ...resource, referenced_by: { intents, trace } };
+			return { ...resource, authors, referenced_by: { intents, trace } };
 		}
 	}),
 	defineOp({
 		name: 'resource.ingest',
 		kind: 'mutation',
 		description:
-			"Add any http(s) link as a resource, read from the source (I-169): use it for every link instead of resource.add. It keeps the original's title, a description of at most 3 sentences, a summary (an overview, then the key points as bullets), the original text (a YouTube transcript, a page's text; read it with blob.text on source_hash) and the thumbnail. subtype names the source (youtube, web); status partial means the original could not be read (a video without captions). A link ingested before is returned as it is (deduped: true); refresh: true reads it again. intent links it there.",
+			"Add any http(s) link as a resource, read from the source (I-169): use it for every link instead of resource.add. It keeps the original's title, a description of at most 3 sentences, a summary (an overview, then the key points as bullets), the original text (a YouTube transcript, a page's text; read it with blob.text on source_hash) and the thumbnail; the account the source credits (a YouTube channel, the site) becomes its author, an identity (I-189). subtype names the source (youtube, web); status partial means the original could not be read (a video without captions). A link ingested before is returned as it is (deduped: true); refresh: true reads it again. intent links it there.",
 		input: z.object({
 			url: z
 				.url()
@@ -215,6 +219,17 @@ export const libraryOps = [
 				 RETURNING id, ${TXID}`,
 				values
 			);
+			// I-189: the accounts the source credits are its authors, in order, unless a person set
+			// the authors already (a refresh never overwrites them).
+			const [authored] = await ctx.db.query(
+				`SELECT 1 FROM ref WHERE from_id = $1 AND rel = 'author' LIMIT 1`,
+				[w.id]
+			);
+			if (!authored)
+				for (const by of got.by) {
+					const account = await accountFor(ctx, by.url, by.name, 'ingest');
+					if (account) await link(ctx, w.id, 'author', account.id);
+				}
 			const txid = owner ? await link(ctx, owner, 'resource', w.id) : w.txid;
 			const { kind, subtype, title, description, summary, status } = got;
 			return { id: w.id, txid, kind, subtype, title, description, summary, status, deduped: false };

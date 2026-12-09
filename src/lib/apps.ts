@@ -12,6 +12,7 @@ export type AppView =
 	| 'brain'
 	| 'stories'
 	| 'members'
+	| 'identities'
 	| 'membership'
 	| 'inbox'
 	| 'automations';
@@ -19,7 +20,7 @@ export type AppView =
 /** The drawn icons a card may show (each one is an IconName of Icon.svelte). Kept here, not
  *  imported, so plain TypeScript (gates, tests) reads this file without the Svelte compiler. */
 export type AppIcon =
-	'working' | 'file' | 'gauge' | 'memory' | 'story' | 'people' | 'mail' | 'badge' | 'path';
+	'working' | 'file' | 'gauge' | 'memory' | 'story' | 'people' | 'mail' | 'badge' | 'path' | 'link';
 
 export type AppSize = 'feature' | 'wide' | 'small';
 
@@ -91,7 +92,16 @@ export const APPS: readonly App[] = [
 		icon: 'people',
 		group: 'People',
 		line: 'Who is in, and with which role.',
-		size: 'small',
+		size: 'wide',
+		who: 'admin'
+	},
+	{
+		view: 'identities',
+		title: 'Identities',
+		icon: 'link',
+		group: 'People',
+		line: 'Every author: people, agents, coops, their accounts.',
+		size: 'wide',
 		who: 'admin'
 	},
 	{
@@ -100,7 +110,7 @@ export const APPS: readonly App[] = [
 		icon: 'mail',
 		group: 'Mail',
 		line: 'Every mail in and out.',
-		size: 'small',
+		size: 'wide',
 		who: 'admin'
 	},
 	{
@@ -175,4 +185,17 @@ export function pack(sizes: readonly AppSize[], columns: number): { rows: number
 	let holes = 0;
 	for (let r = 0; r < rows; r++) for (let c = 0; c < columns; c++) if (free(r, c)) holes++;
 	return { rows, holes };
+}
+
+/** I-196: the views that are not apps, and the title the top bar shows on each. */
+export const EXCEPTIONS = { home: 'Maia City', game: 'Game', journey: 'Journey' } as const;
+
+/** The top bar's title for a route: the app's title here, or a named exception's. A detail view
+ *  may name its record instead (the shell's title slot). */
+export function routeTitle(view: string): string {
+	return (
+		APPS.find((a) => a.view === view)?.title ??
+		EXCEPTIONS[view as keyof typeof EXCEPTIONS] ??
+		EXCEPTIONS.home
+	);
 }

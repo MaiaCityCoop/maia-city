@@ -165,6 +165,7 @@
 			{@render chips(liveSteps)}
 		{/if}
 		{#if busy && liveText}
+			<!-- One line on purpose: the bubble keeps white-space, so a line break would show as a gap. -->
 			<!-- prettier-ignore -->
 			<p class="msg assistant streaming" class:unverified>{liveText}{#if unverified}<small class="badge">unverified, checking the receipt</small>{/if}</p>
 		{/if}
@@ -203,7 +204,7 @@
 		position: fixed;
 		inset: 0;
 		background: color-mix(in srgb, var(--ink) 25%, transparent);
-		z-index: 50;
+		z-index: var(--z-modal);
 	}
 	.chat {
 		position: fixed;
@@ -217,7 +218,7 @@
 		background: var(--card);
 		border-radius: var(--radius);
 		box-shadow: var(--shadow);
-		z-index: 51;
+		z-index: var(--z-modal-top);
 	}
 	header {
 		display: flex;

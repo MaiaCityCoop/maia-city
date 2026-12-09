@@ -6,6 +6,8 @@ import { readEnv } from '../config';
 import { SECRETS, type SecretName } from './registry';
 
 export { SECRETS, type SecretName } from './registry';
+/** The one way out to a third party (I-191). */
+export { egress } from './transport';
 
 /** The secret's value now, or '' when it is not set here. */
 export const credential = (name: SecretName): string => readEnv(SECRETS[name].env) ?? '';
