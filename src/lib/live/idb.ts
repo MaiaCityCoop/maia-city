@@ -5,20 +5,58 @@ import type { SeedStorage } from './seed';
 const DB = 'maia-seed';
 const STORE = 'rows';
 
+/** I-234: how long an open may take before the seed counts as absent. */
+const OPEN_MS = 3000;
+let connection: Promise<IDBDatabase> | null = null;
+
+/**
+ * One connection per page, reopened once the browser closes it (I-234). Opening one per read and
+ * write and never closing any is what let Safari's IndexedDB stall; a stalled open gives up after
+ * OPEN_MS, so a caller sees no seed instead of waiting forever.
+ */
 function open(): Promise<IDBDatabase> {
-	return new Promise((resolve, reject) => {
+	connection ??= new Promise<IDBDatabase>((resolve, reject) => {
+		let late = false;
+		const timer = setTimeout(() => {
+			late = true;
+			reject(new Error('indexeddb_stalled'));
+		}, OPEN_MS);
 		const req = indexedDB.open(DB, 1);
 		req.onupgradeneeded = () => req.result.createObjectStore(STORE);
-		req.onsuccess = () => resolve(req.result);
-		req.onerror = () => reject(req.error);
+		req.onsuccess = () => {
+			clearTimeout(timer);
+			const db = req.result;
+			if (late) return db.close();
+			db.onclose = () => (connection = null);
+			db.onversionchange = () => {
+				db.close();
+				connection = null;
+			};
+			resolve(db);
+		};
+		req.onerror = () => {
+			clearTimeout(timer);
+			reject(req.error);
+		};
+	}).catch((e) => {
+		connection = null;
+		throw e;
 	});
+	return connection;
 }
 
 function run<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
 	return open().then(
 		(db) =>
 			new Promise<T>((resolve, reject) => {
-				const req = fn(db.transaction(STORE, mode).objectStore(STORE));
+				let req: IDBRequest<T>;
+				try {
+					req = fn(db.transaction(STORE, mode).objectStore(STORE));
+				} catch (e) {
+					// A connection the browser is closing refuses transactions: open a new one next time.
+					connection = null;
+					return reject(e);
+				}
 				req.onsuccess = () => resolve(req.result);
 				req.onerror = () => reject(req.error);
 			})

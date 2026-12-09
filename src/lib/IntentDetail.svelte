@@ -4,7 +4,7 @@
 	import { onMount } from 'svelte';
 	import Icon from './Icon.svelte';
 	import Markdown from './Markdown.svelte';
-	import { seedKey } from './live/seed';
+	import { seededFetch, seedKey } from './live/seed';
 	import { SCHEMA, seedStore, userKey } from './session';
 	import ArtifactChip from './ArtifactChip.svelte';
 	import GateRow from './GateRow.svelte';
@@ -82,13 +82,18 @@
 	const stage = $derived(intent ? STATES.indexOf(intent.state as (typeof STATES)[number]) : -1);
 
 	onMount(async () => {
-		// Paint the last version of this intent at once, then the fresh one (I-18).
+		// Paint the last version of this intent while the fresh one loads (I-18), and never wait on
+		// the browser's cache before asking the API: a stalled IndexedDB hung this page (I-234).
 		const key = seedKey(userKey(), `intent.get:${name}`, SCHEMA);
-		const stored = await seedStore.load<IntentDetail>(key);
-		if (stored?.[0] && !intent) intent = stored[0];
 		try {
-			intent = await op<IntentDetail>('intent.get', { intent: name });
-			seedStore.save(key, [intent]).catch(() => {});
+			intent = await seededFetch(
+				seedStore,
+				key,
+				() => op<IntentDetail>('intent.get', { intent: name }),
+				(stored) => {
+					if (!intent) intent = stored;
+				}
+			);
 		} catch (e) {
 			error = errorText(e);
 		}
