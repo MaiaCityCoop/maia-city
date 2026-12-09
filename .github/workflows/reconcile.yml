@@ -1,8 +1,10 @@
 # I-60: the pipeline heals itself. Every 10 minutes this compares what should be true (main checked,
 # next and live checked and serving their branch's head, every open PR with checks) with what is,
 # and starts what is missing: dispatches runs and deploys, re-runs dropped runs, cancels hung ones,
-# reopens a PR whose events were lost. Real failures are left alone. Runs main's own script with the
-# App token (so reopened PRs and dispatched runs fire workflows) and never installs or tests.
+# reopens a PR whose events were lost. Real failures are left alone, except a revert of main that
+# failed its own checks or conflicts with main: it is closed with a note and its branch deleted, as
+# its intent is already back in working (I-203). Runs main's own script with the App token (so
+# reopened PRs and dispatched runs fire workflows) and never installs or tests.
 name: Reconcile
 
 on:
