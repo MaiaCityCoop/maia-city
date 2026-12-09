@@ -57,6 +57,7 @@ const brain = newBrainSession();
 
 /** This session's project, for the brain: its folder, a worktree counting as its repository. */
 async function brainProject($: Api): Promise<string> {
+	// no folder known: the brain falls back to no project
 	return projectOf(CWD || (await $.session.cwd().catch(() => '')));
 }
 
@@ -177,6 +178,7 @@ async function release($: Api, why: string) {
 	if (!held) return;
 	await execute($, [
 		{ op: 'intent.release', input: { intent: held.intent, token: held.token, why } }
+		// the lease lapses on its own when live cannot be told
 	]).catch(() => {});
 	await update($, claim, () => null);
 	$.ui.status(undefined);
@@ -220,6 +222,7 @@ async function touchesWorkInFlight($: Api, id: string) {
 async function tick($: Api): Promise<void> {
 	// A '.maia-worker' file in the session's folder makes it a worker, however it was started.
 	if (!(await read($, worker)).on) {
+		// a folder that cannot be read is not a worker
 		const marked = CWD ? await $.fs.exists(`${CWD}/.maia-worker`).catch(() => false) : false;
 		if (marked) await update($, worker, () => ({ on: true }));
 	}
@@ -307,6 +310,7 @@ async function reportTurn($: Api, answer: string) {
 				summary: answer.slice(0, 7000)
 			}
 		}
+		// a progress note that does not reach live never blocks the session
 	]).catch(() => {});
 }
 
@@ -455,6 +459,7 @@ async function keepPasted(
 	if (!ids.length || !(await read($, claim)) || !(await read($, media)).on) return;
 	const items: MediaItem[] = [];
 	for (const a of ids) {
+		// a paste that cannot be read is left off the intent
 		const got = await pasted($, a.id!).catch(() => null);
 		if (got) items.push({ ...got, title: a.filename ?? `Pasted ${a.type}` });
 	}
@@ -508,6 +513,7 @@ export const register: Register = (on) => {
 		const project = await brainProject($);
 		const [law, text] = await Promise.all([
 			rules(exec),
+			// no wake: the session starts without the brain, never blocked by it
 			wake(exec, brain, project).catch(() => null)
 		]);
 		const blocks = [
@@ -537,6 +543,7 @@ export const register: Register = (on) => {
 		if (e.command || e.isMeta) return next(e);
 		// I-100: a person's prompt may carry up to three lines from memory; usually nothing.
 		const project = await brainProject($);
+		// a cue is optional; without one the prompt goes as typed
 		const line = await cue((calls) => execute($, calls), brain, project, e.text).catch(() => null);
 		return next(line ? { ...e, context: [...(e.context ?? []), line] } : e);
 	});
@@ -573,6 +580,7 @@ export const register: Register = (on) => {
 		const ran = await next(e);
 		const files = (e as unknown as { files?: string[] }).files ?? [];
 		if (!files.length || !(await read($, claim)) || !(await read($, media)).on) return ran;
+		// a sent file that cannot be read is left off the intent
 		void Promise.all(files.map((f) => sentFile($, f).catch(() => null)))
 			.then((items) =>
 				attach(

@@ -77,6 +77,7 @@ export async function mergeState(
 		if (!r.out || r.out === 'UNKNOWN') throw new Error(`#${pr}: merge state not computed yet`);
 		return r.out;
 	};
+	// null: the merge state is still unknown after the retries, and callers treat it so
 	return retry(read, { attempts: 6, baseMs: 1_000, maxMs: 4_000, ...wait }).catch(() => null);
 }
 

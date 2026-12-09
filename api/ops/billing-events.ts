@@ -61,7 +61,12 @@ async function stateOf(externalId: string): Promise<CustomerState | null> {
 	}
 }
 
-type Event = { type?: string; data?: Record<string, unknown> };
+/** I-244: a webhook's body, checked before it is read; data is kept whole for the mirror. */
+const eventSchema = z.object({
+	type: z.string().optional(),
+	data: z.record(z.string(), z.unknown()).optional()
+});
+type Event = z.infer<typeof eventSchema>;
 
 /** Which user an event is about: the state's external_id, or the subscription's customer's. */
 const userOf = (e: Event) => {
@@ -86,7 +91,9 @@ export async function handleWebhook(
 	const secret = await webhookSecret(ctx);
 	if (!secret || !verifyWebhook(secret, h, raw, Math.floor(now.getTime() / 1000)))
 		return { status: 401 as const, body: { error: 'bad_signature' } };
-	const event = JSON.parse(raw) as Event;
+	const parsed = eventSchema.safeParse(JSON.parse(raw));
+	if (!parsed.success) return { status: 400 as const, body: { error: 'bad_payload' } };
+	const event = parsed.data;
 	const type = event.type ?? 'unknown';
 	const relevant = RELEVANT.test(type);
 	const user = userOf(event);

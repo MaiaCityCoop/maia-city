@@ -27,6 +27,7 @@
 	$effect(() => {
 		op<History>('maia.history')
 			.then((h) => (messages = h.messages))
+			// no history yet (or not readable): the chat starts empty
 			.catch(() => {})
 			.finally(() => {
 				loading = false;

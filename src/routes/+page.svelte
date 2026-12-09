@@ -182,6 +182,7 @@
 	}
 
 	async function signOut() {
+		// signing out goes on locally even when the server cannot be reached
 		await authClient.signOut().catch(() => {});
 		await forget();
 		clearSession();

@@ -55,6 +55,7 @@ export async function seededFetch<Row>(
 	});
 	const row = await fetch();
 	fresh = true;
+	// the seed cache is only a speed-up; the row is already shown
 	store.save(key, [row]).catch(() => {});
 	return row;
 }
@@ -87,6 +88,7 @@ export function seeded<Row>(
 		s.onChange((snap) => {
 			if (snap.status === 'live') {
 				live = true;
+				// the seed cache is only a speed-up; the live rows are already shown
 				store.save(key, snap.rows).catch(() => {});
 			}
 			// Keep the seeded rows on screen until the first live result arrives.
@@ -107,6 +109,7 @@ export function seeded<Row>(
 		close() {
 			closed = true;
 			listeners.clear();
+			// closing a subscription that never opened has nothing to close
 			sub.then((s) => s.close()).catch(() => {});
 		}
 	};
