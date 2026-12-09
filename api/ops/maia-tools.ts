@@ -72,6 +72,19 @@ export async function titleOf(user: User, seq: string) {
 	return first?.ok ? (first.result as { title?: string }).title : undefined;
 }
 
+/** The most of one tool result the model is handed back. */
+export const TOOL_RESULT_MAX = 50_000;
+
+/**
+ * A tool result as the model reads it. I-233: one too long is cut and says so, with how to ask for
+ * less, never cut silently into JSON that ends mid-way.
+ */
+export function toolText(result: unknown) {
+	const text = JSON.stringify(result) ?? 'null';
+	if (text.length <= TOOL_RESULT_MAX) return text;
+	return `${text.slice(0, TOOL_RESULT_MAX)}\n[cut: ${TOOL_RESULT_MAX} of ${text.length} characters shown; ask for fewer fields or a smaller limit]`;
+}
+
 /** Runs one answer's tool calls in order, each recorded and streamed; the first refusal stops them. */
 export async function runCalls(o: {
 	as: User;
@@ -99,11 +112,7 @@ export async function runCalls(o: {
 		const r = await o.run(o.as, c.function.name, c.function.arguments);
 		o.steps.push({ tool: c.function.name, input, ok: r.ok, changed: r.changed, error: r.error });
 		o.emit('step-done', { round: o.round, tool: c.function.name, ok: r.ok });
-		o.convo.push({
-			role: 'tool',
-			tool_call_id: c.id,
-			content: JSON.stringify(r.result).slice(0, 50_000)
-		});
+		o.convo.push({ role: 'tool', tool_call_id: c.id, content: toolText(r.result) });
 		if (r.refused) return r.refused;
 	}
 	return null;
