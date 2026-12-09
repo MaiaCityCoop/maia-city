@@ -36,7 +36,7 @@ test('BLAKE3 matches the official test vector', () => {
 	);
 });
 
-test('an intent gathers todos, resources, trace and gates; moves are traced', async () => {
+test('an intent gathers todos, artifacts, trace and gates; moves are traced', async () => {
 	const { id } = await run('intent.create', {
 		title: 'Intent schema',
 		description: 'One SSOT for every intent.',
@@ -47,7 +47,7 @@ test('an intent gathers todos, resources, trace and gates; moves are traced', as
 	expect(name).toMatch(/^I-\d+$/);
 
 	await run('todo.add', { intent: name, title: 'Write the migration' });
-	await run('resource.add', {
+	await run('artifact.add', {
 		intent: id,
 		kind: 'article',
 		title: 'Redesigning source control',
@@ -60,19 +60,19 @@ test('an intent gathers todos, resources, trace and gates; moves are traced', as
 	expect(
 		(await run('blob.put', { base64: Buffer.from('research dump').toString('base64') })).hash
 	).toBe(hash);
-	await run('resource.add', { intent: id, kind: 'file', title: 'dump.md', blob_hash: hash });
+	await run('artifact.add', { intent: id, kind: 'file', title: 'dump.md', blob_hash: hash });
 	await run('trace.append', {
 		intent: id,
 		kind: 'decided',
 		title: 'Gates stand alone',
 		description: 'Many intents share them',
 		summary: 'Tried owning gates per intent first; most rules are global.',
-		resources: [
+		artifacts: [
 			{ kind: 'article', title: 'Notes', url: 'https://example.com/notes' },
 			{
 				kind: 'code',
-				title: 'Add ref table',
-				url: 'https://github.com/MaiaCityCoop/maia.city/commit/2b13989'
+				title: 'PGlite',
+				url: 'https://github.com/electric-sql/pglite'
 			}
 		]
 	});
@@ -99,14 +99,14 @@ test('an intent gathers todos, resources, trace and gates; moves are traced', as
 	const full = await run('intent.get', { intent: name });
 	expect(full.state).toBe('defined');
 	expect(full.todos.map((t: { title: string }) => t.title)).toEqual(['Write the migration']);
-	expect(full.resources).toHaveLength(2);
-	expect(full.resources[1].blob_size).toBe(13);
+	expect(full.artifacts).toHaveLength(2);
+	expect(full.artifacts[1].blob_size).toBe(13);
 	expect(full.trace.map((t: { kind: string }) => t.kind)).toEqual(['state', 'decided']);
 	expect(full.trace[0].title).toBe('idea -> defined');
 	expect(full.trace[0].description).toBe('Gates written');
 	expect(full.trace[1].summary).toContain('most rules are global');
-	expect(full.trace[1].resources.map((r: { kind: string }) => r.kind)).toEqual(['article', 'code']);
-	expect(full.trace[1].resources[1].url).toContain('2b13989');
+	expect(full.trace[1].artifacts.map((r: { kind: string }) => r.kind)).toEqual(['article', 'code']);
+	expect(full.trace[1].artifacts[1].url).toContain('electric-sql/pglite');
 	expect(
 		full.gates.map((g: { title: string; required: boolean }) => [g.title, g.required])
 	).toEqual(
@@ -122,15 +122,15 @@ test('an intent gathers todos, resources, trace and gates; moves are traced', as
 	expect(url).toContain('blobs');
 });
 
-test('resources need exactly one target; travelers have no access', async () => {
+test('artifacts need exactly one target; travelers have no access', async () => {
 	const { id } = await run('intent.create', { title: 'Guarded' });
 	await expect(
-		run('resource.add', {
+		run('artifact.add', {
 			intent: id,
 			kind: 'doc',
 			title: 'Two targets',
 			url: 'https://example.com',
-			target_id: id
+			blob_hash: 'f'.repeat(64)
 		})
 	).rejects.toThrow(/exactly one/);
 	await expect(run('intent.get', { intent: id }, traveler)).rejects.toThrow('forbidden');

@@ -7,7 +7,7 @@
 
 export type AppView =
 	| 'intents'
-	| 'resources'
+	| 'artifacts'
 	| 'gates'
 	| 'brain'
 	| 'stories'
@@ -59,8 +59,8 @@ export const APPS: readonly App[] = [
 		who: 'admin'
 	},
 	{
-		view: 'resources',
-		title: 'Resources',
+		view: 'artifacts',
+		title: 'Artifacts',
 		icon: 'file',
 		group: 'Library',
 		line: 'Files and links the work rests on.',

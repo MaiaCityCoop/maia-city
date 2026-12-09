@@ -124,11 +124,11 @@ export const config = {
 		/**
 		 * I-182 (rules 54, 55): each loop's limits. avenMAIA's turn: 8 rounds of tool calls and
 		 * 600k tokens (her window is 100k a call, so it binds only on a turn that keeps a full window
-		 * for six rounds). A resource's write-up: one call, its 48k-character original and answer.
+		 * for six rounds). An artifact's write-up: one call, its 48k-character original and answer.
 		 */
 		budgets: {
 			maiaTurn: { steps: 8, tokens: 600_000 },
-			resourceWrite: { steps: 1, tokens: 30_000 }
+			artifactWrite: { steps: 1, tokens: 30_000 }
 		}
 	},
 	/**

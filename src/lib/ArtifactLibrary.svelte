@@ -1,60 +1,51 @@
 <script lang="ts">
 	import { errorText } from './error-text';
-	// Every resource, stored blob or link, as the same card. Read-only; filter by chips.
+	// Every artifact, stored blob or link, as the same card. Read-only; filter by chips.
 	import { onMount } from 'svelte';
 	import Icon, { type IconName } from './Icon.svelte';
 	import {
 		op,
-		resourceGroup,
-		resourceSource,
+		artifactGroup,
+		artifactSource,
 		since,
 		subtypeLabel,
-		type LibraryResource,
-		type ResourceGroup
+		type LibraryArtifact,
+		type ArtifactGroup
 	} from './intents.svelte';
 	import AsideNav from './shell/AsideNav.svelte';
 	import { useShell } from './shell/slots.svelte';
 
-	// I-88: a referenced intent or gate opens as itself (onRecord), not as a resource copy.
-	let {
-		onOpen,
-		onRecord = () => {}
-	}: { onOpen: (id: string) => void; onRecord?: (name: string) => void } = $props();
+	// I-192: every artifact is a file we store or a link elsewhere; intents and PRs are not here.
+	let { onOpen }: { onOpen: (id: string) => void } = $props();
 
-	let all = $state<LibraryResource[]>([]);
+	let all = $state<LibraryArtifact[]>([]);
 	let loaded = $state(false);
 	let error = $state<string | null>(null);
-	let group = $state<ResourceGroup | 'all'>('all');
+	let group = $state<ArtifactGroup | 'all'>('all');
 	/** I-169: the source a link was read from (YouTube, Web), or every source. */
 	let subtype = $state<string | null>(null);
 
-	const GROUPS: { key: ResourceGroup | 'all'; label: string }[] = [
+	const GROUPS: { key: ArtifactGroup | 'all'; label: string }[] = [
 		{ key: 'all', label: 'All' },
 		{ key: 'file', label: 'Files' },
-		{ key: 'link', label: 'Links' },
-		{ key: 'intent', label: 'Intents' }
+		{ key: 'link', label: 'Links' }
 	];
 	const KIND_ICON: Record<string, IconName> = {
-		commit: 'commit',
-		pr: 'pr',
-		branch: 'branch',
 		file: 'file',
-		path: 'path',
-		intent: 'idea',
 		article: 'link',
 		paper: 'note',
 		doc: 'note',
 		video: 'arrow',
 		image: 'file'
 	};
-	const count = (g: ResourceGroup | 'all') =>
-		g === 'all' ? all.length : all.filter((r) => resourceGroup(r) === g).length;
+	const count = (g: ArtifactGroup | 'all') =>
+		g === 'all' ? all.length : all.filter((r) => artifactGroup(r) === g).length;
 	const subtypes = $derived([
 		...new Set(all.map((r) => r.subtype).filter((s): s is string => !!s))
 	]);
 	const shown = $derived(
 		all.filter(
-			(r) => (group === 'all' || resourceGroup(r) === group) && (!subtype || r.subtype === subtype)
+			(r) => (group === 'all' || artifactGroup(r) === group) && (!subtype || r.subtype === subtype)
 		)
 	);
 
@@ -63,7 +54,7 @@
 
 	onMount(async () => {
 		try {
-			all = await op<LibraryResource[]>('resource.library');
+			all = await op<LibraryArtifact[]>('artifact.library');
 		} catch (e) {
 			error = errorText(e);
 		} finally {
@@ -76,11 +67,7 @@
 
 <div class="grid">
 	{#each shown as r (r.id)}
-		<button
-			class="card"
-			data-group={resourceGroup(r)}
-			onclick={() => (r.target_name ? onRecord(r.target_name) : onOpen(r.id))}
-		>
+		<button class="card" data-group={artifactGroup(r)} onclick={() => onOpen(r.id)}>
 			{#if r.thumbnail_url}
 				<img class="tile thumb" src={r.thumbnail_url} alt="" loading="lazy" />
 			{:else}
@@ -95,14 +82,14 @@
 						· {subtypeLabel(r.subtype)}{/if} · {since(r.created_at)}
 				</span>
 				<span class="title">{r.title}</span>
-				<span class="source">{resourceSource(r)}</span>
+				<span class="source">{artifactSource(r)}</span>
 				{#if r.description || r.note}<span class="note">{r.description || r.note}</span>{/if}
 				{#if r.status === 'partial'}<span class="partial">No transcript or text</span>{/if}
 			</span>
 			<span class="refs" title="referenced by">{r.refs}</span>
 		</button>
 	{:else}
-		{#if loaded}<p class="empty">No resources yet.</p>{/if}
+		{#if loaded}<p class="empty">No artifacts yet.</p>{/if}
 	{/each}
 </div>
 

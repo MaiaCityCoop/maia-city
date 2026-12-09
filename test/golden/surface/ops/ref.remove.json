@@ -13,7 +13,7 @@
 			},
 			"rel": {
 				"type": "string",
-				"enum": ["todo", "resource", "requires", "about"]
+				"enum": ["todo", "artifact", "requires", "about"]
 			},
 			"to": {
 				"type": "string",

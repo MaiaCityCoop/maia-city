@@ -1,18 +1,20 @@
-// G (I-88) Records are not copied into resources. 2026-12-07: the resource library held a second
-// row per referenced intent ('I-1 One judge on live', preview just 'Intent I-1'). Now a
-// reference to an intent or a gate points at the record's own UUID: no resource row is made,
-// the referencing side lists it, the referenced side lists who references it, the library lists
-// the record as itself, existing copies are folded back by a migration without losing a link,
-// and the database refuses a new copy.
+// G (I-88, I-192) Records and our own repository are not artifacts. 2026-12-07: the library held
+// a second row per referenced intent; 2026-12-09 (Samuel): "intents and PRs dont belong in our
+// artifact store". A record (an intent, a gate) is named with an about link; our repository's
+// PRs, commits, branches, paths and CI runs live on the intent and the verdicts. The I-192
+// migration turns every old link to a record, or to a row that pointed at one, into an about
+// link, removes record pointers and our own repository's rows with their links, and keeps every
+// external link and file.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
+import { PGlite } from '@electric-sql/pglite';
+import { vector } from '@electric-sql/pglite-pgvector';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let run: (name: string, input?: object) => Promise<any>;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-let sql: (q: string, p?: unknown[]) => Promise<any[]>;
 let stop = async () => {};
 const person = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const MIGRATION = '20261209170000_artifacts.sql';
 
 beforeAll(async () => {
 	const { startLocal } = await import('../api/local');
@@ -22,84 +24,62 @@ beforeAll(async () => {
 		filesDir: `/tmp/maia-gate-norecordcopies-${process.pid}`
 	});
 	stop = local.stop;
-	sql = (q, p = []) => local.adapters.db.query(q, p);
 	const ops = await import('../api/ops');
 	run = (name, input = {}) => ops.runOp(name, input, person);
 });
 afterAll(() => stop());
 
-const resources = async () => (await sql('SELECT count(*)::int AS n FROM resource'))[0].n as number;
-
-test('referencing an intent makes no resource row; both sides show the reference', async () => {
+test('naming an intent is an about link on both sides, never an artifact', async () => {
 	const a = await run('intent.create', { title: 'Refers' });
 	const b = await run('intent.create', { title: 'Referred to' });
-	const before = await resources();
-	await run('resource.add', { intent: a.id, kind: 'intent', title: 'B', target_id: b.id });
-	await run('trace.append', {
-		intent: a.id,
-		kind: 'decided',
-		title: 'Builds on B',
-		resources: [{ kind: 'intent', title: 'B', target_id: b.id }]
-	});
-	expect(await resources()).toBe(before);
-	const got = await run('intent.get', { intent: a.id });
-	expect(got.resources.map((r: { id: string; kind: string }) => [r.id, r.kind])).toEqual([
-		[b.id, 'intent']
-	]);
-	expect(got.trace[0].resources.map((r: { id: string }) => r.id)).toEqual([b.id]);
+	await run('trace.append', { intent: a.id, kind: 'decided', title: 'Builds on B', about: [b.id] });
+	expect((await run('intent.get', { intent: a.id })).artifacts).toEqual([]);
 	const other = await run('intent.get', { intent: b.id });
 	expect(other.referenced_by.map((r: { id: string }) => r.id)).toEqual([a.id]);
-});
-
-test('the library lists a referenced record as itself, counted like the dashboard', async () => {
-	const a = await run('intent.create', { title: 'Cites' });
-	const b = await run('intent.create', { title: 'Cited' });
-	await run('resource.add', { intent: a.id, kind: 'intent', title: 'B', target_id: b.id });
-	const lib = (await run('resource.library')) as { id: string; target_name: string | null }[];
-	const row = lib.find((r) => r.id === b.id)!;
-	expect(row.target_name).toBe((await run('intent.get', { intent: b.id })).name);
-	expect(lib.filter((r) => r.id === b.id)).toHaveLength(1);
-});
-
-test('the database refuses a copy of a record', async () => {
-	const b = await run('intent.create', { title: 'Not to be copied' });
+	expect(await run('artifact.library')).toEqual([]);
 	await expect(
-		sql(`INSERT INTO resource (id, kind, title, target_id) VALUES ($1, 'intent', 'copy', $2)`, [
-			crypto.randomUUID(),
-			b.id
-		])
-	).rejects.toThrow();
-	await expect(
-		run('resource.add', { kind: 'intent', title: 'loose', url: 'https://example.com' })
+		run('artifact.add', { intent: a.id, kind: 'intent', title: 'B', target_id: b.id })
 	).rejects.toThrow(/bad_input/);
 });
 
-test('the migration moves every link from a copy to the record, then drops the copy', async () => {
-	const a = await run('intent.create', { title: 'Had a copy' });
-	const b = await run('intent.create', { title: 'Was copied' });
-	const t = await run('trace.append', { intent: a.id, kind: 'note', title: 'cited the copy' });
-	const copy = crypto.randomUUID();
-	await sql('ALTER TABLE resource DROP CONSTRAINT resource_no_record_copy');
-	await sql(`INSERT INTO resource (id, kind, title, target_id) VALUES ($1, 'intent', 'B', $2)`, [
-		copy,
-		b.id
+test('the migration keeps every link to a record as about and drops what is not an artifact', async () => {
+	const db = await PGlite.create({ extensions: { vector } });
+	const dir = 'db/migrations/env';
+	for (const f of readdirSync(dir)
+		.filter((f) => f.endsWith('.sql') && f < MIGRATION)
+		.sort())
+		await db.exec(readFileSync(`${dir}/${f}`, 'utf8'));
+	const id = () => crypto.randomUUID();
+	const [a, b, t, copy, pr, ours, spec, file] = Array.from({ length: 8 }, id);
+	await db.exec(`INSERT INTO intent (id, title) VALUES ('${a}', 'A'), ('${b}', 'B');
+		INSERT INTO trace (id, kind, title, actor) VALUES ('${t}', 'note', 'cites', 'Ada');
+		INSERT INTO blob (hash, size, content_type) VALUES ('${'f'.repeat(64)}', 2, 'text/plain');
+		-- A copy made before I-88 refused them.
+		ALTER TABLE resource DROP CONSTRAINT resource_no_record_copy;
+		INSERT INTO resource (id, kind, title, target_id) VALUES ('${copy}', 'intent', 'B', '${b}');
+		INSERT INTO resource (id, kind, title, locator) VALUES ('${pr}', 'pr', 'PR 7', '7');
+		INSERT INTO resource (id, kind, title, url) VALUES
+		  ('${ours}', 'doc', 'CI run', 'https://github.com/MaiaCityCoop/maia.city/actions/runs/1'),
+		  ('${spec}', 'article', 'Spec', 'https://example.com/spec');
+		INSERT INTO resource (id, kind, title, blob_hash) VALUES ('${file}', 'file', 'notes', '${'f'.repeat(64)}');
+		INSERT INTO ref (from_id, rel, to_id) VALUES
+		  ('${a}', 'resource', '${b}'), ('${t}', 'resource', '${copy}'), ('${a}', 'resource', '${pr}'),
+		  ('${a}', 'resource', '${ours}'), ('${a}', 'resource', '${spec}'), ('${t}', 'resource', '${file}');`);
+	await db.exec(readFileSync(`${dir}/${MIGRATION}`, 'utf8'));
+	const rows = async (q: string) => (await db.query<Record<string, string>>(q)).rows;
+	expect((await rows('SELECT id FROM artifact ORDER BY title')).map((r) => r.id)).toEqual([
+		spec,
+		file
 	]);
-	await sql(
-		`INSERT INTO ref (from_id, rel, to_id) VALUES ($1, 'resource', $3), ($2, 'resource', $3)`,
-		[a.id, t.id, copy]
+	expect(await rows(`SELECT from_id, rel FROM ref WHERE to_id = '${b}' ORDER BY from_id`)).toEqual(
+		[
+			{ from_id: a, rel: 'about' },
+			{ from_id: t, rel: 'about' }
+		].sort((x, y) => x.from_id.localeCompare(y.from_id))
 	);
-	const file = readdirSync('db/migrations/env').find((f) => f.endsWith('_no_record_copies.sql'))!;
-	for (const stmt of readFileSync(`db/migrations/env/${file}`, 'utf8')
-		.replace(/--.*$/gm, '')
-		.split(';')
-		.map((x) => x.trim())
-		.filter(Boolean))
-		await sql(stmt);
-	expect((await sql('SELECT 1 FROM resource WHERE id = $1', [copy])).length).toBe(0);
-	const links = await sql(
-		`SELECT from_id FROM ref WHERE to_id = $1 AND rel = 'resource' ORDER BY from_id`,
-		[b.id]
-	);
-	expect(links.map((l) => l.from_id).sort()).toEqual([a.id, t.id].sort());
-	expect((await sql('SELECT 1 FROM ref WHERE to_id = $1', [copy])).length).toBe(0);
+	expect(
+		(await rows(`SELECT to_id FROM ref WHERE rel = 'artifact' ORDER BY to_id`)).map((r) => r.to_id)
+	).toEqual([spec, file].sort());
+	expect(await rows(`SELECT 1 FROM ref WHERE rel = 'resource'`)).toEqual([]);
+	await db.close();
 });

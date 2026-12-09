@@ -62,7 +62,7 @@ test('the Dashboard draws one card per app the person may open, for their role',
 	expect(admin).toEqual(APPS.map((a) => a.view));
 	const traveler = appsFor('traveler').map((a) => a.view);
 	expect(traveler).toEqual(['membership']);
-	for (const v of ['members', 'brain', 'intents', 'gates', 'resources', 'stories', 'inbox'])
+	for (const v of ['members', 'brain', 'intents', 'gates', 'artifacts', 'stories', 'inbox'])
 		expect(traveler).not.toContain(v);
 	// The cards come from the registry, never a hand-kept list.
 	const dash = read('src/lib/Dashboard.svelte');
@@ -82,7 +82,7 @@ test('the home button always leads to the Dashboard; back still works inside an 
 	// An unknown or empty ?v= lands on the Dashboard.
 	expect(page).toMatch(/: 'home',\n/);
 	// The detail views keep their back button to their app.
-	for (const f of ['IntentDetail', 'ResourceView', 'GateView', 'StoryPage'])
+	for (const f of ['IntentDetail', 'ArtifactView', 'GateView', 'StoryPage'])
 		expect(read(`src/lib/${f}.svelte`), f).toMatch(/back: [^\n]*\{ to: '\w+', onclick: /);
 });
 
