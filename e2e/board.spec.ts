@@ -541,6 +541,8 @@ test('one account system, roles per environment, live board, storage', async ({ 
 		expect(b.x + b.width).toBeLessThan(pill.x);
 	}
 	await alice.setViewportSize({ width: 390, height: 844 });
+	// I-196: on a phone the gates are in the right aside, a drawer opened from the bottom bar.
+	await alice.getByRole('button', { name: 'Details', exact: true }).click();
 	// Skill groups start collapsed (I-87) and a fresh read may redraw them: open, then click.
 	await expect(async () => {
 		await alice
