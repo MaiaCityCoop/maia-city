@@ -1,0 +1,101 @@
+// avenMAIA's two tools at run time (I-29, I-171): how the model sees them, how a call runs as her,
+// and how one answer's calls run in order. Split from ./maia.ts so each file stays readable (I-183).
+import type { AiMessage, ToolCall, ToolDef } from '../ai';
+import type { User } from '../identity';
+import type { Emit } from './registry';
+import { EXECUTE_DESCRIPTION, SEARCH_DESCRIPTION } from '../tool-descriptions';
+
+/**
+ * Her tools run ops through the op registry (./index), and the registry lists this op: both load
+ * when she runs, never at import, so the two form no import cycle (I-183).
+ */
+export const ops = async () => {
+	const [{ executeOps, searchOps }, { isMutation }] = await Promise.all([
+		import('../agent-tools'),
+		import('./index')
+	]);
+	return { executeOps, searchOps, isMutation };
+};
+
+/** changed: the mutations that succeeded, from the op results (I-55); absent on older steps. */
+export type Step = { tool: string; input: string; ok: boolean; changed?: string[] };
+
+/** Her two tools, as the model sees them: the same execute as every agent's (I-171). */
+export function maiaToolsFor(user: User): ToolDef[] {
+	return [
+		{
+			type: 'function',
+			function: {
+				name: 'search',
+				description: SEARCH_DESCRIPTION(user),
+				parameters: { type: 'object', properties: { query: { type: 'string' } } }
+			}
+		},
+		{
+			type: 'function',
+			function: {
+				name: 'execute',
+				description: EXECUTE_DESCRIPTION,
+				parameters: {
+					type: 'object',
+					required: ['calls'],
+					properties: {
+						calls: {
+							type: 'array',
+							maxItems: 20,
+							items: {
+								type: 'object',
+								required: ['op'],
+								properties: {
+									op: { type: 'string' },
+									input: { type: 'object' },
+									each: { type: 'array', items: { type: 'object' } },
+									fields: { type: 'array', items: { type: 'string' } }
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	];
+}
+
+/** An intent's title by its number, read as she reads it; undefined when it cannot be read. */
+export async function titleOf(user: User, seq: string) {
+	const { executeOps } = await ops();
+	const r = await executeOps(user, [{ op: 'intent.get', input: { intent: `I-${seq}` } }]);
+	const first = r.results[0];
+	return first?.ok ? (first.result as { title?: string }).title : undefined;
+}
+
+/** Runs one answer's tool calls in order, each recorded and streamed; the first refusal stops them. */
+export async function runCalls(o: {
+	as: User;
+	/** Runs one call as her; a refusal comes back in refused (I-42). */
+	run: (
+		user: User,
+		name: string,
+		args: string
+	) => Promise<{ ok: boolean; refused?: string; changed: string[]; result: unknown }>;
+	calls: ToolCall[];
+	round: number;
+	steps: Step[];
+	convo: AiMessage[];
+	emit: Emit;
+}): Promise<string | null> {
+	for (const c of o.calls) {
+		const input = c.function.arguments.slice(0, 2000);
+		o.emit('step-started', { round: o.round, tool: c.function.name, input });
+		const r = await o.run(o.as, c.function.name, c.function.arguments);
+		o.steps.push({ tool: c.function.name, input, ok: r.ok, changed: r.changed });
+		o.emit('step-done', { round: o.round, tool: c.function.name, ok: r.ok });
+		o.convo.push({
+			role: 'tool',
+			tool_call_id: c.id,
+			content: JSON.stringify(r.result).slice(0, 50_000)
+		});
+		if (r.refused) return r.refused;
+	}
+	return null;
+}

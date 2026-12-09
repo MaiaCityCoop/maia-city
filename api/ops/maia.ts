@@ -5,17 +5,7 @@
 import * as z from 'zod';
 import { isRefusal } from '../access';
 import type { OpCall } from '../agent-tools';
-import {
-	ask,
-	budget,
-	getAiGateway,
-	note,
-	spent,
-	type AiGateway,
-	type AiMessage,
-	type ToolCall,
-	type ToolDef
-} from '../ai';
+import { ask, budget, getAiGateway, note, spent, type AiGateway, type AiMessage } from '../ai';
 import { config } from '../config';
 import type { User } from '../identity';
 import { buildInstructions } from '../instructions';
@@ -29,20 +19,10 @@ import {
 	WITHDRAWN_PAST
 } from '../maia-ground';
 import { PROMPTS } from '../prompts';
-import { defineOp, type Emit, OpError, type OpContext } from './registry';
-import { EXECUTE_DESCRIPTION, SEARCH_DESCRIPTION } from '../tool-descriptions';
+import { maiaToolsFor, ops, runCalls, type Step, titleOf } from './maia-tools';
+import { defineOp, OpError, type OpContext } from './registry';
 
-/**
- * Her tools run ops through the op registry (./index), and the registry lists this op: both load
- * when she runs, never at import, so the two form no import cycle (I-183).
- */
-const ops = async () => {
-	const [{ executeOps, searchOps }, { isMutation }] = await Promise.all([
-		import('../agent-tools'),
-		import('./index')
-	]);
-	return { executeOps, searchOps, isMutation };
-};
+export { maiaToolsFor } from './maia-tools';
 
 /** Her turn's budget ran out (I-182): what ran is listed, and she can go on when asked. */
 export const STOPPED = 'I stopped at the limit of one turn; ask me to continue.';
@@ -60,55 +40,6 @@ export const refusedReply = (what: string) =>
 export const SAVED_NOTE = 'Saved to the shared brain: every agent can read it.';
 /** Her wake from the brain, at most this long in her system prompt. */
 const WAKE_MAX = 6000;
-
-/** Her two tools, as the model sees them: the same execute as every agent's (I-171). */
-export function maiaToolsFor(user: User): ToolDef[] {
-	return [
-		{
-			type: 'function',
-			function: {
-				name: 'search',
-				description: SEARCH_DESCRIPTION(user),
-				parameters: { type: 'object', properties: { query: { type: 'string' } } }
-			}
-		},
-		{
-			type: 'function',
-			function: {
-				name: 'execute',
-				description: EXECUTE_DESCRIPTION,
-				parameters: {
-					type: 'object',
-					required: ['calls'],
-					properties: {
-						calls: {
-							type: 'array',
-							maxItems: 20,
-							items: {
-								type: 'object',
-								required: ['op'],
-								properties: {
-									op: { type: 'string' },
-									input: { type: 'object' },
-									each: { type: 'array', items: { type: 'object' } },
-									fields: { type: 'array', items: { type: 'string' } }
-								}
-							}
-						}
-					}
-				}
-			}
-		}
-	];
-}
-
-/** An intent's title by its number, read as she reads it; undefined when it cannot be read. */
-async function titleOf(user: User, seq: string) {
-	const { executeOps } = await ops();
-	const r = await executeOps(user, [{ op: 'intent.get', input: { intent: `I-${seq}` } }]);
-	const first = r.results[0];
-	return first?.ok ? (first.result as { title?: string }).title : undefined;
-}
 
 /**
  * Runs one tool call; a malformed call is reported back to the model, not thrown. A call authorize
@@ -143,8 +74,6 @@ async function runTool(
 	return { ok: false, changed: [], result: { error: `unknown tool ${name}` } };
 }
 
-/** changed: the mutations that succeeded, from the op results (I-55); absent on older steps. */
-type Step = { tool: string; input: string; ok: boolean; changed?: string[] };
 type Turn = { role: 'user' | 'assistant'; content: string; steps?: Step[] };
 
 /** A deliberately rough token estimate (about 4 characters a token), with no tokenizer. */
@@ -259,31 +188,6 @@ export async function brainWake(user: User): Promise<string> {
 	return `## What the shared brain holds\n<maia-brain>\n${String(w.data_notice ?? '')}\n${body}\n</maia-brain>`;
 }
 
-/** Runs one answer's tool calls in order, each recorded and streamed; the first refusal stops them. */
-async function runCalls(o: {
-	as: User;
-	calls: ToolCall[];
-	round: number;
-	steps: Step[];
-	convo: AiMessage[];
-	emit: Emit;
-}): Promise<string | null> {
-	for (const c of o.calls) {
-		const input = c.function.arguments.slice(0, 2000);
-		o.emit('step-started', { round: o.round, tool: c.function.name, input });
-		const r = await runTool(o.as, c.function.name, c.function.arguments);
-		o.steps.push({ tool: c.function.name, input, ok: r.ok, changed: r.changed });
-		o.emit('step-done', { round: o.round, tool: c.function.name, ok: r.ok });
-		o.convo.push({
-			role: 'tool',
-			tool_call_id: c.id,
-			content: JSON.stringify(r.result).slice(0, 50_000)
-		});
-		if (r.refused) return r.refused;
-	}
-	return null;
-}
-
 /** One turn of the tool loop: tools run only on verified answers (I-29), events stream (I-33). */
 async function converse(ctx: OpContext, gateway: AiGateway, context: string, convo: AiMessage[]) {
 	const as = asMaia(ctx.user);
@@ -353,7 +257,7 @@ async function converse(ctx: OpContext, gateway: AiGateway, context: string, con
 			continue;
 		}
 		convo.push(answer.message);
-		const refused = await runCalls({ as, calls, round, steps, convo, emit });
+		const refused = await runCalls({ as, run: runTool, calls, round, steps, convo, emit });
 		if (refused === null) continue;
 		// A refusal ends the turn: asking the model again only retried it (I-42).
 		emit('text-delta', { round, text: refusedReply(refused) });
