@@ -82,6 +82,10 @@ export const config = {
 	get commit(): string | null {
 		return process.env.MAIA_COMMIT ?? null;
 	},
+	/** I-219: the sha256 of the API bundle this function runs, attested by the deploy that built it. */
+	get bundle(): string | null {
+		return process.env.MAIA_BUNDLE ?? null;
+	},
 	/**
 	 * I-133, I-150: Polar. next holds the sandbox org's key, live the production org's; without a key
 	 * there is no billing. The server is production only where POLAR_SERVER says so.

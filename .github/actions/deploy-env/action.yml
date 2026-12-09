@@ -30,9 +30,17 @@ runs:
         bun --env-file=.env.deploy api/migrate.ts & migrate=$!
         bun run build:fn
         wait "$migrate"
-    - name: Stamp the commit (served at /health, I-9)
+    - name: Stamp the commit and the bundle (served at /health, I-9, I-219)
       shell: bash
-      run: echo "MAIA_COMMIT=${{ github.sha }}" >> .env.deploy
+      run: |
+        echo "MAIA_COMMIT=${{ github.sha }}" >> .env.deploy
+        echo "MAIA_BUNDLE=$(sha256sum dist/fn/index.mjs | cut -d' ' -f1)" >> .env.deploy
+    # I-219: the API bundle is attested to this commit and workflow before it is deployed, so what
+    # serves can be traced to the code that built it (Sigstore, GitHub artifact attestations).
+    - name: Attest the API bundle
+      uses: actions/attest-build-provenance@v2
+      with:
+        subject-path: dist/fn/index.mjs
     - name: Deploy services (neon.ts)
       shell: bash
       run: MAIA_COMMIT=${{ github.sha }} bunx neon@latest deploy --project-id "$NEON_PROJECT_ID" --branch "${{ inputs.neon-branch }}" --env .env.deploy --no-env-pull -y
@@ -63,3 +71,14 @@ runs:
         PUBLIC_SIGNIN: passkey
         PUBLIC_LIVE_APP_URL: https://maia.city/
       run: bun run build && touch build/.nojekyll
+    # I-219: the site's files, each by its sha256, in one manifest the site serves at
+    # /build-manifest.txt; the manifest is attested, so a downloaded page can be traced to its commit.
+    - name: Manifest the site
+      shell: bash
+      run: |
+        (cd build && find . -type f ! -name build-manifest.txt -print0 | sort -z | xargs -0 sha256sum) > build-manifest.txt
+        cp build-manifest.txt build/build-manifest.txt
+    - name: Attest the site
+      uses: actions/attest-build-provenance@v2
+      with:
+        subject-path: build-manifest.txt
