@@ -42,7 +42,9 @@ export function compare(value: number, op: Op, limit: number): boolean {
 export function judgeValue(rule: string, value: number, baseline: number | null, tolerance = 0) {
 	const r = parseRule(rule);
 	const limit = limitFor(r, baseline, tolerance);
-	return { limit, pass: Number.isFinite(value) && compare(value, r.op, limit) };
+	// I-207: a strict rule held to its baseline must still accept the baseline it reached.
+	const op = limit === r.target ? r.op : r.op === '<' ? '<=' : r.op === '>' ? '>=' : r.op;
+	return { limit, pass: Number.isFinite(value) && compare(value, op, limit) };
 }
 
 /** True if `value` is strictly better than `baseline` in the rule's direction. */
@@ -57,6 +59,8 @@ export function improves(rule: string, value: number, baseline: number | null): 
 export function isLooser(next: string, prev: string): boolean {
 	const a = parseRule(prev);
 	const b = parseRule(next);
+	// I-207: an exact rule accepts one value; it is looser only if prev rejects that value.
+	if (b.op === '==') return !compare(b.target, a.op, a.target);
 	const da = direction(a.op);
 	if (da !== direction(b.op)) return true;
 	if (da === 'lower')
