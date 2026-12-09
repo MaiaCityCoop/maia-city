@@ -5,6 +5,7 @@
 // of main that can never land (red on its own checks, or conflicting) is closed with a note.
 // No package imports: the job never runs `bun install`.
 import { landPr, MERGEABLE_NOW, tools } from './gh';
+import { API as HEALTH } from './provenance';
 import { BRANCHES, requiredOn } from '../api/checks';
 
 type Workflow = 'ci' | 'gates' | 'deploy';
@@ -158,10 +159,6 @@ export function reconcile(
 // --- The job: gather the facts, act on them ----------------------------------------------
 
 const REPO = process.env.GITHUB_REPOSITORY ?? 'MaiaCityCoop/maia.city';
-const HEALTH: Record<'next' | 'live', string> = {
-	next: 'https://br-wild-fog-bhxug8xx-api.compute.c-10.eu-central-1.aws.neon.tech',
-	live: 'https://br-silent-hall-bh3dqkli-api.compute.c-10.eu-central-1.aws.neon.tech'
-};
 const FILE: Record<Workflow, string> = { ci: 'ci.yml', gates: 'gates.yml', deploy: 'deploy.yml' };
 const BY_NAME: Record<string, Workflow> = { CI: 'ci', Gates: 'gates', Deploy: 'deploy' };
 
