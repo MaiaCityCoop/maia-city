@@ -46,6 +46,8 @@ export function maiaToolsFor(user: User): ToolDef[] {
 							items: {
 								type: 'object',
 								required: ['op'],
+								// I-221: the op's own inputs belong inside input, never beside it.
+								additionalProperties: false,
 								properties: {
 									op: { type: 'string' },
 									input: { type: 'object' },

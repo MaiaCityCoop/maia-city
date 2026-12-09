@@ -50,7 +50,13 @@ async function runTool(
 	user: User,
 	name: string,
 	args: string
-): Promise<{ ok: boolean; refused?: string; changed: string[]; result: unknown }> {
+): Promise<{
+	ok: boolean;
+	refused?: string;
+	error?: string;
+	changed: string[];
+	result: unknown;
+}> {
 	const input = (() => {
 		try {
 			return JSON.parse(args || '{}') as {
@@ -61,7 +67,13 @@ async function runTool(
 			return null;
 		}
 	})();
-	if (!input) return { ok: false, changed: [], result: { error: 'arguments are not JSON' } };
+	if (!input)
+		return {
+			ok: false,
+			error: `${name} (arguments are not JSON)`,
+			changed: [],
+			result: { error: 'arguments are not JSON' }
+		};
 	const { executeOps, searchOps, isMutation } = await ops();
 	if (name === 'search') return { ok: true, changed: [], result: searchOps(user, input.query) };
 	if (name === 'execute' && Array.isArray(input.calls)) {
@@ -70,9 +82,12 @@ async function runTool(
 		const changed = changesOf(calls, r.results, isMutation);
 		const no = r.results.find((x) => !x.ok && isRefusal(x.error));
 		const refused = no && !no.ok ? `${no.op} (${no.error})` : undefined;
-		return { ok: !('stoppedAt' in r), refused, changed, result: r };
+		const failed = r.results.find((x) => !x.ok);
+		const error = failed && !failed.ok ? `${failed.op} (${failed.error})` : undefined;
+		return { ok: !('stoppedAt' in r), refused, error, changed, result: r };
 	}
-	return { ok: false, changed: [], result: { error: `unknown tool ${name}` } };
+	const error = `unknown tool ${name}`;
+	return { ok: false, error, changed: [], result: { error } };
 }
 
 type Turn = { role: 'user' | 'assistant'; content: string; steps?: Step[] };
@@ -216,6 +231,13 @@ async function converse(ctx: OpContext, gateway: AiGateway, context: string, con
 	let toolChoice: 'required' | undefined;
 	// I-182 (rules 54, 55): the turn's steps and tokens are bounded, whatever the model asks.
 	const limit = budget(config.ai.budgets.maiaTurn);
+	/** I-221: the newest call's error, told when the budget ends the turn right after it. */
+	let lastError: string | undefined;
+	const run: typeof runTool = async (user, name, args) => {
+		const r = await runTool(user, name, args);
+		lastError = r.error;
+		return r;
+	};
 	for (let round = 0; !spent(limit); round++) {
 		// Deltas are shown as unverified (I-33); nothing acts on them until verified.
 		let streamed = false;
@@ -262,13 +284,13 @@ async function converse(ctx: OpContext, gateway: AiGateway, context: string, con
 			continue;
 		}
 		convo.push(answer.message);
-		const refused = await runCalls({ as, run: runTool, calls, round, steps, convo, emit });
+		const refused = await runCalls({ as, run, calls, round, steps, convo, emit });
 		if (refused === null) continue;
 		// A refusal ends the turn: asking the model again only retried it (I-42).
 		emit('text-delta', { round, text: refusedReply(refused) });
 		return { reply: refusedReply(refused), ...record() };
 	}
-	return done(STOPPED);
+	return done(lastError ? `${STOPPED}\n\nMy last call failed: ${lastError}.` : STOPPED);
 }
 
 const text = z.string().trim().min(1).max(20_000);
