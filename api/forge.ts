@@ -7,6 +7,7 @@ import type { PrCheck, PrFacts } from '../src/lib/waiting';
 import { CHECK } from './checks';
 import { config } from './config';
 import { credential, egress } from './services';
+import { webhookSecret } from './webhook-secret';
 
 /** The required checks the judge posts; their names live in api/checks.ts (I-213). */
 export const CHECK_NAME = CHECK.judge.name;
@@ -43,6 +44,12 @@ let installed: Forge | null = null;
 /** Tests (and only tests) swap the forge. */
 export function setForge(f: Forge | null) {
 	installed = f;
+}
+
+/** I-220: the secret GitHub's webhook deliveries are signed with; undefined without the App key. */
+export function githubWebhookSecret(): string | undefined {
+	const key = credential('githubKey');
+	return key ? webhookSecret(key) : undefined;
 }
 
 /** The forge, or null where no App key is set (everywhere but live). */

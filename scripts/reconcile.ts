@@ -158,7 +158,7 @@ export function reconcile(
 // --- The job: gather the facts, act on them ----------------------------------------------
 
 const REPO = process.env.GITHUB_REPOSITORY ?? 'MaiaCityCoop/maia.city';
-const HEALTH: Record<'next' | 'live', string> = {
+export const HEALTH: Record<'next' | 'live', string> = {
 	next: 'https://br-wild-fog-bhxug8xx-api.compute.c-10.eu-central-1.aws.neon.tech',
 	live: 'https://br-silent-hall-bh3dqkli-api.compute.c-10.eu-central-1.aws.neon.tech'
 };

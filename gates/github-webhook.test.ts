@@ -4,12 +4,16 @@
 // stores each touched PR's facts in pr_facts; the board follows those rows as a live query, so a
 // check turning green shows in seconds; an event that can move a promotion wakes the reconcile
 // pass at once; the reconcile pass refreshes every open PR each run, in case a delivery is lost.
+// The secret is derived from the App key live already holds, and the App registers the webhook
+// itself on each push to live: no person creates a secret or clicks through settings.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { PrFacts } from '../src/lib/waiting';
+import { webhookSecret } from '../api/webhook-secret';
 
-const SECRET = 'test-github-webhook-secret';
+const KEY = '-----BEGIN RSA PRIVATE KEY-----\\ntest\\n-----END RSA PRIVATE KEY-----';
+const SECRET = webhookSecret(KEY);
 const read = (f: string) => readFileSync(f, 'utf8');
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let run: (name: string, input?: object) => Promise<any>;
@@ -28,7 +32,7 @@ const facts = (state: 'running' | 'passed'): PrFacts => ({
 let reported: PrFacts = facts('running');
 
 beforeAll(async () => {
-	process.env.GITHUB_WEBHOOK_SECRET = SECRET;
+	process.env.MAIA_BOT_PRIVATE_KEY = KEY;
 	const { startLocal } = await import('../api/local');
 	const local = await startLocal({
 		dataDir: 'memory://',
@@ -163,8 +167,28 @@ test('the board follows the rows live and no longer polls GitHub', async () => {
 	expect(read('src/lib/IntentBoard.svelte')).not.toContain("'intent.pr_status'");
 	expect(read('src/lib/intents.svelte.ts')).toContain("firstFromBoot('intent.live_prs')");
 	expect(read('api/ops/prs.ts')).not.toMatch(/getForge|pulls\(/);
-	// The secret reaches live only.
-	expect(read('.github/workflows/deploy.yml')).toContain(
-		"GITHUB_WEBHOOK_SECRET: ${{ github.ref_name == 'live' && secrets.GITHUB_WEBHOOK_SECRET || '' }}"
+	// No second secret: it is derived from the App key, the same way in the API and the workflow.
+	expect(read('.github/workflows/deploy.yml')).not.toContain('GITHUB_WEBHOOK_SECRET');
+	expect(webhookSecret(KEY.replace(/\\n/g, '\n'))).toBe(SECRET);
+	expect(SECRET).not.toContain('PRIVATE');
+	const { EVENTS, HOOK_URL } = await import('../scripts/github-webhook');
+	const { HEALTH } = await import('../scripts/reconcile');
+	expect(HOOK_URL).toBe(`${HEALTH.live}/webhooks/github`);
+	expect(EVENTS.sort()).toEqual(
+		[
+			'check_run',
+			'check_suite',
+			'pull_request',
+			'pull_request_review',
+			'status',
+			'workflow_run'
+		].sort()
 	);
+	const wf = read('.github/workflows/github-webhook.yml');
+	expect(wf).toMatch(/push:\s*\n\s*branches: \[live\]/);
+	expect(wf).toContain('bun scripts/github-webhook.ts');
+	expect(read('scripts/github-webhook.ts')).toContain(
+		"import { webhookSecret } from '../api/webhook-secret'"
+	);
+	expect(read('api/forge.ts')).toContain('webhookSecret(key)');
 });

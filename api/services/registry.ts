@@ -67,22 +67,16 @@ export const SECRETS = {
 	},
 	githubKey: {
 		env: 'MAIA_BOT_PRIVATE_KEY',
-		owners: ['api/forge.ts'],
+		owners: ['api/forge.ts', 'scripts/github-webhook.ts'],
 		hosts: ['api.github.com'],
-		description: "The GitHub App's private key: the judge posts its check with it (live only)."
+		description:
+			"The GitHub App's private key: the judge posts its check with it (live only); the webhook's secret is derived from it (I-220)."
 	},
 	zernio: {
 		env: 'ZERNIO_API_KEY',
 		owners: ['api/zernio.ts', 'scripts/zernio-webhook.ts'],
 		hosts: ['api.zernio.com'],
 		description: 'Publishing through Zernio (live only); without it a fake publishes nowhere.'
-	},
-	githubWebhook: {
-		env: 'GITHUB_WEBHOOK_SECRET',
-		owners: ['api/routes/github.ts'],
-		hosts: [],
-		description:
-			"Checks the signature of the avenMAIA App's webhook (I-220): live only; without it every delivery is refused."
 	},
 	zernioWebhook: {
 		env: 'ZERNIO_WEBHOOK_SECRET',
