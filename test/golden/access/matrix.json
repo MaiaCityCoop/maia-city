@@ -59,6 +59,7 @@
 		"game.hello",
 		"gate.audit",
 		"gate.define",
+		"gate.from_branch",
 		"gate.get",
 		"gate.library",
 		"gate.list",
