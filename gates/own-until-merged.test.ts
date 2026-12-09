@@ -6,6 +6,9 @@
 // - a PR is recorded only on the intent its title or branch names;
 // - opening it keeps the claim; the mod hands a conflicting or failing PR back to the session as
 //   work, once per new reason; merged (or archived), the claim is released for the next intent.
+// I-245: live itself ends the claim when the intent is merged or archived, for every client
+// (gates/claim-ends-at-merge.test.ts); the mod's release then only clears its own record (the
+// server call is a harmless not_holder).
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { namesIntent, ownerStep } from '../mods/maia/hooks/own';

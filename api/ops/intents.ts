@@ -185,6 +185,32 @@ export const holderOf = (ctx: OpContext) => ctx.user.session ?? `user:${ctx.user
 /** I-8: how long a claim lasts without a heartbeat or an edit by its holder. */
 export const LEASE_S = 600;
 
+/** States a session may hold (I-8, I-187): an idea it starts on, and the work before it lands. */
+export const HOLDABLE = ['idea', 'defined', 'working'];
+
+/**
+ * I-245: a claim lives only while its intent is in work. A move out of the working states (merged,
+ * archived) or back from them (a hand-back) ends whatever claim is held, on the server, whoever
+ * moved it, so every client gets G-91 without doing anything. Called before the state record so
+ * that record stays the newest (G-21).
+ */
+async function endClaim(ctx: OpContext, id: string, from: string, to: string) {
+	if (HOLDABLE.includes(from) && HOLDABLE.includes(to)) return;
+	const [c] = await ctx.db.query<{ agent: string | null; actor: string | null }>(
+		`UPDATE claim SET holder = NULL, expires_at = now()
+		 WHERE intent_id = $1 AND holder IS NOT NULL AND expires_at > now()
+		 RETURNING agent, actor`,
+		[id]
+	);
+	if (c)
+		await appendTrace(ctx, {
+			about: [id],
+			kind: 'note',
+			title: `Claim of ${c.agent ?? c.actor ?? 'a session'} ended: ${to}`,
+			description: 'The intent left the working states; the next session claims it freely (I-245).'
+		});
+}
+
 type Holding = { holder: string; agent: string | null; actor: string | null; expires_at: string };
 
 /**
@@ -196,9 +222,10 @@ type Holding = { holder: string; agent: string | null; actor: string | null; exp
 export async function fence(ctx: OpContext, ids: string[]) {
 	if (!ids.length) return;
 	const held = await ctx.db.query<Holding>(
-		`SELECT holder, agent, actor, expires_at FROM claim
-		 WHERE intent_id = ANY($1::uuid[]) AND holder IS NOT NULL AND expires_at > now()`,
-		[ids]
+		`SELECT c.holder, c.agent, c.actor, c.expires_at FROM claim c JOIN intent i ON i.id = c.intent_id
+		 WHERE c.intent_id = ANY($1::uuid[]) AND c.holder IS NOT NULL AND c.expires_at > now()
+		   AND i.state = ANY($2::text[])`,
+		[ids, HOLDABLE]
 	);
 	const other = held.find((c) => c.holder !== holderOf(ctx));
 	if (other)
@@ -209,8 +236,9 @@ export async function fence(ctx: OpContext, ids: string[]) {
 	if (held.length)
 		await ctx.db.query(
 			`UPDATE claim SET expires_at = greatest(expires_at, now() + make_interval(secs => $3))
-			 WHERE intent_id = ANY($1::uuid[]) AND holder = $2`,
-			[ids, holderOf(ctx), LEASE_S]
+			 WHERE intent_id = ANY($1::uuid[]) AND holder = $2
+			   AND intent_id IN (SELECT id FROM intent WHERE state = ANY($4::text[]))`,
+			[ids, holderOf(ctx), LEASE_S, HOLDABLE]
 		);
 }
 
@@ -326,6 +354,7 @@ export async function moveIntent(
 		`UPDATE intent SET state = $2, state_since = now(), updated_at = now() WHERE id = $1`,
 		[id, to]
 	);
+	await endClaim(ctx, id, from, to);
 	return appendTrace(ctx, {
 		about: [id],
 		kind: 'state',
@@ -825,6 +854,7 @@ export const intentOps = [
 				)
 			);
 			if (before.state === i.state) return w;
+			await endClaim(ctx, id, before.state, i.state);
 			const t = await appendTrace(ctx, {
 				about: [id],
 				kind: 'state',

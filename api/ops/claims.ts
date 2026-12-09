@@ -4,6 +4,7 @@
 import * as z from 'zod';
 import {
 	appendTrace,
+	HOLDABLE,
 	holderOf,
 	intentId,
 	intentKey,
@@ -14,8 +15,6 @@ import {
 import { defineOp, OpError, type OpContext } from './registry';
 import { startWorker } from './worker';
 
-/** States a session may hold: an idea it starts on, and the work before it lands. */
-const CLAIMABLE = ['idea', 'defined', 'working'];
 const token = z.number().int().positive();
 
 const who = (ctx: OpContext) =>
@@ -69,7 +68,7 @@ export const claimOps = [
 		name: 'intent.claim',
 		kind: 'mutation',
 		description:
-			"Claim an idea, defined or working intent for this session (an idea before your first edit on it, delegated or not: it stays an idea and shows under Define, I-187) and get its brief plus { token, expires_at }: the intent as intent.get, cut to what the work needs (its own gates, not the global ones; the newest 10 trace titles and trace_count; artifacts by id, kind and title), small enough to keep (I-216). Read the rest with intent.get. A defined intent moves to working. Refused with 'claimed' while another session's lease runs; claiming again in the same session renews it. Keep it with intent.heartbeat (default lease 10 minutes; your own edits of the intent renew it too), free it with intent.release. While you hold it, every other session's edit of the intent is refused (claimed, I-201); one refused that way stops before any edit and may leave you an intent.message.",
+			"Claim an idea, defined or working intent for this session (an idea before your first edit on it, delegated or not: it stays an idea and shows under Define, I-187) and get its brief plus { token, expires_at }: the intent as intent.get, cut to what the work needs (its own gates, not the global ones; the newest 10 trace titles and trace_count; artifacts by id, kind and title), small enough to keep (I-216). Read the rest with intent.get. A defined intent moves to working. Refused with 'claimed' while another session's lease runs; claiming again in the same session renews it. Keep it with intent.heartbeat (default lease 10 minutes; your own edits of the intent renew it too), free it with intent.release; it ends by itself when the intent is merged or archived (I-245). While you hold it, every other session's edit of the intent is refused (claimed, I-201); one refused that way stops before any edit and may leave you an intent.message.",
 		input: z.object({ intent: intentKey, lease_s: z.number().int().min(60).max(3600).optional() }),
 		run: async (ctx, i) => {
 			const id = await intentId(ctx, i.intent);
@@ -80,7 +79,7 @@ export const claimOps = [
 			if (!intent) throw new OpError(404, 'not_found');
 			// I-187: any idea is claimed to be defined, delegated or not; it stays an idea until the
 			// session defines it, and the board shows it under Define with its holder.
-			if (!CLAIMABLE.includes(intent.state))
+			if (!HOLDABLE.includes(intent.state))
 				throw new OpError(400, `not_claimable: ${intent.state}`);
 			const holder = holderOf(ctx);
 			const [before] = await ctx.db.query<{
@@ -135,7 +134,7 @@ export const claimOps = [
 		name: 'intent.heartbeat',
 		kind: 'mutation',
 		description:
-			"Extend this session's lease on an intent; refused with not_holder if the lease lapsed and someone else took it, or the token is stale.",
+			"Extend this session's lease on an intent; refused with not_holder if the lease lapsed and someone else took it, or the token is stale, and with not_claimable once the intent left idea, defined and working: moving it to merged or archived ends its claim on the server (I-245).",
 		input: z.object({
 			intent: intentKey,
 			token,
@@ -143,6 +142,13 @@ export const claimOps = [
 		}),
 		run: async (ctx, i) => {
 			const id = await intentId(ctx, i.intent);
+			// I-245: nothing renews a claim on an intent past working; its move ended the claim.
+			const [intent] = await ctx.db.query<{ state: string }>(
+				'SELECT state FROM intent WHERE id = $1',
+				[id]
+			);
+			if (intent && !HOLDABLE.includes(intent.state))
+				throw new OpError(400, `not_claimable: ${intent.state}`);
 			// A lapsed lease nobody took over may still be renewed: the token proves nothing happened.
 			const [c] = await ctx.db.query<Claim>(
 				`UPDATE claim SET expires_at = now() + make_interval(secs => $4)
