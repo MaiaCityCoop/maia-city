@@ -29,6 +29,14 @@
 					},
 					"required": ["role", "content"]
 				}
+			},
+			"images": {
+				"maxItems": 4,
+				"type": "array",
+				"items": {
+					"type": "string",
+					"pattern": "^[0-9a-f]{64}$"
+				}
 			}
 		}
 	}
