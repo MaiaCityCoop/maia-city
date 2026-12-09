@@ -65,6 +65,7 @@ if (import.meta.main) {
 	const branch = (process.argv[2] ?? 'live') as 'next' | 'live';
 	const health = (await fetch(`${API[branch]}/health`, { signal: AbortSignal.timeout(10_000) })
 		.then((r) => r.json())
+		// An unreachable or garbled /health is a warning below, not a verdict on provenance.
 		.catch(() => null)) as Health | null;
 	if (!health) {
 		console.log(`::warning::${branch} did not answer /health; provenance not checked`);
