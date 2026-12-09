@@ -35,11 +35,11 @@ type Full = Record<string, unknown> & {
  * trace titles and how many there are. intent.get still has everything.
  */
 async function briefOf(ctx: OpContext, id: string) {
-	const get = intentOps.find((o) => o.name === 'intent.get')!.run as unknown as (
+	const get = intentOps.find((o) => o.name === 'intent.get')!.run as (
 		c: OpContext,
 		i: { intent: string }
-	) => Promise<Full>;
-	const full = await get(ctx, { intent: id });
+	) => Promise<unknown>;
+	const full = (await get(ctx, { intent: id })) as Full;
 	return {
 		...full,
 		artifacts: full.artifacts.map(({ id, kind, title }) => ({ id, kind, title })),
