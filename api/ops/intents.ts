@@ -249,6 +249,29 @@ async function todoOwners(ctx: OpContext, todo: string) {
 	return rows.map((r) => r.id);
 }
 
+/**
+ * I-204: a claimed intent takes a PR by its title only when the PR comes from the branch its
+ * holder set on it (intent.update branch, which only the holder may write since I-201). Another
+ * session's PR naming it is left unlinked, and the intent's trace says so.
+ */
+async function notTheHolders(ctx: OpContext, seq: string, pr: number, branch: string | null) {
+	const [c] = await ctx.db.query<{ id: string; branch: string | null; by: string }>(
+		`SELECT i.id, i.branch, coalesce(c.agent, c.actor, 'another session') AS by
+		 FROM intent i JOIN claim c ON c.intent_id = i.id
+		 WHERE i.seq = $1 AND i.pr_number IS NULL AND c.holder IS NOT NULL AND c.expires_at > now()`,
+		[seq]
+	);
+	if (!c || (c.branch && c.branch === branch)) return false;
+	await appendTrace(ctx, {
+		about: [c.id],
+		kind: 'note',
+		title: `PR #${pr} names this intent but was not linked`,
+		description: `${c.by} holds the claim on branch ${c.branch ?? '(none set)'}; the PR comes from ${branch ?? 'an unknown branch'} (I-204).`,
+		outcome: 'open'
+	});
+	return true;
+}
+
 /** True while the caller holds a running claim on the intent. */
 async function holds(ctx: OpContext, id: string) {
 	const [c] = await ctx.db.query(
@@ -351,9 +374,15 @@ export const intentOfTitle = (title: string) => /\(I-(\d+)\)\s*$/.exec(title)?.[
  * no PR yet, so the PR's first gate run plans with the intent's own gate versions. Returns the
  * intent's id, or null when the title names none that may take it.
  */
-export async function linkPrByTitle(ctx: OpContext, pr: number, title: string) {
+export async function linkPrByTitle(
+	ctx: OpContext,
+	pr: number,
+	title: string,
+	branch: string | null
+) {
 	const seq = intentOfTitle(title);
 	if (!seq) return null;
+	if (await notTheHolders(ctx, seq, pr, branch)) return null;
 	const [w] = await ctx.db.query<{ id: string; state: string; was_delegated: string | null }>(
 		`WITH before AS (SELECT id, delegate_to FROM intent WHERE seq = $1)
 		 UPDATE intent SET pr_number = $2, delegate_to = NULL, delegated_at = NULL, updated_at = now()
