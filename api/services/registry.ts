@@ -92,7 +92,7 @@ export const SECRETS = {
 export type SecretName = keyof typeof SECRETS;
 
 /**
- * I-189: every third party this API calls, declared once. The transport (api/services/transport.ts)
+ * I-191: every third party this API calls, declared once. The transport (api/services/transport.ts)
  * refuses any other host, times every call out, retries only what is safe to repeat (GET, HEAD, or
  * a request with an Idempotency-Key) and records each call's duration and outcome. Hosts under the
  * reserved .invalid domain are let through for tests: they can never resolve.
@@ -134,7 +134,7 @@ export const SERVICES = {
 			'Plain embeddings for scripts; the API itself reaches RedPill only through the attested connection (api/ai.ts).'
 	},
 	polarFiles: {
-		// The link comes from Polar's authenticated answer; its host is not documented (I-189 keeps
+		// The link comes from Polar's authenticated answer; its host is not documented (I-191 keeps
 		// pinning it open until a production download shows it).
 		hosts: 'public',
 		timeoutMs: 30_000,

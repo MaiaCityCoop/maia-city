@@ -1,4 +1,4 @@
-// I-189: the one way out to a third party. egress(service, url, init) refuses a host the service
+// I-191: the one way out to a third party. egress(service, url, init) refuses a host the service
 // does not declare (api/services/registry.ts), aborts each attempt after the service's timeout,
 // retries only what is safe to repeat (GET, HEAD, or a request with an Idempotency-Key) on a
 // network error, a 429 or a 5xx, with backoff and jitter, and records each call's duration and

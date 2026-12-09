@@ -1,4 +1,4 @@
-// I-189: the one way out. The transport refuses a host its service does not declare, retries only
+// I-191: the one way out. The transport refuses a host its service does not declare, retries only
 // what is safe to repeat, honours a caller's abort, counts what it did, and never logs a key; the
 // measure behind G-222 finds every call made around it.
 import { afterEach, describe, expect, test } from 'bun:test';
