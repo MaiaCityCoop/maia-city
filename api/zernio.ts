@@ -4,6 +4,7 @@
 // cannot publish. Zernio does the timed publishing; our database keeps draft, approval and the
 // planned time. Pure apart from fetch, so the mapping and the signature check are tested directly.
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import * as z from 'zod';
 import { config } from './config';
 import { retry } from './retry';
 import { credential, egress } from './services';
@@ -75,14 +76,20 @@ export const ZERNIO_PLATFORM: Record<string, string> = {
 };
 
 /** One platform target (a v2 post leg; webhooks name the URL publishedUrl and the error a string). */
-type Target = {
-	platform?: string;
-	status?: string;
-	platformPostUrl?: string | null;
-	publishedUrl?: string | null;
-	error?: string | { message?: string } | null;
-};
-export type ZernioPost = { id?: string; status?: string; platforms?: Target[] };
+/** I-244: a post as Zernio reports it, checked where it arrives from outside (the webhook). */
+const target = z.object({
+	platform: z.string().optional(),
+	status: z.string().optional(),
+	platformPostUrl: z.string().nullish(),
+	publishedUrl: z.string().nullish(),
+	error: z.union([z.string(), z.object({ message: z.string().optional() })]).nullish()
+});
+export const zernioPost = z.object({
+	id: z.string().optional(),
+	status: z.string().optional(),
+	platforms: z.array(target).optional()
+});
+export type ZernioPost = z.infer<typeof zernioPost>;
 
 /** One post (one platform target) as a Publication: the target's state wins over the post's. */
 export function publicationOf(post: ZernioPost): Publication {

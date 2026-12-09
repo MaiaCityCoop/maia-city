@@ -47,12 +47,8 @@ describe('rules 24 and 28: no error dropped without a word', () => {
 		expect(r.log).toContain('api/a.ts:2 a swallowed rejection');
 		expect(r.log).toContain('api/a.ts:6 a swallowed rejection');
 	});
-	test('this repository stays within its ratchet, and api has none', () => {
-		const r = measure('silent-catch');
-		expect(r.count).toBeLessThanOrEqual(29);
-		expect(r.log).not.toContain('\napi/');
-		expect(r.log.startsWith('api/')).toBe(false);
-	});
+	test('this repository has none (locked at 0 by I-244)', () =>
+		expect(measure('silent-catch').count).toBe(0));
 });
 
 describe('rule 25: no floating promise', () => {

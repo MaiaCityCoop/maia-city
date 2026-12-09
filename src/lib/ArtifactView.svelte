@@ -72,6 +72,7 @@
 				else
 					text = await op<{ text: string }>('blob.text', { hash: r.blob_hash })
 						.then((t) => t.text)
+						// a text that cannot be read shows the artifact without it
 						.catch(() => null);
 			}
 		} catch (e) {

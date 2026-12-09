@@ -8,7 +8,7 @@ import { config } from '../config';
 import type { User } from '../identity';
 import { postmarkWebhookAuth } from '../mail/webhook';
 import { contextFor } from '../ops';
-import { applyMailEvent, storeInbound } from '../ops/mail';
+import { applyMailEvent, postmarkEvent, postmarkInbound, storeInbound } from '../ops/mail';
 import { credential } from '../services';
 
 /** Postmark, as the writer of what it reports: no person, no agent, no role to act with. */
@@ -37,10 +37,15 @@ postmarkWebhook.use('*', async (c, next) => {
 	await next();
 });
 
-postmarkWebhook.post('/', async (c) =>
-	c.json(await applyMailEvent(contextFor(POSTMARK), await c.req.json()))
-);
+// I-244: a body that is not JSON, or not Postmark's shape, is refused before anything is stored.
+postmarkWebhook.post('/', async (c) => {
+	const e = postmarkEvent.safeParse(await c.req.json().catch(() => null)); // not JSON: refused below
+	if (!e.success) return c.json({ error: 'bad_payload' }, 400);
+	return c.json(await applyMailEvent(contextFor(POSTMARK), e.data));
+});
 
-postmarkWebhook.post('/inbound', async (c) =>
-	c.json(await storeInbound(contextFor(POSTMARK), await c.req.json()))
-);
+postmarkWebhook.post('/inbound', async (c) => {
+	const m = postmarkInbound.safeParse(await c.req.json().catch(() => null)); // not JSON: refused below
+	if (!m.success) return c.json({ error: 'bad_payload' }, 400);
+	return c.json(await storeInbound(contextFor(POSTMARK), m.data));
+});

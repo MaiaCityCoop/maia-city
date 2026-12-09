@@ -74,18 +74,26 @@ export async function heldByCommit<T extends Planned>(
 		 WHERE c.applied_at IS NOT NULL ORDER BY c.applied_at DESC`
 	);
 	const early = await notYetAsked(ctx, own, lacks);
-	const out: T[] = [];
+	const kept: { g: T; version: string | null }[] = [];
 	for (const g of planned) {
 		if (early.has(g.gate_id)) continue;
 		const mine = changes.filter((c) => c.gate_id === g.gate_id);
 		const version = versionFor(g.def_hash, mine, lacks);
-		if (version === g.def_hash) out.push(g);
-		if (!version || version === g.def_hash) continue;
-		const [def] = await ctx.db.query<object>(
-			'SELECT def_hash, runner, spec, rule, source_hash FROM gate_def WHERE gate_id = $1 AND def_hash = $2',
-			[g.gate_id, version]
-		);
-		out.push({ ...g, ...def });
+		if (version === g.def_hash) kept.push({ g, version: null });
+		else if (version) kept.push({ g, version });
 	}
-	return out;
+	// I-244: the older versions the commit asks for, read in one statement.
+	const older = kept.filter((k) => k.version);
+	const defs = older.length
+		? await ctx.db.query<{ gate_id: string; def_hash: string }>(
+				`SELECT d.gate_id, d.def_hash, d.runner, d.spec, d.rule, d.source_hash FROM gate_def d
+				 JOIN unnest($1::uuid[], $2::text[]) AS u(gate_id, def_hash)
+				   ON d.gate_id = u.gate_id AND d.def_hash = u.def_hash`,
+				[older.map((k) => k.g.gate_id), older.map((k) => k.version)]
+			)
+		: [];
+	const byKey = new Map(defs.map(({ gate_id, ...def }) => [`${gate_id}:${def.def_hash}`, def]));
+	return kept.map(({ g, version }) =>
+		version ? { ...g, ...byKey.get(`${g.gate_id}:${version}`) } : g
+	);
 }

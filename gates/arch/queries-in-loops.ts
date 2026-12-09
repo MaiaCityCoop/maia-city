@@ -2,7 +2,7 @@
 // db.query, or a transaction's q(...)) inside the body of a for loop or a .map/.forEach/.flatMap
 // callback: one round trip per row, which grows with the data. Read or write the set in one
 // statement instead (WHERE id = ANY($1), INSERT ... SELECT unnest($1), a join). Each loop counts
-// once. Ratchet: 14 on 2026-12-09 (most are per-item writes in batch jobs), only falls.
+// once. 14 on 2026-12-09; locked at 0 by I-244.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 

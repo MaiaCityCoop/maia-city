@@ -62,22 +62,23 @@ const RANK: Record<string, number> = {
 	unsubscribed: 9
 };
 
-/** The fields of Postmark's event payloads this module reads. */
-export type PostmarkEvent = {
-	RecordType?: string;
-	MessageID?: string;
-	ID?: number | string;
-	Recipient?: string;
-	Email?: string;
-	Type?: string;
-	Description?: string;
-	OriginalLink?: string;
-	SuppressSending?: boolean;
-	DeliveredAt?: string;
-	BouncedAt?: string;
-	ReceivedAt?: string;
-	ChangedAt?: string;
-};
+/** The fields of Postmark's event payloads this module reads, checked at the door (I-244). */
+export const postmarkEvent = z.object({
+	RecordType: z.string().nullish(),
+	MessageID: z.string().nullish(),
+	ID: z.union([z.number(), z.string()]).nullish(),
+	Recipient: z.string().nullish(),
+	Email: z.string().nullish(),
+	Type: z.string().nullish(),
+	Description: z.string().nullish(),
+	OriginalLink: z.string().nullish(),
+	SuppressSending: z.boolean().nullish(),
+	DeliveredAt: z.string().nullish(),
+	BouncedAt: z.string().nullish(),
+	ReceivedAt: z.string().nullish(),
+	ChangedAt: z.string().nullish()
+});
+export type PostmarkEvent = z.infer<typeof postmarkEvent>;
 
 const timeOf = (e: PostmarkEvent) => e.DeliveredAt ?? e.BouncedAt ?? e.ReceivedAt ?? e.ChangedAt;
 
@@ -120,18 +121,27 @@ export async function applyMailEvent(ctx: OpContext, e: PostmarkEvent) {
 	});
 }
 
-/** The fields of Postmark's inbound payload this module keeps. */
-export type PostmarkInbound = {
-	MessageID?: string;
-	From?: string;
-	To?: string;
-	OriginalRecipient?: string;
-	Subject?: string;
-	TextBody?: string;
-	HtmlBody?: string;
-	MessageStream?: string;
-	Attachments?: { Name?: string; ContentType?: string; ContentLength?: number }[];
-};
+/** The fields of Postmark's inbound payload this module keeps, checked at the door (I-244). */
+export const postmarkInbound = z.object({
+	MessageID: z.string().nullish(),
+	From: z.string().nullish(),
+	To: z.string().nullish(),
+	OriginalRecipient: z.string().nullish(),
+	Subject: z.string().nullish(),
+	TextBody: z.string().nullish(),
+	HtmlBody: z.string().nullish(),
+	MessageStream: z.string().nullish(),
+	Attachments: z
+		.array(
+			z.object({
+				Name: z.string().nullish(),
+				ContentType: z.string().nullish(),
+				ContentLength: z.number().nullish()
+			})
+		)
+		.nullish()
+});
+export type PostmarkInbound = z.infer<typeof postmarkInbound>;
 
 /** Stores one inbound mail once (by Postmark's MessageID); attachments as metadata only. */
 export async function storeInbound(ctx: OpContext, m: PostmarkInbound) {

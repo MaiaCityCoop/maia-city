@@ -57,6 +57,14 @@ async function syncProducts(ctx: OpContext, polar: Polar) {
 		...(organizationId ? { organization_id: organizationId } : {}),
 		limit: 100
 	});
+	const kept: {
+		key: string;
+		polar_id: string;
+		name: string;
+		amount: number;
+		currency: string;
+		interval: string;
+	}[] = [];
 	for (const w of PRODUCTS) {
 		const { id, did } = await put(
 			polar,
@@ -64,13 +72,25 @@ async function syncProducts(ctx: OpContext, polar: Polar) {
 			w
 		);
 		if (did) done[did]++;
-		await ctx.db.query(
-			`INSERT INTO billing_product (key, polar_id, name, amount, currency, interval)
-			 VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (key) DO UPDATE SET polar_id = $2, name = $3,
-			 amount = $4, currency = $5, interval = $6, archived = false, updated_at = now()`,
-			[w.key, id, w.name, w.amount, w.currency, w.interval]
-		);
+		kept.push({
+			key: w.key,
+			polar_id: id,
+			name: w.name,
+			amount: w.amount,
+			currency: w.currency,
+			interval: w.interval
+		});
 	}
+	// I-244: every product's mirror row in one statement.
+	await ctx.db.query(
+		`INSERT INTO billing_product (key, polar_id, name, amount, currency, interval)
+		 SELECT key, polar_id, name, amount, currency, interval FROM jsonb_to_recordset($1::jsonb)
+		   AS u(key text, polar_id text, name text, amount int, currency text, interval text)
+		 ON CONFLICT (key) DO UPDATE SET polar_id = EXCLUDED.polar_id, name = EXCLUDED.name,
+		 amount = EXCLUDED.amount, currency = EXCLUDED.currency, interval = EXCLUDED.interval,
+		 archived = false, updated_at = now()`,
+		[JSON.stringify(kept)]
+	);
 	// Ours (they carry a key) but no longer in the file. Anything else is not touched.
 	const wanted: string[] = PRODUCTS.map((w) => w.key);
 	for (const p of items) {

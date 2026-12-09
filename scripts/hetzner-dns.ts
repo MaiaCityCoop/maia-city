@@ -34,7 +34,10 @@ export async function hetznerDns(token: string, go: Fetch = fetch): Promise<Dns>
 	};
 	const cloud = (path: string, init: RequestInit = {}) =>
 		call(`https://api.hetzner.cloud/v1${path}`, init, { authorization: `Bearer ${token}` });
-	const zones = await cloud(`/zones?name=${ZONE}`).catch(() => null);
+	const zones = await cloud(`/zones?name=${ZONE}`).catch((e: unknown) => {
+		console.warn(`hetzner: the zone list could not be read: ${e instanceof Error ? e.message : e}`);
+		return null;
+	});
 	const zid = (zones?.zones as { id: number }[] | undefined)?.[0]?.id;
 	if (zid) return cloudDns(zid, cloud);
 	const legacy = (path: string, init: RequestInit = {}) =>
