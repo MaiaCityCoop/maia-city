@@ -17,6 +17,7 @@ import {
 	type Write
 } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
+import { offsetOf, paged, PAGING } from './page';
 
 const TXID = 'pg_current_xact_id()::text AS txid';
 const MAX_TEXT = 256 * 1024;
@@ -111,16 +112,17 @@ export const libraryOps = [
 		name: 'resource.library',
 		kind: 'query',
 		description:
-			'Every resource, newest first, with its blob size and type and how many things reference it. Filter by kind. A referenced intent or gate is listed as itself (target_name I-n or G-n), never as a copy (I-88).',
-		input: z.object({ kind: resourceKind.optional() }),
-		run: async (ctx, { kind }) =>
+			'Every resource, newest first, with its blob size and type and how many things reference it. Filter by kind. A referenced intent or gate is listed as itself (target_name I-n or G-n), never as a copy (I-88).' +
+			PAGING(1000),
+		input: z.object({ kind: resourceKind.optional(), ...paged(1000, 1000) }),
+		run: async (ctx, { kind, limit, cursor }) =>
 			withThumbnails(
 				ctx,
 				await ctx.db.query<{ thumbnail_hash: string | null }>(
 					`SELECT * FROM (SELECT ${RESOURCE_COLUMNS} FROM resource s LEFT JOIN blob b ON b.hash = s.blob_hash
 					               UNION ALL ${REFERENCED_RECORDS}) s
-					 WHERE $1::text IS NULL OR s.kind = $1 ORDER BY s.created_at DESC LIMIT 1000`,
-					[kind ?? null]
+					 WHERE $1::text IS NULL OR s.kind = $1 ORDER BY s.created_at DESC, s.id DESC LIMIT $2 OFFSET $3`,
+					[kind ?? null, limit, offsetOf(cursor)]
 				)
 			)
 	}),

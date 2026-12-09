@@ -6,6 +6,7 @@ import * as z from 'zod';
 import { FLOWS } from '../mail/flows';
 import { templates, type TemplateName } from '../mail/templates';
 import { defineOp } from './registry';
+import { pageOf, paged, PAGING } from './page';
 
 type Numbers = {
 	flow: string;
@@ -34,9 +35,10 @@ export const mailFlowOps = [
 		name: 'mail.flows',
 		kind: 'query',
 		description:
-			'Every mail flow (Automations): its trigger, conditions, delay, template and stream, the mail it sends rendered with sample values, and how its mails went here: sent, delivered, opened, bounced, failed, last sent. Flows change in code (api/mail/flows.ts), never here.',
-		input: z.object({}),
-		run: async (ctx) => {
+			'Every mail flow (Automations): its trigger, conditions, delay, template and stream, the mail it sends rendered with sample values, and how its mails went here: sent, delivered, opened, bounced, failed, last sent. Flows change in code (api/mail/flows.ts), never here.' +
+			PAGING(50),
+		input: z.object(paged(50, 100)),
+		run: async (ctx, i) => {
 			const rows = await ctx.db.query<Numbers>(
 				`SELECT flow, count(*)::int AS total,
 				   count(*) FILTER (WHERE status IN ('delivered', 'opened', 'clicked'))::int AS delivered,
@@ -48,21 +50,23 @@ export const mailFlowOps = [
 			);
 			const by = new Map(rows.map((r) => [r.flow, r]));
 			return {
-				flows: (Object.keys(FLOWS) as (keyof typeof FLOWS)[]).map((name) => {
-					const f = FLOWS[name];
-					const { flow: _, ...n } = by.get(name) ?? { flow: name, ...ZERO };
-					const last = n.last_sent instanceof Date ? n.last_sent.toISOString() : n.last_sent;
-					return {
-						name,
-						trigger: f.trigger,
-						conditions: [...f.conditions],
-						delay: f.delay,
-						template: f.template,
-						stream: f.stream,
-						mail: preview(name),
-						numbers: { ...n, last_sent: last }
-					};
-				})
+				flows: pageOf(Object.keys(FLOWS) as (keyof typeof FLOWS)[], i.limit, i.cursor).map(
+					(name) => {
+						const f = FLOWS[name];
+						const { flow: _, ...n } = by.get(name) ?? { flow: name, ...ZERO };
+						const last = n.last_sent instanceof Date ? n.last_sent.toISOString() : n.last_sent;
+						return {
+							name,
+							trigger: f.trigger,
+							conditions: [...f.conditions],
+							delay: f.delay,
+							template: f.template,
+							stream: f.stream,
+							mail: preview(name),
+							numbers: { ...n, last_sent: last }
+						};
+					}
+				)
 			};
 		}
 	})

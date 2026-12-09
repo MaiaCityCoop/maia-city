@@ -3,6 +3,7 @@
 // so they can reuse it instead of adding a second one.
 import * as z from 'zod';
 import { defineOp, type OpContext } from './registry';
+import { offsetOf, paged, PAGING } from './page';
 
 type Twin = { id: string; name: string; title: string; state: string };
 
@@ -37,22 +38,25 @@ export const duplicateOps = [
 		name: 'duplicates.list',
 		kind: 'query',
 		description:
-			'Twins to reuse, never merged (I-86): gates whose current versions are identical (same def_hash), and open intents whose titles are the same once case, spacing and punctuation are set aside. Each stays its own UUID; this only says where one could reuse the other.',
-		input: z.object({}),
-		run: async (ctx) => {
+			'Twins to reuse, never merged (I-86): gates whose current versions are identical (same def_hash), and open intents whose titles are the same once case, spacing and punctuation are set aside. Each stays its own UUID; this only says where one could reuse the other.' +
+			PAGING(50),
+		input: z.object(paged(50, 200)),
+		run: async (ctx, i) => {
 			const gates = await ctx.db.query<{ def_hash: string; gates: Twin[] }>(
 				`SELECT g.def_hash,
 				        json_agg(json_build_object('id', g.id, 'name', 'G-' || g.seq, 'title', g.title, 'state', g.state)
 				                 ORDER BY g.seq) AS gates
 				 FROM gate g WHERE g.def_hash IS NOT NULL AND g.state <> 'retired'
-				 GROUP BY g.def_hash HAVING count(*) > 1 ORDER BY min(g.seq)`
+				 GROUP BY g.def_hash HAVING count(*) > 1 ORDER BY min(g.seq) LIMIT $1 OFFSET $2`,
+				[i.limit, offsetOf(i.cursor)]
 			);
 			const intents = await ctx.db.query<{ key: string; intents: Twin[] }>(
 				`SELECT ${TITLE_KEY} AS key,
 				        json_agg(json_build_object('id', id, 'name', 'I-' || seq, 'title', title, 'state', state)
 				                 ORDER BY seq) AS intents
 				 FROM intent WHERE state <> 'archived'
-				 GROUP BY ${TITLE_KEY} HAVING count(*) > 1 ORDER BY min(seq)`
+				 GROUP BY ${TITLE_KEY} HAVING count(*) > 1 ORDER BY min(seq) LIMIT $1 OFFSET $2`,
+				[i.limit, offsetOf(i.cursor)]
 			);
 			return { gates, intents };
 		}
