@@ -9,6 +9,7 @@ import { propose, withdraw } from './gate-changes';
 import { RUNNABLE } from './open-work';
 import { intentId, intentKey, storeBlob } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
+import { DEF_ROW, D_DEF_ROW, G_GATE_ROW } from './gate-columns';
 
 const TXID = 'pg_current_xact_id()::text AS txid';
 const uuid = z.uuid();
@@ -91,7 +92,7 @@ type Def = {
 /** A new version may never loosen the active rule, however it is activated (I-6). */
 async function refuseLooser(ctx: OpContext, id: string, next: Def) {
 	const [cur] = await ctx.db.query<Def>(
-		`SELECT d.* FROM gate g JOIN gate_def d ON d.gate_id = g.id AND d.def_hash = g.def_hash
+		`SELECT ${D_DEF_ROW} FROM gate g JOIN gate_def d ON d.gate_id = g.id AND d.def_hash = g.def_hash
 		 WHERE g.id = $1 AND g.state = 'active'`,
 		[id]
 	);
@@ -357,12 +358,15 @@ export const gateOps = [
 		run: async (ctx, i) => {
 			const id = await gateId(ctx, i.id);
 			const [gate] = await ctx.db.query(
-				`SELECT g.*, 'G-' || g.seq AS name FROM gate g WHERE g.id = $1`,
+				`SELECT ${G_GATE_ROW}, 'G-' || g.seq AS name FROM gate g WHERE g.id = $1`,
 				[id]
 			);
 			if (!gate) throw new OpError(404, 'not_found');
 			const [defs, baselines, verdicts, intents] = await Promise.all([
-				ctx.db.query('SELECT * FROM gate_def WHERE gate_id = $1 ORDER BY created_at DESC', [id]),
+				ctx.db.query(
+					`SELECT ${DEF_ROW} FROM gate_def WHERE gate_id = $1 ORDER BY created_at DESC`,
+					[id]
+				),
 				ctx.db.query('SELECT value, commit_sha, at FROM baseline WHERE gate_id = $1 ORDER BY at', [
 					id
 				]),
