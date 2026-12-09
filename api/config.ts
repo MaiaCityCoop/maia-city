@@ -20,6 +20,12 @@ export const LOCAL_API_URL = 'http://localhost:8787';
 
 const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1):\d{2,5}$/;
 
+/**
+ * I-188: the one reader of the environment (G-217). Secrets are not read here but through
+ * api/services (credential), which is the only caller for a secret's name (G-219).
+ */
+export const readEnv = (name: string): string | undefined => process.env[name];
+
 function required(name: string): string {
 	const value = process.env[name];
 	if (!value) throw new Error(`Missing required env var ${name}`);
@@ -71,32 +77,16 @@ export const config = {
 				: (process.env.APP_ORIGIN ?? STAGING_ORIGIN),
 	/** This environment's MCP URL: the audience its agent tokens must carry. */
 	mcpUrl: `${self}/mcp`,
-	databaseUrl: required('DATABASE_URL'),
 	bucket: 'data',
 	/** The deployed commit (I-9), set by the deploy: an intent is live once live serves it. */
 	get commit(): string | null {
 		return process.env.MAIA_COMMIT ?? null;
-	},
-	/** Better Auth's signing secret: the account system (live) refuses to start without it. */
-	auth: {
-		get secret() {
-			return process.env.BETTER_AUTH_SECRET ?? '';
-		}
-	},
-	/** Neon Realtime's sealing secret: the Neon adapters refuse to start without it. */
-	realtime: {
-		get secret() {
-			return process.env.NEON_REALTIME_SECRET ?? '';
-		}
 	},
 	/**
 	 * I-133, I-150: Polar. next holds the sandbox org's key, live the production org's; without a key
 	 * there is no billing. The server is production only where POLAR_SERVER says so.
 	 */
 	polar: {
-		get accessToken() {
-			return process.env.POLAR_API_KEY ?? '';
-		},
 		organizationId: process.env.POLAR_ORGANIZATION_ID ?? '',
 		environment: (process.env.POLAR_SERVER === 'production' ? 'production' : 'sandbox') as
 			'production' | 'sandbox'
@@ -107,9 +97,6 @@ export const config = {
 	 * in-process outbox (api/mail).
 	 */
 	mail: {
-		get serverToken() {
-			return process.env.POSTMARK_SERVER_TOKEN ?? '';
-		},
 		from: 'Maia City <hello@maia.city>',
 		/**
 		 * I-148: whether the stored copy of a mail keeps its one-time code. Live redacts it; next
@@ -119,9 +106,6 @@ export const config = {
 	},
 	/** avenMAIA's model behind RedPill's attested gateway (I-29). The key is set on live only. */
 	ai: {
-		get apiKey() {
-			return process.env.REDPILL_API_KEY ?? '';
-		},
 		baseUrl: process.env.REDPILL_BASE_URL ?? 'https://tee.redpill.ai/v1',
 		model: process.env.AVENMAIA_MODEL ?? 'phala/qwen4-35b-a3b-uncensored',
 		/** Asked when the first is at capacity (I-121): also served in RedPill's TEE. */
@@ -136,33 +120,18 @@ export const config = {
 	 * (dev, tests) never borrows avenMAIA's key: it embeds only with BRAIN_EMBED_KEY.
 	 */
 	embed: {
-		get apiKey() {
-			return process.env.BRAIN_EMBED_KEY ?? (isPglite ? '' : (process.env.REDPILL_API_KEY ?? ''));
-		},
 		model: process.env.BRAIN_EMBED_MODEL ?? 'qwen/qwen3-embedding-8b',
 		dims: Number(process.env.BRAIN_EMBED_DIMS ?? 1024)
 	},
 	/** The GitHub App the judge posts its check with (I-53). Set on live only. */
 	github: {
-		repository: 'MaiaCityCoop/maia.city',
-		get appId() {
-			return process.env.MAIA_BOT_APP_ID ?? '';
-		},
-		get privateKey() {
-			return process.env.MAIA_BOT_PRIVATE_KEY ?? '';
-		}
+		repository: 'MaiaCityCoop/maia.city'
 	},
 	/**
 	 * I-128: publishing through Zernio. The key and the webhook secret are set on live only; without
 	 * the key every environment publishes to a fake that never leaves the process.
 	 */
 	zernio: {
-		get apiKey() {
-			return process.env.ZERNIO_API_KEY ?? '';
-		},
-		get webhookSecret() {
-			return process.env.ZERNIO_WEBHOOK_SECRET ?? '';
-		},
 		/** API v2 (v1 is legacy, supported until 2027-03-07; new features ship only in v2). */
 		baseUrl: 'https://api.zernio.com/v2',
 		/** Where Zernio sends its webhooks: the live API function, not the static site at maia.city. */
@@ -175,9 +144,6 @@ export const config = {
 	 * free plan. The key is set on live only; without it such a video is kept as partial.
 	 */
 	supadata: {
-		get apiKey() {
-			return process.env.SUPADATA_API_KEY ?? '';
-		},
 		baseUrl: 'https://api.supadata.ai/v1'
 	}
 };

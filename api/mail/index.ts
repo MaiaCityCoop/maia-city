@@ -9,6 +9,7 @@ import { config } from '../config';
 import { recordSent, type OutMail } from '../ops/mail';
 import { FLOWS, type FlowName, type FlowValues } from './flows';
 import { templates, type TemplateName, type Templates } from './templates';
+import { credential } from '../services';
 
 export type Sent = {
 	to: string;
@@ -61,7 +62,7 @@ export async function sendMail<F extends FlowName>(
 			postmarkId,
 			status
 		});
-	const token = config.mail.serverToken;
+	const token = credential('postmark');
 	if (!token) {
 		box.push({ to, flow: flowName, template, subject, text });
 		await keep('local');

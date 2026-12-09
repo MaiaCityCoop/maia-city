@@ -2,13 +2,14 @@
 // come from the `words` full-text column, meaning from passage vectors; the lists are fused by
 // reciprocal rank, activation spreads two hops over links, then results are filtered and cut.
 // Meaning is a rebuildable cache: with no embedder, or a failing one, recall ranks by words.
-import { config } from '../config';
+import { config, isPglite } from '../config';
 import { attestedEmbeddings } from '../ai';
 import { configureEmbedder, embedAll, getEmbedder, sized } from '../brain/embed';
 import { searchWords } from '../brain/laws';
 import { passages, PASSAGE, SOURCE_HASH_SQL } from '../brain/passages';
 import { FUSION, fuse, meaningOrder, order, spread, type Link, type Node } from '../brain/rank';
 import type { Q } from './brain-store';
+import { credential } from '../services';
 
 /** Words held by more than this share of live memories are cut, once there are this many. */
 export const COMMON = { share: 0.25, from: 100 } as const;
@@ -26,7 +27,9 @@ export const INDEX = {
 export type IndexLimits = { memories: number; passages: number; budgetMs: number };
 
 configureEmbedder(() => {
-	const { apiKey, model, dims } = config.embed;
+	const { model, dims } = config.embed;
+	// PGlite (dev, tests) never borrows avenMAIA's key: it embeds only with its own.
+	const apiKey = credential('embed') || (isPglite ? '' : credential('redpill'));
 	return apiKey ? sized(model, dims, attestedEmbeddings(apiKey, model, dims)) : null;
 });
 

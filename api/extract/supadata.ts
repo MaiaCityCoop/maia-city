@@ -5,6 +5,7 @@
 // video's public URL goes to Supadata.
 import { config } from '../config';
 import type { Source } from './types';
+import { credential } from '../services';
 
 export type Transcriber = { transcribe(videoUrl: string): Promise<Source | null> };
 
@@ -53,6 +54,7 @@ export function setTranscriber(t: Transcriber | null | undefined) {
 /** The transcriber where the key is set; null everywhere else. */
 export function getTranscriber(): Transcriber | null {
 	if (installed !== undefined) return installed;
-	installed = config.supadata.apiKey ? supadata(config.supadata.apiKey) : null;
+	const key = credential('supadata');
+	installed = key ? supadata(key) : null;
 	return installed;
 }
