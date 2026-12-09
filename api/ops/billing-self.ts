@@ -12,6 +12,7 @@ import { citizenOf, redeem } from './citizen';
 import { requireRedeemable } from './onboarding';
 import { defineOp, OpError, type OpContext } from './registry';
 import { may } from '../access';
+import { offsetOf, paged, PAGING } from './page';
 
 type Citizen = {
 	onboarded: boolean;
@@ -139,10 +140,11 @@ export const billingSelfOps = [
 		name: 'billing.orders',
 		kind: 'query',
 		description:
-			'What you have paid for, newest first, and whether its invoice can be downloaded (kept by us).',
-		input: z.object({}),
+			'What you have paid for, newest first, and whether its invoice can be downloaded (kept by us).' +
+			PAGING(100),
+		input: z.object(paged(100, 100)),
 		// I-150: from our mirror of Polar's orders, never from Polar itself.
-		run: async (ctx) => ({
+		run: async (ctx, i) => ({
 			orders: (
 				await ctx.db.query<{
 					id: string;
@@ -155,8 +157,8 @@ export const billingSelfOps = [
 				}>(
 					`SELECT polar_id AS id, created_at, product_name AS product, total_amount AS amount,
 					   currency, status, invoice_blob IS NOT NULL AS invoice
-					 FROM billing_order WHERE user_id = $1 ORDER BY created_at DESC, polar_id DESC LIMIT 100`,
-					[ctx.user.id]
+					 FROM billing_order WHERE user_id = $1 ORDER BY created_at DESC, polar_id DESC LIMIT $2 OFFSET $3`,
+					[ctx.user.id, i.limit, offsetOf(i.cursor)]
 				)
 			).map((o) => ({ ...o, created_at: iso(o.created_at) }))
 		})
