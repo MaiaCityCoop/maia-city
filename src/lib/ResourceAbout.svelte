@@ -1,6 +1,7 @@
 <script lang="ts">
-	// I-169: what resource.ingest wrote for a link: its description and summary, and the original
-	// it was read from (a transcript or the page's text), loaded from its blob.
+	// I-169, I-174: what resource.ingest wrote for a link: its description (three sentences at most)
+	// and its summary (an overview, then the key points), and the original it was read from (a
+	// transcript or the page's text), loaded from its blob.
 	import { onMount } from 'svelte';
 	import Markdown from './Markdown.svelte';
 	import { op, type LibraryResource } from './intents.svelte';
@@ -19,8 +20,10 @@
 
 {#if r.description || r.summary}
 	<section class="card about">
-		<h3 class="eyebrow">About</h3>
-		{#if r.description}<Markdown text={r.description} />{/if}
+		{#if r.description}
+			<h3 class="eyebrow">Description</h3>
+			<p class="lede">{r.description}</p>
+		{/if}
 		{#if r.summary}
 			<h3 class="eyebrow">Summary</h3>
 			<Markdown text={r.summary} />
@@ -47,6 +50,9 @@
 <style>
 	.about :global(p) {
 		margin: 0 0 0.6rem;
+	}
+	.lede {
+		font-size: 1.05rem;
 	}
 	summary {
 		cursor: pointer;
