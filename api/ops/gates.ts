@@ -6,7 +6,7 @@ import { gateTwins } from './duplicates';
 import { defHash, isLooser, parseRule } from '../gates';
 import { propose, withdraw } from './gate-changes';
 import { RUNNABLE } from './open-work';
-import { intentId, intentKey, storeBlob } from './intents';
+import { editable, intentId, intentKey, storeBlob } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
 
 const TXID = 'pg_current_xact_id()::text AS txid';
@@ -177,7 +177,7 @@ export const gateOps = [
 			const def_hash = defHash(def);
 			if (g.id && g.intent === undefined)
 				throw new OpError(400, 'bad_input: a new version of a gate is proposed on an intent');
-			const intent = g.intent === undefined ? null : await intentId(ctx, g.intent);
+			const intent = g.intent === undefined ? null : await editable(ctx, g.intent);
 			const id = g.id ? await gateId(ctx, g.id) : crypto.randomUUID();
 			const owner =
 				owningSkill(g.spec.path) ??
@@ -243,7 +243,7 @@ export const gateOps = [
 		input: z.object({ id: gateKey, intent: intentKey }),
 		run: async (ctx, i) => {
 			const id = await gateId(ctx, i.id);
-			return { id, txid: await propose(ctx, await intentId(ctx, i.intent), id, null) };
+			return { id, txid: await propose(ctx, await editable(ctx, i.intent), id, null) };
 		}
 	}),
 	defineOp({
@@ -254,7 +254,7 @@ export const gateOps = [
 		input: z.object({ id: gateKey, intent: intentKey }),
 		run: async (ctx, i) => {
 			const id = await gateId(ctx, i.id);
-			return { id, txid: await withdraw(ctx, await intentId(ctx, i.intent), id) };
+			return { id, txid: await withdraw(ctx, await editable(ctx, i.intent), id) };
 		}
 	}),
 	// I-56: people are asked on the board, not in a chat.
