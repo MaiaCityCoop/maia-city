@@ -86,6 +86,9 @@
 	:global(:root) {
 		--pill-height: 2.75rem;
 		--pill-safe: max(0px, calc(env(safe-area-inset-bottom) - 1rem));
+		/* I-196: the shell's asides, and the room the bottom bar keeps under the content. */
+		--aside-width: 17rem;
+		--bar-room: calc(var(--pill-height) + var(--pill-safe) + 1rem);
 	}
 	.page {
 		box-sizing: border-box;

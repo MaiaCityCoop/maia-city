@@ -1,16 +1,8 @@
 <script lang="ts">
 	import { errorText } from '../lib/error-text';
-	import Logo from '#lib/Logo.svelte';
 	import { onMount } from 'svelte';
 	import { updated } from '$app/state';
-	import {
-		authClient,
-		clearSession,
-		completeHandoff,
-		ENV_NAME,
-		redeemHandoff,
-		type Me
-	} from '#lib/api.ts';
+	import { authClient, clearSession, completeHandoff, redeemHandoff, type Me } from '#lib/api.ts';
 	import Auth from '#lib/Auth.svelte';
 	import { boot, forget, rememberedMe } from '#lib/session.ts';
 	import Icon from '#lib/Icon.svelte';
@@ -22,6 +14,9 @@
 	import Landing from '#lib/Landing.svelte';
 	import MaiaChat from '#lib/MaiaChat.svelte';
 	import NavPill from '#lib/NavPill.svelte';
+	import Shell from '#lib/shell/Shell.svelte';
+	import BottomBar from '#lib/shell/BottomBar.svelte';
+	import { routeTitle } from '#lib/apps.ts';
 	import Members from '#lib/Members.svelte';
 	import ResourceLibrary from '#lib/ResourceLibrary.svelte';
 	import ResourceView from '#lib/ResourceView.svelte';
@@ -197,7 +192,8 @@
 <svelte:document onvisibilitychange={reloadIfAway} />
 
 {#if !me && !handoffTo}
-	<Landing onJoin={() => openAccount('join')} onSignIn={() => openAccount('signin')} />
+	<Landing onJoin={() => openAccount('join')} />
+	<BottomBar {center} />
 	<dialog
 		bind:this={dialog}
 		class="account"
@@ -211,147 +207,148 @@
 	</dialog>
 {:else}
 	<main class:fit={me && isAdmin && !handoffTo && view === 'intents' && !route.i}>
-		<header>
-			<h1>
-				<Logo size="2rem" />
-				Maia City <span class="env eyebrow" data-env={ENV_NAME}>{ENV_NAME}</span>
-			</h1>
-		</header>
+		<Shell title={routeTitle(view)} {center}>
+			{#if error}<p class="error" role="alert">{error}</p>{/if}
 
-		{#if error}<p class="error" role="alert">{error}</p>{/if}
-
-		{#if loading}
-			<p>Loading…</p>
-		{:else if me && handoffTo}
-			<section class="handoff">
-				<p>Sign <strong>{handoffTo}</strong> in as <strong>{me.name}</strong>?</p>
-				<button onclick={continueHandoff}>Continue to {handoffTo}</button>
-			</section>
-		{:else if me && view === 'journey'}
-			<!-- I-146: the onboarding, for everyone signed in; its own chunk. -->
-			{#await import('#lib/Journey.svelte') then { default: Journey }}
-				<Journey onGame={() => go({ v: 'game' })} />
-			{/await}
-		{:else if me && !isAdmin}
-			<!-- I-135: travelers see their membership here; I-159: the way to citizenship is the journey. -->
-			{#if view === 'membership'}
-				{#await import('#lib/Membership.svelte') then { default: Membership }}
-					<Membership onGame={() => go({ v: 'game' })} onJourney={() => go({ v: 'journey' })} />
+			{#if loading}
+				<p>Loading…</p>
+			{:else if me && handoffTo}
+				<section class="handoff">
+					<p>Sign <strong>{handoffTo}</strong> in as <strong>{me.name}</strong>?</p>
+					<button onclick={continueHandoff}>Continue to {handoffTo}</button>
+				</section>
+			{:else if me && view === 'journey'}
+				<!-- I-146: the onboarding, for everyone signed in; its own chunk. -->
+				{#await import('#lib/Journey.svelte') then { default: Journey }}
+					<Journey onGame={() => go({ v: 'game' })} />
 				{/await}
-			{:else if view === 'game'}
-				<!-- I-159: "Become a citizen" leads to the journey, never straight to the checkout. -->
-				{#await import('#lib/GameScreen.svelte') then { default: GameScreen }}
-					<GameScreen onMembership={() => go({ v: 'journey' })} />
-				{/await}
-			{:else}
-				<!-- I-159: a signed-in person lands on the journey at their level. -->
-				<Waitlist>
-					{#await import('#lib/Journey.svelte') then { default: Journey }}
-						<Journey onGame={() => go({ v: 'game' })} />
+			{:else if me && !isAdmin}
+				<!-- I-135: travelers see their membership here; I-159: the way to citizenship is the journey. -->
+				{#if view === 'membership'}
+					{#await import('#lib/Membership.svelte') then { default: Membership }}
+						<Membership onGame={() => go({ v: 'game' })} onJourney={() => go({ v: 'journey' })} />
 					{/await}
-				</Waitlist>
-			{/if}
-		{:else if me}
-			{#if view === 'members'}
-				<Members {me} />
-			{:else if view === 'home'}
-				<Dashboard role={me.role} onGo={(v) => go({ v })} />
-			{:else if view === 'brain'}
-				<!-- I-145: the Brain notebook is its own chunk, fetched when opened. -->
-				{#await import('#lib/BrainView.svelte') then { default: BrainView }}
-					<BrainView
-						kind={route.k ?? 'memories'}
-						memory={route.m}
-						onKind={(k) => go({ v: 'brain', k })}
-						onMemory={(m) => go({ v: 'brain', k: route.k, m })}
+				{:else if view === 'game'}
+					<!-- I-159: "Become a citizen" leads to the journey, never straight to the checkout. -->
+					{#await import('#lib/GameScreen.svelte') then { default: GameScreen }}
+						<GameScreen onMembership={() => go({ v: 'journey' })} />
+					{/await}
+				{:else}
+					<!-- I-159: a signed-in person lands on the journey at their level. -->
+					<Waitlist>
+						{#await import('#lib/Journey.svelte') then { default: Journey }}
+							<Journey onGame={() => go({ v: 'game' })} />
+						{/await}
+					</Waitlist>
+				{/if}
+			{:else if me}
+				{#if view === 'members'}
+					<Members {me} />
+				{:else if view === 'home'}
+					<Dashboard role={me.role} onGo={(v) => go({ v })} />
+				{:else if view === 'brain'}
+					<!-- I-145: the Brain notebook is its own chunk, fetched when opened. -->
+					{#await import('#lib/BrainView.svelte') then { default: BrainView }}
+						<BrainView
+							kind={route.k ?? 'memories'}
+							memory={route.m}
+							onKind={(k) => go({ v: 'brain', k })}
+							onMemory={(m) => go({ v: 'brain', k: route.k, m })}
+						/>
+					{/await}
+				{:else if view === 'membership'}
+					<!-- I-159: admins go through the same onboarding as everyone. -->
+					{#await import('#lib/Membership.svelte') then { default: Membership }}
+						<Membership onGame={() => go({ v: 'game' })} onJourney={() => go({ v: 'journey' })} />
+					{/await}
+				{:else if view === 'game'}
+					{#await import('#lib/GameScreen.svelte') then { default: GameScreen }}
+						<GameScreen onMembership={() => go({ v: 'journey' })} />
+					{/await}
+				{:else if view === 'automations'}
+					<!-- I-149: every mail flow, admins only; its own chunk, fetched when opened. -->
+					{#await import('#lib/Automations.svelte') then { default: Automations }}
+						<Automations />
+					{/await}
+				{:else if view === 'inbox'}
+					<!-- I-148: every mail, admins only; its own chunk, fetched when opened. -->
+					{#await import('#lib/Inbox.svelte') then { default: Inbox }}
+						<Inbox />
+					{/await}
+				{:else if view === 'stories'}
+					<!-- I-127: the Stories view is its own chunk, fetched when opened. -->
+					{#await import('#lib/StoriesView.svelte') then { default: StoriesView }}
+						<StoriesView story={route.c} onStory={(c) => go({ v: 'stories', c })} />
+					{/await}
+				{:else if view === 'gates' && route.g}
+					{#key route.g}
+						<GateView
+							name={route.g}
+							onClose={() => go({ v: 'gates' })}
+							onIntent={(i) => go({ v: 'intents', i })}
+						/>
+					{/key}
+				{:else if view === 'gates'}
+					<GateLibrary
+						skill={route.s}
+						onSkill={(s) => go({ v: 'gates', s })}
+						onOpen={(g) => go({ v: 'gates', g })}
 					/>
-				{/await}
-			{:else if view === 'membership'}
-				<!-- I-159: admins go through the same onboarding as everyone. -->
-				{#await import('#lib/Membership.svelte') then { default: Membership }}
-					<Membership onGame={() => go({ v: 'game' })} onJourney={() => go({ v: 'journey' })} />
-				{/await}
-			{:else if view === 'game'}
-				{#await import('#lib/GameScreen.svelte') then { default: GameScreen }}
-					<GameScreen onMembership={() => go({ v: 'journey' })} />
-				{/await}
-			{:else if view === 'automations'}
-				<!-- I-149: every mail flow, admins only; its own chunk, fetched when opened. -->
-				{#await import('#lib/Automations.svelte') then { default: Automations }}
-					<Automations />
-				{/await}
-			{:else if view === 'inbox'}
-				<!-- I-148: every mail, admins only; its own chunk, fetched when opened. -->
-				{#await import('#lib/Inbox.svelte') then { default: Inbox }}
-					<Inbox />
-				{/await}
-			{:else if view === 'stories'}
-				<!-- I-127: the Stories view is its own chunk, fetched when opened. -->
-				{#await import('#lib/StoriesView.svelte') then { default: StoriesView }}
-					<StoriesView story={route.c} onStory={(c) => go({ v: 'stories', c })} />
-				{/await}
-			{:else if view === 'gates' && route.g}
-				{#key route.g}
-					<GateView
-						name={route.g}
-						onClose={() => go({ v: 'gates' })}
-						onIntent={(i) => go({ v: 'intents', i })}
+				{:else if view === 'resources' && route.r}
+					{#key route.r}
+						<ResourceView
+							id={route.r}
+							onClose={() => go({ v: 'resources' })}
+							onIntent={(i) => go({ v: 'intents', i })}
+						/>
+					{/key}
+				{:else if view === 'resources'}
+					<ResourceLibrary
+						onOpen={(r) => go({ v: 'resources', r })}
+						onRecord={(n) =>
+							n.startsWith('G-') ? go({ v: 'gates', g: n }) : go({ v: 'intents', i: n })}
 					/>
-				{/key}
-			{:else if view === 'gates'}
-				<GateLibrary
-					skill={route.s}
-					onSkill={(s) => go({ v: 'gates', s })}
-					onOpen={(g) => go({ v: 'gates', g })}
-				/>
-			{:else if view === 'resources' && route.r}
-				{#key route.r}
-					<ResourceView
-						id={route.r}
-						onClose={() => go({ v: 'resources' })}
-						onIntent={(i) => go({ v: 'intents', i })}
-					/>
-				{/key}
-			{:else if view === 'resources'}
-				<ResourceLibrary
-					onOpen={(r) => go({ v: 'resources', r })}
-					onRecord={(n) =>
-						n.startsWith('G-') ? go({ v: 'gates', g: n }) : go({ v: 'intents', i: n })}
-				/>
-			{:else if route.i}
-				{#key route.i}
-					<IntentDetail
-						name={route.i}
-						onClose={() => go({ v: 'intents' })}
-						onGate={(g) => go({ v: 'gates', g })}
-						onIntent={(i) => go({ v: 'intents', i })}
-					/>
-				{/key}
+				{:else if route.i}
+					{#key route.i}
+						<IntentDetail
+							name={route.i}
+							onClose={() => go({ v: 'intents' })}
+							onGate={(g) => go({ v: 'gates', g })}
+							onIntent={(i) => go({ v: 'intents', i })}
+						/>
+					{/key}
+				{:else}
+					<IntentBoard onOpen={(i) => go({ v: 'intents', i })} />
+				{/if}
 			{:else}
-				<IntentBoard onOpen={(i) => go({ v: 'intents', i })} />
+				<!-- Our sign-in is drawn for the navy brand, so it keeps a navy card on the paper app. -->
+				<div class="account-card"><Auth onSignedIn={loadMe} /></div>
 			{/if}
-		{:else}
-			<!-- Our sign-in is drawn for the navy brand, so it keeps a navy card on the paper app. -->
-			<div class="account-card"><Auth onSignedIn={loadMe} /></div>
-		{/if}
-		{#if me && !loading && !handoffTo}
-			<!-- I-195: every signed-in view has the pill, so home is always one tap away; the account
-			     is its right wing (I-71). The star and the chat stay the admins' (G-47). -->
-			<NavPill
-				{me}
-				onHome={() => go({ v: 'home' })}
-				onMaia={isAdmin ? () => (chatOpen = !chatOpen) : undefined}
-				onSignOut={signOut}
+		</Shell>
+		{#if isAdmin && chatOpen}
+			<MaiaChat
+				onClose={() => (chatOpen = false)}
+				onIntent={(i) => ((chatOpen = false), go({ v: 'intents', i }))}
 			/>
-			{#if isAdmin && chatOpen}
-				<MaiaChat
-					onClose={() => (chatOpen = false)}
-					onIntent={(i) => ((chatOpen = false), go({ v: 'intents', i }))}
-				/>
-			{/if}
 		{/if}
 	</main>
 {/if}
+
+<!-- I-196: the bottom bar's centre is never empty: signed in, the nav pill on every view, so home
+     is one tap away and the account is its right wing (I-195, I-71); the star and the chat stay
+     the admins' (G-47). Signed out, Sign in. -->
+{#snippet center()}
+	{#if me && !loading && !handoffTo}
+		<NavPill
+			{me}
+			onHome={() => go({ v: 'home' })}
+			onMaia={isAdmin ? () => (chatOpen = !chatOpen) : undefined}
+			onSignOut={signOut}
+		/>
+	{:else if !me && !handoffTo}
+		<button class="primary signin" onclick={() => openAccount('signin')}>Sign in</button>
+	{/if}
+{/snippet}
 
 <style>
 	.account {
@@ -421,39 +418,11 @@
 		display: flex;
 		flex-direction: column;
 	}
-	/* I-40: the top bar stays in view while the page scrolls; under the nav pill and chat. I-154: it
-	   holds the brand only: every app opens from the Dashboard, reached by the pill's home button. */
-	header {
-		position: sticky;
-		top: 0.5rem;
-		z-index: 30;
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.8rem;
-		margin-bottom: 1rem;
-		padding: 0.55rem 0.9rem;
-		background: var(--card);
-		border-radius: var(--radius);
+	/* I-196: signed out, the bottom bar's centre is Sign in, at the pill's height. */
+	.signin {
+		height: var(--pill-height);
+		padding: 0 1.4rem;
 		box-shadow: var(--shadow);
-	}
-	h1 {
-		margin: 0;
-		font-size: 1.45rem;
-		flex: 1;
-		display: flex;
-		align-items: center;
-		gap: 0.8rem;
-	}
-	.env {
-		font-family: var(--sans);
-		padding: 0.25rem 0.7rem;
-		border-radius: 999px;
-		background: var(--bg);
-	}
-	.env[data-env='live'] {
-		background: #e2eedb;
-		color: var(--green);
 	}
 	.handoff {
 		background: var(--card);

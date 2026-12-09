@@ -7,7 +7,8 @@
 	import { chrome } from './chrome.svelte';
 	import sceneUrl from './assets/dawn-scene.svg?url';
 
-	let { onJoin, onSignIn }: { onJoin: () => void; onSignIn: () => void } = $props();
+	// I-196: signing in is the bottom bar's centre (Sign in), the one way in for visitors.
+	let { onJoin }: { onJoin: () => void } = $props();
 
 	/** I-102: the scene is fetched as a file, not built into the JavaScript (G-129), and still
 	 *  drawn inline, so its words keep the page's fonts and its animations run. */
@@ -217,10 +218,9 @@
 				<p class="brand">
 					<span class="name">Maia City</span><span class="tag">Capital of Abundance</span>
 				</p>
-				<nav class="legal" aria-label="Account and legal">
+				<nav class="legal" aria-label="Legal">
 					<a href={resolve('site-notice/')}>Site notice</a>
 					<a href={resolve('privacy-policy/')}>Privacy</a>
-					<button type="button" class="pill" onclick={onSignIn}>Sign in</button>
 				</nav>
 			</div>
 			<button
@@ -537,8 +537,7 @@
 		letter-spacing: 0.08em;
 		text-transform: uppercase;
 	}
-	.legal a,
-	.legal button {
+	.legal a {
 		padding: 0;
 		border: 0;
 		background: none;
@@ -551,19 +550,8 @@
 	.legal {
 		align-items: center;
 	}
-	.legal a:hover,
-	.legal button:hover {
+	.legal a:hover {
 		color: var(--cream);
-	}
-	.legal .pill {
-		height: 26px;
-		padding: 0 12px;
-		border: 1.5px solid rgba(255, 244, 220, 0.35);
-		border-radius: 999px;
-		color: var(--cream);
-	}
-	.legal .pill:hover {
-		border-color: var(--cream);
 	}
 	.worlds {
 		display: none;

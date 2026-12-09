@@ -12,6 +12,8 @@
 		type LibraryResource,
 		type ResourceGroup
 	} from './intents.svelte';
+	import AsideNav from './shell/AsideNav.svelte';
+	import { useShell } from './shell/slots.svelte';
 
 	// I-88: a referenced intent or gate opens as itself (onRecord), not as a resource copy.
 	let {
@@ -56,6 +58,9 @@
 		)
 	);
 
+	// I-196: what to show is the left aside: by kind, then by source.
+	useShell(() => ({ left: filters }));
+
 	onMount(async () => {
 		try {
 			all = await op<LibraryResource[]>('resource.library');
@@ -67,29 +72,7 @@
 	});
 </script>
 
-<section class="hero">
-	<p class="eyebrow">Maia City · Library</p>
-	<h2>Resources</h2>
-	<p class="sub">Files we store and links elsewhere, read the same way.</p>
-</section>
 {#if error}<p class="error" role="alert">{error}</p>{/if}
-
-<div class="filters" role="group" aria-label="Filter resources">
-	{#each GROUPS as g (g.key)}
-		<button class="chip" class:on={group === g.key} onclick={() => (group = g.key)}>
-			{g.label} <span>{count(g.key)}</span>
-		</button>
-	{/each}
-	{#each subtypes as s (s)}
-		<button
-			class="chip"
-			class:on={subtype === s}
-			onclick={() => (subtype = subtype === s ? null : s)}
-		>
-			{subtypeLabel(s)} <span>{all.filter((r) => r.subtype === s).length}</span>
-		</button>
-	{/each}
-</div>
 
 <div class="grid">
 	{#each shown as r (r.id)}
@@ -123,48 +106,37 @@
 	{/each}
 </div>
 
+{#snippet filters()}
+	<AsideNav
+		heading="Kind"
+		items={GROUPS.map((g) => ({
+			key: g.key,
+			label: g.label,
+			count: count(g.key),
+			on: group === g.key,
+			pick: () => (group = g.key)
+		}))}
+	/>
+	{#if subtypes.length}
+		<AsideNav
+			heading="Source"
+			items={subtypes.map((st) => ({
+				key: st,
+				label: subtypeLabel(st),
+				count: all.filter((r) => r.subtype === st).length,
+				on: subtype === st,
+				pick: () => (subtype = subtype === st ? null : st)
+			}))}
+		/>
+	{/if}
+{/snippet}
+
 <style>
-	.hero {
-		margin: 0.2rem 0 0.8rem;
-	}
-	.hero .eyebrow {
-		margin: 0;
-	}
-	h2 {
-		margin: 0.1rem 0 0.3rem;
-		font-size: clamp(1.8rem, 3vw, 2.4rem);
-		line-height: 1;
-	}
-	.sub {
-		margin: 0;
-		color: var(--muted);
-	}
 	.error {
 		color: var(--red);
 	}
 	.empty {
 		color: var(--muted);
-	}
-	.filters {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.35rem;
-		margin-bottom: 0.9rem;
-	}
-	.chip {
-		font-size: 0.8rem;
-	}
-	.chip span {
-		color: var(--muted);
-		margin-left: 0.2rem;
-	}
-	.chip.on {
-		background: var(--navy);
-		border-color: var(--navy);
-		color: var(--navy-ink);
-	}
-	.chip.on span {
-		color: rgb(244 238 226 / 70%);
 	}
 	.grid {
 		display: grid;

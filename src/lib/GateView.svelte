@@ -1,5 +1,4 @@
 <script lang="ts">
-	import BackButton from './BackButton.svelte';
 	import { errorText } from './error-text';
 	// One gate: what it demands, its source, the ratchet, its verdicts and who requires it (I-17).
 	// Measured gates lead with latest, limit and baseline as large numbers over their trend (I-52).
@@ -8,6 +7,9 @@
 	import Icon from './Icon.svelte';
 	import Markdown from './Markdown.svelte';
 	import { op, REPO, since } from './intents.svelte';
+	import AsideMeta from './shell/AsideMeta.svelte';
+	import AsideSection from './shell/AsideSection.svelte';
+	import { useShell } from './shell/slots.svelte';
 
 	let {
 		name,
@@ -101,6 +103,13 @@
 	});
 
 	onMount(() => load());
+	// I-196: the gate's name and title are the top bar; its facts, ratchet, intents and versions
+	// the right aside.
+	useShell(() => ({
+		title: g ? `${g.name} · ${g.title}` : name,
+		back: { to: 'skills', onclick: onClose },
+		right: g ? details : undefined
+	}));
 
 	async function load() {
 		try {
@@ -116,29 +125,10 @@
 	}
 </script>
 
-<BackButton to="skills" onclick={onClose} />
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 
 {#if g}
-	<section class="head">
-		<p class="eyebrow">{g.name} · {g.scope} · {g.runner} · {g.strength} · {g.state}</p>
-		<h2>{g.title}</h2>
-		{#if g.description}<p class="desc">{g.description}</p>{/if}
-		<div class="facts">
-			{#if !isGuide}
-				<span><strong>Rule</strong> value {g.rule}</span>
-				{#if active?.tolerance}<span>
-						<strong>Slack</strong>
-						{Number(active.tolerance) * 100}%
-					</span>{/if}
-				<span><strong>Baseline</strong> {g.baseline ?? 'none yet'}</span>
-			{/if}
-			{#if active}<span><strong>Source</strong> {active.spec.path}</span>{/if}
-			{#if g.def_hash}<span class="hash">
-					<strong>Version</strong> b3:{g.def_hash.slice(0, 12)}
-				</span>{/if}
-		</div>
-	</section>
+	{#if g.description}<p class="desc">{g.description}</p>{/if}
 
 	{#if !isGuide}
 		<section class="numbers" data-pass={latest?.pass ?? null}>
@@ -187,109 +177,119 @@
 		</section>
 	{/if}
 
-	<div class="grid">
-		<div>
-			<section class="card">
-				<h3 class="eyebrow">{isGuide ? 'Guideline' : 'Source'}</h3>
-				{#if source == null}
-					<p class="empty">Source not available.</p>
-				{:else if isGuide}
-					<Markdown text={source} />
-				{:else}
-					<pre>{source}</pre>
-				{/if}
-			</section>
-
-			{#if !isGuide}
-				<section class="card">
-					<h3 class="eyebrow">Verdicts</h3>
-					<ul class="verdicts">
-						{#each g.verdicts as v (v.id)}
-							<li data-pass={v.pass}>
-								<span class="dot"></span>
-								<span class="v">{v.value} <small>limit {v.limit_value}</small></span>
-								<a
-									href={`${REPO}/commit/${v.commit_sha}`}
-									target="_blank"
-									rel="noopener noreferrer"
-								>
-									{v.commit_sha.slice(0, 7)}
-								</a>
-								<span class="where">{v.pr_number ? `PR #${v.pr_number}` : 'main'}</span>
-								<span class="when">
-									{since(v.at)} · {v.judge}
-									{#if v.log_hash}
-										<button class="log" onclick={() => openLog(v.id, v.log_hash!)}>
-											{log?.id === v.id ? 'Hide log' : 'Log'}
-										</button>
-									{/if}
-								</span>
-								{#if log?.id === v.id}<pre class="runlog">{log.text}</pre>{/if}
-							</li>
-						{:else}
-							<li class="empty">Not measured yet.</li>
-						{/each}
-					</ul>
-				</section>
+	<div class="main">
+		<section class="card">
+			<h3 class="eyebrow">{isGuide ? 'Guideline' : 'Source'}</h3>
+			{#if source == null}
+				<p class="empty">Source not available.</p>
+			{:else if isGuide}
+				<Markdown text={source} />
+			{:else}
+				<pre>{source}</pre>
 			{/if}
-		</div>
+		</section>
 
-		<aside>
-			{#if !isGuide}
-				<section class="card">
-					<h3 class="eyebrow">Ratchet</h3>
-					{#if steps}
-						<svg
-							viewBox={`-4 -4 ${steps.w + 8} ${steps.h + 8}`}
-							class="ratchet"
-							aria-label="Baseline history"
-						>
-							<polyline points={steps.pts} />
-						</svg>
-					{/if}
-					<ul class="baselines">
-						{#each g.baselines as b (b.at)}
-							<li>{b.value} <small>{b.commit_sha.slice(0, 7)} · {since(b.at)}</small></li>
-						{:else}
-							<li class="empty">No baseline yet: it is set by the first passing run on main.</li>
-						{/each}
-					</ul>
-				</section>
-			{/if}
-
+		{#if !isGuide}
 			<section class="card">
-				<h3 class="eyebrow">Required by</h3>
-				<ul class="intents">
-					{#each g.required_by as i (i.id)}
-						<li>
-							<button class="link" onclick={() => onIntent(i.name)}>
-								<span class="tag">{i.name}</span>{i.title}
-							</button>
+				<h3 class="eyebrow">Verdicts</h3>
+				<ul class="verdicts">
+					{#each g.verdicts as v (v.id)}
+						<li data-pass={v.pass}>
+							<span class="dot"></span>
+							<span class="v">{v.value} <small>limit {v.limit_value}</small></span>
+							<a href={`${REPO}/commit/${v.commit_sha}`} target="_blank" rel="noopener noreferrer">
+								{v.commit_sha.slice(0, 7)}
+							</a>
+							<span class="where">{v.pr_number ? `PR #${v.pr_number}` : 'main'}</span>
+							<span class="when">
+								{since(v.at)} · {v.judge}
+								{#if v.log_hash}
+									<button class="log" onclick={() => openLog(v.id, v.log_hash!)}>
+										{log?.id === v.id ? 'Hide log' : 'Log'}
+									</button>
+								{/if}
+							</span>
+							{#if log?.id === v.id}<pre class="runlog">{log.text}</pre>{/if}
 						</li>
 					{:else}
-						<li class="empty">
-							{g.scope === 'global' ? 'Every intent (global).' : 'No intent yet.'}
-						</li>
+						<li class="empty">Not measured yet.</li>
 					{/each}
 				</ul>
 			</section>
-
-			<section class="card">
-				<h3 class="eyebrow">Versions</h3>
-				<ul class="defs">
-					{#each g.defs as d (d.def_hash)}
-						<li class:on={d.def_hash === g.def_hash}>
-							b3:{d.def_hash.slice(0, 10)} <small>{d.rule} · {since(d.created_at)}</small>
-						</li>
-					{/each}
-				</ul>
-				<p class="empty">A new version takes effect when its intent's PR merges.</p>
-			</section>
-		</aside>
+		{/if}
 	</div>
 {:else if !error}
 	<p class="empty">Loading...</p>
 {/if}
+
+{#snippet details()}
+	{#if g}
+		<AsideMeta
+			heading="Gate"
+			rows={[
+				{ label: 'Scope', value: g.scope },
+				{ label: 'Runner', value: g.runner },
+				{ label: 'Strength', value: g.strength },
+				{ label: 'State', value: g.state },
+				{ label: 'Rule', value: isGuide ? '' : `value ${g.rule}` },
+				{
+					label: 'Slack',
+					value: !isGuide && active?.tolerance ? `${Number(active.tolerance) * 100}%` : ''
+				},
+				{ label: 'Baseline', value: isGuide ? '' : (g.baseline ?? 'none yet') },
+				{ label: 'Source', value: active?.spec.path ?? '' },
+				{ label: 'Version', value: g.def_hash ? `b3:${g.def_hash.slice(0, 12)}` : '' }
+			]}
+		/>
+		{#if !isGuide}
+			<AsideSection heading="Ratchet">
+				{#if steps}
+					<svg
+						viewBox={`-4 -4 ${steps.w + 8} ${steps.h + 8}`}
+						class="ratchet"
+						aria-label="Baseline history"
+					>
+						<polyline points={steps.pts} />
+					</svg>
+				{/if}
+				<ul class="baselines">
+					{#each g.baselines as b (b.at)}
+						<li>{b.value} <small>{b.commit_sha.slice(0, 7)} · {since(b.at)}</small></li>
+					{:else}
+						<li class="empty">No baseline yet: it is set by the first passing run on main.</li>
+					{/each}
+				</ul>
+			</AsideSection>
+		{/if}
+
+		<AsideSection heading="Required by">
+			<ul class="intents">
+				{#each g.required_by as i (i.id)}
+					<li>
+						<button class="link" onclick={() => onIntent(i.name)}>
+							<span class="tag">{i.name}</span>{i.title}
+						</button>
+					</li>
+				{:else}
+					<li class="empty">
+						{g.scope === 'global' ? 'Every intent (global).' : 'No intent yet.'}
+					</li>
+				{/each}
+			</ul>
+		</AsideSection>
+
+		<AsideSection heading="Versions">
+			<ul class="defs">
+				{#each g.defs as d (d.def_hash)}
+					<li class:on={d.def_hash === g.def_hash}>
+						b3:{d.def_hash.slice(0, 10)} <small>{d.rule} · {since(d.created_at)}</small>
+					</li>
+				{/each}
+			</ul>
+			<p class="empty">A new version takes effect when its intent's PR merges.</p>
+		</AsideSection>
+	{/if}
+{/snippet}
 
 <style>
 	.error {
@@ -299,44 +299,10 @@
 		color: var(--muted);
 		margin: 0;
 	}
-	.head {
-		padding: 1.3rem 1.6rem;
-		margin-bottom: 0.8rem;
-		border-radius: var(--radius);
-		background: var(--card);
-		box-shadow: var(--shadow);
-	}
-	.head .eyebrow {
-		margin: 0;
-	}
-	h2 {
-		margin: 0.3rem 0;
-		font-size: clamp(1.6rem, 3vw, 2.4rem);
-		line-height: 1.05;
-	}
 	.desc {
 		margin: 0;
 		max-width: 52rem;
 		color: var(--text);
-	}
-	.facts {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.4rem 1.2rem;
-		margin-top: 0.8rem;
-		font-size: 0.85rem;
-		color: var(--text);
-	}
-	.facts strong {
-		font-size: 0.62rem;
-		letter-spacing: 0.14em;
-		text-transform: uppercase;
-		color: var(--muted);
-		font-weight: 500;
-		margin-right: 0.3rem;
-	}
-	.hash {
-		font-family: ui-monospace, monospace;
 	}
 	.numbers {
 		padding: 1.2rem 1.6rem;
@@ -407,11 +373,6 @@
 	.key.limit {
 		margin-left: 0.6rem;
 		border-top: 1.5px dashed var(--red);
-	}
-	.grid {
-		display: grid;
-		grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-		gap: 0.8rem;
 	}
 	.card {
 		padding: 1rem 1.2rem;
@@ -531,10 +492,5 @@
 		letter-spacing: 0.12em;
 		color: var(--muted);
 		margin-right: 0.45rem;
-	}
-	@media (max-width: 900px) {
-		.grid {
-			grid-template-columns: 1fr;
-		}
 	}
 </style>
