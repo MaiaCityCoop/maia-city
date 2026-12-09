@@ -81,6 +81,7 @@
 				"gate.list",
 				"gate.retire",
 				"gate.skill",
+				"gate.withdraw",
 				"harness.metrics",
 				"intent.ask",
 				"intent.claim",

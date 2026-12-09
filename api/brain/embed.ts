@@ -103,5 +103,6 @@ function within<T>(p: Promise<T>, ms: number): Promise<T | null> {
 	const late = new Promise<null>((resolve) =>
 		signal.addEventListener('abort', () => resolve(null), { once: true })
 	);
+	// A failed embedding counts as none: recall ranks by words alone.
 	return Promise.race([p.catch(() => null), late]);
 }

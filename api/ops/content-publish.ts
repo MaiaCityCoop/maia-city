@@ -111,6 +111,7 @@ export async function reconcile(ctx: OpContext) {
 	for (const post of open) {
 		const pub = await getPublisher()
 			.read(post.external_id!)
+			// A post Zernio cannot read now is read again on the next reconcile.
 			.catch(() => null);
 		if (!pub) continue;
 		const { state } = await apply(ctx, post, pub);

@@ -86,6 +86,7 @@ export async function writeUp(
 			],
 			tools: []
 		})
+		// No answer from the model: the resource is kept without a write-up.
 		.catch(() => null);
 	const parsed = answer?.verified ? parseAnswer(answer.message.content) : null;
 	if (!parsed) return fallback(metadata, source);

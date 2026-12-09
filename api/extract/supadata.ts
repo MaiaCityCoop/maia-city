@@ -36,6 +36,7 @@ function supadata(apiKey: string): Transcriber {
 			const query = new URLSearchParams({ url: videoUrl, mode: 'native' });
 			const res = await egress('supadata', `${config.supadata.baseUrl}/transcript?${query}`, {
 				headers: { 'x-api-key': apiKey }
+				// Unreachable: no transcript, and the video is kept as partial.
 			}).catch(() => null);
 			// transcript-unavailable, limit-exceeded, ...: no transcript, the video is kept as partial.
 			if (!res?.ok) return null;

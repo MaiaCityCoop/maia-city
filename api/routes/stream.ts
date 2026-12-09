@@ -4,6 +4,7 @@
 import { Hono } from 'hono';
 import type { AppEnv, User } from '../identity';
 import { OpError, runOp } from '../ops';
+import { log } from '../log';
 
 const enc = new TextEncoder();
 const frame = (event: string, data: unknown) =>
@@ -21,7 +22,7 @@ export function sseOp(name: string, input: unknown, user: User): Response {
 				);
 				out.enqueue(frame('done', { result }));
 			} catch (e) {
-				if (!(e instanceof OpError)) console.error(e);
+				if (!(e instanceof OpError)) log('error', 'stream.op_failed', { op: name, error: e });
 				out.enqueue(frame('error', { code: e instanceof OpError ? e.code : 'internal' }));
 			}
 			out.close();
