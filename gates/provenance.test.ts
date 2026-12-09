@@ -73,7 +73,7 @@ test('/health names the bundle it serves next to the commit', async () => {
 		filesDir: `/tmp/maia-provenance-${process.pid}`
 	});
 	try {
-		const app = (await import('../api/index')).default as {
+		const app = (await import('../api/index')).app as {
 			request: (path: string) => Promise<Response>;
 		};
 		const health = (await (await app.request('/health')).json()) as Record<string, unknown>;

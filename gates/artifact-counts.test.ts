@@ -8,9 +8,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { activeGate } from '../test/helpers/active-gate';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let run: (name: string, input?: object) => Promise<any>;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let ci: (name: string, input: object) => Promise<any>;
 let stop = async () => {};
 const admin = { id: 'u-counts', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };

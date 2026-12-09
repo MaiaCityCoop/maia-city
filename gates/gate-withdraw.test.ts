@@ -5,7 +5,6 @@
 // refused (retire or define a new version instead), as is one that does not exist. Admins only.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 let run: (name: string, input?: object) => Promise<any>;
 let ci: (name: string, input: object, claims: object) => Promise<any>;
 let runAs: (name: string, input: object, user: object) => Promise<any>;

@@ -2,7 +2,7 @@
 // An idle worker claims the next free delegated intent once and skips blocked ones.
 import { expect, mock, test } from 'bun:test';
 
-type F = (...a: any[]) => any; // eslint-disable-line @typescript-eslint/no-explicit-any
+type F = (...a: any[]) => any;
 const ids = ['busy', 'waits', 'overlaps', 'open'];
 const list = ids.map((id, n) => ({
 	id,

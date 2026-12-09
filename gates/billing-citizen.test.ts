@@ -16,7 +16,6 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { actions, nextStep } from '../src/lib/billing-view';
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 const SECRET = 'polar_whs_matrix';
 const PRODUCT = 'prod_citizen';
 const ORIGIN = 'https://next.maia.city';
@@ -117,7 +116,7 @@ beforeAll(async () => {
 	).stop;
 	const { getAdapters } = await import('../api/adapters');
 	sql = (q, p = []) => getAdapters().db.query(q, p);
-	app = (await import('../api/index')).default;
+	app = (await import('../api/index')).app;
 	ops = await import('../api/ops');
 	const { setPolar } = await import('../api/billing/polar');
 	setPolar({

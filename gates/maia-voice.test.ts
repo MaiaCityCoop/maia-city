@@ -72,7 +72,7 @@ test('admins only, audio only, nothing empty or too large', async () => {
 });
 
 test('the API serves it; the chat records with a button and sends the transcript as the prompt', async () => {
-	const app = (await import('../api/index')).default;
+	const app = (await import('../api/index')).app;
 	expect(app.routes.some((r) => r.method === 'POST' && r.path === '/api/voice/transcribe')).toBe(
 		true
 	);

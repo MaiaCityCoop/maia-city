@@ -4,7 +4,6 @@
 // always means working. Seen 2026-12-07: I-50 to I-55 sat in Define with their PRs open.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let runOp: (name: string, input: unknown, user: any) => Promise<any>;
 let stop = async () => {};
 const ada = { id: 'u-flow-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };

@@ -7,7 +7,7 @@
 import { expect, mock, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 
-type F = (...a: any[]) => any; // eslint-disable-line @typescript-eslint/no-explicit-any
+type F = (...a: any[]) => any;
 
 /** The desktop app registers the account's connector under its id; the CLI as claude.ai <name>. */
 const LIVE = '444f583e-631d-49ea-85fe-5d4d4fef0339';

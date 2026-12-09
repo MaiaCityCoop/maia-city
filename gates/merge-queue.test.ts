@@ -7,9 +7,7 @@ import { readFileSync } from 'node:fs';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose';
 import { activeGate } from '../test/helpers/active-gate';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let ci: any;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let run: (name: string, input?: object) => Promise<any>;
 let sign: (claims: Record<string, unknown>) => Promise<string>;
 let stop = async () => {};

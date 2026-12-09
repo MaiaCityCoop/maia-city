@@ -3,7 +3,6 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { activeGate, retiredGate } from '../test/helpers/active-gate';
 import { closeWork } from '../test/helpers/close-work';
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 let ops: any;
 let stop = async () => {};
 const admin = { id: 'u-a', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
