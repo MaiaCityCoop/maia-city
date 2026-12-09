@@ -74,3 +74,10 @@ test("the brief carries the intent's own gates for the mod's first prompt", asyn
 		expect.objectContaining({ id: g.id, title: 'Its own gate', required: true })
 	]);
 });
+
+test('agents are told the claim answers a brief and where the rest is', async () => {
+	const { claimOps } = await import('../api/ops/claims');
+	const claim = claimOps.find((o) => o.name === 'intent.claim')!;
+	expect(claim.description).toMatch(/not the global ones/);
+	expect(claim.description).toMatch(/Read the rest with intent\.get/);
+});
