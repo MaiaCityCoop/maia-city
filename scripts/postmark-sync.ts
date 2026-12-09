@@ -10,6 +10,7 @@
 //   POSTMARK_API_KEY  account token, for the domain (live only)
 //   HETZNER_API_KEY   DNS (live only; Hetzner Cloud DNS API first, legacy dns.hetzner.com second)
 import { AccountClient, ServerClient } from 'postmark';
+import type { WebhookRequestTriggers } from 'postmark/dist/client/models';
 import { postmarkWebhookAuth } from '../api/mail/webhook';
 import { hetznerDns, type Dns, type DnsRecord } from './hetzner-dns';
 import { apiUrl, wanted, ZONE, type Env } from './postmark-state';
@@ -30,7 +31,7 @@ export type ServerSettings = {
 	inboundHookUrl: string;
 };
 export type Stream = { id: string; type: string; name: string };
-type Triggers = Record<string, Record<string, boolean>>;
+type Triggers = WebhookRequestTriggers; // Postmark's own shape: ours and the server's compare as is
 export type Hook = {
 	id?: number;
 	stream: string;
@@ -189,7 +190,7 @@ export async function sync(o: {
 
 	const hooks = planHooks(
 		await pm.hooks(),
-		want.webhooks.map((w) => ({ ...w, auth, triggers: w.triggers as unknown as Triggers }))
+		want.webhooks.map((w) => ({ ...w, auth, triggers: w.triggers }))
 	);
 	for (const h of hooks.create) await change(`webhook ${h.stream} created`, () => pm.createHook(h));
 	for (const u of hooks.update)
@@ -309,7 +310,7 @@ export function postmarkPorts(accountToken: string | null, serverToken: string):
 				stream: w.MessageStream,
 				url: w.Url,
 				auth: w.HttpAuth ?? null,
-				triggers: w.Triggers as unknown as Triggers
+				triggers: w.Triggers
 			}));
 		},
 		async createHook(h) {

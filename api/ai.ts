@@ -1,6 +1,7 @@
 // avenMAIA's model (I-29), behind one seam. On live it is RedPill's attested gateway: the
 // connection verifies the TEE attestation and pins its TLS key, and every answer's signed
 // receipt is verified before anything acts on it. Tests install a scripted gateway instead.
+import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import { firstFree } from './busy';
 import { config } from './config';
 import { credential } from './services';
@@ -85,6 +86,18 @@ export function attested(apiKey: string): () => Promise<Attested> {
 	};
 }
 
+/** Our message as the OpenAI-compatible API takes it: each role with exactly its own fields. */
+function toOpenAi(m: AiMessage): ChatCompletionMessageParam {
+	switch (m.role) {
+		case 'assistant':
+			return { role: 'assistant', content: m.content, tool_calls: m.tool_calls };
+		case 'tool':
+			return { role: 'tool', content: m.content ?? '', tool_call_id: m.tool_call_id ?? '' };
+		default:
+			return { role: m.role, content: m.content ?? '' };
+	}
+}
+
 /** RedPill through @phala/aci-verifier: attested, TLS-pinned, receipts verified per answer. */
 function redpill(): AiGateway {
 	const connection = attested(credential('redpill'));
@@ -99,11 +112,9 @@ function redpill(): AiGateway {
 				client.chat.completions.create(
 					{
 						model,
-						// eslint-disable-next-line @typescript-eslint/no-explicit-any
-						messages: messages as any,
+						messages: messages.map(toOpenAi),
 						// I-169: a call without tools (the ingest write step) sends none, not an empty list.
-						// eslint-disable-next-line @typescript-eslint/no-explicit-any
-						...(tools.length ? { tools: tools as any } : {}),
+						...(tools.length ? { tools } : {}),
 						...(toolChoice ? { tool_choice: toolChoice } : {}),
 						stream: true
 					},

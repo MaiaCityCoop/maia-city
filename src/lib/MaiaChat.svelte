@@ -165,6 +165,7 @@
 			{@render chips(liveSteps)}
 		{/if}
 		{#if busy && liveText}
+			<!-- One line on purpose: the bubble keeps white-space, so a line break would show as a gap. -->
 			<!-- prettier-ignore -->
 			<p class="msg assistant streaming" class:unverified>{liveText}{#if unverified}<small class="badge">unverified, checking the receipt</small>{/if}</p>
 		{/if}
