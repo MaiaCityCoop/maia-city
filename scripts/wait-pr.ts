@@ -7,6 +7,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { CHECK } from '../api/checks';
 import { retry } from '../api/retry';
 
 export const EVERY_MS = 30_000;
@@ -73,7 +74,7 @@ function readPr(pr: number): PrChecks {
 }
 
 /** The judge's own check (api/forge.ts CHECK_NAME): a PR into main is not done before it reports. */
-const JUDGE = 'maia judge';
+const JUDGE = CHECK.judge.name;
 
 /**
  * Done: no longer open, or the checks are the awaited head's, none is still running, and on a PR

@@ -125,6 +125,7 @@
 				"ref.remove",
 				"release.challenge",
 				"release.pending",
+				"release.recheck",
 				"release.sign",
 				"artifact.add",
 				"artifact.author",
