@@ -9,10 +9,17 @@ import { getAdapters } from './adapters';
 import { config } from './config';
 import { buildInstructions } from './instructions';
 import type { User } from './identity';
-import { EXECUTE_DESCRIPTION, executeOps, SEARCH_DESCRIPTION, searchOps } from './agent-tools';
+import {
+	EACH_MAX,
+	EXECUTE_DESCRIPTION,
+	executeOps,
+	SEARCH_DESCRIPTION,
+	searchOps
+} from './agent-tools';
 
+// I-171: compact JSON; indentation added about a third to every answer.
 const text = (value: unknown) => ({
-	content: [{ type: 'text' as const, text: JSON.stringify(value, null, 2) }]
+	content: [{ type: 'text' as const, text: JSON.stringify(value) }]
 });
 
 function server(user: User, instructions?: string) {
@@ -44,7 +51,23 @@ function server(user: User, instructions?: string) {
 			description: EXECUTE_DESCRIPTION,
 			inputSchema: {
 				calls: z
-					.array(z.object({ op: z.string(), input: z.record(z.string(), z.unknown()).optional() }))
+					.array(
+						z.object({
+							op: z.string(),
+							input: z.record(z.string(), z.unknown()).optional(),
+							each: z
+								.array(z.record(z.string(), z.unknown()))
+								.min(1)
+								.max(EACH_MAX)
+								.optional()
+								.describe('A query only: run it once per item, merged over input.'),
+							fields: z
+								.array(z.string().min(1).max(200))
+								.max(100)
+								.optional()
+								.describe('Paths to keep in the answer, such as "trace.title".')
+						})
+					)
 					.min(1)
 					.max(20)
 			}
