@@ -15,6 +15,7 @@
 import { draftFor, type Delegated } from './cloud-draft';
 import { tools } from './gh';
 import { call, oidcToken } from './live-call';
+import { OpCallError } from './state-sync';
 
 type Gh = Pick<ReturnType<typeof tools>, 'sh' | 'must'>;
 
@@ -115,6 +116,31 @@ export function sweep(gh: Gh, repo: string, now = Date.now()): string[] {
 	return done;
 }
 
+/**
+ * True when live does not serve cloud.pending to this workflow yet: before the release that carries
+ * the op and this workflow's trust, live answers unknown_op or untrusted: workflow. Then the sweep
+ * says so and goes on; any other answer is a real failure.
+ */
+export const notServedYet = (e: unknown) =>
+	e instanceof OpCallError &&
+	((e.status === 404 && e.code === 'unknown_op') ||
+		(e.status === 401 && e.code === 'untrusted: workflow'));
+
+type Pending = { id: string; name: string; title: string };
+
+/** The delegations live says have no draft yet. */
+async function pendingOf(): Promise<Pending[]> {
+	try {
+		return (await call<{ intents: Pending[] }>(await oidcToken(), 'cloud.pending', {})).intents;
+	} catch (e) {
+		if (!notServedYet(e)) throw e;
+		console.log(
+			`::warning::live does not serve cloud.pending to this workflow yet (${(e as OpCallError).code})`
+		);
+		return [];
+	}
+}
+
 /** Opens the drafts live asked for that never opened; draftFor finds one already there. */
 export async function openMissing(
 	gh: ReturnType<typeof tools>,
@@ -141,11 +167,6 @@ if (import.meta.main) {
 		}
 	} else {
 		for (const line of sweep(gh, repo)) console.log(line);
-		const { intents } = await call<{ intents: { id: string; name: string; title: string }[] }>(
-			await oidcToken(),
-			'cloud.pending',
-			{}
-		);
-		for (const line of await openMissing(gh, repo, intents)) console.log(line);
+		for (const line of await openMissing(gh, repo, await pendingOf())) console.log(line);
 	}
 }

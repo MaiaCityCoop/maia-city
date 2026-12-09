@@ -4,12 +4,16 @@
 import { createPrivateKey } from 'node:crypto';
 import { SignJWT } from 'jose';
 import type { PrCheck, PrFacts } from '../src/lib/waiting';
+import { CHECK } from './checks';
 import { config } from './config';
 import { credential, egress } from './services';
 
-export const CHECK_NAME = 'maia judge';
+/** The required checks the judge posts; their names live in api/checks.ts (I-213). */
+export const CHECK_NAME = CHECK.judge.name;
 /** I-68: CI passed this tree on main; next and live require it instead of re-running CI. */
-export const CI_CHECK_NAME = 'maia ci';
+export const CI_CHECK_NAME = CHECK.carried.name;
+/** I-213: a person signed the release this next commit is; live requires it to merge. */
+export const RELEASE_CHECK_NAME = CHECK.release.name;
 
 export type Check = {
 	sha: string;

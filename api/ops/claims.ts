@@ -21,14 +21,36 @@ const token = z.number().int().positive();
 const who = (ctx: OpContext) =>
 	ctx.user.agent ? (ctx.user.client ?? ctx.user.name) : ctx.user.name;
 
-/** The brief is exactly what intent.get returns. */
-const brief = (ctx: OpContext, id: string) =>
-	(
-		intentOps.find((o) => o.name === 'intent.get')!.run as (
-			c: OpContext,
-			i: { intent: string }
-		) => Promise<unknown>
-	)(ctx, { intent: id });
+/** How many of the newest trace records the brief names. */
+const BRIEF_TRACE = 10;
+
+type Full = Record<string, unknown> & {
+	trace: { kind: string; title: string; outcome: string | null; at: string }[];
+	gates: { required: boolean }[];
+	artifacts: { id: string; kind: string; title: string }[];
+};
+
+/**
+ * I-216: the brief is intent.get cut down to what the work needs, small enough for an MCP client to
+ * keep: its own gates (the global ones are the rules, sent as the MCP instructions), the newest
+ * trace titles and how many there are. intent.get still has everything.
+ */
+async function briefOf(ctx: OpContext, id: string) {
+	const get = intentOps.find((o) => o.name === 'intent.get')!.run as (
+		c: OpContext,
+		i: { intent: string }
+	) => Promise<unknown>;
+	const full = (await get(ctx, { intent: id })) as Full;
+	return {
+		...full,
+		artifacts: full.artifacts.map(({ id, kind, title }) => ({ id, kind, title })),
+		gates: full.gates.filter((g) => g.required),
+		trace: full.trace
+			.slice(0, BRIEF_TRACE)
+			.map(({ kind, title, outcome, at }) => ({ kind, title, outcome, at })),
+		trace_count: full.trace.length
+	};
+}
 
 type Claim = { token: number; expires_at: string };
 
@@ -47,7 +69,7 @@ export const claimOps = [
 		name: 'intent.claim',
 		kind: 'mutation',
 		description:
-			"Claim an idea, defined or working intent for this session (an idea before your first edit on it, delegated or not: it stays an idea and shows under Define, I-187) and get its brief (as intent.get) plus { token, expires_at }. A defined intent moves to working. Refused with 'claimed' while another session's lease runs; claiming again in the same session renews it. Keep it with intent.heartbeat (default lease 10 minutes; your own edits of the intent renew it too), free it with intent.release. While you hold it, every other session's edit of the intent is refused (claimed, I-201); one refused that way stops before any edit and may leave you an intent.message.",
+			"Claim an idea, defined or working intent for this session (an idea before your first edit on it, delegated or not: it stays an idea and shows under Define, I-187) and get its brief plus { token, expires_at }: the intent as intent.get, cut to what the work needs (its own gates, not the global ones; the newest 10 trace titles and trace_count; artifacts by id, kind and title), small enough to keep (I-216). Read the rest with intent.get. A defined intent moves to working. Refused with 'claimed' while another session's lease runs; claiming again in the same session renews it. Keep it with intent.heartbeat (default lease 10 minutes; your own edits of the intent renew it too), free it with intent.release. While you hold it, every other session's edit of the intent is refused (claimed, I-201); one refused that way stops before any edit and may leave you an intent.message.",
 		input: z.object({ intent: intentKey, lease_s: z.number().int().min(60).max(3600).optional() }),
 		run: async (ctx, i) => {
 			const id = await intentId(ctx, i.intent);
@@ -106,7 +128,7 @@ export const claimOps = [
 					description: `Lease until ${new Date(c.expires_at).toISOString()}`
 				});
 			if (intent.state === 'defined') await moveIntent(ctx, id, 'defined', 'working', 'Claimed');
-			return { claim: c, brief: await brief(ctx, id) };
+			return { claim: c, brief: await briefOf(ctx, id) };
 		}
 	}),
 	defineOp({

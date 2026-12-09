@@ -16,7 +16,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import type { Forge } from '../api/forge';
 import type { User } from '../api/identity';
 import { branchOf, delegated, draftFor } from '../scripts/cloud-draft';
-import { needs, openMissing, QUIET_MS, type PrFacts } from '../scripts/needs-fixing';
+import { needs, notServedYet, openMissing, QUIET_MS, type PrFacts } from '../scripts/needs-fixing';
+import { OpCallError } from '../scripts/state-sync';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { openFor } from '../scripts/open-pr';
 
@@ -340,4 +341,11 @@ test('the sweep opens every missing draft, and the job may ask live for them', a
 		permissions?: Record<string, string>;
 	}[];
 	expect(job.permissions).toEqual({ contents: 'read', 'id-token': 'write' });
+	// Before the release that carries it, live refuses the op or the workflow: the sweep goes on.
+	expect(notServedYet(new OpCallError('cloud.pending', 404, 'unknown_op'))).toBe(true);
+	expect(notServedYet(new OpCallError('cloud.pending', 401, 'untrusted: workflow'))).toBe(true);
+	// Anything else is a real failure.
+	expect(notServedYet(new OpCallError('cloud.pending', 401, 'untrusted: event'))).toBe(false);
+	expect(notServedYet(new OpCallError('cloud.pending', 500, 'internal'))).toBe(false);
+	expect(notServedYet(new Error('boom'))).toBe(false);
 });

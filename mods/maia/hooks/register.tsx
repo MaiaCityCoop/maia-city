@@ -15,6 +15,7 @@ import { compacted, cue, newBrainSession, projectOf, wake } from './brain';
 import { DREAM_EVERY_MS, dreamBrief, type DreamClaim } from './dream';
 import { deliverInbox, type InboxStep } from './inbox';
 import { executeTool, findLive, NO_LIVE } from './live';
+import { rules, RULES_BLOCK } from './rules';
 import { namesIntent, opensPr, ownerStep, type PrFacts } from './own';
 import {
 	MAX_MEDIA,
@@ -27,6 +28,8 @@ import {
 
 /** I-200: the live Maia City MCP as this session connects it (live.ts); null until found. */
 let SERVER: string | null = null;
+/** I-214: the context went out before the live server was found; it is read again once it is. */
+let OWED = false;
 /** The session's folder, from session.start. */
 let CWD = '';
 const PANE = 'maia-board';
@@ -68,7 +71,14 @@ type Api = any;
 
 /** The live server, found once it is connected; a connector can join after the session starts. */
 async function live($: Api): Promise<string | null> {
-	SERVER ??= await findLive($);
+	if (SERVER) return SERVER;
+	SERVER = await findLive($);
+	// I-214: the engine asks for the context once per conversation; when the connector joined after
+	// that, the rules and the wake were owed, and the engine reads the context again now.
+	if (SERVER && OWED) {
+		OWED = false;
+		$.ui.invalidate('prompt.context');
+	}
 	return SERVER;
 }
 
@@ -484,13 +494,27 @@ export const register: Register = (on) => {
 		return next(e);
 	});
 
-	// I-100: the wake packet rides as one context block on the first request and again after
-	// each compaction (the engine asks again then); silent while the brain is missing.
+	// I-100, I-214: live's rules and the wake packet ride as context blocks on the first request and
+	// again after each compaction (the engine asks again then), so a client that drops the MCP's
+	// instructions still has the rules. Each is silent while missing. With no live server yet both
+	// are owed, and live() has the engine read the context again once the server is found.
 	on('prompt.context', async ($, e, next) => {
 		const r = await next(e);
+		if (!(await live($))) {
+			OWED = true;
+			return r;
+		}
+		const exec = (calls: Call[]) => execute($, calls);
 		const project = await brainProject($);
-		const text = await wake((calls) => execute($, calls), brain, project).catch(() => null);
-		return text ? { ...r, blocks: [...r.blocks, { name: 'maiaBrain', text }] } : r;
+		const [law, text] = await Promise.all([
+			rules(exec),
+			wake(exec, brain, project).catch(() => null)
+		]);
+		const blocks = [
+			...(law ? [{ name: RULES_BLOCK, text: law }] : []),
+			...(text ? [{ name: 'maiaBrain', text }] : [])
+		];
+		return blocks.length ? { ...r, blocks: [...r.blocks, ...blocks] } : r;
 	});
 
 	// I-100: after a compaction the model no longer holds what it was cued.
