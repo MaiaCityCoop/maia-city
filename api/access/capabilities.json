@@ -44,6 +44,9 @@
 		"cloud.pending": {
 			"description": "Intents delegated to Claude a while ago that still have no PR and no claim (I-215)"
 		},
+		"cloud.prs": {
+			"description": "Which of the given PRs live links to an intent, and whether a session holds it (I-237)"
+		},
 		"billing.sync": {
 			"description": "Make Polar's products match the products file and register our one webhook for every event type, removing any other"
 		},

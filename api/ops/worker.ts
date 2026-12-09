@@ -60,5 +60,25 @@ export const workerOps = [
 				[PENDING_MIN, limit, offsetOf(cursor)]
 			)
 		})
+	}),
+	// I-237: live's link of an intent to its PR, not the branch name, says which PRs the sweep wakes a
+	// worker for; a held lease says someone is already at work on it.
+	defineOp({
+		name: 'cloud.prs',
+		kind: 'query',
+		description:
+			'For the needs-fixing sweep: of the given PR numbers, those live links to an intent that is not live or archived (intent.pr_number), ordered by PR number, each with the intent id, name and whether a session holds its claim (held); the sweep wakes a worker only for a linked PR nobody holds.',
+		input: z.object({ prs: z.array(z.number().int().positive()).min(1).max(100) }),
+		run: async (ctx, { prs }) => ({
+			prs: await ctx.db.query<{ pr_number: number; id: string; name: string; held: boolean }>(
+				`SELECT i.pr_number, i.id, 'I-' || i.seq AS name,
+				        EXISTS (SELECT 1 FROM claim c WHERE c.intent_id = i.id AND c.holder IS NOT NULL
+				                AND c.expires_at > now()) AS held
+				 FROM intent i
+				 WHERE i.pr_number = ANY($1::int[]) AND i.state NOT IN ('live', 'archived')
+				 ORDER BY i.pr_number, i.seq`,
+				[prs]
+			)
+		})
 	})
 ];
