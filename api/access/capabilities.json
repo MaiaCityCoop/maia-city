@@ -378,26 +378,26 @@
 			"humanOnly": true,
 			"denied": "humans_only: a person signs a release, never an agent"
 		},
-		"resource.add": {
-			"description": "Add a resource and link it to an intent (or to any entity, as about)"
+		"artifact.add": {
+			"description": "Add an artifact and link it to an intent (or to any entity, as about)"
 		},
-		"resource.author": {
-			"description": "Say who made a resource, by its account link (I-189)"
+		"artifact.author": {
+			"description": "Say who made an artifact, by its account link (I-189)"
 		},
-		"resource.get": {
-			"description": "One resource with what references it"
+		"artifact.get": {
+			"description": "One artifact with what references it"
 		},
-		"resource.ingest": {
-			"description": "Add any http(s) link as a resource, read from the source (I-169)"
+		"artifact.ingest": {
+			"description": "Add any http(s) link as an artifact, read from the source (I-169)"
 		},
-		"resource.library": {
-			"description": "Every resource, newest first, with its blob size and type and how many things reference it"
+		"artifact.library": {
+			"description": "Every artifact, newest first, with its blob size and type and how many things reference it"
 		},
-		"resource.list": {
-			"description": "All resources, newest first"
+		"artifact.list": {
+			"description": "All artifacts, newest first"
 		},
-		"resource.update": {
-			"description": "Correct a resource's title, note or kind"
+		"artifact.update": {
+			"description": "Correct an artifact's title, note or kind"
 		},
 		"stage.report": {
 			"description": "How long this push's stage took, in seconds (main"

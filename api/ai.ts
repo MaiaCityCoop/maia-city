@@ -4,7 +4,7 @@
 // I-182 (rules 52-59 of I-175): this is the only file that talks to a model (chat, embeddings,
 // transcription), and ask() the only way to chat: a versioned prompt, a step and token budget, a
 // schema for a structured answer, and one ai_call row per call with its tokens, cost and latency.
-import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
+import type OpenAI from 'openai';
 import type * as z from 'zod';
 import { firstFree } from './busy';
 import { config } from './config';
@@ -104,7 +104,7 @@ export function attested(apiKey: string): () => Promise<Attested> {
 }
 
 /** Our message as the OpenAI-compatible API takes it: each role with exactly its own fields. */
-function toOpenAi(m: AiMessage): ChatCompletionMessageParam {
+function toOpenAi(m: AiMessage): OpenAI.Chat.Completions.ChatCompletionMessageParam {
 	switch (m.role) {
 		case 'assistant':
 			return { role: 'assistant', content: m.content, tool_calls: m.tool_calls };

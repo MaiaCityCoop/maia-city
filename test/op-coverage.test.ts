@@ -44,18 +44,18 @@ test('intent.heartbeat keeps a claim and intent.release frees it, only with the 
 	expect(trace.map((t: { title: string }) => t.title)).toContain('Released by Claude Code');
 });
 
-test('resource.list finds a resource by its words; ref.add links two entities', async () => {
-	const { id: intent } = await run('intent.create', { title: 'Resources' });
+test('artifact.list finds an artifact by its words; ref.add links two entities', async () => {
+	const { id: intent } = await run('intent.create', { title: 'Artifacts' });
 	const word = `needle-${crypto.randomUUID().slice(0, 8)}`;
-	const r = await run('resource.add', {
+	const r = await run('artifact.add', {
 		intent,
 		kind: 'article',
 		title: `About ${word}`,
 		url: 'https://example.com/needle'
 	});
-	const found = await run('resource.list', { q: word });
+	const found = await run('artifact.list', { q: word });
 	expect(found.map((x: { id: string }) => x.id)).toEqual([r.id]);
-	expect((await run('resource.list', {})).length).toBeGreaterThanOrEqual(1);
+	expect((await run('artifact.list', {})).length).toBeGreaterThanOrEqual(1);
 
 	const { id: other } = await run('intent.create', { title: 'Linked from a trace record' });
 	const { id: record } = await run('trace.append', { intent, kind: 'note', title: 'Points on' });

@@ -3,7 +3,7 @@
 // token), keeps the lease alive every turn, delivers board messages (intent.inbox) after
 // every tool call as context (I-26) and between turns as prompts, records the PR on the intent
 // its title or branch names when an agent opens it (scripts/pr.ts, I-124), keeps a worker on it until merged (I-64), and puts the session's images, sent files and published artifacts on
-// the held intent as resources (I-54). Everything goes through the live Maia City MCP the session
+// the held intent as artifacts (I-54). Everything goes through the live Maia City MCP the session
 // already has (I-200, live.ts), so it needs no token or connection of its own, and no bytes pass
 // through the model.
 import { atom, read, update } from 'claude-code';
@@ -396,7 +396,7 @@ async function attachLinks($: Api, urls: string[]) {
 	for (const url of urls.filter((u) => !sent.has(u))) {
 		sent.add(url);
 		await execute($, [
-			{ op: 'resource.add', input: { intent: held.intent, kind: 'doc', title: 'Artifact', url } }
+			{ op: 'artifact.add', input: { intent: held.intent, kind: 'doc', title: 'Artifact', url } }
 		]);
 		$.ui.toast(`maia: artifact linked on ${held.name}`);
 	}

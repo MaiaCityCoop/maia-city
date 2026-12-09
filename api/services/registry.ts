@@ -179,7 +179,8 @@ export const SERVICES = {
 		hosts: 'public',
 		timeoutMs: 15_000,
 		attempts: 1,
-		description: 'Any public link a resource is read from (api/extract/net.ts guards each address).'
+		description:
+			'Any public link an artifact is read from (api/extract/net.ts guards each address).'
 	}
 } as const satisfies Record<string, Service>;
 

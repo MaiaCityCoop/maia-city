@@ -1,26 +1,14 @@
 <script lang="ts">
-	// One resource, the same everywhere: an icon for its kind, its title, and where it opens.
+	// One artifact, the same everywhere: an icon for its kind, its title, and where it opens.
 	import Icon, { type IconName } from './Icon.svelte';
 	import { openBlob } from './blobs';
-	import { resourceHref, type Resource } from './intents.svelte';
+	import { artifactHref, type Artifact } from './intents.svelte';
 
-	let { resource: r }: { resource: Resource } = $props();
+	let { artifact: r }: { artifact: Artifact } = $props();
 
-	const ICON: Record<string, IconName> = {
-		commit: 'commit',
-		pr: 'pr',
-		branch: 'branch',
-		file: 'file',
-		path: 'path',
-		intent: 'idea'
-	};
-	const icon = $derived(ICON[r.kind] ?? (r.blob_hash ? 'file' : 'link'));
-	const href = $derived(resourceHref(r));
-	const label = $derived(
-		r.locator && r.title !== r.locator && ['commit', 'pr', 'branch'].includes(r.kind)
-			? `${r.title} · ${r.kind === 'commit' ? r.locator.slice(0, 7) : r.locator}`
-			: r.title
-	);
+	const icon = $derived<IconName>(r.blob_hash || r.kind === 'file' ? 'file' : 'link');
+	const href = $derived(artifactHref(r));
+	const label = $derived(r.title);
 
 	const open = () => openBlob(r.blob_hash!);
 </script>
@@ -33,10 +21,6 @@
 	<button class="chip" onclick={open} title={r.note || r.title} aria-label={`Open ${r.title}`}>
 		<Icon name={icon} size={13} /><span>{label}</span>
 	</button>
-{:else}
-	<span class="chip plain" title={r.note || r.title}>
-		<Icon name={icon} size={13} /><span>{label}</span>
-	</span>
 {/if}
 
 <style>
@@ -63,9 +47,5 @@
 	a.chip:hover,
 	button.chip:hover {
 		border-color: var(--ink);
-	}
-	.plain {
-		cursor: default;
-		color: var(--muted);
 	}
 </style>

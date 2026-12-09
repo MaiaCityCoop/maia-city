@@ -1,7 +1,7 @@
 {
-	"name": "resource.update",
+	"name": "artifact.update",
 	"kind": "mutation",
-	"capability": "resource.update",
+	"capability": "artifact.update",
 	"input": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",
@@ -32,7 +32,6 @@
 					"code",
 					"video",
 					"image",
-					"intent",
 					"other"
 				]
 			}
