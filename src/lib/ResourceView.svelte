@@ -6,6 +6,7 @@
 	import { blobUrl as urlOf, openBlob } from './blobs';
 	import Icon from './Icon.svelte';
 	import Markdown from './Markdown.svelte';
+	import ResourceAbout from './ResourceAbout.svelte';
 	import {
 		op,
 		resourceGroup,
@@ -34,8 +35,6 @@
 	/** What the preview shows: a signed URL for images and PDFs, text for text blobs. */
 	let blobUrl = $state<string | null>(null);
 	let text = $state<string | null>(null);
-	/** I-169: the original a link was read from (its transcript or page text), as stored. */
-	let original = $state<string | null>(null);
 
 	const group = $derived(r ? resourceGroup(r) : null);
 	const type = $derived(r?.blob_type ?? '');
@@ -56,10 +55,6 @@
 	onMount(async () => {
 		try {
 			r = await op<Full>('resource.get', { id });
-			if (r.source_hash)
-				original = await op<{ text: string }>('blob.text', { hash: r.source_hash })
-					.then((t) => t.text)
-					.catch(() => null);
 			if (r.blob_hash) {
 				if (r.blob_type?.startsWith('image/') || r.blob_type === 'application/pdf')
 					blobUrl = await urlOf(r.blob_hash);
@@ -149,32 +144,7 @@
 					<p class="empty">No preview for {type || 'this file'}.</p>
 				{/if}
 			</section>
-			{#if r.description || r.summary}
-				<section class="card about">
-					<h3 class="eyebrow">About</h3>
-					{#if r.description}<Markdown text={r.description} />{/if}
-					{#if r.summary}
-						<h3 class="eyebrow">Summary</h3>
-						<Markdown text={r.summary} />
-					{/if}
-				</section>
-			{/if}
-			{#if original != null}
-				<section class="card original">
-					<details>
-						<summary class="eyebrow">{r.kind === 'video' ? 'Transcript' : 'Original text'}</summary>
-						<Markdown text={original} />
-					</details>
-				</section>
-			{:else if r.status === 'partial'}
-				<section class="card original">
-					<p class="empty">
-						{r.kind === 'video'
-							? 'No transcript: the video has no captions we could read.'
-							: 'The original text could not be read.'}
-					</p>
-				</section>
-			{/if}
+			<ResourceAbout {r} />
 		</div>
 
 		<aside>
@@ -298,12 +268,6 @@
 	}
 	.main {
 		min-width: 0;
-	}
-	.about :global(p) {
-		margin: 0 0 0.6rem;
-	}
-	.original summary {
-		cursor: pointer;
 	}
 	.preview img {
 		display: block;
