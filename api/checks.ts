@@ -27,6 +27,12 @@ export const CHECK = {
 } as const satisfies Record<string, { name: string; app: number; on: readonly Branch[] }>;
 
 export type CheckKey = keyof typeof CHECK;
+
+/**
+ * I-246: the workflows the reconcile pass heals, by their `name:`, and its key for each. Only a
+ * completed run of one of these wakes Reconcile (api/ops/github-events.ts); its own never does.
+ */
+export const HEALED_WORKFLOWS = { CI: 'ci', Gates: 'gates', Deploy: 'deploy' } as const;
 export const BRANCHES: readonly Branch[] = ['main', 'next', 'live'];
 
 /** The checks a branch requires, in the order of CHECK. */
