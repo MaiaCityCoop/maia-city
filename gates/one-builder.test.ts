@@ -6,6 +6,7 @@
 // still leave the holder a message. The holder's own edits renew its lease, so the claim holds for
 // the whole build; once released, anyone may edit again.
 import { expect, test } from 'bun:test';
+import { LEASE_S } from '../api/ops/intents';
 import { bob, useBrain } from '../test/helpers/brain';
 
 const { run } = useBrain('one-builder');
@@ -78,9 +79,10 @@ test("the holder's own edits renew its lease, so the claim lasts the whole build
 	await run('trace.append', { intent: i.id, kind: 'note', title: 'Still building' });
 	const held = (await run('intent.get', { intent: i.id })).claim;
 	expect(held.token).toBe(claim.token);
+	// Claimed for 60 s, renewed to the full lease by the edit.
 	expect(
 		new Date(held.expires_at).getTime() - new Date(claim.expires_at).getTime()
-	).toBeGreaterThan(500_000);
+	).toBeGreaterThan((LEASE_S - 90) * 1000);
 });
 
 test('a released or unclaimed intent may be edited by anyone', async () => {
