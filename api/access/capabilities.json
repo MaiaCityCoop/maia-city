@@ -373,6 +373,9 @@
 		"release.pending": {
 			"description": "The release waiting in Proposal for a passkey signature"
 		},
+		"release.recheck": {
+			"description": "Posts the 'maia release' check again on the newest signed release's next commit"
+		},
 		"release.sign": {
 			"description": "Signs a pending release with the signer's passkey assertion over its challenge; then it may go live",
 			"humanOnly": true,
