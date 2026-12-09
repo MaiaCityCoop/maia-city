@@ -22,6 +22,8 @@
 		citizen: boolean;
 		/** I-159: paying without having finished the onboarding, which is not citizenship. */
 		paid_incomplete: boolean;
+		/** I-177: the server says whether you may invite them now, and why not. */
+		invite: 'ready' | 'no_email' | null;
 	};
 	let data = $state<{ env: string; isAccountSystem: boolean; members: Member[] } | null>(null);
 	let error = $state<string | null>(null);
@@ -78,10 +80,6 @@
 		return null;
 	}
 
-	/** Invite: only someone with a verified email who is not yet a citizen, invited or you. */
-	const invitable = (m: Member) =>
-		m.id !== me.id && !m.citizen && m.stage !== 'invited' && m.stage !== 'villager';
-
 	onMount(load);
 </script>
 
@@ -94,25 +92,31 @@
 		{/if}
 	</p>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
-	<table>
-		<thead>
-			<tr><th>Name</th><th>Level</th><th>Live role</th><th>Role here</th><th></th></tr>
-		</thead>
-		<tbody>
-			{#each data.members as m (m.id)}
-				{@const why = locked(m)}
-				<tr>
-					<td>
-						{m.name}{#if m.id === me.id}
-							(you){/if}
-						{#if m.paid_incomplete}<span class="tag warn">paid, onboarding incomplete</span>{/if}
-					</td>
-					<td>{level(m)}</td>
-					<td>{m.live_role}</td>
-					<td>
+	<!-- I-177: one row per person that wraps on a phone, not a five-column table. -->
+	<ul class="members">
+		{#each data.members as m (m.id)}
+			{@const why = locked(m)}
+			<li class="member">
+				<div class="who">
+					<strong class="name">{m.name}</strong>
+					{#if m.id === me.id}<span class="tag">you</span>{/if}
+					{#if m.paid_incomplete}<span class="tag warn">paid, onboarding incomplete</span>{/if}
+				</div>
+				<dl class="facts">
+					<div>
+						<dt>Level</dt>
+						<dd>{level(m)}</dd>
+					</div>
+					<div>
+						<dt>Live role</dt>
+						<dd>{m.live_role}</dd>
+					</div>
+				</dl>
+				<div class="controls">
+					<label class="role">
+						<span>{data.isAccountSystem ? 'Role' : 'Role here'}</span>
 						<select
 							aria-label="Role for {m.name}"
-							title={why ?? undefined}
 							disabled={!!why || busy === m.id}
 							value={data.isAccountSystem ? m.live_role : (m.override ?? 'inherit')}
 							onchange={(e) => setRole(m.id, e.currentTarget.value)}
@@ -123,23 +127,25 @@
 							<option value="admin">admin</option>
 							<option value="traveler">traveler</option>
 						</select>
-						{#if why && m.id !== me.id}<span class="tag">last admin</span>{/if}
-					</td>
-					<td>
-						{#if invitable(m)}
-							<button
-								disabled={!m.email || busy === m.id}
-								title={m.email ? `Invite ${m.name} to level 3 (24 hours)` : 'No verified email yet'}
-								onclick={() => invite(m.id)}
-							>
-								Invite
-							</button>
-						{/if}
-					</td>
-				</tr>
-			{/each}
-		</tbody>
-	</table>
+					</label>
+					{#if m.invite === 'ready'}
+						<button
+							class="invite"
+							disabled={busy === m.id}
+							title="Invite {m.id === me.id ? 'yourself' : m.name} to level 3 (24 hours)"
+							onclick={() => invite(m.id)}
+						>
+							Invite
+						</button>
+					{/if}
+				</div>
+				{#if why && m.id !== me.id}<p class="note">{why}</p>{/if}
+				{#if m.invite === 'no_email'}
+					<p class="note">Can be invited once they add and verify an email.</p>
+				{/if}
+			</li>
+		{/each}
+	</ul>
 {:else if error}
 	<p class="error" role="alert">{error}</p>
 {:else}
@@ -148,28 +154,69 @@
 
 <style>
 	.tag {
-		margin-left: 0.4rem;
 		font-size: 0.75rem;
 		color: var(--muted);
+		border: 1px solid var(--line);
+		border-radius: 999px;
+		padding: 0.05rem 0.5rem;
 	}
 	.tag.warn {
 		color: var(--red, #b42318);
 	}
-	.hint {
+	.hint,
+	.note {
 		color: var(--muted);
+	}
+	.note {
+		margin: 0.4rem 0 0;
+		font-size: 0.85rem;
 	}
 	.error {
 		color: var(--red);
 	}
-	table {
-		width: 100%;
-		border-collapse: collapse;
+	.members {
+		list-style: none;
+		margin: 0;
+		padding: 0;
 	}
-	th,
-	td {
-		text-align: left;
-		padding: 0.5rem;
+	.member {
+		padding: 0.85rem 0;
 		border-bottom: 1px solid var(--line);
+		overflow-wrap: anywhere;
+	}
+	.who {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.4rem;
+	}
+	.facts {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.25rem 1.25rem;
+		margin: 0.35rem 0 0.6rem;
+	}
+	.facts div {
+		display: flex;
+		gap: 0.35rem;
+	}
+	.facts dt {
+		color: var(--muted);
+	}
+	.facts dd {
+		margin: 0;
+	}
+	.controls {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.6rem;
+	}
+	.role {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		color: var(--muted);
 	}
 	select,
 	button {
@@ -177,6 +224,10 @@
 		color: inherit;
 		border: 1px solid var(--line);
 		border-radius: 6px;
-		padding: 0.3rem;
+		padding: 0.4rem 0.6rem;
+		max-width: 100%;
+	}
+	.invite {
+		white-space: nowrap;
 	}
 </style>

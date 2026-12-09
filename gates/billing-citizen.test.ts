@@ -6,7 +6,7 @@
 // the session). A payment without the onboarding is kept and shown to admins as paid with the
 // onboarding incomplete; it becomes citizenship when that person redeems an invite, without a
 // second payment. Only api/ops/citizen.ts writes billing_citizen, and no op sets citizenship.
-// Admins go through the same onboarding and may not invite themselves. In the app a signed-in
+// Admins go through the same onboarding; only an admin may invite themselves (I-177). In the app a signed-in
 // non-admin lands on the journey at their level, every "Become a citizen" leads there, and the
 // membership shows the level and the next step; the checkout is offered only at level 3 while the
 // invite holds (the browser test checks a fresh traveler).
@@ -252,13 +252,23 @@ test('only api/ops/citizen.ts writes citizenship, every read uses its rule, no o
 		);
 });
 
-test('admins go through the same onboarding: no admin is a citizen by role, none invites themselves', async () => {
+test('admins go through the same onboarding: no admin is a citizen by role; only an admin invites themselves', async () => {
 	expect(await reads('u-l1')).toEqual(all(false));
+	// I-177 (decided with Samuel 2026-12-09): with one admin and no citizen nobody could invite
+	// him, so an admin may invite themselves (onboarding.invite.self); a citizen may not.
+	await expect(
+		run('onboarding.invite', { user: 'u-full' }, person('u-full', email('u-full')))
+	).rejects.toThrow(/not_yourself/);
 	const self = { ...admin, email: 'admin@example.org' };
-	await expect(run('onboarding.invite', { email: 'ADMIN@example.org' }, self)).rejects.toThrow(
-		/not_yourself/
+	await sql(
+		`INSERT INTO member (user_id, name, live_role, email) VALUES ('u-admin', 'u-admin', 'admin', $1)
+		 ON CONFLICT (user_id) DO UPDATE SET email = $1`,
+		[self.email]
 	);
-	await expect(run('onboarding.invite', { user: 'u-admin' }, self)).rejects.toThrow(/not_yourself/);
+	expect(await run('onboarding.invite', { user: 'u-admin' }, self)).toMatchObject({
+		expires_at: expect.any(String)
+	});
+	// Invited is not a citizen: the same checkout and subscription as anyone come next.
 	expect((await run('onboarding.status', {}, self)).citizen).toBe(false);
 	await expect(run('game.hello', {}, self)).rejects.toThrow(/not_citizen/);
 });
