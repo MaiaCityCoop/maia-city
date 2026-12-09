@@ -71,8 +71,12 @@ async function inOrder<T, R>(items: T[], limit: number, fn: (item: T) => Promise
 }
 
 async function runCall(user: User, call: OpCall) {
-	const shape = (r: unknown) => (call.fields?.length ? pick(r, call.fields) : r);
-	if (!call.each) return shape(await runOp(call.op, call.input ?? {}, user));
+	// One check for every caller (the MCP's schema, avenMAIA's model output): a model may send junk.
+	const fields = Array.isArray(call.fields) ? call.fields.filter((f) => typeof f === 'string') : [];
+	const shape = (r: unknown) => (fields.length ? pick(r, fields) : r);
+	if (call.each === undefined) return shape(await runOp(call.op, call.input ?? {}, user));
+	if (!Array.isArray(call.each) || !call.each.every((i) => i && typeof i === 'object'))
+		throw new OpError(400, 'bad_input: each is a list of inputs');
 	if (kindFor(call.op, user) !== 'query') throw new OpError(400, 'each_is_for_queries');
 	if (call.each.length > EACH_MAX) throw new OpError(400, 'each_too_long');
 	return inOrder(call.each, EACH_AT_ONCE, (item) =>

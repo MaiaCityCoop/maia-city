@@ -6,7 +6,8 @@
 //   - each: run the same query once per input (merged over input), at most EACH_MAX, in order;
 //     a failed item answers { error } in its slot and the rest still run. Mutations refuse it.
 //   - fields: keep only the named paths ("trace.title"), walking through arrays.
-// avenMAIA's execute keeps fields and never gets each: her policy checks every call's input.
+// avenMAIA is no exception: her execute is everyone's, each and fields included, and what she may
+// run is decided by the same authorize, from her group, never more than her person's.
 // Deny by default (I-173) holds for a batch: the op is authorized once before any item runs, and
 // runOp authorizes every item again.
 import { expect, test } from 'bun:test';
@@ -125,18 +126,30 @@ test('a batch is refused whole for an op the principal may not run, and says not
 		).toMatchObject({ ok: false, error: 'forbidden' });
 });
 
-test('avenMAIA keeps fields and never gets each', async () => {
-	const { herCalls } = await import('../api/maia-policy');
-	expect(
-		herCalls([
-			{ op: 'intent.get', input: { intent: 'I-1' }, each: [{ intent: 'I-2' }], fields: ['name'] }
-		] as never)
-	).toEqual([{ op: 'intent.get', input: { intent: 'I-1' }, fields: ['name'] }]);
+test('avenMAIA has the same execute, decided by the same authorize', async () => {
 	const { maiaToolsFor } = await import('../api/ops/maia');
-	const execute = maiaToolsFor({ name: 'Ada', role: 'admin' } as never).find(
+	const tool = maiaToolsFor({ name: 'Ada', role: 'admin' } as never).find(
 		(t) => t.function.name === 'execute'
 	);
-	const item = (execute?.function.parameters as { properties: { calls: { items: unknown } } })
+	const item = (tool?.function.parameters as { properties: { calls: { items: unknown } } })
 		.properties.calls.items as { properties: Record<string, unknown> };
-	expect(Object.keys(item.properties).sort()).toEqual(['fields', 'input', 'op']);
+	expect(Object.keys(item.properties).sort()).toEqual(['each', 'fields', 'input', 'op']);
+	const her = { ...traveler, id: 'u-maia', name: 'avenMAIA', role: 'admin', liveRole: 'admin' };
+	const maia = { ...her, agent: true, client: 'avenMAIA' };
+	const names = await seed(2);
+	const read = await execute(
+		[{ op: 'intent.get', each: names.map((intent) => ({ intent })), fields: ['name'] }],
+		maia
+	);
+	expect((read.results[0] as { result: unknown }).result).toEqual(names.map((name) => ({ name })));
+	// Her person may list members; her group may not, so neither may her batch.
+	expect((await execute([{ op: 'members.list', each: [{}] }], maia)).results[0]).toMatchObject({
+		ok: false,
+		error: 'forbidden'
+	});
+	// Junk from a model is refused in the one shared place, not by a filter of hers.
+	expect((await execute([{ op: 'intent.get', each: 'all' }], maia)).results[0]).toMatchObject({
+		ok: false,
+		error: 'bad_input: each is a list of inputs'
+	});
 });
