@@ -4,7 +4,7 @@
 //   (rule 40), in api, scripts and src: give the value its type, or parse it with a zod schema. The
 //   approved exception is mods/: its host types ship with Claude Code, and no tsconfig here checks it;
 // - @ts-ignore and @ts-nocheck, anywhere in the repository, tests included (rule 41): fix the type;
-//   @ts-expect-error with its reason is the one way to mark a type error on purpose;
+//   the one way to mark a type error on purpose is @ts-expect-error with its reason;
 // - placeholders: TODO, FIXME, XXX or HACK, and code that says it is not implemented (rule 44):
 //   finish it, or make it an intent and leave the code without the hole;
 // - test data in shipped code: api, mods or src importing from test/, gates/ or e2e/, or a file named

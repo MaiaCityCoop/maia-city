@@ -8,6 +8,10 @@ import ts from 'typescript';
 const deprecated = (s: ts.Symbol | ts.Signature | undefined) =>
 	!!s?.getJsDocTags().some((t) => t.name === 'deprecated');
 
+/** True when the identifier is the name a declaration gives (an import, a parameter), not a use. */
+const names = (n: ts.Identifier) =>
+	!!n.parent && 'name' in n.parent && (n.parent as { name?: ts.Node }).name === n;
+
 const seen = new Set<string>(); // api files are in both projects, and a call is both a symbol and a signature
 for (const project of ['api/tsconfig.json', 'scripts/tsconfig.json']) {
 	const parsed = ts.getParsedCommandLineOfConfigFile(
@@ -35,7 +39,7 @@ for (const project of ['api/tsconfig.json', 'scripts/tsconfig.json']) {
 				const sig = checker.getResolvedSignature(n);
 				const callee = n.expression.getText(sf);
 				if (deprecated(sig)) report(n, `this signature of ${callee}`);
-			} else if (ts.isIdentifier(n) && !ts.isDeclarationName(n)) {
+			} else if (ts.isIdentifier(n) && !names(n)) {
 				let sym = checker.getSymbolAtLocation(n);
 				if (sym && sym.flags & ts.SymbolFlags.Alias) sym = checker.getAliasedSymbol(sym);
 				if (deprecated(sym)) report(n, n.text);
