@@ -16,6 +16,7 @@ import { contentPublishOps } from './content-publish';
 import { brainViewOps } from './brain-view';
 import { ciOps, stateOps } from './ci';
 import { duplicateOps } from './duplicates';
+import { gateFromBranchOps } from './gate-from-branch';
 import { gateOps } from './gates';
 import { harnessOps } from './harness';
 import { claimOps } from './claims';
@@ -62,6 +63,7 @@ export const ops: (Op & { capability: string })[] = [
 	...intentOps,
 	...claimOps,
 	...gateOps,
+	...gateFromBranchOps,
 	...rulesOps,
 	...workerOps,
 	...libraryOps,

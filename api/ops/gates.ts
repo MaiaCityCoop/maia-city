@@ -4,9 +4,9 @@ import * as z from 'zod';
 import { owningSkill, SKILLS, type Skill } from '../../src/lib/skills';
 import { gateTwins } from './duplicates';
 import { defHash, isLooser, parseRule } from '../gates';
-import { propose, withdraw } from './gate-changes';
-import { RUNNABLE } from './open-work';
-import { editable, intentId, intentKey, storeBlob } from './intents';
+import { proposeOn, propose, storeVersion, withdraw } from './gate-changes';
+import { REPORTED, RUNNABLE } from './open-work';
+import { editable, intentKey, storeBlob } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
 import { DEF_ROW, D_DEF_ROW, G_GATE_ROW } from './gate-columns';
 import { offsetOf, paged, PAGING } from './page';
@@ -129,13 +129,13 @@ export const gateOps = [
 		name: 'gate.define',
 		kind: 'mutation',
 		description:
-			'Propose a gate, or a new version of one (give id), on an intent: it is measured on that intent\'s PR only and activated by the judge when the PR merges (I-14). There is no other way to make a gate active (I-73); a new gate defined without an intent stays a draft, and a new version needs one. runner: test or metric (CI runs these), or duration (I-67: the wall time of a stage in seconds, reported by the push job; spec.path stage/main, stage/next or stage/live; judged by the median of the last five); spec: { path, name? } where path is where the source is written in the workspace and name filters a test; rule like "== 1" or "<= 180000"; tolerance is the ratchet slack (0.05 = 5%); source is the test or measure script as base64 (or the hash of a stored blob). skill puts it in one of the Skills (I-84); a gate under gates/brain* or on a Brain intent is in Brain, one under gates/content*, gates/stories* or gates/zernio* in Stories, one under gates/billing* in Billing; it goes there when skill is left out (I-103, I-130). A new version may not loosen the rule. Measures must be deterministic: no network, clock or unseeded randomness.',
+			'Propose a gate, or a new version of one (give id), on an intent: it is measured on that intent\'s PR only and activated by the judge when the PR merges (I-14). There is no other way to make a gate active (I-73); a new gate defined without an intent stays a draft, and a new version needs one. runner: test or metric (CI runs these), or duration (I-67: the wall time of a stage in seconds, reported by the push job; spec.path stage/main, stage/next or stage/live; judged by the median of the last five), or runtime (I-222: the runtime invariant count on next, read from /health after the smoke run; spec.path runtime/invariants); spec: { path, name? } where path is where the source is written in the workspace and name filters a test; rule like "== 1" or "<= 180000"; tolerance is the ratchet slack (0.05 = 5%); source is the test or measure script as base64 (or the hash of a stored blob). skill puts it in one of the Skills (I-84); a gate under gates/brain* or on a Brain intent is in Brain, one under gates/content*, gates/stories* or gates/zernio* in Stories, one under gates/billing* in Billing; it goes there when skill is left out (I-103, I-130). A new version may not loosen the rule. Measures must be deterministic: no network, clock or unseeded randomness.',
 		input: z.object({
 			id: gateKey.optional(),
 			intent: intentKey.optional(),
 			title: z.string().trim().min(1).max(120),
 			description: z.string().max(4000).optional(),
-			runner: z.enum(['test', 'proof', 'metric', 'review', 'manual', 'duration']),
+			runner: z.enum(['test', 'proof', 'metric', 'review', 'manual', 'duration', 'runtime']),
 			spec: z.object({
 				path: z.string().regex(/^[\w./-]+$/),
 				name: z.string().max(200).optional()
@@ -152,14 +152,12 @@ export const gateOps = [
 			])
 		}),
 		run: async (ctx, g) => {
-			// I-67: a duration gate names its stage and only bounds time from above.
-			if (g.runner === 'duration' && !/^stage\/(main|next|live)$/.test(g.spec.path))
-				throw new OpError(
-					400,
-					'bad_input: a duration gate is spec.path stage/main, stage/next or stage/live'
-				);
-			if (g.runner === 'duration' && !/^<=? /.test(g.rule))
-				throw new OpError(400, 'bad_input: a duration gate bounds seconds from above (<= or <)');
+			// I-67, I-222: a reported gate names what it measures and only bounds it from above.
+			const path = REPORTED[g.runner];
+			if (path && !path.test(g.spec.path))
+				throw new OpError(400, `bad_input: a ${g.runner} gate's spec.path matches ${path.source}`);
+			if (path && !/^(<=? |== 0$)/.test(g.rule))
+				throw new OpError(400, `bad_input: a ${g.runner} gate bounds from above (<=, < or == 0)`);
 			let source_hash: string;
 			if ('hash' in g.source) {
 				const [b] = await ctx.db.query('SELECT 1 FROM blob WHERE hash = $1', [g.source.hash]);
@@ -205,36 +203,12 @@ export const gateOps = [
 					]
 				);
 			}
-			const [w] = await ctx.db.query<{ txid: string }>(
-				// I-190: the version carries the words it was proposed with; activation copies them.
-				`INSERT INTO gate_def (def_hash, gate_id, runner, spec, rule, tolerance, source_hash, created_by,
-				   title, description)
-				 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-				 ON CONFLICT (gate_id, def_hash) DO UPDATE SET title = excluded.title,
-				   description = coalesce(excluded.description, gate_def.description)
-				 RETURNING ${TXID}`,
-				[
-					def_hash,
-					id,
-					def.runner,
-					JSON.stringify(def.spec),
-					def.rule,
-					def.tolerance,
-					source_hash,
-					ctx.user.name,
-					g.title,
-					g.description ?? null
-				]
-			);
+			const txid = await storeVersion(ctx, id, def, def_hash, g.title, g.description);
 			// Without an intent a new gate is only a draft: nothing but a merged proposal activates it.
 			// I-86: a twin is reported for reuse, never merged: this gate keeps its own UUID.
 			const duplicates = await gateTwins(ctx, id, def_hash);
-			if (!intent) return { id, def_hash, txid: w.txid, duplicates };
-			await ctx.db.query(
-				`INSERT INTO ref (from_id, rel, to_id) VALUES ($1, 'requires', $2) ON CONFLICT DO NOTHING`,
-				[intent, id]
-			);
-			return { id, def_hash, txid: await propose(ctx, intent, id, def_hash), duplicates };
+			if (!intent) return { id, def_hash, txid, duplicates };
+			return { id, def_hash, txid: await proposeOn(ctx, intent, id, def_hash), duplicates };
 		}
 	}),
 	defineOp({

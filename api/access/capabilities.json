@@ -195,6 +195,9 @@
 		"gate.finish": {
 			"description": "End the token's run (I-53)"
 		},
+		"gate.from_branch": {
+			"description": "Propose new versions of existing gates from the intent's own branch (I-228)"
+		},
 		"gate.get": {
 			"description": "One gate with every version, the ratchet history, its last 50 verdicts (a failing one with its run log_hash, for blob.text) and the intents that require it"
 		},
@@ -411,6 +414,9 @@
 		},
 		"artifact.update": {
 			"description": "Correct an artifact's title, note or kind"
+		},
+		"runtime.report": {
+			"description": "How many runtime invariants broke on next, as its /health answers after the smoke run (next's push only)"
 		},
 		"stage.report": {
 			"description": "How long this push's stage took, in seconds (main"

@@ -330,6 +330,27 @@ async function handBack(ctx: OpContext, i: { id: string; state: string }, pr: nu
 	await moveIntent(ctx, i.id, i.state, 'working', why);
 }
 
+/** I-67, I-222: judges a value a push job reports against every active gate of that runner and path. */
+async function judgeReported(
+	ctx: OpContext,
+	runner: string,
+	path: string,
+	value: number,
+	unit: string
+) {
+	const gates = await ctx.db.query<{ gate_id: string; def_hash: string }>(
+		`SELECT g.id AS gate_id, g.def_hash FROM gate g JOIN gate_def d ON d.gate_id = g.id AND d.def_hash = g.def_hash
+		 WHERE g.state = 'active' AND d.runner = $1 AND d.spec->>'path' = $2 ORDER BY g.seq`,
+		[runner, path]
+	);
+	const verdicts = [];
+	for (const g of gates)
+		verdicts.push(
+			await judgeReport(ctx, ctx.ci!, { ...g, value, log: `${path}: ${value} ${unit}` })
+		);
+	return verdicts;
+}
+
 // I-9, I-78: merged, proposal and live follow git. Only the pinned runner reports, per push.
 export const stateOps = [
 	// I-67: a stage's wall time, judged against the stage's duration gates.
@@ -347,17 +368,27 @@ export const stateOps = [
 		run: async (ctx, { seconds }) => {
 			const stage = pushedBranch(ctx.ci);
 			if (!stage) throw new OpError(400, 'push_only');
-			const gates = await ctx.db.query<{ gate_id: string; def_hash: string }>(
-				`SELECT g.id AS gate_id, g.def_hash FROM gate g JOIN gate_def d ON d.gate_id = g.id AND d.def_hash = g.def_hash
-				 WHERE g.state = 'active' AND d.runner = 'duration' AND d.spec->>'path' = $1 ORDER BY g.seq`,
-				[`stage/${stage}`]
-			);
-			const verdicts = [];
-			for (const g of gates)
-				verdicts.push(
-					await judgeReport(ctx, ctx.ci!, { ...g, value: seconds, log: `${stage}: ${seconds} s` })
-				);
+			const verdicts = await judgeReported(ctx, 'duration', `stage/${stage}`, seconds, 's');
 			return { stage, verdicts };
+		}
+	}),
+	// I-222: the runtime invariant count on next, read from /health after the smoke run.
+	defineOp({
+		name: 'runtime.report',
+		kind: 'mutation',
+		description:
+			"How many runtime invariants broke on next, as its /health answers after the smoke run (next's push only). Each active runtime gate (spec.path runtime/invariants) judges the count; a failing one keeps the train from being proposed.",
+		input: z.object({ invariants: z.number().int().min(0).max(1e9) }),
+		run: async (ctx, { invariants }) => {
+			if (pushedBranch(ctx.ci) !== 'next') throw new OpError(400, 'next_only');
+			const verdicts = await judgeReported(
+				ctx,
+				'runtime',
+				'runtime/invariants',
+				invariants,
+				'broken invariants'
+			);
+			return { verdicts };
 		}
 	}),
 	defineOp({
