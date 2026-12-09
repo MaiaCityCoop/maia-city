@@ -1,7 +1,7 @@
 // I-24: next's red signal. A few checks against a deployed (or locally started) API that need
 // no account: it is healthy and serves the expected commit, the MCP challenges for live's
 // OAuth sign-in, and ops refuse a request without a token. Returns the names that failed.
-import { retry } from './retry';
+import { retry } from '../api/retry';
 
 /** Each check returns true, or why it failed. */
 type Check = { name: string; run: (url: string, sha: string) => Promise<true | string> };

@@ -3,6 +3,8 @@
 	// no reply, no input fields; a mail's HTML is never rendered, only its text is shown.
 	import { errorText } from './error-text';
 	import { op } from './intents.svelte';
+	import AsideNav from './shell/AsideNav.svelte';
+	import { useShell } from './shell/slots.svelte';
 
 	type Mail = {
 		id: string;
@@ -43,6 +45,9 @@
 		}
 	}
 
+	// I-196: which mail is the left aside.
+	useShell(() => ({ left: filters }));
+
 	const when = (t: string) => t.slice(0, 16).replace('T', ' ');
 	const FILTERS = [
 		['all', 'All'],
@@ -52,15 +57,6 @@
 </script>
 
 <section class="inbox" aria-label="Inbox">
-	<p class="eyebrow">Inbox</p>
-	<h2>Every mail, in and out</h2>
-	<div class="filters">
-		{#each FILTERS as [key, label] (key)}
-			<button class:on={shown === key} onclick={() => ((shown = key), (open = null))}>
-				{label}
-			</button>
-		{/each}
-	</div>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if mails === null && !error}
 		<p>Loading…</p>
@@ -99,6 +95,18 @@
 	{/if}
 </section>
 
+{#snippet filters()}
+	<AsideNav
+		heading="Mail"
+		items={FILTERS.map(([key, label]) => ({
+			key,
+			label,
+			on: shown === key,
+			pick: () => ((shown = key), (open = null))
+		}))}
+	/>
+{/snippet}
+
 <style>
 	.inbox {
 		max-width: 48rem;
@@ -107,21 +115,6 @@
 		border-radius: var(--radius);
 		background: var(--card);
 		box-shadow: var(--shadow);
-	}
-	h2 {
-		margin: 0.3rem 0 0.6rem;
-		font-size: clamp(1.3rem, 3vw, 1.7rem);
-	}
-	.filters {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.4rem;
-		margin-bottom: 0.6rem;
-	}
-	.filters .on {
-		background: var(--amber);
-		border-color: var(--amber);
-		color: var(--ink);
 	}
 	ul {
 		list-style: none;

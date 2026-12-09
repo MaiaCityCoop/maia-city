@@ -19,7 +19,7 @@ import {
 } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { dirname, join, normalize } from 'node:path';
-import { judgeValue } from '../api/gates/rule';
+import { judgeValue } from '../api/gates';
 import { findGuilty, type Guilty } from './bisect';
 import {
 	acceptResults,
@@ -32,7 +32,7 @@ import {
 } from './gate-results';
 import { call, LIVE, oidcToken } from './live-call';
 import { inParallel } from './pool';
-import { retry } from './retry';
+import { retry } from '../api/retry';
 import { smoke } from './smoke';
 import { trainRange } from './train';
 import { OpCallError, tolerant } from './state-sync';

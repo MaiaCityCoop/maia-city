@@ -171,4 +171,4 @@ export const text = (max: number) =>
 		.refine((s) => s.trim() !== '', 'empty');
 export const project = z.string().min(1).max(200);
 export const session = z.string().min(1).max(256).optional();
-export const id = z.string().uuid();
+export const id = z.uuid();

@@ -2,10 +2,17 @@
 // heartbeats; nobody else may take it meanwhile. The token rises with every new holder, so
 // a holder whose lease lapsed is fenced out once someone else has taken over.
 import * as z from 'zod';
-import { appendTrace, holderOf, intentId, intentKey, intentOps, moveIntent } from './intents';
+import {
+	appendTrace,
+	holderOf,
+	intentId,
+	intentKey,
+	intentOps,
+	LEASE_S,
+	moveIntent
+} from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
 
-const LEASE_S = 600;
 /** States a session may hold: an idea it starts on, and the work before it lands. */
 const CLAIMABLE = ['idea', 'defined', 'working'];
 const token = z.number().int().positive();
@@ -39,7 +46,7 @@ export const claimOps = [
 		name: 'intent.claim',
 		kind: 'mutation',
 		description:
-			"Claim an idea, defined or working intent for this session (an idea before your first edit on it, delegated or not: it stays an idea and shows under Define, I-187) and get its brief (as intent.get) plus { token, expires_at }. A defined intent moves to working. Refused with 'claimed' while another session's lease runs; claiming again in the same session renews it. Keep it with intent.heartbeat (default lease 10 minutes), free it with intent.release.",
+			"Claim an idea, defined or working intent for this session (an idea before your first edit on it, delegated or not: it stays an idea and shows under Define, I-187) and get its brief (as intent.get) plus { token, expires_at }. A defined intent moves to working. Refused with 'claimed' while another session's lease runs; claiming again in the same session renews it. Keep it with intent.heartbeat (default lease 10 minutes; your own edits of the intent renew it too), free it with intent.release. While you hold it, every other session's edit of the intent is refused (claimed, I-201); one refused that way stops before any edit and may leave you an intent.message.",
 		input: z.object({ intent: intentKey, lease_s: z.number().int().min(60).max(3600).optional() }),
 		run: async (ctx, i) => {
 			const id = await intentId(ctx, i.intent);

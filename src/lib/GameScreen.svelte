@@ -25,11 +25,9 @@
 
 <section class="game" aria-label="Game">
 	{#if hello}
-		<p class="eyebrow">Maia City · Citizens</p>
 		<h2>{hello.hello}</h2>
 		<p class="line">Welcome, {hello.name}. The game starts here.</p>
 	{:else if refused}
-		<p class="eyebrow">Maia City · Citizens</p>
 		<h2>For citizens</h2>
 		<p class="line">
 			The game is open to citizens. If you have just paid, it can take a moment to arrive.

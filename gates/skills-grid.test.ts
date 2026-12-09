@@ -44,7 +44,8 @@ test('gate.define takes the Skill, so a new gate never lands without one', async
 
 test('the view is a grid of Skill tiles; opening one shows its gates with a way back', () => {
 	const lib = readFileSync('src/lib/GateLibrary.svelte', 'utf8');
-	const grid = lib.slice(lib.indexOf('<div class="grid">'), lib.indexOf('{:else}\n\t<BackButton'));
+	const grid = lib.slice(lib.indexOf('<div class="grid">'), lib.indexOf('<ul class="list">'));
+	expect(grid.length).toBeGreaterThan(0);
 	expect(grid).toMatch(/class="tile"/);
 	expect(grid).toMatch(/data-state=\{stateOf\(group\.gates\)\}/);
 	expect(grid).toMatch(/onclick=\{\(\) => onSkill\(group\.skill\)\}/);
@@ -52,9 +53,10 @@ test('the view is a grid of Skill tiles; opening one shows its gates with a way 
 	expect(grid).toMatch(/gate'? : 'gates'/);
 	expect(grid).toMatch(/guideline'? : 'guidelines'/);
 	expect(grid).not.toMatch(/class="row"/);
-	// v2 (I-119): the way back is the round button at the bottom left.
-	const detail = lib.slice(lib.indexOf('<BackButton'));
-	expect(detail).toMatch(/<BackButton to="skills" onclick=\{\(\) => onSkill\(null\)\}/);
+	// v2 (I-119): the way back is the round button at the bottom left. v3 (I-196): it is the shell's
+	// bottom bar's, handed over with useShell; the open Skill is its gate list.
+	const detail = lib.slice(lib.indexOf('<ul class="list">'));
+	expect(lib).toMatch(/back: \{ to: 'skills', onclick: \(\) => onSkill\(null\) \}/);
 	expect(detail).toMatch(/\{#each shown as g/);
 	const page = readFileSync('src/routes/+page.svelte', 'utf8');
 	expect(page).toMatch(/skill=\{route\.s\}/);

@@ -1,5 +1,4 @@
 <script lang="ts">
-	import BackButton from './BackButton.svelte';
 	import { errorText } from './error-text';
 	// Read-only: everything here is written by agents through the MCP.
 	import { onMount } from 'svelte';
@@ -13,6 +12,9 @@
 	import { countsOf, progress } from './progress';
 	import { SKILLS } from './skills';
 	import TraceItem from './TraceItem.svelte';
+	import AsideMeta from './shell/AsideMeta.svelte';
+	import AsideSection from './shell/AsideSection.svelte';
+	import { useShell } from './shell/slots.svelte';
 	import {
 		op,
 		REPO,
@@ -91,41 +93,21 @@
 			error = errorText(e);
 		}
 	});
+
+	// I-196: the intent's name and title are the top bar; its facts, todos, gates and resources the
+	// right aside.
+	useShell(() => ({
+		title: intent ? `${intent.name} · ${intent.title}` : name,
+		back: { to: 'intents', onclick: onClose },
+		right: intent ? details : undefined
+	}));
 </script>
 
-<BackButton to="intents" onclick={onClose} />
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 
 {#if intent}
 	<section class="hero" data-state={intent.state}>
 		<div class="lead">
-			<p class="eyebrow">
-				{intent.name} · {STATE_LABEL[intent.state]} for {since(
-					intent.state_since
-				)}{#if intent.pr_number}
-					· PR #{intent.pr_number}{/if}
-			</p>
-			<h2>{intent.title}</h2>
-			{#if intent.description}<p class="desc">{intent.description}</p>{/if}
-			{#if intent.pr_number || intent.merge_sha || intent.branch}
-				<p class="git">
-					{#if intent.branch}<span>{intent.branch}</span>{/if}
-					{#if intent.pr_number}<a
-							href={`${REPO}/pull/${intent.pr_number}`}
-							target="_blank"
-							rel="noopener noreferrer"
-						>
-							PR #{intent.pr_number}
-						</a>{/if}
-					{#if intent.merge_sha}<a
-							href={`${REPO}/commit/${intent.merge_sha}`}
-							target="_blank"
-							rel="noopener noreferrer"
-						>
-							merged as {intent.merge_sha.slice(0, 7)}
-						</a>{/if}
-				</p>
-			{/if}
 			<ol class="stepper" aria-label="Stage">
 				{#each STATES as s, n (s)}
 					<li class:done={n < stage} class:now={n === stage} title={STATE_HINT[s]}>
@@ -145,154 +127,181 @@
 		</div>
 	</section>
 
-	<div class="grid">
-		<div class="main">
-			<section class="card">
-				<h3 class="eyebrow">Goal</h3>
-				{#if intent.goal}<Markdown text={intent.goal} />{:else}<p class="empty">
-						No goal written yet.
-					</p>{/if}
-			</section>
+	<div class="main">
+		<section class="card">
+			<h3 class="eyebrow">Goal</h3>
+			{#if intent.goal}<Markdown text={intent.goal} />{:else}<p class="empty">
+					No goal written yet.
+				</p>{/if}
+		</section>
 
-			<section class="card">
-				<div class="head">
-					<h3 class="eyebrow">Research</h3>
-					{#if intent.research}
-						<button class="chip" onclick={() => (researchOpen = !researchOpen)}>
-							{researchOpen ? 'Collapse' : 'Read all'}
-						</button>
-					{/if}
-				</div>
+		<section class="card">
+			<div class="head">
+				<h3 class="eyebrow">Research</h3>
 				{#if intent.research}
-					<div class:clamp={!researchOpen}><Markdown text={intent.research} /></div>
-				{:else}<p class="empty">No research yet.</p>{/if}
-			</section>
-
-			<section class="card">
-				<div class="head">
-					<h3 class="eyebrow">Trace</h3>
-					<span class="count">{intent.trace.length} records</span>
-				</div>
-				{#if kindsPresent.length > 1}
-					<div class="filters" role="group" aria-label="Trace filter">
-						{#each ['all', ...kindsPresent] as k (k)}
-							<button class="chip" class:on={traceFilter === k} onclick={() => (traceFilter = k)}>
-								{k}
-							</button>
-						{/each}
-					</div>
+					<button class="chip" onclick={() => (researchOpen = !researchOpen)}>
+						{researchOpen ? 'Collapse' : 'Read all'}
+					</button>
 				{/if}
-				<ol class="trace">
-					{#each trace as t (t.id)}
-						<TraceItem item={t} />
-					{:else}
-						<li class="empty">Nothing recorded yet.</li>
-					{/each}
-				</ol>
-			</section>
-		</div>
+			</div>
+			{#if intent.research}
+				<div class:clamp={!researchOpen}><Markdown text={intent.research} /></div>
+			{:else}<p class="empty">No research yet.</p>{/if}
+		</section>
 
-		<aside>
-			<section class="card">
-				<div class="head">
-					<h3 class="eyebrow">Todos</h3>
-					<span class="numeral">{todosDone}<small>/{intent.todos.length}</small></span>
+		<section class="card">
+			<div class="head">
+				<h3 class="eyebrow">Trace</h3>
+				<span class="count">{intent.trace.length} records</span>
+			</div>
+			{#if kindsPresent.length > 1}
+				<div class="filters" role="group" aria-label="Trace filter">
+					{#each ['all', ...kindsPresent] as k (k)}
+						<button class="chip" class:on={traceFilter === k} onclick={() => (traceFilter = k)}>
+							{k}
+						</button>
+					{/each}
 				</div>
-				<ul class="todos">
-					{#each intent.todos as t (t.id)}
-						<li class:done={t.done}>
-							<span class="box">
-								{#if t.done}<Icon name="check" size={13} />{/if}
-							</span>
-							<span>
-								{t.title}
-								{#if t.dropped}<span class="dropped">Dropped: {t.dropped}</span>{/if}
-							</span>
-						</li>
-					{:else}
-						<li class="empty">No todos yet.</li>
-					{/each}
-				</ul>
-			</section>
-
-			<section class="card">
-				<h3 class="eyebrow">Gates by Skill</h3>
-				{#each skillGroups as group (group.skill)}
-					<details class="skill">
-						<summary>
-							<span
-								class="state"
-								class:pass={group.state === 'pass'}
-								class:fail={group.state === 'fail'}
-							></span>
-							<span class="skill-name">{group.skill}</span>
-							<span class="count">{group.gates.length}</span>
-							{#if group.own}<span class="own-count">{group.own} of this intent</span>{/if}
-						</summary>
-						<ul class="gates">
-							{#each group.gates as g (g.id)}
-								<li class:own={g.required}>
-									<GateRow
-										name={g.name}
-										title={g.title}
-										description={g.description}
-										status={g.pass === true
-											? 'pass'
-											: g.pass === false
-												? 'fail'
-												: g.runner === 'review' || g.runner === 'manual'
-													? 'guideline'
-													: 'not measured'}
-										meta={[
-											g.runner,
-											g.strength,
-											g.required ? 'this intent' : g.scope === 'global' ? 'global' : ''
-										]
-											.filter(Boolean)
-											.join(' · ')}
-										onOpen={onGate}
-									/>
-								</li>
-							{:else}
-								<p class="empty">No gates referenced yet.</p>
-							{/each}
-						</ul>
-					</details>
+			{/if}
+			<ol class="trace">
+				{#each trace as t (t.id)}
+					<TraceItem item={t} />
+				{:else}
+					<li class="empty">Nothing recorded yet.</li>
 				{/each}
-			</section>
-
-			<section class="card">
-				<h3 class="eyebrow">Resources</h3>
-				<ul class="resources">
-					{#each intent.resources as r (r.id)}
-						<li>
-							<ResourceChip resource={r} />
-							{#if r.note}<p class="note">{r.note}</p>{/if}
-						</li>
-					{:else}
-						<li class="empty">No resources yet.</li>
-					{/each}
-				</ul>
-				<!-- I-88: the other side of a reference: intents that name this one. -->
-				{#if intent.referenced_by?.length}
-					<h4 class="eyebrow refby">Referenced by</h4>
-					<ul class="resources">
-						{#each intent.referenced_by as other (other.id)}
-							<li>
-								<button class="gate" onclick={() => onIntent(other.name)}>
-									{other.name}
-									{other.title}
-								</button>
-							</li>
-						{/each}
-					</ul>
-				{/if}
-			</section>
-		</aside>
+			</ol>
+		</section>
 	</div>
 {:else if !error}
-	<p class="empty">Loading...</p>
+	<p class="empty" role="status">Loading...</p>
 {/if}
+
+{#snippet prLink()}
+	{#if intent?.pr_number}<a
+			href={`${REPO}/pull/${intent.pr_number}`}
+			target="_blank"
+			rel="noopener noreferrer"
+		>
+			PR #{intent.pr_number}
+		</a>{/if}
+{/snippet}
+
+{#snippet mergeLink()}
+	{#if intent?.merge_sha}<a
+			href={`${REPO}/commit/${intent.merge_sha}`}
+			target="_blank"
+			rel="noopener noreferrer"
+		>
+			{intent.merge_sha.slice(0, 7)}
+		</a>{/if}
+{/snippet}
+
+{#snippet details()}
+	{#if intent}
+		<AsideMeta
+			heading="Intent"
+			rows={[
+				{ label: 'State', value: `${STATE_LABEL[intent.state]} for ${since(intent.state_since)}` },
+				{ label: 'About', value: intent.description ?? '' },
+				{ label: 'PR', value: intent.pr_number ? prLink : '' },
+				{ label: 'Branch', value: intent.branch ?? '' },
+				{ label: 'Merged', value: intent.merge_sha ? mergeLink : '' }
+			]}
+		/>
+		<AsideSection heading="Todos">
+			<div class="head">
+				<span class="numeral">{todosDone}<small>/{intent.todos.length}</small></span>
+			</div>
+			<ul class="todos">
+				{#each intent.todos as t (t.id)}
+					<li class:done={t.done}>
+						<span class="box">
+							{#if t.done}<Icon name="check" size={13} />{/if}
+						</span>
+						<span>
+							{t.title}
+							{#if t.dropped}<span class="dropped">Dropped: {t.dropped}</span>{/if}
+						</span>
+					</li>
+				{:else}
+					<li class="empty">No todos yet.</li>
+				{/each}
+			</ul>
+		</AsideSection>
+
+		<AsideSection heading="Gates by Skill">
+			{#each skillGroups as group (group.skill)}
+				<details class="skill">
+					<summary>
+						<span
+							class="state"
+							class:pass={group.state === 'pass'}
+							class:fail={group.state === 'fail'}
+						></span>
+						<span class="skill-name">{group.skill}</span>
+						<span class="count">{group.gates.length}</span>
+						{#if group.own}<span class="own-count">{group.own} of this intent</span>{/if}
+					</summary>
+					<ul class="gates">
+						{#each group.gates as g (g.id)}
+							<li class:own={g.required}>
+								<GateRow
+									name={g.name}
+									title={g.title}
+									description={g.description}
+									status={g.pass === true
+										? 'pass'
+										: g.pass === false
+											? 'fail'
+											: g.runner === 'review' || g.runner === 'manual'
+												? 'guideline'
+												: 'not measured'}
+									meta={[
+										g.runner,
+										g.strength,
+										g.required ? 'this intent' : g.scope === 'global' ? 'global' : ''
+									]
+										.filter(Boolean)
+										.join(' · ')}
+									onOpen={onGate}
+								/>
+							</li>
+						{:else}
+							<p class="empty">No gates referenced yet.</p>
+						{/each}
+					</ul>
+				</details>
+			{/each}
+		</AsideSection>
+
+		<AsideSection heading="Resources">
+			<ul class="resources">
+				{#each intent.resources as r (r.id)}
+					<li>
+						<ResourceChip resource={r} />
+						{#if r.note}<p class="note">{r.note}</p>{/if}
+					</li>
+				{:else}
+					<li class="empty">No resources yet.</li>
+				{/each}
+			</ul>
+			<!-- I-88: the other side of a reference: intents that name this one. -->
+			{#if intent.referenced_by?.length}
+				<h4 class="eyebrow refby">Referenced by</h4>
+				<ul class="resources">
+					{#each intent.referenced_by as other (other.id)}
+						<li>
+							<button class="gate" onclick={() => onIntent(other.name)}>
+								{other.name}
+								{other.title}
+							</button>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		</AsideSection>
+	{/if}
+{/snippet}
 
 <style>
 	.error {
@@ -322,31 +331,8 @@
 		overflow-wrap: anywhere;
 	}
 	.hero .eyebrow {
-		color: rgb(244 238 226 / 70%);
+		color: color-mix(in srgb, var(--bg) 70%, transparent);
 		margin: 0;
-	}
-	h2 {
-		margin: 0.3rem 0;
-		font-size: clamp(1.8rem, 3.2vw, 2.6rem);
-		line-height: 1;
-		color: var(--navy-ink);
-	}
-	.desc {
-		margin: 0;
-		font-size: 0.98rem;
-		max-width: 46rem;
-		color: rgb(244 238 226 / 88%);
-	}
-	.git {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.8rem;
-		margin: 0.6rem 0 0;
-		font-size: 0.8rem;
-		color: rgb(244 238 226 / 70%);
-	}
-	.git a {
-		color: var(--amber);
 	}
 	.stepper {
 		list-style: none;
@@ -362,8 +348,8 @@
 		gap: 0.4rem;
 		padding: 0.15rem 0.55rem 0.15rem 0.15rem;
 		border-radius: 999px;
-		border: 1px solid rgb(244 238 226 / 18%);
-		color: rgb(244 238 226 / 55%);
+		border: 1px solid color-mix(in srgb, var(--bg) 18%, transparent);
+		color: color-mix(in srgb, var(--bg) 55%, transparent);
 		font-size: 0.7rem;
 	}
 	.stepper .dot {
@@ -372,10 +358,10 @@
 		border-radius: 50%;
 		display: grid;
 		place-items: center;
-		background: rgb(244 238 226 / 10%);
+		background: color-mix(in srgb, var(--bg) 10%, transparent);
 	}
 	.stepper li.done {
-		color: rgb(244 238 226 / 85%);
+		color: color-mix(in srgb, var(--bg) 85%, transparent);
 	}
 	.stepper li.now {
 		background: var(--amber);
@@ -384,13 +370,13 @@
 		font-weight: 600;
 	}
 	.stepper li.now .dot {
-		background: rgb(22 41 74 / 12%);
+		background: color-mix(in srgb, var(--ink) 12%, transparent);
 	}
 	.progress-line {
 		flex: 1 1 100%;
 		min-width: 0;
 		--progress-height: 6px;
-		--progress-track: rgb(244 238 226 / 14%);
+		--progress-track: color-mix(in srgb, var(--bg) 14%, transparent);
 		--progress-fill: var(--amber);
 	}
 	.progress-line p {
@@ -398,7 +384,7 @@
 		font-size: 0.6rem;
 		letter-spacing: 0.14em;
 		text-transform: uppercase;
-		color: rgb(244 238 226 / 70%);
+		color: color-mix(in srgb, var(--bg) 70%, transparent);
 	}
 	.big {
 		font-family: var(--serif);
@@ -408,11 +394,6 @@
 		color: var(--navy-ink);
 	}
 
-	.grid {
-		display: grid;
-		grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-		gap: 0.8rem;
-	}
 	.card {
 		background: var(--card);
 		border-radius: var(--radius);
@@ -459,7 +440,7 @@
 	.clamp {
 		max-height: 9rem;
 		overflow: hidden;
-		mask-image: linear-gradient(to bottom, #000 60%, transparent);
+		mask-image: linear-gradient(to bottom, black 60%, transparent);
 	}
 
 	ul,
@@ -516,7 +497,7 @@
 	.todos li.done .box {
 		background: var(--green);
 		border-color: var(--green);
-		color: #fff;
+		color: var(--white);
 	}
 	.skill summary {
 		display: flex;
@@ -589,13 +570,16 @@
 	}
 
 	@media (max-width: 900px) {
+		/* stacked, the stepper and the progress line each take the card's width, not a basis */
 		.hero {
 			flex-direction: column;
-			align-items: flex-start;
+			align-items: stretch;
+			gap: 1.2rem;
 			padding: 1.8rem;
 		}
-		.grid {
-			grid-template-columns: 1fr;
+		.hero .lead,
+		.progress-line {
+			flex: none;
 		}
 	}
 </style>

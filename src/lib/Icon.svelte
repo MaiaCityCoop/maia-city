@@ -29,7 +29,18 @@
 		| 'story'
 		| 'people'
 		| 'badge'
-		| 'mail';
+		| 'mail'
+		| 'home'
+		| 'up'
+		| 'down'
+		| 'mic'
+		| 'recording'
+		| 'youtube'
+		| 'tiktok'
+		| 'instagram'
+		| 'linkedin'
+		| 'panel-left'
+		| 'panel-right';
 </script>
 
 <script lang="ts">
@@ -86,6 +97,14 @@
 		<path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4" />
 	{:else if name === 'arrow'}
 		<path d="M5 12h14M13 6l6 6-6 6" />
+	{:else if name === 'panel-left'}
+		<rect x="3.5" y="4.5" width="17" height="15" rx="2.5" /><path
+			d="M9.5 4.5v15M5.8 9h1.4M5.8 12h1.4"
+		/>
+	{:else if name === 'panel-right'}
+		<rect x="3.5" y="4.5" width="17" height="15" rx="2.5" /><path
+			d="M14.5 4.5v15M16.8 9h1.4M16.8 12h1.4"
+		/>
 	{:else if name === 'back'}
 		<path d="M19 12H5M11 6l-6 6 6 6" />
 	{:else if name === 'link'}
@@ -138,6 +157,29 @@
 		<path d="m4 7 8 6 8-6" />
 	{:else if name === 'chevron'}
 		<path d="M9 6l6 6-6 6" />
+	{:else if name === 'home'}
+		<path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-5h-6v5H5a1 1 0 0 1-1-1z" />
+	{:else if name === 'up'}
+		<path d="M6 15l6-6 6 6" />
+	{:else if name === 'down'}
+		<path d="M6 9l6 6 6-6" />
+	{:else if name === 'mic'}
+		<path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Zm-7 9a7 7 0 0 0 14 0M12 19v3" />
+	{:else if name === 'recording'}
+		<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" />
+	{:else if name === 'youtube'}
+		<rect x="2.5" y="5.5" width="19" height="13" rx="4" />
+		<path d="M10 9.2v5.6l4.8-2.8Z" fill="currentColor" />
+	{:else if name === 'tiktok'}
+		<path d="M14 3v11.5a3.5 3.5 0 1 1-3.5-3.5" />
+		<path d="M14 3c.4 2.6 2.2 4.2 5 4.4" />
+	{:else if name === 'instagram'}
+		<rect x="3" y="3" width="18" height="18" rx="5" />
+		<circle cx="12" cy="12" r="4" />
+		<circle cx="17.3" cy="6.7" r="0.6" fill="currentColor" />
+	{:else if name === 'linkedin'}
+		<rect x="3" y="3" width="18" height="18" rx="3" />
+		<path d="M8 10.5V16M8 7.6v.1M11.5 16v-5.5M11.5 13c0-1.6 1-2.6 2.4-2.6s2.1 1 2.1 2.6V16" />
 	{:else if name === 'check'}
 		<path d="M5 12.5l4.5 4.5L19 7.5" />
 	{/if}

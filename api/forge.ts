@@ -5,8 +5,7 @@ import { createPrivateKey } from 'node:crypto';
 import { SignJWT } from 'jose';
 import type { PrCheck, PrFacts } from '../src/lib/waiting';
 import { config } from './config';
-import { credential } from './services';
-import { egress } from './services/transport';
+import { credential, egress } from './services';
 
 export const CHECK_NAME = 'maia judge';
 /** I-68: CI passed this tree on main; next and live require it instead of re-running CI. */
@@ -100,7 +99,8 @@ function facts(p: Pull): PrFacts {
 	};
 }
 
-function appForge(appId: string, pem: string, repo: string): Forge {
+/** The App's installation token on the repository, asked for anew on each call. */
+function appToken(appId: string, pem: string, repo: string) {
 	// App keys come as PKCS#1; node:crypto reads both PKCS#1 and PKCS#8.
 	const key = createPrivateKey(pem.replace(/\\n/g, '\n'));
 	const appJwt = () => {
@@ -112,7 +112,7 @@ function appForge(appId: string, pem: string, repo: string): Forge {
 			.setExpirationTime(now + 540)
 			.sign(key);
 	};
-	const installationToken = async () => {
+	return async () => {
 		const jwt = await appJwt();
 		const inst = await gh<{ id: number }>(`/repos/${repo}/installation`, jwt);
 		const t = await gh<{ token: string }>(`/app/installations/${inst.id}/access_tokens`, jwt, {
@@ -120,6 +120,10 @@ function appForge(appId: string, pem: string, repo: string): Forge {
 		});
 		return t.token;
 	};
+}
+
+function appForge(appId: string, pem: string, repo: string): Forge {
+	const installationToken = appToken(appId, pem, repo);
 	return {
 		async pulls(numbers) {
 			const [owner, name] = repo.split('/');

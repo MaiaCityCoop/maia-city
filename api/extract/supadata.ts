@@ -5,8 +5,7 @@
 // video's public URL goes to Supadata.
 import { config } from '../config';
 import type { Source } from './types';
-import { credential } from '../services';
-import { egress } from '../services/transport';
+import { credential, egress } from '../services';
 
 export type Transcriber = { transcribe(videoUrl: string): Promise<Source | null> };
 

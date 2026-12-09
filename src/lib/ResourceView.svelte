@@ -1,5 +1,4 @@
 <script lang="ts">
-	import BackButton from './BackButton.svelte';
 	import { errorText } from './error-text';
 	// One resource, blob or link, with a preview in place and what references it.
 	import { onMount } from 'svelte';
@@ -7,6 +6,9 @@
 	import Icon from './Icon.svelte';
 	import Markdown from './Markdown.svelte';
 	import ResourceAbout from './ResourceAbout.svelte';
+	import AsideMeta from './shell/AsideMeta.svelte';
+	import AsideSection from './shell/AsideSection.svelte';
+	import { useShell } from './shell/slots.svelte';
 	import ResourceAuthors, { type Author } from './ResourceAuthors.svelte';
 	import {
 		op,
@@ -77,19 +79,20 @@
 			error = errorText(e);
 		}
 	});
+
+	// I-196: the resource's title is the top bar; its facts and who references it the right aside.
+	useShell(() => ({
+		title: r?.title ?? 'Resource',
+		back: { to: 'resources', onclick: onClose },
+		right: r ? details : undefined
+	}));
 </script>
 
-<BackButton to="resources" onclick={onClose} />
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 
 {#if r}
 	<section class="head" data-group={group}>
 		<div>
-			<p class="eyebrow">
-				{r.kind}{#if r.subtype}
-					· {subtypeLabel(r.subtype)}{/if} · added {since(r.created_at)} ago
-			</p>
-			<h2>{r.title}</h2>
 			<p class="source">{resourceSource(r)}</p>
 			{#if r.note}<p class="note">{r.note}</p>{/if}
 		</div>
@@ -107,79 +110,77 @@
 		{/if}
 	</section>
 
-	<div class="grid">
-		<div class="main">
-			<section class="card preview">
-				<h3 class="eyebrow">Preview</h3>
-				{#if isImage && blobUrl}
-					<img src={blobUrl} alt={r.title} />
-				{:else if isPdf && blobUrl}
-					<iframe src={blobUrl} title={r.title}></iframe>
-				{:else if text != null}
-					{#if isMarkdown}<Markdown {text} />{:else}<pre>{text}</pre>{/if}
-				{:else if r.thumbnail_url}
-					<img src={r.thumbnail_url} alt={r.title} />
-				{:else if group === 'link' && r.url}
-					<div class="linkcard">
-						<span class="site">{site}</span>
-						<span class="url">{r.url}</span>
-						<span class="hint">Links open on their own site.</span>
-					</div>
-				{:else if r.locator}
-					<!-- A commit, PR, branch or path saved before I-50. -->
-					<div class="linkcard">
-						<span class="site">
-							<Icon
-								name={r.kind === 'pr'
-									? 'pr'
-									: r.kind === 'branch'
-										? 'branch'
-										: r.kind === 'commit'
-											? 'commit'
-											: 'path'}
-								size={18}
-							/>
-							{r.kind}
-						</span>
-						<span class="url">{r.locator}</span>
-						<span class="hint">
-							{href ? 'In MaiaCityCoop/maia.city on GitHub.' : 'A note, not a link.'}
-						</span>
-					</div>
-				{:else if group === 'intent'}
-					<div class="linkcard">
-						<span class="site">Intent {r.target_name}</span>
-					</div>
-				{:else}
-					<p class="empty">No preview for {type || 'this file'}.</p>
-				{/if}
-			</section>
-			<ResourceAbout {r} />
-		</div>
+	<div class="main">
+		<section class="card preview">
+			<h3 class="eyebrow">Preview</h3>
+			{#if isImage && blobUrl}
+				<img src={blobUrl} alt={r.title} />
+			{:else if isPdf && blobUrl}
+				<iframe src={blobUrl} title={r.title}></iframe>
+			{:else if text != null}
+				{#if isMarkdown}<Markdown {text} />{:else}<pre>{text}</pre>{/if}
+			{:else if r.thumbnail_url}
+				<img src={r.thumbnail_url} alt={r.title} />
+			{:else if group === 'link' && r.url}
+				<div class="linkcard">
+					<span class="site">{site}</span>
+					<span class="url">{r.url}</span>
+					<span class="hint">Links open on their own site.</span>
+				</div>
+			{:else if r.locator}
+				<!-- A commit, PR, branch or path saved before I-50. -->
+				<div class="linkcard">
+					<span class="site">
+						<Icon
+							name={r.kind === 'pr'
+								? 'pr'
+								: r.kind === 'branch'
+									? 'branch'
+									: r.kind === 'commit'
+										? 'commit'
+										: 'path'}
+							size={18}
+						/>
+						{r.kind}
+					</span>
+					<span class="url">{r.locator}</span>
+					<span class="hint">
+						{href ? 'In MaiaCityCoop/maia.city on GitHub.' : 'A note, not a link.'}
+					</span>
+				</div>
+			{:else if group === 'intent'}
+				<div class="linkcard">
+					<span class="site">Intent {r.target_name}</span>
+				</div>
+			{:else}
+				<p class="empty">No preview for {type || 'this file'}.</p>
+			{/if}
+		</section>
+		<ResourceAbout {r} />
+	</div>
+{:else if !error}
+	<p class="empty">Loading...</p>
+{/if}
 
-		<aside>
-			<section class="card">
-				<h3 class="eyebrow">Details</h3>
-				<dl>
-					<dt>Kind</dt>
-					<dd>{r.kind}</dd>
-					{#if r.blob_hash}
-						<dt>BLAKE3</dt>
-						<dd class="hash">{r.blob_hash}</dd>
-						<dt>Type</dt>
-						<dd>{r.blob_type}</dd>
-					{/if}
-					{#if r.url}<dt>Address</dt>
-						<dd class="hash">{r.url}</dd>{/if}
-					{#if r.locator}<dt>Locator</dt>
-						<dd class="hash">{r.locator}</dd>{/if}
-				</dl>
-			</section>
+{#snippet details()}
+	{#if r}
+		<div class="facts">
+			<AsideMeta
+				heading="Resource"
+				rows={[
+					{ label: 'Kind', value: r.kind },
+					{ label: 'Source', value: r.subtype ? subtypeLabel(r.subtype) : '' },
+					{ label: 'Added', value: `${since(r.created_at)} ago` },
+					{ label: 'Type', value: r.blob_type ?? '' },
+					{ label: 'BLAKE3', value: r.blob_hash ?? '' },
+					{ label: 'Address', value: r.url ?? '' },
+					{ label: 'Locator', value: r.locator ?? '' }
+				]}
+			/>
 
 			<ResourceAuthors authors={r.authors ?? []} {onIdentity} />
 
-			<section class="card">
-				<h3 class="eyebrow">Referenced by</h3>
+			<AsideSection heading="Referenced by">
 				<ul>
 					{#each r.referenced_by.intents as i (i.id)}
 						<li>
@@ -204,12 +205,10 @@
 						<li class="empty">Nothing references it.</li>
 					{/if}
 				</ul>
-			</section>
-		</aside>
-	</div>
-{:else if !error}
-	<p class="empty">Loading...</p>
-{/if}
+			</AsideSection>
+		</div>
+	{/if}
+{/snippet}
 
 <style>
 	.error {
@@ -229,15 +228,6 @@
 		border-radius: var(--radius);
 		background: var(--card);
 		box-shadow: var(--shadow);
-	}
-	.head .eyebrow {
-		margin: 0;
-	}
-	h2 {
-		margin: 0.3rem 0;
-		font-size: clamp(1.6rem, 3vw, 2.4rem);
-		line-height: 1.05;
-		overflow-wrap: anywhere;
 	}
 	.source {
 		margin: 0;
@@ -263,20 +253,15 @@
 		text-decoration: none;
 		cursor: pointer;
 	}
-	.grid {
-		display: grid;
-		grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-		gap: 0.8rem;
-	}
 	/* Also the cards ResourceAbout renders inside the grid. */
-	.grid :global(.card) {
+	.main :global(.card) {
 		padding: 1rem 1.2rem;
 		margin-bottom: 0.8rem;
 		border-radius: var(--radius);
 		background: var(--card);
 		box-shadow: var(--shadow);
 	}
-	.grid :global(.card h3) {
+	.main :global(.card h3) {
 		margin: 0 0 0.6rem;
 	}
 	.main {
@@ -331,32 +316,13 @@
 		font-size: 0.75rem;
 		color: var(--muted);
 	}
-	dl {
-		display: grid;
-		grid-template-columns: auto minmax(0, 1fr);
-		gap: 0.35rem 0.8rem;
-		margin: 0;
-		font-size: 0.85rem;
-	}
-	dt {
-		color: var(--muted);
-	}
-	dd {
-		margin: 0;
-		color: var(--ink);
-	}
-	.hash {
-		font-family: ui-monospace, monospace;
-		font-size: 0.75rem;
-		overflow-wrap: anywhere;
-	}
-	/* The reference lists of this view and of its card components (ResourceAuthors). */
-	.grid :global(ul) {
+	/* The reference lists of the right aside and of its author list (ResourceAuthors). */
+	.facts :global(ul) {
 		list-style: none;
 		margin: 0;
 		padding: 0;
 	}
-	.grid :global(.ref) {
+	.facts :global(.ref) {
 		all: unset;
 		cursor: pointer;
 		display: block;
@@ -365,20 +331,20 @@
 		color: var(--ink);
 		overflow-wrap: anywhere;
 	}
-	.grid :global(.ref:disabled) {
+	.facts :global(.ref:disabled) {
 		cursor: default;
 	}
-	.grid :global(.ref:hover:not(:disabled)) {
+	.facts :global(.ref:hover:not(:disabled)) {
 		text-decoration: underline;
 	}
-	.grid :global(.tag) {
+	.facts :global(.tag) {
 		font-size: 0.62rem;
 		letter-spacing: 0.12em;
 		text-transform: uppercase;
 		color: var(--muted);
 		margin-right: 0.45rem;
 	}
-	.grid :global(.in) {
+	.facts :global(.in) {
 		color: var(--muted);
 		font-size: 0.78rem;
 		margin-left: 0.35rem;
@@ -387,9 +353,6 @@
 		.head {
 			flex-direction: column;
 			align-items: flex-start;
-		}
-		.grid {
-			grid-template-columns: 1fr;
 		}
 	}
 </style>
