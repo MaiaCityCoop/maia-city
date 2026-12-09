@@ -227,7 +227,7 @@ test("live's 'maia release' is posted on the signed next commit, and can be post
 	const sha = 'a'.repeat(40);
 	// I-249: the check goes through live's outbox, so the context carries live's database.
 	const { contextFor } = await import('../api/ops');
-	await postReleaseCheck(contextFor(person), {
+	await postReleaseCheck(contextFor(person as never), {
 		seq: '7',
 		next_sha: sha,
 		digest: 'd1',
