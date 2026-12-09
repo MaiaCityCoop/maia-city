@@ -111,6 +111,7 @@
 				"mcp.use",
 				"members.list",
 				"members.set_role",
+				"onboarding.invite.self",
 				"onboarding.invite.without_citizenship",
 				"ref.add",
 				"ref.remove",

@@ -42,6 +42,7 @@ const FIELD = [
 	'board.live',
 	'billing.order.any',
 	'onboarding.invite.without_citizenship',
+	'onboarding.invite.self',
 	'brain.unfenced',
 	'brain.person_rule'
 ] as const;

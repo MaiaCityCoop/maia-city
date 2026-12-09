@@ -26,9 +26,11 @@
 		}
 	}
 
+	// I-177: name is the passkey's user name in the person's keychain (Samuel, not the site's name;
+	// the site is the relying party, Maia City, already).
 	const signUp = () =>
 		run(() =>
-			authClient.passkey.addPasskey({ name: 'Maia City', context: name, createSession: true })
+			authClient.passkey.addPasskey({ name: name.trim(), context: name, createSession: true })
 		);
 	const signIn = () => run(() => authClient.signIn.passkey());
 </script>
