@@ -181,7 +181,7 @@
 .notebook .list .tools {
 	position: sticky;
 	top: 4.5rem;
-	z-index: var(--z-sticky);
+	z-index: 2;
 	margin: -12px -12px 0;
 	padding: 12px;
 	background: var(--card);
@@ -349,7 +349,7 @@
 		top: 5.5rem;
 		right: max(1.25rem, calc((100vw - 1400px) / 2 + 1.25rem));
 		bottom: 1rem;
-		z-index: var(--z-pane);
+		z-index: 20;
 		max-height: none;
 		background: color-mix(in srgb, var(--card) 94%, transparent);
 		backdrop-filter: blur(26px);
@@ -365,7 +365,7 @@
 .notebook .detail .pane-h {
 	position: sticky;
 	top: 0;
-	z-index: var(--z-sticky);
+	z-index: 2;
 	display: flex;
 	align-items: center;
 	justify-content: space-between;

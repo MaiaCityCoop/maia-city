@@ -291,7 +291,7 @@
 		</aside>
 	</div>
 {:else if !error}
-	<p class="empty" role="status">Loading...</p>
+	<p class="empty">Loading...</p>
 {/if}
 
 <style>
@@ -322,7 +322,7 @@
 		overflow-wrap: anywhere;
 	}
 	.hero .eyebrow {
-		color: color-mix(in srgb, var(--bg) 70%, transparent);
+		color: rgb(244 238 226 / 70%);
 		margin: 0;
 	}
 	h2 {
@@ -335,7 +335,7 @@
 		margin: 0;
 		font-size: 0.98rem;
 		max-width: 46rem;
-		color: color-mix(in srgb, var(--bg) 88%, transparent);
+		color: rgb(244 238 226 / 88%);
 	}
 	.git {
 		display: flex;
@@ -343,7 +343,7 @@
 		gap: 0.8rem;
 		margin: 0.6rem 0 0;
 		font-size: 0.8rem;
-		color: color-mix(in srgb, var(--bg) 70%, transparent);
+		color: rgb(244 238 226 / 70%);
 	}
 	.git a {
 		color: var(--amber);
@@ -362,8 +362,8 @@
 		gap: 0.4rem;
 		padding: 0.15rem 0.55rem 0.15rem 0.15rem;
 		border-radius: 999px;
-		border: 1px solid color-mix(in srgb, var(--bg) 18%, transparent);
-		color: color-mix(in srgb, var(--bg) 55%, transparent);
+		border: 1px solid rgb(244 238 226 / 18%);
+		color: rgb(244 238 226 / 55%);
 		font-size: 0.7rem;
 	}
 	.stepper .dot {
@@ -372,10 +372,10 @@
 		border-radius: 50%;
 		display: grid;
 		place-items: center;
-		background: color-mix(in srgb, var(--bg) 10%, transparent);
+		background: rgb(244 238 226 / 10%);
 	}
 	.stepper li.done {
-		color: color-mix(in srgb, var(--bg) 85%, transparent);
+		color: rgb(244 238 226 / 85%);
 	}
 	.stepper li.now {
 		background: var(--amber);
@@ -384,13 +384,13 @@
 		font-weight: 600;
 	}
 	.stepper li.now .dot {
-		background: color-mix(in srgb, var(--ink) 12%, transparent);
+		background: rgb(22 41 74 / 12%);
 	}
 	.progress-line {
 		flex: 1 1 100%;
 		min-width: 0;
 		--progress-height: 6px;
-		--progress-track: color-mix(in srgb, var(--bg) 14%, transparent);
+		--progress-track: rgb(244 238 226 / 14%);
 		--progress-fill: var(--amber);
 	}
 	.progress-line p {
@@ -398,7 +398,7 @@
 		font-size: 0.6rem;
 		letter-spacing: 0.14em;
 		text-transform: uppercase;
-		color: color-mix(in srgb, var(--bg) 70%, transparent);
+		color: rgb(244 238 226 / 70%);
 	}
 	.big {
 		font-family: var(--serif);
@@ -459,7 +459,7 @@
 	.clamp {
 		max-height: 9rem;
 		overflow: hidden;
-		mask-image: linear-gradient(to bottom, black 60%, transparent);
+		mask-image: linear-gradient(to bottom, #000 60%, transparent);
 	}
 
 	ul,
@@ -516,7 +516,7 @@
 	.todos li.done .box {
 		background: var(--green);
 		border-color: var(--green);
-		color: var(--white);
+		color: #fff;
 	}
 	.skill summary {
 		display: flex;

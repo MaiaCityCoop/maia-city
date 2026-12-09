@@ -27,7 +27,7 @@
 		backdrop-filter: blur(12px);
 		box-shadow: var(--shadow);
 		cursor: pointer;
-		z-index: var(--z-nav);
+		z-index: 40;
 	}
 	.round:hover {
 		color: var(--ink);

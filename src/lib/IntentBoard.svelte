@@ -93,7 +93,6 @@
 				class:collapsed={s === 'live' && !liveOpen}
 				data-state={s}
 				data-status={board.status}
-				aria-busy={board.status === 'connecting'}
 				aria-label={COLUMN_LABEL[s]}
 			>
 				{#if s === 'live' && !liveOpen}
@@ -246,7 +245,7 @@
 	.column header {
 		position: sticky;
 		top: 0;
-		z-index: var(--z-raised);
+		z-index: 1;
 		padding-top: 0.5rem;
 		background: var(--card);
 		display: flex;
@@ -319,7 +318,7 @@
 		border-radius: var(--radius-sm);
 		padding: 0.35rem 0.5rem;
 		margin-bottom: 0.25rem;
-		box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 5%, transparent);
+		box-shadow: 0 1px 2px rgb(22 41 74 / 5%);
 		transition:
 			transform 0.15s ease,
 			box-shadow 0.15s ease;

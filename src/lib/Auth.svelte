@@ -85,25 +85,26 @@
 
 <style>
 	.auth {
-		--gold: var(--glow);
+		--cream: #fff4dc;
+		--gold: #ffcf6b;
 		--sunflower: #f39a1e;
-		--ground: var(--night);
+		--ground: #0c1830;
 		display: flex;
 		flex-direction: column;
 		gap: 18px;
 		color: var(--cream);
-		font-family: var(--grotesque);
+		font-family: 'Bricolage Grotesque Variable', system-ui, sans-serif;
 	}
 	.kicker {
 		margin: 0;
-		font-family: var(--display);
+		font-family: 'Unbounded Variable', sans-serif;
 		font-size: 11px;
 		letter-spacing: 0.24em;
 		color: var(--gold);
 	}
 	h2 {
 		margin: -8px 0 4px;
-		font-family: var(--grotesque);
+		font-family: 'Bricolage Grotesque Variable', system-ui, sans-serif;
 		color: var(--cream);
 		font-weight: 800;
 		font-size: 34px;
@@ -119,11 +120,11 @@
 		gap: 10px;
 	}
 	label {
-		font-family: var(--mono);
+		font-family: 'IBM Plex Mono', monospace;
 		font-size: 11px;
 		letter-spacing: 0.14em;
 		text-transform: uppercase;
-		color: color-mix(in srgb, var(--cream) 60%, transparent);
+		color: rgba(255, 244, 220, 0.6);
 	}
 	.row {
 		display: flex;
@@ -135,27 +136,27 @@
 		height: 54px;
 		box-sizing: border-box;
 		padding: 0 22px;
-		border: 1.5px solid color-mix(in srgb, var(--cream) 22%, transparent);
+		border: 1.5px solid rgba(255, 244, 220, 0.22);
 		border-radius: 999px;
-		background: color-mix(in srgb, var(--cream) 4%, transparent);
+		background: rgba(255, 244, 220, 0.04);
 		color: var(--cream);
-		font-family: var(--grotesque);
+		font-family: 'Bricolage Grotesque Variable', system-ui, sans-serif;
 		font-size: 18px;
 		font-weight: 600;
 	}
 	input::placeholder {
-		color: color-mix(in srgb, var(--cream) 35%, transparent);
+		color: rgba(255, 244, 220, 0.35);
 	}
 	input:focus {
 		outline: none;
 		border-color: var(--gold);
-		box-shadow: 0 0 0 4px color-mix(in srgb, var(--glow) 18%, transparent);
+		box-shadow: 0 0 0 4px rgba(255, 207, 107, 0.18);
 	}
 	button {
 		height: 54px;
 		border-radius: 999px;
 		padding: 0 28px;
-		font-family: var(--display);
+		font-family: 'Unbounded Variable', sans-serif;
 		font-weight: 500;
 		font-size: 13px;
 		letter-spacing: 0.08em;
@@ -169,14 +170,14 @@
 		border: 0;
 		background: var(--gold);
 		color: var(--ground);
-		box-shadow: 0 0 30px color-mix(in srgb, var(--glow) 30%, transparent);
+		box-shadow: 0 0 30px rgba(255, 207, 107, 0.3);
 	}
 	.primary:hover:not(:disabled) {
 		transform: scale(1.03);
 		filter: brightness(1.06);
 	}
 	.secondary {
-		border: 1.5px solid color-mix(in srgb, var(--cream) 30%, transparent);
+		border: 1.5px solid rgba(255, 244, 220, 0.3);
 		background: none;
 		color: var(--cream);
 	}
@@ -189,33 +190,33 @@
 	}
 	.note {
 		margin: 0;
-		font-family: var(--mono);
+		font-family: 'IBM Plex Mono', monospace;
 		font-size: 12px;
 		line-height: 1.6;
-		color: color-mix(in srgb, var(--cream) 60%, transparent);
+		color: rgba(255, 244, 220, 0.6);
 	}
 	.or {
 		display: flex;
 		align-items: center;
 		gap: 14px;
 		margin-top: 6px;
-		font-family: var(--mono);
+		font-family: 'IBM Plex Mono', monospace;
 		font-size: 11px;
 		letter-spacing: 0.16em;
-		color: color-mix(in srgb, var(--cream) 45%, transparent);
+		color: rgba(255, 244, 220, 0.45);
 	}
 	.or::before,
 	.or::after {
 		content: '';
 		flex: 1;
 		height: 1px;
-		background: color-mix(in srgb, var(--cream) 16%, transparent);
+		background: rgba(255, 244, 220, 0.16);
 	}
 	.error {
 		margin: 0;
-		font-family: var(--mono);
+		font-family: 'IBM Plex Mono', monospace;
 		font-size: 12px;
-		color: var(--coral);
+		color: #ff9a7a;
 	}
 	@media (max-width: 560px) {
 		.row {

@@ -4,12 +4,6 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 
 const page = readFileSync(new URL('../src/routes/+page.svelte', import.meta.url), 'utf8');
-const layout = readFileSync(new URL('../src/routes/+layout.svelte', import.meta.url), 'utf8');
-/** A layer of the one z-index scale (I-184): var(--z-name) read from +layout.svelte. */
-const layer = (v: string | undefined) => {
-	const name = v?.match(/^var\((--z-[\w-]+)\)$/)?.[1];
-	return Number(name ? layout.match(new RegExp(`${name}:\\s*(-?\\d+);`))?.[1] : v);
-};
 const style = page.slice(page.indexOf('<style>'));
 /** The declarations of the first rule whose selector is exactly `sel`. */
 function rule(sel: string) {
@@ -27,11 +21,9 @@ test('the header is sticky at the top', () => {
 });
 
 test('it stacks above the content and below the nav pill (40) and the chat (50)', () => {
-	const z = layer(decl(rule('header'), 'z-index'));
+	const z = Number(decl(rule('header'), 'z-index'));
 	expect(z).toBeGreaterThan(0);
 	expect(z).toBeLessThan(40);
-	expect(z).toBeLessThan(layer('var(--z-nav)'));
-	expect(z).toBeLessThan(layer('var(--z-modal)'));
 });
 
 test('no ancestor clips it: main sets no overflow', () => {
