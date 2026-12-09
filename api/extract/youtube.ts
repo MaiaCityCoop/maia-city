@@ -49,6 +49,7 @@ export function cuesToText(cues: Cue[]): string {
 }
 
 async function fromZernio(id: string, ctx: AdapterContext): Promise<Source | null> {
+	// Zernio unreachable: none of our channels is asked; the other sources still are.
 	const accounts = await ctx.zernio.accounts().catch(() => []);
 	for (const a of accounts.filter((a) => a.platform === 'youtube' && a.active)) {
 		const track = await ctx.zernio.captions(a.id, id);

@@ -39,6 +39,7 @@ async function intentOfPr(ctx: OpContext, pr: number | null) {
 	// GitHub unreachable: plan as before, without the link, rather than fail the run.
 	const title = await getForge()
 		?.title?.(pr)
+		// No title: plan without the link (see above).
 		.catch(() => null);
 	if (!title || !(await linkPrByTitle(ctx, pr, title))) return null;
 	return (await byPr())[0] ?? null;

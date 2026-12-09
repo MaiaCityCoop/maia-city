@@ -106,6 +106,7 @@ export async function handleMcp(req: Request, user: User): Promise<Response> {
 }
 
 async function isInitialize(req: Request): Promise<boolean> {
+	// A body that is not JSON is not an initialize request.
 	const body = await req.json().catch(() => null);
 	const msgs = Array.isArray(body) ? body : [body];
 	return msgs.some(

@@ -84,6 +84,7 @@ async function clientName(claims: Record<string, unknown>): Promise<string | nul
 		.db.query<{ name: string | null }>('SELECT name FROM "oauthClient" WHERE "clientId" = $1', [
 			clientId
 		])
+		// No client row: the agent is named by its client id.
 		.catch(() => []);
 	return (rows[0]?.name || clientId).slice(0, 200);
 }

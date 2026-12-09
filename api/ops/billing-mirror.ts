@@ -87,6 +87,7 @@ export async function backfill(q: Q, polar: Polar): Promise<Mirrored> {
 		failed: []
 	};
 	for (const [kind, list] of LISTS) {
+		// A kind that fails is reported in done.failed; the next sync tries it again.
 		const written = await mirrorList(q, kind, () => list(polar)).catch(() => null);
 		if (written === null) done.failed.push(kind);
 		else done[COUNT[kind]] += written;

@@ -139,6 +139,7 @@ export function attestedEmbeddings(apiKey: string, model: string, dims: number) 
 	};
 	return (input: string[]): Promise<number[][]> => {
 		const next = queue.then(() => one(input));
+		// The queue only orders calls; each caller still gets its own failure from next.
 		queue = next.catch(() => {});
 		return next;
 	};

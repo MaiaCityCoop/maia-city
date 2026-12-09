@@ -43,5 +43,6 @@ export async function recheckTodo(ctx: OpContext, todo: string) {
 		 WHERE r.to_id = $1 AND r.rel = 'todo'`,
 		[todo]
 	);
+	// One owner's recheck failing must not stop the others; the next run rechecks it.
 	for (const o of owners) await recheck(ctx, o.id).catch(() => null);
 }
