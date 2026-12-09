@@ -2,7 +2,6 @@
 	import { errorText } from './error-text';
 	// Every resource, stored blob or link, as the same card. Read-only; filter by chips.
 	import { onMount } from 'svelte';
-	import FilterChips, { type Chip } from './FilterChips.svelte';
 	import Icon, { type IconName } from './Icon.svelte';
 	import {
 		op,
@@ -13,6 +12,8 @@
 		type LibraryResource,
 		type ResourceGroup
 	} from './intents.svelte';
+	import AsideNav from './shell/AsideNav.svelte';
+	import { useShell } from './shell/slots.svelte';
 
 	// I-88: a referenced intent or gate opens as itself (onRecord), not as a resource copy.
 	let {
@@ -57,22 +58,8 @@
 		)
 	);
 
-	const chips = $derived<Chip[]>([
-		...GROUPS.map((g) => ({
-			key: g.key,
-			label: g.label,
-			count: count(g.key),
-			on: group === g.key,
-			pick: () => (group = g.key)
-		})),
-		...subtypes.map((st) => ({
-			key: `subtype:${st}`,
-			label: subtypeLabel(st),
-			count: all.filter((r) => r.subtype === st).length,
-			on: subtype === st,
-			pick: () => (subtype = subtype === st ? null : st)
-		}))
-	]);
+	// I-196: what to show is the left aside: by kind, then by source.
+	useShell(() => ({ left: filters }));
 
 	onMount(async () => {
 		try {
@@ -85,14 +72,7 @@
 	});
 </script>
 
-<section class="hero">
-	<p class="eyebrow">Maia City · Library</p>
-	<h2>Resources</h2>
-	<p class="sub">Files we store and links elsewhere, read the same way.</p>
-</section>
 {#if error}<p class="error" role="alert">{error}</p>{/if}
-
-<FilterChips {chips} label="Filter resources" />
 
 <div class="grid">
 	{#each shown as r (r.id)}
@@ -126,22 +106,32 @@
 	{/each}
 </div>
 
+{#snippet filters()}
+	<AsideNav
+		heading="Kind"
+		items={GROUPS.map((g) => ({
+			key: g.key,
+			label: g.label,
+			count: count(g.key),
+			on: group === g.key,
+			pick: () => (group = g.key)
+		}))}
+	/>
+	{#if subtypes.length}
+		<AsideNav
+			heading="Source"
+			items={subtypes.map((st) => ({
+				key: st,
+				label: subtypeLabel(st),
+				count: all.filter((r) => r.subtype === st).length,
+				on: subtype === st,
+				pick: () => (subtype = subtype === st ? null : st)
+			}))}
+		/>
+	{/if}
+{/snippet}
+
 <style>
-	.hero {
-		margin: 0.2rem 0 0.8rem;
-	}
-	.hero .eyebrow {
-		margin: 0;
-	}
-	h2 {
-		margin: 0.1rem 0 0.3rem;
-		font-size: clamp(1.8rem, 3vw, 2.4rem);
-		line-height: 1;
-	}
-	.sub {
-		margin: 0;
-		color: var(--muted);
-	}
 	.error {
 		color: var(--red);
 	}

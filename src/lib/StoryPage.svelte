@@ -2,12 +2,13 @@
 	// I-127: one story and its posts: what each would say, where, its state and planned time, its
 	// link once posted and its failure. The only thing a person does here is approve, one post or
 	// all that wait, with buttons (G-5); agents draft and edit through MCP.
-	import BackButton from './BackButton.svelte';
 	import { errorText } from './error-text';
 	import Markdown from './Markdown.svelte';
 	import ProgressBar from './ProgressBar.svelte';
 	import { op } from './intents.svelte';
 	import * as v from './stories-view';
+	import AsideMeta from './shell/AsideMeta.svelte';
+	import { useShell } from './shell/slots.svelte';
 
 	let { id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void } =
 		$props();
@@ -27,6 +28,13 @@
 		load();
 	});
 
+	// I-196: the story's title is the top bar; where it stands the right aside.
+	useShell(() => ({
+		title: story?.title ?? 'Story',
+		back: { to: 'stories', onclick: onClose },
+		right: story ? facts : undefined
+	}));
+
 	async function approve(what: { post: string } | { story: string }) {
 		busy = true;
 		try {
@@ -44,15 +52,13 @@
 <article class="story">
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if story}
-		<header>
-			<p class="eyebrow">{v.COLUMN_LABEL[story.column]}</p>
-			<h2>{story.title}</h2>
+		<div class="intro">
 			<ProgressBar
 				value={v.line(story)}
 				label={`${story.progress.done} of ${story.progress.total} posts past ${v.COLUMN_LABEL[story.column]}`}
 			/>
 			{#if story.body}<Markdown text={story.body} />{/if}
-		</header>
+		</div>
 
 		{#if waiting.length > 1}
 			<button class="all" disabled={busy} onclick={() => approve({ story: id })}>
@@ -87,24 +93,31 @@
 		<p>Loading…</p>
 	{/if}
 </article>
-<BackButton to="stories" onclick={onClose} />
+
+{#snippet facts()}
+	{#if story}
+		<AsideMeta
+			heading="Story"
+			rows={[
+				{ label: 'Column', value: v.COLUMN_LABEL[story.column] },
+				{ label: 'Posts', value: `${story.progress.done} of ${story.progress.total} past it` }
+			]}
+		/>
+	{/if}
+{/snippet}
 
 <style>
 	.story {
 		max-width: 760px;
 		margin: 0 auto;
 	}
-	header,
+	.intro,
 	.post {
 		background: var(--card);
 		border-radius: var(--radius);
 		box-shadow: var(--shadow);
 		padding: 0.9rem 1rem;
 		margin-bottom: 0.6rem;
-	}
-	h2 {
-		margin: 0.1rem 0 0.5rem;
-		overflow-wrap: anywhere;
 	}
 	.posts {
 		list-style: none;

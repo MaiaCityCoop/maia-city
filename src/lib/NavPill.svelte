@@ -6,6 +6,7 @@
 	// I-71: the right wing is the account: the signed-in person's initial; it opens a small panel
 	// centred above the logo (I-89) with name, role and Sign out. No profile settings exist yet, so none are
 	// shown. A click outside or Escape closes it; the panel is kept inside the screen.
+	import { resolve } from '$app/paths';
 	import { ENV_NAME } from './api';
 
 	let {
@@ -88,18 +89,19 @@
 		<p class="name">{me.name}</p>
 		<p class="role"><strong class={me.role}>{me.role}</strong> · {ENV_NAME}</p>
 		<button role="menuitem" class="out" onclick={onSignOut}>Sign out</button>
+		<!-- I-196: the bottom bar holds the screen's edge, so the legal links live here. -->
+		<p class="legal">
+			<a role="menuitem" href={resolve('site-notice/')}>Site notice</a>
+			<a role="menuitem" href={resolve('privacy-policy/')}>Privacy</a>
+		</p>
 	</div>
 {/if}
 
 <style>
+	/* I-196: the bottom bar places the pill at its centre. */
 	.pill {
-		position: fixed;
-		left: 50%;
-		bottom: 0.5rem;
-		margin-bottom: var(--pill-safe);
 		height: var(--pill-height);
 		box-sizing: border-box;
-		transform: translateX(-50%);
 		display: flex;
 		align-items: center;
 		gap: 0.3rem;
@@ -186,6 +188,19 @@
 	}
 	.traveler {
 		color: var(--navy);
+	}
+	.legal {
+		display: flex;
+		gap: 1rem;
+		margin-top: 0.7rem !important;
+		font-size: 0.8rem;
+	}
+	.legal a {
+		color: var(--muted);
+		text-decoration: none;
+	}
+	.legal a:hover {
+		color: var(--ink);
 	}
 	.out {
 		margin-top: 0.8rem;
