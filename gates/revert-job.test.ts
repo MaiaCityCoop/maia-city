@@ -1,7 +1,8 @@
 // I-90: the revert job works. scripts/revert-pr.ts called a must() that did not exist, so the
 // I-22 job threw a ReferenceError on every red main and no revert PR was ever opened. The job
 // now runs here end to end: a real git repository, the guilty commit from its GUILTY_*
-// variables, and a stand-in gh that records the push, the PR and the auto-merge.
+// variables, and a stand-in gh that records the push, the PR and the auto-merge. v2 (I-202): the
+// branch is named by the commit (revert/pr-N), never by the intent.
 import { afterAll, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -58,12 +59,12 @@ test('a red main gets its revert PR, pushed and set to merge itself', async () =
 	const r = await revertFromEnv(dir, env, gh);
 	expect(r).toEqual({ pr: 77 });
 	expect(calls).toEqual([
-		['git', 'push', 'origin', 'revert/I-9'],
-		['open', 'revert/I-9', 'main', 'Revert "Breaks main (#12)"'],
+		['git', 'push', 'origin', 'revert/pr-12'],
+		['open', 'revert/pr-12', 'main', 'Revert "Breaks main (#12)"'],
 		['gh', 'pr', 'merge', '77', '--auto', '--squash']
 	]);
-	expect(git(['git', 'show', 'revert/I-9:a.txt'])).toBe('one');
-	expect(git(['git', 'log', '-1', '--format=%B', 'revert/I-9'])).toContain(
+	expect(git(['git', 'show', 'revert/pr-12:a.txt'])).toBe('one');
+	expect(git(['git', 'log', '-1', '--format=%B', 'revert/pr-12'])).toContain(
 		`This reverts commit ${guilty}`
 	);
 	expect(reportOf(r)).toBe('Opened revert PR #77 with auto-merge');

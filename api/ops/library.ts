@@ -16,6 +16,7 @@ import {
 	type Write
 } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
+import { offsetOf, paged, PAGING } from './page';
 
 const TXID = 'pg_current_xact_id()::text AS txid';
 const MAX_TEXT = 256 * 1024;
@@ -94,15 +95,16 @@ export const libraryOps = [
 		name: 'artifact.library',
 		kind: 'query',
 		description:
-			"Every artifact, newest first, with its blob size and type and how many things reference it. Filter by kind. An artifact is a file we store or a link elsewhere (I-192): intents, gates and our repository's PRs are not artifacts.",
-		input: z.object({ kind: artifactKind.optional() }),
-		run: async (ctx, { kind }) =>
+			"Every artifact, newest first, with its blob size and type and how many things reference it. Filter by kind. An artifact is a file we store or a link elsewhere (I-192): intents, gates and our repository's PRs are not artifacts." +
+			PAGING(1000),
+		input: z.object({ kind: artifactKind.optional(), ...paged(1000, 1000) }),
+		run: async (ctx, { kind, limit, cursor }) =>
 			withThumbnails(
 				ctx,
 				await ctx.db.query<{ thumbnail_hash: string | null }>(
 					`SELECT ${ARTIFACT_COLUMNS} FROM artifact s LEFT JOIN blob b ON b.hash = s.blob_hash
-					 WHERE $1::text IS NULL OR s.kind = $1 ORDER BY s.created_at DESC LIMIT 1000`,
-					[kind ?? null]
+					 WHERE $1::text IS NULL OR s.kind = $1 ORDER BY s.created_at DESC, s.id DESC LIMIT $2 OFFSET $3`,
+					[kind ?? null, limit, offsetOf(cursor)]
 				)
 			)
 	}),

@@ -1,6 +1,6 @@
 // git and gh for the jobs that act with the GitHub App's token (I-22 revert, I-56 promote).
 // No package imports: these jobs never run `bun install`.
-import { retry, type RetryOptions } from './retry';
+import { retry, type RetryOptions } from '../api/retry';
 
 export function tools(dir: string) {
 	const sh = (cmd: string[]) => {

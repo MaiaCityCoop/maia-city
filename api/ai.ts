@@ -4,6 +4,7 @@
 // I-182 (rules 52-59 of I-175): this is the only file that talks to a model (chat, embeddings,
 // transcription), and ask() the only way to chat: a versioned prompt, a step and token budget, a
 // schema for a structured answer, and one ai_call row per call with its tokens, cost and latency.
+import type OpenAI from 'openai';
 import type * as z from 'zod';
 import { firstFree } from './busy';
 import { config } from './config';
@@ -102,6 +103,18 @@ export function attested(apiKey: string): () => Promise<Attested> {
 	};
 }
 
+/** Our message as the OpenAI-compatible API takes it: each role with exactly its own fields. */
+function toOpenAi(m: AiMessage): OpenAI.Chat.Completions.ChatCompletionMessageParam {
+	switch (m.role) {
+		case 'assistant':
+			return { role: 'assistant', content: m.content, tool_calls: m.tool_calls };
+		case 'tool':
+			return { role: 'tool', content: m.content ?? '', tool_call_id: m.tool_call_id ?? '' };
+		default:
+			return { role: m.role, content: m.content ?? '' };
+	}
+}
+
 /** RedPill through @phala/aci-verifier: attested, TLS-pinned, receipts verified per answer. */
 function redpill(): AiGateway {
 	const connection = attested(credential('redpill'));
@@ -119,11 +132,9 @@ function redpill(): AiGateway {
 						.create(
 							{
 								model,
-								// eslint-disable-next-line @typescript-eslint/no-explicit-any
-								messages: messages as any,
+								messages: messages.map(toOpenAi),
 								// I-169: a call without tools (the ingest write step) sends none, not an empty list.
-								// eslint-disable-next-line @typescript-eslint/no-explicit-any
-								...(tools.length ? { tools: tools as any } : {}),
+								...(tools.length ? { tools } : {}),
 								...(toolChoice ? { tool_choice: toolChoice } : {}),
 								stream: true,
 								// I-182: the last chunk carries the call's token counts.

@@ -28,9 +28,7 @@ beforeAll(async () => {
 });
 afterAll(() => stop());
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const run = (name: string, input: object = {}) => runOp(name, input, admin) as any;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const ci = (name: string, input: object, claims: CiClaims) => runCiOp(name, input, claims) as any;
 // Each call stands for its own run: the judge pins a plan per run (I-76).
 let runs = 0;

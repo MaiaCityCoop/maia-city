@@ -4,23 +4,8 @@
 // her group, capped by her person's (I-176).
 import * as z from 'zod';
 import { isRefusal } from '../access';
-import {
-	EXECUTE_DESCRIPTION,
-	executeOps,
-	type OpCall,
-	SEARCH_DESCRIPTION,
-	searchOps
-} from '../agent-tools';
-import {
-	ask,
-	budget,
-	getAiGateway,
-	note,
-	spent,
-	type AiGateway,
-	type AiMessage,
-	type ToolDef
-} from '../ai';
+import type { OpCall } from '../agent-tools';
+import { ask, budget, getAiGateway, note, spent, type AiGateway, type AiMessage } from '../ai';
 import { config } from '../config';
 import type { User } from '../identity';
 import { buildInstructions } from '../instructions';
@@ -34,8 +19,11 @@ import {
 	WITHDRAWN_PAST
 } from '../maia-ground';
 import { PROMPTS } from '../prompts';
-import { isMutation } from './index';
+import { maiaToolsFor, ops, runCalls, type Step, titleOf } from './maia-tools';
 import { defineOp, OpError, type OpContext } from './registry';
+import { offsetOf, paged, PAGING } from './page';
+
+export { maiaToolsFor } from './maia-tools';
 
 /** Her turn's budget ran out (I-182): what ran is listed, and she can go on when asked. */
 export const STOPPED = 'I stopped at the limit of one turn; ask me to continue.';
@@ -53,54 +41,6 @@ export const refusedReply = (what: string) =>
 export const SAVED_NOTE = 'Saved to the shared brain: every agent can read it.';
 /** Her wake from the brain, at most this long in her system prompt. */
 const WAKE_MAX = 6000;
-
-/** Her two tools, as the model sees them: the same execute as every agent's (I-171). */
-export function maiaToolsFor(user: User): ToolDef[] {
-	return [
-		{
-			type: 'function',
-			function: {
-				name: 'search',
-				description: SEARCH_DESCRIPTION(user),
-				parameters: { type: 'object', properties: { query: { type: 'string' } } }
-			}
-		},
-		{
-			type: 'function',
-			function: {
-				name: 'execute',
-				description: EXECUTE_DESCRIPTION,
-				parameters: {
-					type: 'object',
-					required: ['calls'],
-					properties: {
-						calls: {
-							type: 'array',
-							maxItems: 20,
-							items: {
-								type: 'object',
-								required: ['op'],
-								properties: {
-									op: { type: 'string' },
-									input: { type: 'object' },
-									each: { type: 'array', items: { type: 'object' } },
-									fields: { type: 'array', items: { type: 'string' } }
-								}
-							}
-						}
-					}
-				}
-			}
-		}
-	];
-}
-
-/** An intent's title by its number, read as she reads it; undefined when it cannot be read. */
-async function titleOf(user: User, seq: string) {
-	const r = await executeOps(user, [{ op: 'intent.get', input: { intent: `I-${seq}` } }]);
-	const first = r.results[0];
-	return first?.ok ? (first.result as { title?: string }).title : undefined;
-}
 
 /**
  * Runs one tool call; a malformed call is reported back to the model, not thrown. A call authorize
@@ -122,6 +62,7 @@ async function runTool(
 		}
 	})();
 	if (!input) return { ok: false, changed: [], result: { error: 'arguments are not JSON' } };
+	const { executeOps, searchOps, isMutation } = await ops();
 	if (name === 'search') return { ok: true, changed: [], result: searchOps(user, input.query) };
 	if (name === 'execute' && Array.isArray(input.calls)) {
 		const calls: OpCall[] = input.calls.slice(0, 20);
@@ -134,8 +75,6 @@ async function runTool(
 	return { ok: false, changed: [], result: { error: `unknown tool ${name}` } };
 }
 
-/** changed: the mutations that succeeded, from the op results (I-55); absent on older steps. */
-type Step = { tool: string; input: string; ok: boolean; changed?: string[] };
 type Turn = { role: 'user' | 'assistant'; content: string; steps?: Step[] };
 
 /** A deliberately rough token estimate (about 4 characters a token), with no tokenizer. */
@@ -195,11 +134,15 @@ const ledger = (turns: Turn[]) => {
 /** Everything a turn's steps changed. */
 const changedIn = (steps: Step[] = []) => steps.flatMap((s) => s.changed ?? []);
 
-const history = (ctx: OpContext) =>
-	ctx.db.query<Turn & { at: string }>(
-		`SELECT role, content, steps, at FROM maia_message WHERE user_id = $1 ORDER BY seq`,
-		[ctx.user.id]
-	);
+/** A person's history, oldest first; a page (I-198) counts back from the newest message. */
+const history = async (ctx: OpContext, limit: number | null = null, offset = 0) =>
+	(
+		await ctx.db.query<Turn & { at: string }>(
+			`SELECT role, content, steps, at FROM maia_message WHERE user_id = $1
+			 ORDER BY seq DESC LIMIT $2 OFFSET $3`,
+			[ctx.user.id, limit, offset]
+		)
+	).reverse();
 
 const remember = async (ctx: OpContext, t: Turn) => {
 	const id = crypto.randomUUID();
@@ -227,6 +170,7 @@ type WakeResult = Record<string, WakeItem | WakeItem[] | string | null | undefin
  * brain holds nothing or cannot be read.
  */
 export async function brainWake(user: User): Promise<string> {
+	const { executeOps } = await ops();
 	const r = await executeOps(asMaia(user), [{ op: 'brain.wake', input: { project: 'maia.city' } }]);
 	const first = r.results[0];
 	if (!first?.ok) return '';
@@ -318,22 +262,11 @@ async function converse(ctx: OpContext, gateway: AiGateway, context: string, con
 			continue;
 		}
 		convo.push(answer.message);
-		for (const c of calls) {
-			const input = c.function.arguments.slice(0, 2000);
-			emit('step-started', { round, tool: c.function.name, input });
-			const r = await runTool(as, c.function.name, c.function.arguments);
-			steps.push({ tool: c.function.name, input, ok: r.ok, changed: r.changed });
-			emit('step-done', { round, tool: c.function.name, ok: r.ok });
-			convo.push({
-				role: 'tool',
-				tool_call_id: c.id,
-				content: JSON.stringify(r.result).slice(0, 50_000)
-			});
-			// A refusal ends the turn: asking the model again only retried it (I-42).
-			if (!r.refused) continue;
-			emit('text-delta', { round, text: refusedReply(r.refused) });
-			return { reply: refusedReply(r.refused), ...record() };
-		}
+		const refused = await runCalls({ as, run: runTool, calls, round, steps, convo, emit });
+		if (refused === null) continue;
+		// A refusal ends the turn: asking the model again only retried it (I-42).
+		emit('text-delta', { round, text: refusedReply(refused) });
+		return { reply: refusedReply(refused), ...record() };
 	}
 	return done(STOPPED);
 }
@@ -384,8 +317,9 @@ export const maiaOps = [
 		name: 'maia.history',
 		kind: 'query',
 		description:
-			'Your conversation with avenMAIA, oldest first: each message with her tool steps in summary.',
-		input: z.object({}),
-		run: async (ctx) => ({ messages: await history(ctx) })
+			'Your conversation with avenMAIA, oldest first: each message with her tool steps in summary.' +
+			PAGING(200),
+		input: z.object(paged(200, 1000)),
+		run: async (ctx, i) => ({ messages: await history(ctx, i.limit, offsetOf(i.cursor)) })
 	})
 ];

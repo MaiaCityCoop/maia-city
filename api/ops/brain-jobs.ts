@@ -123,7 +123,7 @@ export const brainJobOps = [
 		kind: 'mutation',
 		description:
 			'End a dream this Claude Code session took with brain.dream_claim, so the lease frees and the 4-hour wait starts (I-123).',
-		input: z.object({ dream: z.string().uuid() }),
+		input: z.object({ dream: z.uuid() }),
 		run: async (ctx, i) => {
 			const [row] = await ctx.db.query<{ id: string }>(
 				`UPDATE brain_dream SET finished_at = now() WHERE id = $1 AND finished_at IS NULL RETURNING id`,

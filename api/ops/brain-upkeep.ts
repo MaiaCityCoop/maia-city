@@ -19,8 +19,9 @@ import type { Memory } from '../brain/types';
 import { getEmbedder } from '../brain/embed';
 import { askPass } from './brain-ask';
 import { indexPending, INDEX } from './brain-recall';
-import { tx, type Q } from './brain-store';
+import { tx, type Q, M_MEMORY_ROW } from './brain-store';
 import { defineOp, OpError, type OpContext } from './registry';
+import { offsetOf, paged, PAGING } from './page';
 
 const livedDays = async (q: Q) =>
 	new Set(
@@ -33,7 +34,7 @@ export async function decayPass(q: Q, now: Date) {
 	const [last] = await q<{ at: Date | null }>('SELECT max(at) AS at FROM brain_cycle');
 	const windowH = last.at ? livedHours(new Date(last.at), now, lived) : Infinity;
 	const rows = await q<Memory & { links: number }>(
-		`SELECT m.*, (SELECT count(*)::int FROM brain_link l
+		`SELECT ${M_MEMORY_ROW}, (SELECT count(*)::int FROM brain_link l
 		   WHERE l.source_id = m.id OR l.target_id = m.id) AS links
 		 FROM brain_memory m WHERE m.state IN ('active', 'dormant') AND NOT m.standing`
 	);
@@ -145,7 +146,7 @@ async function meaningLinks(q: Q, rows: Row[]) {
 async function teachPass(q: Q, now: Date, cap: number) {
 	const lived = await livedDays(q);
 	const rows = await q<Memory>(
-		`SELECT m.* FROM brain_memory m
+		`SELECT ${M_MEMORY_ROW} FROM brain_memory m
 		 WHERE m.state = 'active' AND NOT m.standing AND NOT m.lesson AND m.agent <> ''
 		   AND m.accessibility < $1 AND NOT EXISTS (SELECT 1 FROM brain_link l
 		     WHERE l.source_id = m.id AND l.relation = 'distilled_into')
@@ -246,12 +247,14 @@ export const brainUpkeepOps = [
 		name: 'brain.jobs',
 		kind: 'query',
 		description:
-			"The brain's opt-in jobs (own_hour, days_work): whether each is on, its spend limit and what it has spent, in cents. Both start off with no budget. Dreaming is not among them: it is always on (I-123).",
-		input: z.object({}),
-		run: (ctx) =>
+			"The brain's opt-in jobs (own_hour, days_work): whether each is on, its spend limit and what it has spent, in cents. Both start off with no budget. Dreaming is not among them: it is always on (I-123)." +
+			PAGING(50),
+		input: z.object(paged(50, 100)),
+		run: (ctx, i) =>
 			ctx.db.query(
 				`SELECT job, enabled, spend_limit_cents, spent_cents, changed_by, changed_at
-				 FROM brain_job ORDER BY job`
+				 FROM brain_job ORDER BY job LIMIT $1 OFFSET $2`,
+				[i.limit, offsetOf(i.cursor)]
 			)
 	}),
 	defineOp({

@@ -25,7 +25,6 @@ beforeAll(async () => {
 });
 afterAll(() => stop());
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const run = (name: string, input: object = {}, user = admin) => runOp(name, input, user) as any;
 
 test('library lists blobs and links alike, with what references them', async () => {

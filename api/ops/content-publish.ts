@@ -120,8 +120,8 @@ export async function reconcile(ctx: OpContext) {
 	return { checked: open.length, changed };
 }
 
-const post = z.string().uuid();
-const at = z.string().datetime({ offset: true });
+const post = z.uuid();
+const at = z.iso.datetime({ offset: true });
 
 export const contentPublishOps = [
 	defineOp({

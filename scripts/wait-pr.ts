@@ -7,7 +7,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { retry } from './retry';
+import { retry } from '../api/retry';
 
 export const EVERY_MS = 30_000;
 const LOW = 500;

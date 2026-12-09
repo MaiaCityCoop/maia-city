@@ -120,6 +120,19 @@ export type Write = { id: string; txid: string };
 export const op = <T>(name: string, input: object = {}) =>
 	apiJson<T>(`/api/op/${name}`, { method: 'POST', body: JSON.stringify(input) });
 
+/**
+ * I-198: every row of a paged list op (G-230), in order: asks page after page until a page comes
+ * back shorter than the limit. For a view that shows the whole list.
+ */
+export async function allPages<T>(name: string, input: object = {}, limit = 500): Promise<T[]> {
+	const rows: T[] = [];
+	for (let offset = 0; ; offset += limit) {
+		const page = await op<T[]>(name, { ...input, limit, cursor: String(offset) });
+		rows.push(...page);
+		if (page.length < limit) return rows;
+	}
+}
+
 /** The intent board as live queries; transport-agnostic (see src/lib/live). */
 export class Board {
 	intents = $state<IntentCard[]>([]);

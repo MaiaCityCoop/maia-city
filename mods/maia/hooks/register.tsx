@@ -61,7 +61,7 @@ const sent = new Set<string>();
 type Call = { op: string; input?: Record<string, unknown> };
 type Result = { op: string; ok: boolean; result?: unknown; error?: string };
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+// The host's API types ship with Claude Code, not with this repository: the hook's $ is untyped here.
 type Api = any;
 
 /** Runs ops through the MCP's execute tool; returns each op's result or throws its error. */
@@ -161,7 +161,7 @@ function workBrief(name: string, brief: Record<string, unknown>) {
 		brief.state === 'idea'
 			? `It is still an idea: define it first through the maia MCP. Read it with intent.get ${name}, write the research and the goal (intent.update; the goal needs a non-empty ## First principles section: what it cuts, unifies and rebuilds from verified ground, and a ## Touches section listing the files it will touch; read intent.overlaps and name any intent it overlaps), write its gates as real tests or metrics that fail on main today (gate.define with the intent: the judge activates them when its PR merges), add todos (todo.add), and move it to defined (intent.move).`
 			: `It is defined: read it with intent.get ${name} (goal, gates, todos).`,
-		`Then build it: a branch from origin/main in this worktree, the code until its gates pass locally, lint, typecheck and tests, set the intent's pr_number, push the branch, and open one PR into main with \`bun scripts/pr.ts --title "... (${name})" --body-file <file>\`: it opens the PR as avenMAIA, the GitHub App (I-124). Never create the PR with gh yourself: that makes the person the author. Write trace records at checkpoints and tick todos as you go.`,
+		`Then build it: a branch from origin/main in this worktree, the code until its gates pass locally, lint, typecheck and tests, set the intent's branch (intent.update branch: only a PR from that branch is linked to a claimed intent, I-204), push the branch, and open one PR into main with \`bun scripts/pr.ts --title "... (${name})" --body-file <file>\`: it opens the PR as avenMAIA, the GitHub App (I-124). Never create the PR with gh yourself: that makes the person the author. Write trace records at checkpoints and tick todos as you go.`,
 		`Name ${name} in the PR title, e.g. "... (${name})": the maia mod records the PR on the intent it names. You own ${name} until its PR is merged: the mod hands a merge conflict or a red check back to you as work, and once it is merged it releases the claim and gives you the next intent. Never merge it yourself.`
 	].join('\n\n');
 }
