@@ -1,7 +1,7 @@
 // I-188: every secret this API holds, ours and third parties', declared once. Each has the one file
 // allowed to ask for it (its owner) and the hosts it may be sent to. Nothing outside api/services
 // names a secret or reads one; an owner asks credential(name) and gets the value at call time, so a
-// key set later (a test, a rotated secret) is seen on the next call. G-219 holds this.
+// key set later (a test, a rotated secret) is seen on the next call. G-221 holds this.
 
 export type Secret = {
 	/** The environment variable that carries it. */

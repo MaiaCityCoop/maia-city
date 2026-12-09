@@ -22,7 +22,7 @@ const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1):\d{2,5}$/;
 
 /**
  * I-188: the one reader of the environment (G-217). Secrets are not read here but through
- * api/services (credential), which is the only caller for a secret's name (G-219).
+ * api/services (credential), which is the only caller for a secret's name (G-221).
  */
 export const readEnv = (name: string): string | undefined => process.env[name];
 

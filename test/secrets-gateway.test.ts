@@ -1,5 +1,5 @@
 // I-188: one door to every secret. credential() reads a secret at call time through the one env
-// reader and nothing else in api or src names or asks for one; the measure behind G-219 finds every
+// reader and nothing else in api or src names or asks for one; the measure behind G-221 finds every
 // way around that on a throwaway tree, and none in this repository.
 import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -46,7 +46,7 @@ describe('credential(): the one door', () => {
 	});
 });
 
-describe('G-219: nothing goes around the door', () => {
+describe('G-221: nothing goes around the door', () => {
 	test('a named secret, a stranger asking, and a direct env read are each found', () => {
 		const dir = mkdtempSync(join(tmpdir(), 'i188-'));
 		const files: Record<string, string> = {
