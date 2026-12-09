@@ -6,6 +6,7 @@ import { SignJWT } from 'jose';
 import type { PrCheck, PrFacts } from '../src/lib/waiting';
 import { config } from './config';
 import { credential } from './services';
+import { egress } from './services/transport';
 
 export const CHECK_NAME = 'maia judge';
 /** I-68: CI passed this tree on main; next and live require it instead of re-running CI. */
@@ -52,7 +53,7 @@ export function getForge(): Forge | null {
 const API = 'https://api.github.com';
 
 async function gh<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
-	const res = await fetch(`${API}${path}`, {
+	const res = await egress('github', `${API}${path}`, {
 		...init,
 		headers: {
 			accept: 'application/vnd.github+json',
@@ -137,7 +138,7 @@ function appForge(appId: string, pem: string, repo: string): Forge {
 			return found;
 		},
 		async dispatch(event, payload) {
-			const res = await fetch(`${API}/repos/${repo}/dispatches`, {
+			const res = await egress('github', `${API}/repos/${repo}/dispatches`, {
 				method: 'POST',
 				headers: {
 					accept: 'application/vnd.github+json',

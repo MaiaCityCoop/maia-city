@@ -6,6 +6,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { config } from './config';
 import { credential } from './services';
+import { egress } from './services/transport';
 
 /** Zernio's status of a post, and of one platform target in it (openapi-v2.json Post, *PostLeg). */
 export type ZernioStatus =
@@ -136,7 +137,7 @@ export function verifySignature(secret: string, rawBody: string, header: string 
 /** The real client: Zernio's REST API v2 with the live key. */
 export function zernioPublisher(apiKey: string, base = config.zernio.baseUrl): Publisher {
 	const call = async <T>(path: string, init: RequestInit = {}, key?: string): Promise<T> => {
-		const res = await fetch(`${base}${path}`, {
+		const res = await egress('zernio', `${base}${path}`, {
 			...init,
 			headers: {
 				authorization: `Bearer ${apiKey}`,

@@ -90,3 +90,63 @@ export const SECRETS = {
 } as const satisfies Record<string, Secret>;
 
 export type SecretName = keyof typeof SECRETS;
+
+/**
+ * I-189: every third party this API calls, declared once. The transport (api/services/transport.ts)
+ * refuses any other host, times every call out, retries only what is safe to repeat (GET, HEAD, or
+ * a request with an Idempotency-Key) and records each call's duration and outcome. Hosts under the
+ * reserved .invalid domain are let through for tests: they can never resolve.
+ */
+export type Service = {
+	/** Hosts it may reach (a host or any subdomain of it); 'public' for any public address. */
+	hosts: readonly string[] | 'public';
+	/** Each attempt is aborted after this long. */
+	timeoutMs: number;
+	/** Tries in all for a request that is safe to repeat; 1 = never retried. */
+	attempts: number;
+	description: string;
+};
+
+export const SERVICES = {
+	github: {
+		hosts: ['api.github.com'],
+		timeoutMs: 15_000,
+		attempts: 3,
+		description: 'The forge: PR facts, checks and dispatches, with the GitHub App token.'
+	},
+	zernio: {
+		hosts: ['api.zernio.com'],
+		timeoutMs: 30_000,
+		attempts: 3,
+		description: 'Publishing: every write carries an Idempotency-Key, so a retry never posts twice.'
+	},
+	supadata: {
+		hosts: ['api.supadata.ai'],
+		timeoutMs: 30_000,
+		attempts: 2,
+		description: "Transcripts of other channels' YouTube videos."
+	},
+	redpill: {
+		hosts: ['redpill.ai'],
+		timeoutMs: 60_000,
+		attempts: 1,
+		description:
+			'Plain embeddings for scripts; the API itself reaches RedPill only through the attested connection (api/ai.ts).'
+	},
+	polarFiles: {
+		// The link comes from Polar's authenticated answer; its host is not documented (I-189 keeps
+		// pinning it open until a production download shows it).
+		hosts: 'public',
+		timeoutMs: 30_000,
+		attempts: 3,
+		description: 'Invoice PDFs Polar hands us a link to.'
+	},
+	web: {
+		hosts: 'public',
+		timeoutMs: 15_000,
+		attempts: 1,
+		description: 'Any public link a resource is read from (api/extract/net.ts guards each address).'
+	}
+} as const satisfies Record<string, Service>;
+
+export type ServiceName = keyof typeof SERVICES;
