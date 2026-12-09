@@ -162,7 +162,7 @@ describe('access (api/access)', () => {
 
 	test('what is allowed is granted by a group the principal is in', () =>
 		forAll(
-			(r) => ({ u: { ...user(r), agent: false, client: null } as User, c: cap(r) }),
+			(r) => ({ u: { ...user(r), agent: false, client: null } as unknown as User, c: cap(r) }),
 			({ u, c }) => {
 				if (may(u, c)) expect(roleGroups(u.role).some((g) => effective(g).has(c))).toBe(true);
 			}
