@@ -37,6 +37,7 @@ test('fresh traveler never sees a checkout before level 3', async ({ browser }) 
 	// I-195: the traveler has the pill too: home, and the account with their role.
 	await expect(page.getByRole('navigation', { name: 'Quick' })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Talk to avenMAIA' })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'avenMAIA (admins only)' })).toBeDisabled();
 	await page.getByRole('button', { name: /^Account: / }).click();
 	await expect(
 		page.getByRole('menu', { name: 'Account' }).locator('strong.traveler')
