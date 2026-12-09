@@ -79,15 +79,20 @@ test('Asked about, the orders and the open memory come from the brain, and readi
 	);
 });
 
+// v2 (I-196): the rail is the app shell's left aside (rooms, which memories with their counts, the
+// order, the state, upkeep and the way to the mind) and the open memory its right aside; on a phone
+// both are drawers, and opening a memory slides its aside in.
 test('three panes: the rail with its rooms, the list, the pane with the memory; one at a time on a phone', () => {
 	const view = read('src/lib/BrainView.svelte');
 	const pane = read('src/lib/BrainDetail.svelte');
-	expect(view).toMatch(/class="rail"/);
-	expect(view).toMatch(/\{#each b\.ROOMS as r/);
+	expect(view).toMatch(/left: rail,/);
+	expect(view).toMatch(/right: memory \? pane : undefined/);
+	expect(view).toMatch(/items=\{b\.ROOMS\.map\(/);
 	expect(view).toContain('Open the mind');
 	expect(view).toMatch(/class="list"/);
-	expect(view).toMatch(/\{#each b\.FILTERS as f/);
-	expect(view).toMatch(/b\.countLine\(/);
+	expect(view).toMatch(/items=\{b\.FILTERS\.map\(/);
+	expect(view).toMatch(/count: b\.filterCount\(s, f\)/);
+	expect(view).toMatch(/if \(memory\) reveal\('right'\)/);
 	expect(view).toMatch(/<BrainDetail/);
 	expect(view).toMatch(/@media \(max-width: 759px\)/);
 	for (const part of ['Tied to', 'In its hours', 'See it in the mind'])

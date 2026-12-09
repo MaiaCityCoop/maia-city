@@ -81,7 +81,7 @@ test('the home button always leads to the Dashboard; back still works inside an 
 	expect(page).toMatch(/: 'home',\n/);
 	// The detail views keep their back button to their app.
 	for (const f of ['IntentDetail', 'ResourceView', 'GateView', 'StoryPage'])
-		expect(read(`src/lib/${f}.svelte`), f).toContain('<BackButton ');
+		expect(read(`src/lib/${f}.svelte`), f).toMatch(/back: [^\n]*\{ to: '\w+', onclick: /);
 });
 
 test('each registered app has its card on the grid, sized by the registry', () => {

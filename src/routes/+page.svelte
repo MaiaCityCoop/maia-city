@@ -15,7 +15,6 @@
 	import MaiaChat from '#lib/MaiaChat.svelte';
 	import NavPill from '#lib/NavPill.svelte';
 	import Shell from '#lib/shell/Shell.svelte';
-	import BottomBar from '#lib/shell/BottomBar.svelte';
 	import { routeTitle } from '#lib/apps.ts';
 	import Members from '#lib/Members.svelte';
 	import ResourceLibrary from '#lib/ResourceLibrary.svelte';
@@ -192,8 +191,7 @@
 <svelte:document onvisibilitychange={reloadIfAway} />
 
 {#if !me && !handoffTo}
-	<Landing onJoin={() => openAccount('join')} />
-	<BottomBar {center} />
+	<Landing onJoin={() => openAccount('join')} onSignIn={() => openAccount('signin')} />
 	<dialog
 		bind:this={dialog}
 		class="account"
@@ -334,9 +332,9 @@
 	</main>
 {/if}
 
-<!-- I-196: the bottom bar's centre is never empty: signed in, the nav pill on every view, so home
-     is one tap away and the account is its right wing (I-195, I-71); the star and the chat stay
-     the admins' (G-47). Signed out, Sign in. -->
+<!-- I-196: the bottom bar's centre: signed in, the nav pill on every view, so home is one tap away
+     and the account is its right wing (I-195, I-71); the star is everyone's, the chat the admins'
+     (G-47). Signed out, the landing keeps its own Sign in (Samuel, 2026-12-09). -->
 {#snippet center()}
 	{#if me && !loading && !handoffTo}
 		<NavPill
@@ -345,8 +343,6 @@
 			onMaia={isAdmin ? () => (chatOpen = !chatOpen) : undefined}
 			onSignOut={signOut}
 		/>
-	{:else if !me && !handoffTo}
-		<button class="primary signin" onclick={() => openAccount('signin')}>Sign in</button>
 	{/if}
 {/snippet}
 
@@ -417,12 +413,6 @@
 		padding-bottom: 0.75rem;
 		display: flex;
 		flex-direction: column;
-	}
-	/* I-196: signed out, the bottom bar's centre is Sign in, at the pill's height. */
-	.signin {
-		height: var(--pill-height);
-		padding: 0 1.4rem;
-		box-shadow: var(--shadow);
 	}
 	.handoff {
 		background: var(--card);
