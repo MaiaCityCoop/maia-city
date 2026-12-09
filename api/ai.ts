@@ -100,8 +100,9 @@ function redpill(): AiGateway {
 						model,
 						// eslint-disable-next-line @typescript-eslint/no-explicit-any
 						messages: messages as any,
+						// I-169: a call without tools (the ingest write step) sends none, not an empty list.
 						// eslint-disable-next-line @typescript-eslint/no-explicit-any
-						tools: tools as any,
+						...(tools.length ? { tools: tools as any } : {}),
 						...(toolChoice ? { tool_choice: toolChoice } : {}),
 						stream: true
 					},

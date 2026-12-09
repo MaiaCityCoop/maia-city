@@ -12,6 +12,7 @@
 		resourceHref,
 		resourceSource,
 		since,
+		subtypeLabel,
 		type LibraryResource
 	} from './intents.svelte';
 
@@ -33,6 +34,8 @@
 	/** What the preview shows: a signed URL for images and PDFs, text for text blobs. */
 	let blobUrl = $state<string | null>(null);
 	let text = $state<string | null>(null);
+	/** I-169: the original a link was read from (its transcript or page text), as stored. */
+	let original = $state<string | null>(null);
 
 	const group = $derived(r ? resourceGroup(r) : null);
 	const type = $derived(r?.blob_type ?? '');
@@ -53,6 +56,10 @@
 	onMount(async () => {
 		try {
 			r = await op<Full>('resource.get', { id });
+			if (r.source_hash)
+				original = await op<{ text: string }>('blob.text', { hash: r.source_hash })
+					.then((t) => t.text)
+					.catch(() => null);
 			if (r.blob_hash) {
 				if (r.blob_type?.startsWith('image/') || r.blob_type === 'application/pdf')
 					blobUrl = await urlOf(r.blob_hash);
@@ -73,7 +80,10 @@
 {#if r}
 	<section class="head" data-group={group}>
 		<div>
-			<p class="eyebrow">{r.kind} · added {since(r.created_at)} ago</p>
+			<p class="eyebrow">
+				{r.kind}{#if r.subtype}
+					· {subtypeLabel(r.subtype)}{/if} · added {since(r.created_at)} ago
+			</p>
 			<h2>{r.title}</h2>
 			<p class="source">{resourceSource(r)}</p>
 			{#if r.note}<p class="note">{r.note}</p>{/if}
@@ -93,49 +103,79 @@
 	</section>
 
 	<div class="grid">
-		<section class="card preview">
-			<h3 class="eyebrow">Preview</h3>
-			{#if isImage && blobUrl}
-				<img src={blobUrl} alt={r.title} />
-			{:else if isPdf && blobUrl}
-				<iframe src={blobUrl} title={r.title}></iframe>
-			{:else if text != null}
-				{#if isMarkdown}<Markdown {text} />{:else}<pre>{text}</pre>{/if}
-			{:else if group === 'link' && r.url}
-				<div class="linkcard">
-					<span class="site">{site}</span>
-					<span class="url">{r.url}</span>
-					<span class="hint">Links open on their own site; nothing is fetched from here.</span>
-				</div>
-			{:else if r.locator}
-				<!-- A commit, PR, branch or path saved before I-50. -->
-				<div class="linkcard">
-					<span class="site">
-						<Icon
-							name={r.kind === 'pr'
-								? 'pr'
-								: r.kind === 'branch'
-									? 'branch'
-									: r.kind === 'commit'
-										? 'commit'
-										: 'path'}
-							size={18}
-						/>
-						{r.kind}
-					</span>
-					<span class="url">{r.locator}</span>
-					<span class="hint">
-						{href ? 'In MaiaCityCoop/maia.city on GitHub.' : 'A note, not a link.'}
-					</span>
-				</div>
-			{:else if group === 'intent'}
-				<div class="linkcard">
-					<span class="site">Intent {r.target_name}</span>
-				</div>
-			{:else}
-				<p class="empty">No preview for {type || 'this file'}.</p>
+		<div class="main">
+			<section class="card preview">
+				<h3 class="eyebrow">Preview</h3>
+				{#if isImage && blobUrl}
+					<img src={blobUrl} alt={r.title} />
+				{:else if isPdf && blobUrl}
+					<iframe src={blobUrl} title={r.title}></iframe>
+				{:else if text != null}
+					{#if isMarkdown}<Markdown {text} />{:else}<pre>{text}</pre>{/if}
+				{:else if r.thumbnail_url}
+					<img src={r.thumbnail_url} alt={r.title} />
+				{:else if group === 'link' && r.url}
+					<div class="linkcard">
+						<span class="site">{site}</span>
+						<span class="url">{r.url}</span>
+						<span class="hint">Links open on their own site.</span>
+					</div>
+				{:else if r.locator}
+					<!-- A commit, PR, branch or path saved before I-50. -->
+					<div class="linkcard">
+						<span class="site">
+							<Icon
+								name={r.kind === 'pr'
+									? 'pr'
+									: r.kind === 'branch'
+										? 'branch'
+										: r.kind === 'commit'
+											? 'commit'
+											: 'path'}
+								size={18}
+							/>
+							{r.kind}
+						</span>
+						<span class="url">{r.locator}</span>
+						<span class="hint">
+							{href ? 'In MaiaCityCoop/maia.city on GitHub.' : 'A note, not a link.'}
+						</span>
+					</div>
+				{:else if group === 'intent'}
+					<div class="linkcard">
+						<span class="site">Intent {r.target_name}</span>
+					</div>
+				{:else}
+					<p class="empty">No preview for {type || 'this file'}.</p>
+				{/if}
+			</section>
+			{#if r.description || r.summary}
+				<section class="card about">
+					<h3 class="eyebrow">About</h3>
+					{#if r.description}<Markdown text={r.description} />{/if}
+					{#if r.summary}
+						<h3 class="eyebrow">Summary</h3>
+						<Markdown text={r.summary} />
+					{/if}
+				</section>
 			{/if}
-		</section>
+			{#if original != null}
+				<section class="card original">
+					<details>
+						<summary class="eyebrow">{r.kind === 'video' ? 'Transcript' : 'Original text'}</summary>
+						<Markdown text={original} />
+					</details>
+				</section>
+			{:else if r.status === 'partial'}
+				<section class="card original">
+					<p class="empty">
+						{r.kind === 'video'
+							? 'No transcript: the video has no captions we could read.'
+							: 'The original text could not be read.'}
+					</p>
+				</section>
+			{/if}
+		</div>
 
 		<aside>
 			<section class="card">
@@ -255,6 +295,15 @@
 	}
 	.card h3 {
 		margin: 0 0 0.6rem;
+	}
+	.main {
+		min-width: 0;
+	}
+	.about :global(p) {
+		margin: 0 0 0.6rem;
+	}
+	.original summary {
+		cursor: pointer;
 	}
 	.preview img {
 		display: block;

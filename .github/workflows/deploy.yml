@@ -24,6 +24,8 @@ env:
   # environment get none, so they publish to a fake that cannot post.
   ZERNIO_API_KEY: ${{ github.ref_name == 'live' && secrets.ZERNIO_API_KEY || '' }}
   ZERNIO_WEBHOOK_SECRET: ${{ github.ref_name == 'live' && secrets.ZERNIO_WEBHOOK_SECRET || '' }}
+  # I-169: transcripts of other people's YouTube videos (Supadata's free plan): live only.
+  SUPADATA_API_KEY: ${{ github.ref_name == 'live' && secrets.SUPADATA_API_KEY || '' }}
   # I-150: Polar on both environments; the org and the server follow the branch. The key is an
   # environment secret, read in the deploy job below (I-151).
   POLAR_ORGANIZATION_ID: ${{ github.ref_name == 'live' && 'e1f13412-d5df-477a-8935-6c0abfaf46fb' || '838af8c7-f755-41e6-88e1-4a51d55c5293' }}
