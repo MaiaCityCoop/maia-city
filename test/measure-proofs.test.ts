@@ -1,0 +1,226 @@
+// I-186: mutation testing of the gates. Each measure that had no proof gets one here: on a
+// throwaway tree it counts the violation it names, and not the allowed form beside it. The last
+// test holds every measure in gates/arch to this (unproved-measures, == 0).
+import { describe, expect, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+
+const ROOT = resolve(import.meta.dir, '..');
+type Run = { count: number; log: string };
+const measure = (name: string, cwd = ROOT): Run => {
+	const r = Bun.spawnSync(['bun', join(ROOT, 'gates/arch', `${name}.ts`)], { cwd });
+	return { count: Number(r.stdout.toString().trim()), log: r.stderr.toString() };
+};
+const on = (files: Record<string, string>, name: string, setup?: (dir: string) => void): Run => {
+	const dir = mkdtempSync(join(tmpdir(), 'i186-'));
+	try {
+		for (const [path, text] of Object.entries(files)) {
+			mkdirSync(dirname(join(dir, path)), { recursive: true });
+			writeFileSync(join(dir, path), text);
+		}
+		setup?.(dir);
+		return measure(name, dir);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+};
+const git = (dir: string, ...args: string[]) => Bun.spawnSync(['git', ...args], { cwd: dir });
+const lines = (n: number) =>
+	Array.from({ length: n }, (_, i) => `export const x${i} = ${i};`).join('\n') + '\n';
+
+describe('CI workflows', () => {
+	const wf = (jobs: string) => ({ '.github/workflows/ci.yml': `on: push\njobs:\n${jobs}` });
+	test('job-timeouts counts a job without timeout-minutes, not one that calls a reusable workflow', () => {
+		const r = on(
+			wf(
+				'  a:\n    runs-on: x\n    steps: []\n  b:\n    runs-on: x\n    timeout-minutes: 5\n    steps: []\n  c:\n    uses: ./.github/workflows/other.yml\n'
+			),
+			'job-timeouts'
+		);
+		expect(r.count).toBe(1);
+		expect(r.log).toContain('job a has no timeout-minutes');
+	});
+	test('job-timeout-max prints the largest timeout and names a job above 30', () => {
+		const r = on(
+			wf('  a:\n    timeout-minutes: 12\n  b:\n    timeout-minutes: 45\n'),
+			'job-timeout-max'
+		);
+		expect(r.count).toBe(45);
+		expect(r.log).toContain('job b allows 45 minutes');
+	});
+	test('no-runtime-installs counts apt and --with-deps steps, in workflows and actions', () => {
+		const r = on(
+			{
+				...wf(
+					'  a:\n    steps:\n      - run: sudo apt-get install -y graphviz\n      - run: bunx playwright install chromium\n'
+				),
+				'.github/actions/setup/action.yml':
+					'runs:\n  using: composite\n  steps:\n    - run: bunx playwright install --with-deps\n      shell: bash\n'
+			},
+			'no-runtime-installs'
+		);
+		expect(r.count).toBe(2);
+	});
+});
+
+describe('package and files', () => {
+	test('runtime-deps counts dependencies, not devDependencies', () => {
+		const r = on(
+			{
+				'package.json': JSON.stringify({
+					dependencies: { a: '1', b: '1' },
+					devDependencies: { c: '1' }
+				})
+			},
+			'runtime-deps'
+		);
+		expect(r.count).toBe(2);
+	});
+	test('long-files counts a source file over 400 lines, not one at 400 or a non-source file', () => {
+		const r = on(
+			{
+				'api/long.ts': lines(401),
+				'api/edge.ts': lines(400),
+				'src/notes.md': lines(900),
+				'scripts/.keep': '',
+				'e2e/.keep': '',
+				'mods/.keep': ''
+			},
+			'long-files'
+		);
+		expect(r.count).toBe(1);
+		expect(r.log).toContain('api/long.ts: 401 lines');
+	});
+});
+
+describe('the model gateway (I-182)', () => {
+	test('llm-outside-gateway counts client calls and endpoints outside api/ai.ts, not comments', () => {
+		const r = on(
+			{
+				'api/ai.ts':
+					"await client.chat.completions.create({}); fetch('https://x/v1/chat/completions');",
+				'api/bad.ts':
+					'// client.chat.completions.create is how not to do it\nawait client.embeddings.create({});\nfetch(`${base}/v1/chat/completions`);\n',
+				'src/x.svelte': '<script>gateway.chat({ model })</script>'
+			},
+			'llm-outside-gateway'
+		);
+		expect(r.count).toBe(3);
+		expect(r.log).not.toMatch(/^api\/ai\.ts/m);
+	});
+	test('model-names counts a model named in code outside api/config.ts, not in a comment', () => {
+		const r = on(
+			{
+				'api/config.ts': "export const ai = 'qwen3-32b';",
+				'scripts/run.ts': "// we tried 'llama-3' once\nconst m = 'gpt-4o-mini';\n",
+				'api/ok.ts': "const label = 'a llama in a field';"
+			},
+			'model-names'
+		);
+		expect(r.count).toBe(2);
+		expect(r.log).toContain('scripts/run.ts:2');
+	});
+	test('unversioned-prompts counts a system message outside api/ai.ts', () => {
+		const r = on(
+			{
+				'api/ai.ts': "messages.push({ role: 'system', content: p.text });",
+				'mods/m.ts':
+					"const msgs = [{ role: 'system', content: 'You are...' }, { role: 'user', content: q }];"
+			},
+			'unversioned-prompts'
+		);
+		expect(r.count).toBe(1);
+		expect(r.log).toContain('mods/m.ts:1');
+	});
+});
+
+describe('access (I-172)', () => {
+	test('access-outside-caps counts a role compared and a listed op set outside api/access', () => {
+		const r = on(
+			{
+				'api/access/index.ts': "if (user.role === 'admin') return true;",
+				'api/ops/x.ts':
+					"if (user.role === 'admin') throw new Error();\nconst OPS = new Set(['intent.get', 'intent.list']);\n// user.role === 'admin' in a comment\n"
+			},
+			'access-outside-caps'
+		);
+		expect(r.count).toBe(2);
+	});
+});
+
+describe('what git tracks and tsc reads', () => {
+	test('source-only-gates counts a tracked gate test that only reads source, not one that runs the app', () => {
+		const r = on(
+			{
+				'gates/reads.test.ts': "import { readFileSync } from 'node:fs';\nreadFileSync('api/x.ts');",
+				'gates/runs.test.ts': "import { runOp } from '../api/ops';",
+				'gates/untracked.test.ts': "import { readFileSync } from 'node:fs';"
+			},
+			'source-only-gates',
+			(dir) => {
+				git(dir, 'init', '-q');
+				git(dir, 'add', 'gates/reads.test.ts', 'gates/runs.test.ts');
+			}
+		);
+		expect(r.count).toBe(1);
+		expect(r.log).toContain('gates/reads.test.ts');
+	});
+	const strict = JSON.stringify({ compilerOptions: { strict: true, noEmit: true, types: [] } });
+	const linked = (dir: string) =>
+		symlinkSync(join(ROOT, 'node_modules'), join(dir, 'node_modules'));
+	test('type-errors-scripts counts each tsc error in scripts', () => {
+		const r = on(
+			{
+				'scripts/tsconfig.json': JSON.stringify({
+					compilerOptions: { strict: true, noEmit: true, types: [] },
+					include: ['*.ts']
+				}),
+				'scripts/bad.ts': "export const n: number = 'one';\nexport const s: string = 2;\n",
+				'scripts/good.ts': 'export const ok = 1;\n'
+			},
+			'type-errors-scripts',
+			linked
+		);
+		expect(r.count).toBe(2);
+	});
+	test('type-errors-tests counts tsc errors in tracked test files only', () => {
+		const r = on(
+			{
+				'api/tsconfig.json': strict,
+				'test/bad.test.ts': "export const n: number = 'one';\n",
+				'test/untracked.test.ts': 'export const s: string = 2;\n'
+			},
+			'type-errors-tests',
+			(dir) => {
+				linked(dir);
+				git(dir, 'init', '-q');
+				git(dir, 'add', 'test/bad.test.ts');
+			}
+		);
+		expect(r.count).toBe(1);
+	});
+});
+
+describe('every measure is proved (I-186)', () => {
+	test('unproved-measures counts a measure no test runs, not a helper or a proved one', () => {
+		const r = on(
+			{
+				'gates/arch/lonely.ts': 'console.log(0);',
+				'gates/arch/proved.ts': 'console.log(0);',
+				'gates/arch/helper.ts': 'export const report = () => console.log(0);',
+				'gates/arch/wrapper.ts': "import { size } from '../../scripts/size';\nconsole.log(size());",
+				'test/proved.test.ts': "spawn(['bun', 'gates/arch/proved.ts']);",
+				'test/size.test.ts': "import { size } from '../scripts/size';"
+			},
+			'unproved-measures'
+		);
+		expect(r.count).toBe(1);
+		expect(r.log).toContain('gates/arch/lonely.ts');
+	});
+	test('this repository: every measure in gates/arch is proved by a test', () => {
+		const r = measure('unproved-measures');
+		expect(r.log).toBe('');
+		expect(r.count).toBe(0);
+	});
+});
