@@ -3,15 +3,17 @@
 // rest. Before this her policy listed three brain ops and refused a standing capture as
 // not_for_avenmaia, and the refusal told the admin she "may only archive ideas or change their
 // title and description", which was wrong for a brain op. The ops' own guards still hold for her
-// as for every agent (a person's standing rule stays the person's, I-110).
+// as for every agent (a person's standing rule stays the person's, I-110). I-176: her calls are
+// decided by authorize alone (api/maia-policy.ts is gone), so the brain ops are asserted on it.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { allowedShape, refusedReply } from '../api/maia-policy';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 let runOp: (name: string, input: unknown, user: any) => Promise<any>;
 let setAiGateway: (g: any) => void;
 let opNames: string[] = [];
+let authorize: (user: any, capability: string) => void;
+let refusedReply: (what: string) => string;
 let stop = async () => {};
 const admin = { id: 'u-full-brain', name: 'Sam', role: 'admin', liveRole: 'admin', agent: false };
 
@@ -28,7 +30,10 @@ beforeAll(async () => {
 	runOp = ops.runOp;
 	opNames = ops.ops.map((o: { name: string }) => o.name);
 	({ setAiGateway } = await import('../api/ai'));
+	({ authorize } = await import('../api/access'));
+	({ refusedReply } = await import('../api/ops/maia'));
 });
+const maia = { ...admin, agent: true, client: 'avenMAIA' };
 afterAll(() => stop());
 
 const execute = (calls: unknown[], id = 'c1') => ({
@@ -57,14 +62,15 @@ test('every brain op is hers, a standing capture too', () => {
 	const brain = opNames.filter((n) => n.startsWith('brain.'));
 	for (const op of ['recall', 'get', 'capture', 'correct', 'forget', 'handoff'])
 		expect(brain).toContain(`brain.${op}`);
-	for (const op of brain) expect(allowedShape({ op, input: {} })).toBe(true);
-	expect(allowedShape({ op: 'brain.capture', input: { text: 'x', standing: true } })).toBe(true);
+	const human = ['brain.job_set', 'brain.dream_claim', 'brain.dream_done'];
+	for (const op of brain.filter((o) => !human.includes(o)))
+		expect(() => authorize(maia, op)).not.toThrow();
 });
 
 test('a refusal outside the board does not claim she may only edit ideas', () => {
-	expect(refusedReply('gate.define')).toContain('not_for_avenmaia');
-	expect(refusedReply('gate.define')).not.toMatch(/only archive ideas/);
-	expect(refusedReply('intent.update')).toMatch(/intent\.update.*not_for_avenmaia/);
+	expect(refusedReply('gate.define (forbidden)')).toContain('gate.define (forbidden)');
+	expect(refusedReply('gate.define (forbidden)')).not.toMatch(/only archive ideas/);
+	expect(refusedReply('gate.define (forbidden)')).not.toContain('not_for_avenmaia');
 });
 
 test('she captures a standing rule, corrects it, hands off and forgets, all through her chat', async () => {
@@ -109,6 +115,6 @@ test('her role no longer tells her she cannot mark a standing rule', async () =>
 	const system = seen[0][0].content ?? '';
 	expect(system).not.toMatch(/cannot mark a standing rule/i);
 	expect(system).toMatch(/standing/);
-	const src = readFileSync('api/maia-policy.ts', 'utf8');
+	const src = readFileSync('api/ops/maia.ts', 'utf8');
 	expect(src).not.toMatch(/standing === true/);
 });
