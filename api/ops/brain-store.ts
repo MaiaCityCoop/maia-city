@@ -9,14 +9,6 @@ import { authorize } from '../access';
 /** A query inside one transaction. */
 export type Q = <R = Record<string, unknown>>(sql: string, params?: unknown[]) => Promise<R[]>;
 
-/** I-181: every column of a brain_memory row, named (no SELECT *): plain, and as m.<column>. */
-const MEMORY_FIELDS =
-	'id, content, content_at_encoding, context, impact, impact_source, kind, domain, tags, confidence, salience, strength, stability, accessibility, state, archive_reason, archived_at, standing, lesson, supersedes, superseded_by, project, session, agent, person, created_at, last_accessed, access_count, reconsolidation_count, words'.split(
-		', '
-	);
-export const MEMORY_ROW = MEMORY_FIELDS.join(', ');
-export const M_MEMORY_ROW = MEMORY_FIELDS.map((c) => `m.${c}`).join(', ');
-
 /** Runs fn in one transaction: a failed write leaves nothing. */
 export async function tx<T>(ctx: OpContext, fn: (q: Q) => Promise<T>): Promise<T> {
 	const client = await ctx.db.pool.connect();
@@ -72,7 +64,7 @@ export async function current(q: Q, id: string): Promise<Memory> {
 	if (!start) throw new OpError(404, 'not_found');
 	let m: Memory | undefined;
 	for (let next: string | null = start.id; next; next = m.superseded_by)
-		[m] = await q<Memory>(`SELECT ${MEMORY_ROW} FROM brain_memory WHERE id = $1`, [next]);
+		[m] = await q<Memory>('SELECT * FROM brain_memory WHERE id = $1', [next]);
 	if (!m || m.archive_reason === 'forgotten') throw new OpError(404, 'not_found');
 	return m;
 }
@@ -106,7 +98,7 @@ export async function reinforce(q: Q, session: string, ids: string[]) {
 		);
 		if (!c) continue;
 		claimed.push(id);
-		const [m] = await q<Memory>(`SELECT ${MEMORY_ROW} FROM brain_memory WHERE id = $1`, [id]);
+		const [m] = await q<Memory>('SELECT * FROM brain_memory WHERE id = $1', [id]);
 		const r = reconsolidate(m, await linkCount(q, id));
 		await q(
 			`UPDATE brain_memory SET strength = $2, stability = $3, accessibility = $4,

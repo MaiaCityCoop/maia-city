@@ -61,7 +61,7 @@ export async function askPass(q: Q, now: Date, lived: Set<string>) {
 	}
 	// New memories with no impact, among the newest; never one already asked about.
 	const fresh = await q<{ id: string }>(
-		`SELECT m.id FROM (SELECT id, impact, created_at FROM brain_memory WHERE state = 'active' AND NOT standing
+		`SELECT m.id FROM (SELECT * FROM brain_memory WHERE state = 'active' AND NOT standing
 		   AND NOT lesson AND agent <> '' ORDER BY created_at DESC LIMIT $1) m
 		 WHERE btrim(m.impact) = ''
 		   AND NOT EXISTS (SELECT 1 FROM brain_question s WHERE s.target_id = m.id)
