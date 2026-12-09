@@ -1,8 +1,7 @@
 {
 	"name": "gate.sources",
 	"kind": "query",
-	"role": "ci",
-	"mcp": false,
+	"capability": "gate.sources",
 	"input": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",

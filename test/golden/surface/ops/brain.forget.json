@@ -1,8 +1,7 @@
 {
 	"name": "brain.forget",
 	"kind": "mutation",
-	"role": "admin",
-	"mcp": true,
+	"capability": "brain.forget",
 	"input": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",

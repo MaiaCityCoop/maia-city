@@ -36,7 +36,6 @@ export const claimOps = [
 	defineOp({
 		name: 'intent.claim',
 		kind: 'mutation',
-		role: 'admin',
 		description:
 			"Claim a defined or working intent for this session and get its brief (as intent.get) plus { token, expires_at }. A defined intent moves to working. Refused with 'claimed' while another session's lease runs; claiming again in the same session renews it. Keep it with intent.heartbeat (default lease 10 minutes), free it with intent.release.",
 		input: z.object({ intent: intentKey, lease_s: z.number().int().min(60).max(3600).optional() }),
@@ -104,7 +103,6 @@ export const claimOps = [
 	defineOp({
 		name: 'intent.heartbeat',
 		kind: 'mutation',
-		role: 'admin',
 		description:
 			"Extend this session's lease on an intent; refused with not_holder if the lease lapsed and someone else took it, or the token is stale.",
 		input: z.object({
@@ -128,7 +126,6 @@ export const claimOps = [
 	defineOp({
 		name: 'intent.release',
 		kind: 'mutation',
-		role: 'admin',
 		description: "Free this session's claim on an intent; writes a trace record with why.",
 		input: z.object({ intent: intentKey, token, why: z.string().trim().max(200).optional() }),
 		run: async (ctx, i) => {
@@ -149,7 +146,6 @@ export const claimOps = [
 	defineOp({
 		name: 'intent.delegate',
 		kind: 'mutation',
-		role: 'admin',
 		description:
 			"Delegate an intent (usually an idea) to an agent kind ('claude'), or null to take it back. The master Claude session dispatches delegated intents to their own sessions, which claim them and write the definition themselves.",
 		input: z.object({
@@ -183,7 +179,6 @@ export const claimOps = [
 	defineOp({
 		name: 'intent.ask',
 		kind: 'mutation',
-		role: 'admin',
 		description:
 			"Say an intent waits for a person's decision (for example loosening an approved gate). The question shows on its card and workers are not offered it until intent.decide answers it.",
 		input: z.object({ intent: intentKey, question: z.string().trim().min(1).max(280) }),
@@ -193,7 +188,6 @@ export const claimOps = [
 	defineOp({
 		name: 'intent.decide',
 		kind: 'mutation',
-		role: 'admin',
 		description:
 			'Answer the question an intent waits on (intent.ask): clears it from the card and offers the intent to workers again.',
 		input: z.object({ intent: intentKey, decision: z.string().trim().min(1).max(280) }),
@@ -202,7 +196,6 @@ export const claimOps = [
 	defineOp({
 		name: 'intent.message',
 		kind: 'mutation',
-		role: 'admin',
 		description:
 			'Leave a message for whoever works on an intent; the holding session reads it once with intent.inbox.',
 		input: z.object({ intent: intentKey, body: z.string().trim().min(1).max(4000) }),
@@ -219,7 +212,6 @@ export const claimOps = [
 	defineOp({
 		name: 'intent.inbox',
 		kind: 'mutation',
-		role: 'admin',
 		description:
 			'Unread messages for the intent this session holds, oldest first; each is returned once.',
 		input: z.object({ intent: intentKey, token }),

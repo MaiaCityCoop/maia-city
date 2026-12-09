@@ -86,11 +86,8 @@ function check(platform: string, type: PostType, c: PostContent) {
 	if (found.length) throw new OpError(400, `bad_content: ${found.join('; ')}`);
 }
 
-const admin = { role: 'admin', mcp: true } as const;
-
 export const contentOps = [
 	defineOp({
-		...admin,
 		name: 'stories.destinations',
 		kind: 'query',
 		description: 'What can be posted where: the post types and each destination limits.',
@@ -98,7 +95,6 @@ export const contentOps = [
 		run: async () => ({ types: TYPES, destinations: DESTINATIONS })
 	}),
 	defineOp({
-		...admin,
 		name: 'stories.stories',
 		kind: 'query',
 		description:
@@ -107,7 +103,6 @@ export const contentOps = [
 		run: async (ctx) => ({ stories: await cards(ctx, null) })
 	}),
 	defineOp({
-		...admin,
 		name: 'stories.story',
 		kind: 'query',
 		description: 'One story with its posts.',
@@ -119,7 +114,6 @@ export const contentOps = [
 		}
 	}),
 	defineOp({
-		...admin,
 		name: 'stories.create_story',
 		kind: 'mutation',
 		description: 'A new story: one origin (body says what happened) that posts are derived from.',
@@ -135,7 +129,6 @@ export const contentOps = [
 		}
 	}),
 	defineOp({
-		...admin,
 		name: 'stories.update_story',
 		kind: 'mutation',
 		description: "Change a story's title or body. Its posts stay as they are.",
@@ -151,7 +144,6 @@ export const contentOps = [
 		}
 	}),
 	defineOp({
-		...admin,
 		name: 'stories.draft',
 		kind: 'mutation',
 		description:
@@ -185,7 +177,6 @@ export const contentOps = [
 		}
 	}),
 	defineOp({
-		...admin,
 		name: 'stories.edit',
 		kind: 'mutation',
 		description:
@@ -210,7 +201,6 @@ export const contentOps = [
 		}
 	}),
 	defineOp({
-		...admin,
 		name: 'stories.submit',
 		kind: 'mutation',
 		description: 'Ask a person to approve a draft.',
@@ -225,7 +215,6 @@ export const contentOps = [
 		}
 	}),
 	defineOp({
-		...admin,
 		name: 'stories.approve',
 		kind: 'mutation',
 		description:
@@ -234,8 +223,6 @@ export const contentOps = [
 			.object({ post: id.optional(), story: id.optional() })
 			.refine((i) => !i.post !== !i.story, 'give a post or a story'),
 		run: async (ctx, i) => {
-			if (ctx.user.agent)
-				throw new OpError(403, 'humans_only: a person approves a post, never an agent');
 			if (i.post) await postOf(ctx, i.post, ['review']);
 			const rows = await ctx.db.query(
 				`UPDATE content_post SET state = 'approved', approved_by = $3, approved_at = now(),
@@ -246,7 +233,6 @@ export const contentOps = [
 		}
 	}),
 	defineOp({
-		...admin,
 		name: 'stories.drop',
 		kind: 'mutation',
 		description: 'Drop a post: it no longer counts for its story. Nothing is deleted.',

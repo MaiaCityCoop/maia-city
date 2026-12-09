@@ -152,8 +152,6 @@ const added = [
 	defineOp({
 		name: 'brain.context',
 		kind: 'query',
-		role: 'admin',
-		mcp: true,
 		description: '',
 		input: z.object({
 			query: z.string().max(4096).default(''),
@@ -175,8 +173,6 @@ const added = [
 	defineOp({
 		name: 'brain.reflect',
 		kind: 'mutation',
-		role: 'admin',
-		mcp: true,
 		description: '',
 		input: z.object({
 			target_id: z.string().uuid(),
@@ -205,8 +201,6 @@ const added = [
 	defineOp({
 		name: 'brain.introduce',
 		kind: 'mutation',
-		role: 'admin',
-		mcp: true,
 		description: '',
 		input: z.object({
 			agent_model: z.string().min(1).max(256),
@@ -221,8 +215,6 @@ const added = [
 	defineOp({
 		name: 'brain.page',
 		kind: 'query',
-		role: 'admin',
-		mcp: true,
 		description: '',
 		input: z.object({}),
 		run: async () => ({ url: `${config.appOrigin}/brain` })
@@ -230,8 +222,6 @@ const added = [
 	defineOp({
 		name: 'brain.health',
 		kind: 'query',
-		role: 'admin',
-		mcp: true,
 		description: '',
 		input: z.object({ session: z.string().min(1).max(256).optional() }),
 		run: async (ctx, i) => {

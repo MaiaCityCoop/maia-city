@@ -11,6 +11,7 @@ import type { Q } from './brain-store';
 import { citizenOf, redeem } from './citizen';
 import { requireRedeemable } from './onboarding';
 import { defineOp, OpError, type OpContext } from './registry';
+import { may } from '../access';
 
 type Citizen = {
 	onboarded: boolean;
@@ -37,7 +38,6 @@ type Sub = {
 	cancel_at_period_end: boolean;
 };
 
-const self = { role: 'traveler', mcp: false } as const;
 const key = z.string().min(1).max(100);
 
 const polar = () => {
@@ -128,7 +128,6 @@ async function orNothing<T>(call: Promise<T>, nothing: T): Promise<T> {
 
 export const billingSelfOps = [
 	defineOp({
-		...self,
 		name: 'billing.membership',
 		kind: 'query',
 		description:
@@ -137,7 +136,6 @@ export const billingSelfOps = [
 		run: (ctx) => membership(ctx)
 	}),
 	defineOp({
-		...self,
 		name: 'billing.orders',
 		kind: 'query',
 		description:
@@ -164,7 +162,6 @@ export const billingSelfOps = [
 		})
 	}),
 	defineOp({
-		...self,
 		name: 'billing.checkout',
 		kind: 'mutation',
 		description:
@@ -197,7 +194,6 @@ export const billingSelfOps = [
 		}
 	}),
 	defineOp({
-		...self,
 		name: 'billing.cancel',
 		kind: 'mutation',
 		description:
@@ -211,7 +207,6 @@ export const billingSelfOps = [
 		}
 	}),
 	defineOp({
-		...self,
 		name: 'billing.resume',
 		kind: 'mutation',
 		description: 'Keep your subscription after all: undo a cancel before the period ends.',
@@ -224,7 +219,6 @@ export const billingSelfOps = [
 		}
 	}),
 	defineOp({
-		...self,
 		name: 'billing.change_plan',
 		kind: 'mutation',
 		description: 'Move your subscription to another plan.',
@@ -237,7 +231,6 @@ export const billingSelfOps = [
 		}
 	}),
 	defineOp({
-		...self,
 		name: 'billing.invoice',
 		kind: 'mutation',
 		description:
@@ -248,7 +241,7 @@ export const billingSelfOps = [
 			const [order] = await ctx.db.query<{ blob: string | null }>(
 				`SELECT invoice_blob AS blob FROM billing_order
 				 WHERE polar_id = $1 AND (user_id = $2 OR $3)`,
-				[i.order, ctx.user.id, ctx.user.role === 'admin']
+				[i.order, ctx.user.id, may(ctx.user, 'billing.order.any')]
 			);
 			if (!order) throw new OpError(404, 'not_found');
 			if (!order.blob) throw new OpError(404, 'invoice_pending');
@@ -256,7 +249,6 @@ export const billingSelfOps = [
 		}
 	}),
 	defineOp({
-		...self,
 		name: 'game.hello',
 		kind: 'query',
 		description:

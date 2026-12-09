@@ -2,6 +2,7 @@ import * as z from 'zod';
 import { inviteValid, levelOf } from '../onboarding/levels';
 import { CITIZEN_SQL, PAID_SQL } from './citizen';
 import { defineOp, OpError, type OpContext } from './registry';
+import { roleGroups } from '../access';
 
 type Role = 'admin' | 'traveler';
 
@@ -84,7 +85,6 @@ export const memberOps = [
 	defineOp({
 		name: 'members.list',
 		kind: 'query',
-		role: 'admin',
 		description:
 			"Every account (on live, the account system: all of live's accounts; elsewhere the people who used this environment) with its live role and this environment's override, its onboarding stage (traveler, verified, invited with invite_expires_at, citizen, villager), whether it is a citizen, and paid_incomplete: paying without having finished the onboarding, which is not citizenship (I-159, I-165).",
 		input: z.object({}),
@@ -129,7 +129,6 @@ export const memberOps = [
 	defineOp({
 		name: 'members.set_role',
 		kind: 'mutation',
-		role: 'admin',
 		description:
 			"On live: set an account's live role (the default everywhere). Elsewhere: override it in this environment; null = inherit. Refused (last_admin) when it would leave no admin, whoever asks; every change is kept in member_audit (I-165).",
 		input: z.object({ id: z.string().min(1), role: z.enum(['admin', 'traveler']).nullable() }),
@@ -142,8 +141,9 @@ export const memberOps = [
 			]);
 			const [others] = await ctx.db.query<{ n: number }>(here.admins, [id]);
 			const after = role ?? now?.live_role ?? 'traveler';
-			if (now?.role === 'admin' && after !== 'admin' && !others?.n)
-				throw new OpError(400, 'last_admin');
+			// The last admin is the last person in the admin group, whatever the role is called.
+			const admin = (r?: Role | null) => roleGroups(r).includes('admin');
+			if (admin(now?.role) && !admin(after) && !others?.n) throw new OpError(400, 'last_admin');
 			await here.write(ctx, id, role);
 			await audit(ctx, 'role', id, { from: now?.role ?? null, to: after, set: role });
 			return { ok: true };

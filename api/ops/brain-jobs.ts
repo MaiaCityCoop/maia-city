@@ -9,7 +9,6 @@ import { defineOp, OpError, type OpContext } from './registry';
 
 /** I-123: dreaming is always on and runs only in Claude Code sessions, one at a time. */
 export const DREAM = { everyHours: 4, per24h: 6, leaseMinutes: 30 } as const;
-const CLAUDE_CODE = /^claude code\b/i;
 
 /** Why a dream is not due now, or null when it is. */
 async function notDue(q: Q) {
@@ -83,8 +82,6 @@ export const brainJobOps = [
 	defineOp({
 		name: 'brain.dream_material',
 		kind: 'query',
-		role: 'admin',
-		mcp: true,
 		description:
 			"For the Dreamer, the dedicated Claude session that dreams and keeps quiet hours: the material of one opt-in job (dream, own_hour or days_work) as plain rows from the shared brain, and whether a person has switched it on. dream and own_hour: fading memories, open questions, recent impacts and beliefs; days_work: today's memories. Answer questions with brain.reflect and write with brain.journal or brain.mail. Reads only; the server calls no model. Returns { job, enabled, material }.",
 		input: z.object({ job: z.enum(JOBS) }),
@@ -101,14 +98,10 @@ export const brainJobOps = [
 	defineOp({
 		name: 'brain.dream_claim',
 		kind: 'mutation',
-		role: 'admin',
-		mcp: true,
 		description:
 			'Dreaming is always on (I-123). The maia mod asks this after a turn in a Claude Code session: it takes a due dream for the session, one session at a time (a 30-minute lease), at most every 4 hours, at most 6 in 24 hours, and only when something new came in since the last dream. Only a Claude Code session may: any other agent or a person is refused (claude_code_only). Returns { due: true, dream, material } (dream with brain.reflect and brain.journal, then brain.dream_done) or { due: false, reason }.',
 		input: z.object({ session: z.string().min(1).max(256).optional() }),
 		run: async (ctx, i) => {
-			if (!ctx.user.agent || !CLAUDE_CODE.test(ctx.user.client ?? ''))
-				throw new OpError(403, 'claude_code_only');
 			const session = sessionOf(ctx, i.session);
 			const taken = await tx(ctx, async (q) => {
 				await q(`SELECT pg_advisory_xact_lock(hashtext('brain_dream'))`);
@@ -128,14 +121,10 @@ export const brainJobOps = [
 	defineOp({
 		name: 'brain.dream_done',
 		kind: 'mutation',
-		role: 'admin',
-		mcp: true,
 		description:
 			'End a dream this Claude Code session took with brain.dream_claim, so the lease frees and the 4-hour wait starts (I-123).',
 		input: z.object({ dream: z.string().uuid() }),
 		run: async (ctx, i) => {
-			if (!ctx.user.agent || !CLAUDE_CODE.test(ctx.user.client ?? ''))
-				throw new OpError(403, 'claude_code_only');
 			const [row] = await ctx.db.query<{ id: string }>(
 				`UPDATE brain_dream SET finished_at = now() WHERE id = $1 AND finished_at IS NULL RETURNING id`,
 				[i.dream]

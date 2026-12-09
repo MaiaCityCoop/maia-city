@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { authorize, authorizeCi, checkOp, forAgents, listedFor } from '../access';
 import { config } from '../config';
 import { getAdapters } from '../adapters';
 import type { CiClaims } from '../ci';
@@ -13,7 +14,7 @@ import { brainJobOps } from './brain-jobs';
 import { brainUpkeepOps } from './brain-upkeep';
 import { contentPublishOps } from './content-publish';
 import { brainViewOps } from './brain-view';
-import { CI_WORKFLOW_OPS, ciOps, stateOps } from './ci';
+import { ciOps, stateOps } from './ci';
 import { duplicateOps } from './duplicates';
 import { gateOps } from './gates';
 import { harnessOps } from './harness';
@@ -44,12 +45,13 @@ function oldName(op: Op): Op {
 	return {
 		...op,
 		name,
+		capability: op.capability ?? op.name,
 		description: `Old name of ${op.name}, kept for one release: use ${op.name}.`
 	};
 }
 
 /** Every query and mutation the app and agents can run. */
-export const ops: Op[] = [
+export const ops: (Op & { capability: string })[] = [
 	...bootOps,
 	...billingOps,
 	...intentOps,
@@ -76,7 +78,9 @@ export const ops: Op[] = [
 	...billingSelfOps,
 	...mailOps,
 	...mailFlowOps
-] as Op[];
+].map((op) => checkOp(op as Op));
+/** Every op, each with the capability it needs (I-173). */
+export const allOps = () => ops;
 const byName = new Map(ops.map((op) => [op.name, op]));
 /** True for an op that writes: what avenMAIA's replies report as changed (I-55). */
 export const isMutation = (name: string) => byName.get(name)?.kind === 'mutation';
@@ -100,9 +104,8 @@ export async function runOp(
 ): Promise<unknown> {
 	const op = byName.get(name);
 	if (!op) throw new OpError(404, 'unknown_op');
-	// CI ops are only reachable through runCiOp, with a verified GitHub OIDC token.
-	if (op.role === 'ci') throw new OpError(403, 'forbidden');
-	if (op.role === 'admin' && user.role !== 'admin') throw new OpError(403, 'forbidden');
+	// I-173: the one check. CI ops are granted to no person, only to runOp's CI twin below.
+	authorize(user, op.capability);
 	return op.run({ ...contextFor(user), emit }, parse(op, rawInput));
 }
 
@@ -112,12 +115,9 @@ const CI_USER: User = { id: 'ci', name: 'CI', role: 'traveler', liveRole: 'trave
 /** Runs a CI op for a verified GitHub OIDC token (see api/ci.ts). Nothing else may call CI ops. */
 export async function runCiOp(name: string, rawInput: unknown, ci: CiClaims): Promise<unknown> {
 	const op = byName.get(name);
-	if (!op || op.role !== 'ci') throw new OpError(404, 'unknown_op');
-	// I-68: CI's own token reports only its pass; the gate runner's never claims one.
-	// I-133: each narrow runner has its own ops; the gate runner has none of theirs.
-	const narrow = { ci: CI_WORKFLOW_OPS, billing: new Set(['billing.sync', 'billing.backfill']) };
-	const theirs = Object.entries(narrow).find(([, names]) => names.has(name))?.[0];
-	if (ci.runner !== theirs) throw new OpError(403, 'forbidden');
+	if (!op) throw new OpError(404, 'unknown_op');
+	// I-68, I-133: each runner holds its own ops (api/access/groups.json); none holds another's.
+	authorizeCi(ci, op.capability);
 	return op.run({ ...contextFor(CI_USER), ci }, parse(op, rawInput));
 }
 
@@ -127,16 +127,18 @@ function parse(op: Op, rawInput: unknown) {
 	return parsed.data;
 }
 
-/** The catalog agents search: names, kinds, roles, descriptions and input JSON schemas. */
-export function catalog(filter?: string) {
+/**
+ * The catalog an agent searches: the ops it may run (with no agent named, those some agent may),
+ * with kinds, descriptions and input JSON schemas.
+ */
+export function catalog(filter?: string, user?: User) {
 	const f = filter?.toLowerCase();
 	return ops
-		.filter((op) => op.mcp !== false && op.role !== 'ci')
+		.filter((op) => (user ? listedFor(user, op.capability) : forAgents(op.capability)))
 		.filter((op) => !f || `${op.name} ${op.description}`.toLowerCase().includes(f))
 		.map((op) => ({
 			name: op.name,
 			kind: op.kind,
-			role: op.role,
 			description: op.description,
 			// I-109: as a caller writes it: a field with a default is optional, not required.
 			input: z.toJSONSchema(op.input, { io: 'input' })

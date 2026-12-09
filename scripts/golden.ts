@@ -1,4 +1,4 @@
-// I-27: golden files. The API surface (every op's name, kind, role and input schema, and every
+// I-27: golden files. The API surface (every op's name, kind, capability and input schema, and every
 // route) and the hash of every migration are frozen in the repository; the gates compare the
 // code against them, so a change to either shows up in the PR's diff. After an intended change:
 //   bun scripts/golden.ts --write
@@ -7,6 +7,7 @@
 // time, so two PRs that each add an op and a migration touch no file in common and merge cleanly.
 //   test/golden/surface/ops/<op>.json         db/migrations/lock/<scope>/<migration>.blake3
 //   test/golden/surface/routes/<route>.json   bun scripts/golden.ts --new <scope> <slug>
+// I-173: and who holds which capability, group by group: test/golden/access/matrix.json.
 import { blake3 } from '@noble/hashes/blake3.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -15,13 +16,14 @@ import * as z from 'zod';
 
 export const SURFACE_DIR = 'test/golden/surface';
 export const LOCK_DIR = 'db/migrations/lock';
+export const MATRIX_FILE = 'test/golden/access/matrix.json';
 /** The locks of the numbered migrations (0001..), frozen: no new entry is ever added here. */
 export const LEGACY_LOCK = 'db/migrations/lock.json';
 /** The name G-40's first version imports; the same frozen file. */
 export const LOCK_FILE = LEGACY_LOCK;
 export const SCOPES = ['accounts', 'env'] as const;
 
-type Op = { name: string; kind: string; role: string; mcp: boolean; input: unknown };
+type Op = { name: string; kind: string; capability: string; input: unknown };
 export type Surface = { ops: Op[]; routes: string[] };
 
 /** The API surface as plain JSON, ops and routes sorted. */
@@ -40,8 +42,7 @@ export async function surface(): Promise<Surface> {
 				.map((o) => ({
 					name: o.name,
 					kind: o.kind,
-					role: o.role,
-					mcp: o.mcp !== false,
+					capability: o.capability,
 					input: z.toJSONSchema(o.input, { io: 'input' })
 				}))
 				.sort((a, b) => a.name.localeCompare(b.name)),
@@ -167,5 +168,8 @@ if (import.meta.main && process.argv[2] === '--new') {
 if (import.meta.main && process.argv.includes('--write')) {
 	writeSurface(await surface());
 	writeLocks();
-	console.log(`wrote ${SURFACE_DIR} and ${LOCK_DIR}`);
+	const { matrix } = await import('../api/access');
+	mkdirSync('test/golden/access', { recursive: true });
+	writeFileSync(MATRIX_FILE, json(matrix()));
+	console.log(`wrote ${SURFACE_DIR}, ${LOCK_DIR} and ${MATRIX_FILE}`);
 }

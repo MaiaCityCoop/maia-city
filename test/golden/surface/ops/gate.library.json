@@ -1,8 +1,7 @@
 {
 	"name": "gate.library",
 	"kind": "query",
-	"role": "admin",
-	"mcp": true,
+	"capability": "gate.library",
 	"input": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",

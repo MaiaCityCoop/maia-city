@@ -160,12 +160,6 @@ export async function storeInbound(ctx: OpContext, m: PostmarkInbound) {
 	return { stored: rows.length > 0 };
 }
 
-/** Mail is read by a person who is an admin here; an agent token never reads it. */
-const admin = { role: 'admin', mcp: false } as const;
-function person(ctx: OpContext) {
-	if (ctx.user.agent) throw new OpError(403, 'forbidden');
-}
-
 const iso = (t: string | Date | null) => (t instanceof Date ? t.toISOString() : t);
 
 type Row = Record<string, unknown> & { created_at: string | Date; updated_at?: string | Date };
@@ -177,7 +171,6 @@ const dated = <R extends Row>(r: R) => ({
 
 export const mailOps = [
 	defineOp({
-		...admin,
 		name: 'mail.list',
 		kind: 'query',
 		description:
@@ -187,7 +180,6 @@ export const mailOps = [
 			limit: z.number().int().min(1).max(200).default(100)
 		}),
 		run: async (ctx, i) => {
-			person(ctx);
 			const rows = await ctx.db.query<Row>(
 				`SELECT id, direction, stream, from_address AS "from", to_address AS "to", subject, flow,
 				   status, created_at
@@ -199,14 +191,12 @@ export const mailOps = [
 		}
 	}),
 	defineOp({
-		...admin,
 		name: 'mail.get',
 		kind: 'query',
 		description:
 			'One mail whole: its text, HTML, attachments (metadata only) and the Postmark events on it (admins only, never agents).',
 		input: z.object({ id: z.string().uuid() }),
 		run: async (ctx, i) => {
-			person(ctx);
 			const [m] = await ctx.db.query<Row & { postmark_id: string | null }>(
 				`SELECT id, direction, stream, from_address AS "from", to_address AS "to", subject,
 				   text_body AS text, html_body AS html, flow, template, user_id, postmark_id, status,

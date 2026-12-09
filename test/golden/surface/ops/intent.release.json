@@ -1,8 +1,7 @@
 {
 	"name": "intent.release",
 	"kind": "mutation",
-	"role": "admin",
-	"mcp": true,
+	"capability": "intent.release",
 	"input": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",

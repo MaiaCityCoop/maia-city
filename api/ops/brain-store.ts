@@ -4,6 +4,7 @@ import * as z from 'zod';
 import type { Memory } from '../brain/types';
 import { reconsolidate } from '../brain/laws';
 import { OpError, type OpContext } from './registry';
+import { authorize } from '../access';
 
 /** A query inside one transaction. */
 export type Q = <R = Record<string, unknown>>(sql: string, params?: unknown[]) => Promise<R[]>;
@@ -70,7 +71,7 @@ export async function current(q: Q, id: string): Promise<Memory> {
 
 /** I-110: a person's standing rule is theirs; no agent replaces, removes or rewrites it. */
 export function mayChange(ctx: OpContext, m: Memory) {
-	if (ctx.user.agent && m.standing && m.agent === '') throw new OpError(403, 'persons_rule');
+	if (m.standing && m.agent === '') authorize(ctx.user, 'brain.person_rule');
 }
 
 export const linkCount = async (q: Q, id: string) =>

@@ -59,7 +59,6 @@ export const libraryOps = [
 	defineOp({
 		name: 'dashboard.summary',
 		kind: 'query',
-		role: 'admin',
 		description:
 			'Counts for the admin dashboard: intents per state, resources by what they point at (file, link, intent: the groups of the Resources page), trace records, gates, and stories by column with the posts that are live (I-139).',
 		input: z.object({}),
@@ -110,7 +109,6 @@ export const libraryOps = [
 	defineOp({
 		name: 'resource.library',
 		kind: 'query',
-		role: 'admin',
 		description:
 			'Every resource, newest first, with its blob size and type and how many things reference it. Filter by kind. A referenced intent or gate is listed as itself (target_name I-n or G-n), never as a copy (I-88).',
 		input: z.object({ kind: resourceKind.optional() }),
@@ -128,7 +126,6 @@ export const libraryOps = [
 	defineOp({
 		name: 'resource.get',
 		kind: 'query',
-		role: 'admin',
 		description:
 			'One resource with what references it: intents that list it, and trace records that rest on it (with their intents).',
 		input: z.object({ id: uuid }),
@@ -160,7 +157,6 @@ export const libraryOps = [
 	defineOp({
 		name: 'resource.ingest',
 		kind: 'mutation',
-		role: 'admin',
 		description:
 			"Add any http(s) link as a resource, read from the source (I-169): use it for every link instead of resource.add. It keeps the original's title, a description of at most 2 paragraphs, a compact summary, the original text (a YouTube transcript, a page's text; read it with blob.text on source_hash) and the thumbnail. subtype names the source (youtube, web); status partial means the original could not be read (a video without captions). A link ingested before is returned as it is (deduped: true); refresh: true reads it again. intent links it there.",
 		input: z.object({
@@ -227,7 +223,6 @@ export const libraryOps = [
 	defineOp({
 		name: 'resource.update',
 		kind: 'mutation',
-		role: 'admin',
 		description:
 			"Correct a resource's title, note or kind. Its target (url, locator, blob, intent) never changes: add a new resource instead.",
 		input: z.object({
@@ -249,7 +244,6 @@ export const libraryOps = [
 	defineOp({
 		name: 'blob.text',
 		kind: 'query',
-		role: 'admin',
 		description: 'The contents of a text blob (Markdown, text, JSON, code; up to 256 KB), by hash.',
 		input: z.object({ hash: z.string().regex(/^[0-9a-f]{64}$/) }),
 		run: async (ctx, { hash }) => {

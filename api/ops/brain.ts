@@ -26,13 +26,12 @@ import { continuity } from './brain-edit';
 import { rankRecall } from './brain-recall';
 import { linkOne } from './brain-upkeep';
 import { defineOp } from './registry';
+import { isAgent } from '../access';
 
 export const brainOps = [
 	defineOp({
 		name: 'brain.capture',
 		kind: 'mutation',
-		role: 'admin',
-		mcp: true,
 		description:
 			"Remember something in the shared brain: writes one memory and its continuity note as one object (both or neither) and returns { memory, note }. text is the agent's own words, stored exactly; context says where it was learned; impact what it changed or taught. Kind and domain come from marker words unless given. importance: 0..1, low, high or auto (the default). standing marks how the person wants us to work: always briefed, never fades.",
 		input: z.object({
@@ -107,18 +106,16 @@ export const brainOps = [
 	defineOp({
 		name: 'brain.get',
 		kind: 'query',
-		role: 'admin',
-		mcp: true,
 		description:
 			'One memory, whole, by its memory or note id, with its links (link_list: the other memory, its first 120 characters, relation, weight, direction, and its lesson, state, strength, stability, accessibility and access_count), the active beliefs resting on it, its earlier versions, newest first, and hours: the sessions that recalled it, newest first. A corrected id names the current version; a forgotten one is not_found. An agent reading it recalls it: once per session it is reinforced and woken. A person reading it (the Brain view) changes nothing (I-108).',
 		input: z.object({ id, session }),
 		run: async (ctx, i) => {
 			// I-108: only an agent's read is a recall; a person looking changes nothing.
-			if (ctx.user.agent) await live(ctx);
+			if (isAgent(ctx.user)) await live(ctx);
 			return tx(ctx, async (q) => {
 				const m = await current(q, i.id);
 				// Only an agent's read is a recall (I-108); what was let go stays let go (I-110).
-				if (ctx.user.agent && m.archive_reason !== 'let_go')
+				if (isAgent(ctx.user) && m.archive_reason !== 'let_go')
 					await reinforce(q, claimOf(ctx, i.session), [m.id]);
 				const [row] = await q(
 					`SELECT ${SHOWN}, m.content_at_encoding, m.strength, m.stability, m.accessibility,
@@ -159,8 +156,6 @@ export const brainOps = [
 	defineOp({
 		name: 'brain.recall',
 		kind: 'query',
-		role: 'admin',
-		mcp: true,
 		description:
 			'Find memories in the shared brain by their words (memory and impact) and their meaning, fused by rank, with memories linked to them. Returns { items } with activation, words_rank, meaning_rank and similarity, best first, at most limit (default 16, max 50). Every memory returned is reinforced once per session and wakes if it was dormant; those returned together are linked co_activated. Archived memories never come back by words. Beside them, handoffs and journal entries that share the words of the query come back as { handoffs, journal }, read only.',
 		input: z.object({
@@ -191,8 +186,6 @@ export const brainOps = [
 	defineOp({
 		name: 'brain.correct',
 		kind: 'mutation',
-		role: 'admin',
-		mcp: true,
 		description:
 			'Replace a memory with corrected words: either id of the pair corrects both. The new pair supersedes the old (kept, archived as corrected, unreachable by words); the old words are kept as a version. Impact carries over unless a new one is given. Returns { memory, note }.',
 		input: z.object({ id, text: text(65_536), impact: z.string().max(16_384).optional() }),
@@ -255,8 +248,6 @@ export const brainOps = [
 	defineOp({
 		name: 'brain.forget',
 		kind: 'mutation',
-		role: 'admin',
-		mcp: true,
 		description:
 			'Forget a memory for good, by either id of its pair: it and every earlier version are archived as forgotten and never come back, by id or by words. Nothing is hard-deleted. An unknown id forgets nothing (not_found).',
 		input: z.object({ id }),

@@ -10,6 +10,7 @@ import { inviteValid, levelOf } from '../onboarding/levels';
 import { CITIZEN_SQL } from './citizen';
 import { audit, emailOf } from './members';
 import { defineOp, OpError, type OpContext } from './registry';
+import { may } from '../access';
 
 type Invite = { id: string; inviter_id: string; inviter: string | null; expires_at: string | Date };
 
@@ -98,31 +99,28 @@ async function status(ctx: OpContext) {
 	};
 }
 
-const self = { role: 'traveler' } as const;
-
 export const onboardingOps = [
 	defineOp({
-		...self,
 		name: 'onboarding.status',
 		kind: 'query',
-		mcp: true,
 		description:
 			'Where you stand in Maia City (I-146): level 1 traveler (passkey), level 2 (verified email), level 3 invited (an invite younger than 24 h), citizen, villager; what comes next, your invite and the villages.',
 		input: z.object({}),
 		run: (ctx) => status(ctx)
 	}),
 	defineOp({
-		...self,
 		name: 'onboarding.invite',
 		kind: 'mutation',
-		mcp: true,
 		description:
 			'Invite a person to level 3 (citizens and admins only, never yourself: not_yourself): by their user id or their email. They get a mail and have 24 hours to become a citizen through the checkout.',
 		input: z
 			.object({ user: z.string().min(1).max(200).optional(), email: z.email().max(320).optional() })
 			.refine((i) => !!i.user !== !!i.email, 'give user or email'),
 		run: async (ctx, i) => {
-			if (ctx.user.role !== 'admin' && !(await isCitizen(ctx, ctx.user.id)))
+			if (
+				!may(ctx.user, 'onboarding.invite.without_citizenship') &&
+				!(await isCitizen(ctx, ctx.user.id))
+			)
 				throw new OpError(403, 'not_allowed');
 			// I-159: admins go through the same onboarding; nobody invites themselves.
 			const own = ctx.user.email?.toLowerCase();
@@ -156,10 +154,8 @@ export const onboardingOps = [
 		}
 	}),
 	defineOp({
-		...self,
 		name: 'village.join',
 		kind: 'mutation',
-		mcp: true,
 		description: 'Join a village (citizens only; one mock village for now).',
 		input: z.object({ village: z.string().min(1).max(100) }),
 		run: async (ctx, i) => {

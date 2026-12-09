@@ -1,8 +1,7 @@
 {
 	"name": "content.update_story",
 	"kind": "mutation",
-	"role": "admin",
-	"mcp": true,
+	"capability": "stories.update_story",
 	"input": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",

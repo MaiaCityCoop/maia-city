@@ -20,10 +20,11 @@ export type Op<I extends z.ZodType = z.ZodType, O = unknown> = {
 	name: string;
 	kind: 'query' | 'mutation';
 	description: string;
-	/** Minimum role in this environment; 'ci' ops are only for the gate runner (GitHub OIDC). */
-	role: 'traveler' | 'admin' | 'ci';
-	/** Offered to agents through MCP (false for browser-only plumbing). */
-	mcp?: boolean;
+	/**
+	 * The capability it needs (I-173): its own name unless it names another. It must be declared in
+	 * api/access/capabilities.json, and a group in groups.json must grant it, or nobody may run it.
+	 */
+	capability?: string;
 	input: I;
 	run: (ctx: OpContext, input: z.output<I>) => Promise<O>;
 };
