@@ -1,8 +1,7 @@
 {
 	"name": "intent.live_claims",
 	"kind": "query",
-	"role": "admin",
-	"mcp": false,
+	"capability": "intent.live_claims",
 	"input": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",

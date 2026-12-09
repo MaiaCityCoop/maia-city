@@ -15,6 +15,7 @@ import { postmarkWebhook } from './routes/postmark';
 import { zernioWebhook } from './routes/zernio';
 import { opRoutes } from './routes/ops';
 import { streamRoutes } from './routes/stream';
+import { may } from './access';
 
 const app = new Hono<AppEnv>();
 
@@ -125,7 +126,7 @@ app.all('/mcp', async (c) => {
 			'www-authenticate': `Bearer resource_metadata="${config.apiUrl}/.well-known/oauth-protected-resource/mcp"`
 		});
 	// Agents act with the caller's role here, and only admins get MCP at all.
-	if (user.role !== 'admin')
+	if (!may(user, 'mcp.use'))
 		return c.json({ error: 'forbidden', reason: 'MCP is for admins only' }, 403);
 	// Loaded on first use: the MCP SDK evaluates zod schemas at import time.
 	const { handleMcp } = await import('./mcp');

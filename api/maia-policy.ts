@@ -4,30 +4,16 @@
 // todos, gates and moves past idea are written by the Claude sessions and external agents
 // that take the work. Pure, so the rule is tested without a model or a database.
 
+import { effective } from './access';
+
 export type Call = { op: string; input?: Record<string, unknown> };
 
-const MAIA_OPS = new Set([
-	'intent.list',
-	'intent.get',
-	'intent.create',
-	'intent.delegate',
-	'intent.message',
-	'intent.move',
-	'intent.update',
-	'trace.append',
-	'gate.list',
-	'gate.get',
-	'gate.library',
-	'resource.list',
-	'resource.get',
-	'resource.library',
-	// I-169: a link pasted in her chat becomes a resource, read from its source.
-	'resource.ingest',
-	'dashboard.summary'
-]);
-
-/** I-167: the whole shared brain is hers; each brain op's own guards still apply to her. */
-const isBrainOp = (op: string) => op.startsWith('brain.');
+/**
+ * The ops she may run at all are the avenmaia group's in api/access/groups.json (I-173): reads,
+ * ideas, delegation, messages, trace, a pasted link (I-169) and the whole shared brain (I-167),
+ * whose ops' own guards still apply to her. The shapes below narrow some of them further.
+ */
+const MAIA_OPS = effective('avenmaia');
 
 /** True for an intent.move to archived: the only move she may make, and only for an idea. */
 export const isArchive = (c: Call) => c.op === 'intent.move' && c.input?.state === 'archived';
@@ -44,12 +30,11 @@ const needsIdea = (c: Call) => isArchive(c) || isIdeaEdit(c);
 
 /** The call's shape is hers to run; an archive or edit still needs its intent to be an idea. */
 export const allowedShape = (c: Call) =>
-	isBrainOp(c.op) ||
-	(MAIA_OPS.has(c.op) &&
-		!(c.op === 'intent.move' && !isArchive(c)) &&
-		!(c.op === 'intent.update' && !isIdeaEdit(c)) &&
-		!(c.op === 'intent.create' && c.input?.state !== undefined && c.input.state !== 'idea') &&
-		!(c.op === 'intent.create' && (c.input?.goal || c.input?.research)));
+	MAIA_OPS.has(c.op) &&
+	!(c.op === 'intent.move' && !isArchive(c)) &&
+	!(c.op === 'intent.update' && !isIdeaEdit(c)) &&
+	!(c.op === 'intent.create' && c.input?.state !== undefined && c.input.state !== 'idea') &&
+	!(c.op === 'intent.create' && (c.input?.goal || c.input?.research));
 
 /**
  * Index of the first call she may not run, or -1. stateOf looks up an intent's state (undefined

@@ -9,8 +9,6 @@ export const brainLifeOps = [
 	defineOp({
 		name: 'brain.maintain',
 		kind: 'mutation',
-		role: 'admin',
-		mcp: true,
 		description:
 			'One shallow maintenance cycle now, the same as brain.upkeep with depth shallow and under its lock (so two never apply the same decay window twice): decay on the lived clock (below 0.05 accessibility a memory goes dormant, below 0.01 it fades), linking by shared words and lessons from faded agent memories. Standing memories never fade. Writes no words of its own and moves no beliefs; does not count as a lived day. Returns its stats.',
 		input: z.object({}),
@@ -19,8 +17,6 @@ export const brainLifeOps = [
 	defineOp({
 		name: 'brain.believe',
 		kind: 'mutation',
-		role: 'admin',
-		mcp: true,
 		description:
 			'Move a belief by an explicit verdict; words alone never move one. With content and verdict hold: form a new belief at 0.4 (rests_on: the memory it rests on). With belief (its id): hold raises it by 0.05 (at most 0.99), retire sets it to 0 and keeps it, decline and not_now change nothing. Every change is kept in its revisions with the reason. Returns { belief, confidence }.',
 		input: z.object({
@@ -70,8 +66,6 @@ export const brainLifeOps = [
 	defineOp({
 		name: 'brain.handoff',
 		kind: 'mutation',
-		role: 'admin',
-		mcp: true,
 		description:
 			"Leave a handoff for whoever picks the project up next: exact prose, kept as written. One active per project and session (a new one supersedes this session's last); at most 8 active per project, the oldest retired. Returns { handoff }.",
 		input: z.object({ project, text: text(16_384), session }),
@@ -104,8 +98,6 @@ export const brainLifeOps = [
 	defineOp({
 		name: 'brain.journal',
 		kind: 'mutation',
-		role: 'admin',
-		mcp: true,
 		description: 'Write a journal entry: verbatim, never changed by any pass. Returns { journal }.',
 		input: z.object({ text: text(16_384), mood: z.string().max(200).default(''), session }),
 		run: async (ctx, i) => {
@@ -123,8 +115,6 @@ export const brainLifeOps = [
 	defineOp({
 		name: 'brain.mail',
 		kind: 'mutation',
-		role: 'admin',
-		mcp: true,
 		description:
 			"Leave a note between the agents and the person, verbatim. An agent's note has a kind (made, noticed, worried, disagree, question, pickup); a person's has none. Nobody writes as someone else: the author comes from the token. Returns { mail }.",
 		input: z.object({

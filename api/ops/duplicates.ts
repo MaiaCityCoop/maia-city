@@ -36,7 +36,6 @@ export const duplicateOps = [
 	defineOp({
 		name: 'duplicates.list',
 		kind: 'query',
-		role: 'admin',
 		description:
 			'Twins to reuse, never merged (I-86): gates whose current versions are identical (same def_hash), and open intents whose titles are the same once case, spacing and punctuation are set aside. Each stays its own UUID; this only says where one could reuse the other.',
 		input: z.object({}),

@@ -1,8 +1,7 @@
 {
 	"name": "brain.context",
 	"kind": "query",
-	"role": "admin",
-	"mcp": true,
+	"capability": "brain.context",
 	"input": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",

@@ -424,7 +424,6 @@ export const intentOps = [
 	defineOp({
 		name: 'intent.list',
 		kind: 'query',
-		role: 'admin',
 		description:
 			'All intents that are not archived, ordered by position, with how many gates each references, whether it is delegated (delegate_to, delegated_at), the question it waits on a person for (needs_decision) and who holds its claim (claim_agent, claim_actor, claimed_at, claim_expires_at). Pass archived: true for the archived ones instead.',
 		input: z.object({ archived: z.boolean().optional() }),
@@ -443,7 +442,6 @@ export const intentOps = [
 	defineOp({
 		name: 'intent.queue',
 		kind: 'query',
-		role: 'admin',
 		description:
 			"The work queue a worker reads (I-162): the free intents, unlanded, unclaimed, with no PR and no open question, at most 20 delegated to Claude and 20 others, each with only id, name, title, state, delegate_to and the intents its description says come first (needs); pending, which of those still wait unlanded; and with intent, that one intent's state and pr_number (held). Small whatever the board's size: the maia mod's $.mcp.call refuses a result over the engine's tool-result limit, which intent.list passed at 149 intents.",
 		input: z.object({ intent: uuid.optional() }),
@@ -487,8 +485,6 @@ export const intentOps = [
 	defineOp({
 		name: 'intent.live',
 		kind: 'query',
-		role: 'admin',
-		mcp: false,
 		description: 'A live subscription to the intent board for the browser.',
 		input: z.object({}),
 		run: (ctx) => ctx.live.expose({ sql: BOARD_SQL, params: [] })
@@ -496,8 +492,6 @@ export const intentOps = [
 	defineOp({
 		name: 'intent.live_gates',
 		kind: 'query',
-		role: 'admin',
-		mcp: false,
 		description: 'A live subscription to which gates each intent requires, for the board.',
 		input: z.object({}),
 		run: (ctx) => ctx.live.expose({ sql: REQUIRES_SQL, params: [] })
@@ -505,8 +499,6 @@ export const intentOps = [
 	defineOp({
 		name: 'intent.live_claims',
 		kind: 'query',
-		role: 'admin',
-		mcp: false,
 		description: 'A live subscription to who holds which intent, for the board.',
 		input: z.object({}),
 		run: (ctx) => ctx.live.expose({ sql: CLAIMS_SQL, params: [] })
@@ -515,8 +507,6 @@ export const intentOps = [
 	defineOp({
 		name: 'intent.progress',
 		kind: 'query',
-		role: 'admin',
-		mcp: false,
 		description:
 			"Each open intent's progress counts by id: its own gates, how many of them are green (newest verdict passed), its todos and how many are done. The board draws them with the same rule as the detail page.",
 		input: z.object({}),
@@ -545,7 +535,6 @@ export const intentOps = [
 	defineOp({
 		name: 'intent.get',
 		kind: 'query',
-		role: 'admin',
 		description:
 			'One intent with everything it references: todos, resources, trace (newest first), its own gates and the global gates. Read this before working on an intent.',
 		input: z.object({ intent: intentKey }),
@@ -620,7 +609,6 @@ export const intentOps = [
 	defineOp({
 		name: 'intent.create',
 		kind: 'mutation',
-		role: 'admin',
 		description:
 			'Add an intent at the end of its column (state "idea" unless given). goal and research are Markdown.',
 		input: z.object({
@@ -655,7 +643,6 @@ export const intentOps = [
 	defineOp({
 		name: 'intent.update',
 		kind: 'mutation',
-		role: 'admin',
 		description:
 			"Change an intent's fields (not its state: use intent.move). Pass null for branch or pr_number to clear them. Setting pr_number on a defined intent moves it to working: an open PR is work in progress.",
 		input: z.object({
@@ -705,7 +692,6 @@ export const intentOps = [
 	defineOp({
 		name: 'intent.move',
 		kind: 'mutation',
-		role: 'admin',
 		description:
 			'Move an intent to another state (idea, defined, working, merged, proposal, shipping, live, archived; merged: on main, and while next checks it; proposal: the checks on next passed, waiting for the passkey signature; shipping: signed, the release to live is running). Writes a "state" record to its trace; give why to say the reason. Leaving idea for anything but archived needs the intent defined: research, a goal with a non-empty "## First principles" section (what it cuts, unifies and rebuilds from verified ground), at least one referenced gate (written as a failing test first) and at least one todo; otherwise it fails with not_defined naming what is missing. Moved to defined by the session that holds its claim, it goes on to working; that session must list the files it will touch in a "## Touches" section of the goal. Defining is refused (overlaps) when that list overlaps an intent in defined or working that the goal does not name (I-62); see intent.overlaps.',
 		input: z.object({
@@ -774,7 +760,6 @@ export const intentOps = [
 	defineOp({
 		name: 'intent.overlaps',
 		kind: 'query',
-		role: 'admin',
 		description:
 			"The files an intent's goal says it will touch (## Touches) and the intents in defined or working whose lists overlap them, with the paths and whether the goal names them (I-62). Read it before defining.",
 		input: z.object({ intent: intentKey }),
@@ -792,7 +777,6 @@ export const intentOps = [
 	defineOp({
 		name: 'todo.add',
 		kind: 'mutation',
-		role: 'admin',
 		description: 'Add a todo to an intent (or to any entity by its id, given as about).',
 		input: z.object({
 			intent: intentKey.optional(),
@@ -816,7 +800,6 @@ export const intentOps = [
 	defineOp({
 		name: 'todo.update',
 		kind: 'mutation',
-		role: 'admin',
 		description:
 			'Rename a todo or mark it done / not done. A todo no longer needed is closed with drop: the reason (I-144); it then counts as done and shows the reason. done: true clears a reason.',
 		input: z.object({
@@ -846,7 +829,6 @@ export const intentOps = [
 	defineOp({
 		name: 'todo.remove',
 		kind: 'mutation',
-		role: 'admin',
 		description:
 			"Delete a todo and every link to it. Refused (open_work) once its intent is past defined: close it with todo.update's drop and a reason instead (I-144).",
 		input: z.object({ id: uuid }),
@@ -868,7 +850,6 @@ export const intentOps = [
 	defineOp({
 		name: 'blob.put',
 		kind: 'mutation',
-		role: 'admin',
 		description:
 			'Store bytes (base64, max 5 MB) by their BLAKE3 hash, computed here. Storing the same bytes again returns the same hash. Link it with resource.add.',
 		input: z.object({
@@ -883,7 +864,6 @@ export const intentOps = [
 	defineOp({
 		name: 'blob.url',
 		kind: 'query',
-		role: 'admin',
 		description: 'A 60-second download link for a blob, by its BLAKE3 hash.',
 		input: z.object({ hash: z.string().regex(/^[0-9a-f]{64}$/) }),
 		run: async (ctx, { hash }) => {
@@ -895,7 +875,6 @@ export const intentOps = [
 	defineOp({
 		name: 'resource.add',
 		kind: 'mutation',
-		role: 'admin',
 		description:
 			'Add a resource and link it to an intent (or to any entity, as about). Resources are things you open: kind paper, article, doc, issue, file, design, code, video, image, intent, other. Exactly one target: url, blob_hash (from blob.put) or target_id (e.g. another intent). Commits, PRs and branches are not resources: they live on the verdict and the intent (pr_number, branch).',
 		input: resourceIn.extend({ intent: intentKey.optional(), about: uuid.optional() }),
@@ -907,7 +886,6 @@ export const intentOps = [
 	defineOp({
 		name: 'resource.list',
 		kind: 'query',
-		role: 'admin',
 		description: 'All resources, newest first. q finds words in the title, note, URL or locator.',
 		input: z.object({ q: z.string().max(200).optional() }),
 		run: (ctx, { q }) =>
@@ -924,7 +902,6 @@ export const intentOps = [
 	defineOp({
 		name: 'ref.add',
 		kind: 'mutation',
-		role: 'admin',
 		description:
 			'Link two existing entities: rel is todo, resource, requires (intent -> gate) or about (trace -> anything).',
 		input: z.object({
@@ -937,7 +914,6 @@ export const intentOps = [
 	defineOp({
 		name: 'ref.remove',
 		kind: 'mutation',
-		role: 'admin',
 		description:
 			"Remove a link between two entities. The entities themselves stay. A delivered intent's requires (merged, proposal, shipping, live) are what main measures, so they are refused (gate_pipeline): retire the gate on an intent instead (I-91).",
 		input: z.object({
@@ -960,7 +936,6 @@ export const intentOps = [
 	defineOp({
 		name: 'trace.append',
 		kind: 'mutation',
-		role: 'admin',
 		description:
 			'Write one memory record at every checkpoint while working. Shape: kind (note, tried, rejected, tested, decided, learned, blocked, measured); title (one line, max 200: what happened or was decided); description (one line, max 280: why it matters); summary (Markdown, max 8000: context, what exactly happened or was measured, what it means next); outcome (ok, fail, open); resources (what it rests on that someone can open: links by url, files by blob hash, other intents by id; commits and PRs go in the text); about (the intent, plus any other entity ids). Records are never edited.',
 		input: z.object({
@@ -986,7 +961,6 @@ export const intentOps = [
 	defineOp({
 		name: 'gate.list',
 		kind: 'query',
-		role: 'admin',
 		description:
 			'All gates: global ones apply to every intent; referenced ones only to the intents that require them. Read the global gates as working instructions.',
 		input: z.object({ scope: z.enum(['global', 'referenced']).optional() }),
@@ -1002,7 +976,6 @@ export const intentOps = [
 	defineOp({
 		name: 'intent.require',
 		kind: 'mutation',
-		role: 'admin',
 		description: 'Make an intent require a gate (by gate id). Undo with ref.remove (rel requires).',
 		input: z.object({ intent: intentKey, gate: uuid }),
 		run: async (ctx, i) => {

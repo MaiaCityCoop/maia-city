@@ -3,6 +3,7 @@
 import * as z from 'zod';
 import { BOARD_SQL, CLAIMS_SQL, REQUIRES_SQL } from './intents';
 import { defineOp } from './registry';
+import { may } from '../access';
 
 /** The live queries the app opens on start, by the op name the browser renews them with. */
 const START_QUERIES = {
@@ -15,15 +16,13 @@ export const bootOps = [
 	defineOp({
 		name: 'app.boot',
 		kind: 'query',
-		role: 'traveler',
-		mcp: false,
 		description:
 			'Who you are and a live handle for every query the app opens on start. Travelers (wait list) get no handles.',
 		input: z.object({}),
 		run: async (ctx) => {
 			const { id, name, role, liveRole } = ctx.user;
 			const live: Record<string, unknown> = {};
-			if (role === 'admin')
+			if (may(ctx.user, 'board.live'))
 				for (const [op, sql] of Object.entries(START_QUERIES))
 					live[op] = await ctx.live.expose({ sql, params: [] });
 			return { me: { id, name, role, liveRole, env: ctx.env }, live };

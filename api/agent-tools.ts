@@ -14,7 +14,11 @@ export type OpResult =
 	{ op: string; ok: true; result: unknown } | { op: string; ok: false; error: string };
 
 export function searchOps(user: User, query?: string) {
-	return { env: config.env, you: { name: user.name, role: user.role }, operations: catalog(query) };
+	return {
+		env: config.env,
+		you: { name: user.name, role: user.role },
+		operations: catalog(query, user)
+	};
 }
 
 /** Runs the calls in order and stops at the first error, which it reports. */

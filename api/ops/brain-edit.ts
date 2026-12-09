@@ -39,8 +39,6 @@ export const brainEditOps = [
 	defineOp({
 		name: 'brain.handoff_remove',
 		kind: 'mutation',
-		role: 'admin',
-		mcp: true,
 		description:
 			'Take a handoff down by its id: it no longer wakes anyone and recall no longer finds it. The row stays, marked removed. Returns { handoff, removed }.',
 		input: z.object({ id }),
@@ -58,8 +56,6 @@ export const brainEditOps = [
 	defineOp({
 		name: 'brain.belief_correct',
 		kind: 'mutation',
-		role: 'admin',
-		mcp: true,
 		description:
 			"Correct a belief by its id with new words: a new belief forms at 0.4 in those words (resting on the same memory), and the old one is retired, kept, and names its successor. The old belief's revisions record why. Returns { belief, replaces }.",
 		input: z.object({

@@ -1,8 +1,7 @@
 {
 	"name": "brain.summary",
 	"kind": "query",
-	"role": "admin",
-	"mcp": true,
+	"capability": "brain.summary",
 	"input": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",

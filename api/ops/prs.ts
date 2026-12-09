@@ -9,7 +9,6 @@ export const prOps = [
 	defineOp({
 		name: 'intent.pr_status',
 		kind: 'query',
-		role: 'admin',
 		description:
 			"What each intent's open PR waits on, by intent id: conflict, review (a person's approval), queued and checks. Empty where GitHub cannot be read (only live can).",
 		input: z.object({}),

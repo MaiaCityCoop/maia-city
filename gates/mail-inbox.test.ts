@@ -65,7 +65,15 @@ async function basic(token = TOKEN) {
 test('every mail op is a person admin’s: travelers, citizens and agent tokens get 403', async () => {
 	const names = mailOps.map((o) => o.name).sort();
 	expect(names).toEqual(['mail.get', 'mail.list']);
-	for (const o of mailOps) expect([o.role, o.mcp]).toEqual(['admin', false]);
+	// I-173: each needs a human-only capability that only the admin group grants.
+	const { capabilities } = JSON.parse(readFileSync(`${root}api/access/capabilities.json`, 'utf8'));
+	const { matrix } = await import('../api/access');
+	for (const o of mailOps) {
+		const cap = o.capability ?? o.name;
+		expect(capabilities[cap].humanOnly).toBe(true);
+		const holders = Object.entries(matrix()).filter(([, cs]) => cs.includes(cap));
+		expect(holders.map(([g]) => g)).toEqual(['admin']);
+	}
 	await sql(
 		`INSERT INTO billing_citizen (user_id, subscription_id, product_key, status, current_period_end,
 		   cancel_at_period_end) VALUES ('u-cid', 'sub-cid', 'maia-citizen', 'active', '2027-01-08', false)`

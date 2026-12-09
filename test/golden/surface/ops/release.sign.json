@@ -1,8 +1,7 @@
 {
 	"name": "release.sign",
 	"kind": "mutation",
-	"role": "admin",
-	"mcp": false,
+	"capability": "release.sign",
 	"input": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",

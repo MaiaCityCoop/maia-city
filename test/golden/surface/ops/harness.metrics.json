@@ -1,8 +1,7 @@
 {
 	"name": "harness.metrics",
 	"kind": "query",
-	"role": "admin",
-	"mcp": true,
+	"capability": "harness.metrics",
 	"input": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",

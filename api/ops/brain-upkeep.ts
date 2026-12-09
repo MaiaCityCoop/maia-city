@@ -237,8 +237,6 @@ export const brainUpkeepOps = [
 	defineOp({
 		name: 'brain.upkeep',
 		kind: 'mutation',
-		role: 'admin',
-		mcp: true,
 		description:
 			"Run the brain's upkeep now: decay on the lived clock, linking by shared words (co_activated, never supports) and lessons from faded agent memories (the memory's own impact, word for word, once). depth shallow or deep (deep looks at more memories); without depth it runs only what is due, as the 4-hourly schedule does. It also asks questions the agent answers with brain.reflect, and links by meaning when an embedder is set. Writes no words of its own and calls no model; the opt-in jobs run in a dedicated Claude session (the Dreamer), not here. Returns { ran, decay, linked, lessons, reinforced, awaiting_impact, asked, jobs_ran }.",
 		input: z.object({ depth: z.enum(['shallow', 'deep']).optional() }),
@@ -247,8 +245,6 @@ export const brainUpkeepOps = [
 	defineOp({
 		name: 'brain.jobs',
 		kind: 'query',
-		role: 'admin',
-		mcp: true,
 		description:
 			"The brain's opt-in jobs (own_hour, days_work): whether each is on, its spend limit and what it has spent, in cents. Both start off with no budget. Dreaming is not among them: it is always on (I-123).",
 		input: z.object({}),
@@ -261,8 +257,6 @@ export const brainUpkeepOps = [
 	defineOp({
 		name: 'brain.job_set',
 		kind: 'mutation',
-		role: 'admin',
-		mcp: false,
 		description:
 			'Switch an opt-in brain job on or off and set its spend limit in cents. Only a person may: an agent is refused (person_only). Switching on needs a spend limit above 0.',
 		input: z.object({
@@ -271,7 +265,6 @@ export const brainUpkeepOps = [
 			spend_limit_cents: z.number().int().min(0).max(100_000)
 		}),
 		run: async (ctx, i) => {
-			if (ctx.user.agent) throw new OpError(403, 'person_only');
 			if (i.enabled && i.spend_limit_cents <= 0) throw new OpError(400, 'bad_input: spend_limit');
 			await ctx.db.query(
 				`UPDATE brain_job SET enabled = $2, spend_limit_cents = $3, changed_by = $4,
@@ -284,8 +277,6 @@ export const brainUpkeepOps = [
 	defineOp({
 		name: 'brain.checks',
 		kind: 'query',
-		role: 'admin',
-		mcp: true,
 		description:
 			'Read-only health of the shared brain: when upkeep last ran and whether it is overdue (no cycle for 8 hours), memories without their note or notes without their memory, links and beliefs that touch forgotten memories, lessons whose every teacher is forgotten, and which opt-in jobs are on. Changes nothing, not even the lived clock.',
 		input: z.object({}),
