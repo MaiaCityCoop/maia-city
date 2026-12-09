@@ -9,7 +9,7 @@
 import { getFire } from '../cloud-worker';
 import { config } from '../config';
 import { canonical } from '../gates/def-hash';
-import { type Check, getForge } from '../forge';
+import { type AutoMerge, type Check, getForge } from '../forge';
 import { log } from '../log';
 import type { OpContext } from './registry';
 
@@ -17,7 +17,7 @@ import type { OpContext } from './registry';
 export const BUDGET = { perMinute: 60, perHour: 400 };
 /** The services writes go to, each with the kinds it takes and its budget. */
 const SERVICE = {
-	github: { kinds: ['check', 'dispatch'], ...BUDGET },
+	github: { kinds: ['check', 'dispatch', 'automerge'], ...BUDGET },
 	task: { kinds: ['fire'], perMinute: 10, perHour: config.cloudWorker.firesPerHour }
 } as const;
 type Service = keyof typeof SERVICE;
@@ -35,6 +35,8 @@ export type Write =
 			/** What makes two dispatches the same; the payload when left out. */
 			subject?: string;
 	  }
+	/** I-251: switch a PR's auto-merge on (or merge it when it is already clean). */
+	| { kind: 'automerge'; pr: AutoMerge }
 	/** I-250: a fire of the cloud worker's task, naming the intent it starts. */
 	| { kind: 'fire'; intent: string; text: string };
 
@@ -45,6 +47,7 @@ export type Sent = 'sent' | 'queued' | 'none';
 export function keyOf(w: Write): string {
 	if (w.kind === 'check') return `check:${w.check.sha}:${w.check.name}`;
 	if (w.kind === 'fire') return `fire:${w.intent}`;
+	if (w.kind === 'automerge') return `automerge:${w.pr.number}`;
 	return `dispatch:${w.event}:${w.subject ?? canonical(w.payload)}`;
 }
 
@@ -104,6 +107,10 @@ async function deliver(w: Write) {
 	const forge = getForge();
 	if (!forge) throw new Error('no_forge');
 	if (w.kind === 'check') return forge.check(w.check);
+	if (w.kind === 'automerge') {
+		if (!forge.autoMerge) throw new Error('no_auto_merge');
+		return forge.autoMerge(w.pr);
+	}
 	if (!forge.dispatch) throw new Error('no_dispatch');
 	return forge.dispatch(w.event, w.payload);
 }

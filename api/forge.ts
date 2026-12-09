@@ -40,7 +40,18 @@ export type Forge = {
 	compare?(base: string, head: string): Promise<{ path: string; status: string }[]>;
 	/** I-228: one file's bytes at a commit. */
 	raw?(path: string, sha: string): Promise<Uint8Array>;
+	/**
+	 * I-251: switches GitHub's squash auto-merge on for a PR; one GitHub refuses because it is
+	 * already clean to merge is merged at the head live saw.
+	 */
+	autoMerge?(pr: AutoMerge): Promise<'enabled' | 'merged'>;
 };
+
+/** I-251: a PR live switches auto-merge on for: its number, GraphQL node id and head. */
+export type AutoMerge = { number: number; node: string; head: string };
+
+const AUTO_MERGE = `mutation($id: ID!) { enablePullRequestAutoMerge(input: { pullRequestId: $id,
+	mergeMethod: SQUASH }) { clientMutationId } }`;
 
 let installed: Forge | null = null;
 
@@ -225,6 +236,22 @@ function appForge(appId: string, pem: string, repo: string): Forge {
 				await installationToken()
 			);
 			return { tree: c.tree.sha, parents: c.parents.map((p) => p.sha) };
+		},
+		async autoMerge(pr) {
+			const token = await installationToken();
+			const res = await gh<{ errors?: { message: string }[] }>('/graphql', token, {
+				method: 'POST',
+				body: JSON.stringify({ query: AUTO_MERGE, variables: { id: pr.node } })
+			});
+			if (!res.errors?.length) return 'enabled';
+			const why = res.errors.map((e) => e.message).join('; ');
+			// Auto-merge cannot wait for checks that already passed: merge now, at the head seen.
+			if (!/clean status/i.test(why)) throw new Error(`github auto-merge #${pr.number}: ${why}`);
+			await gh(`/repos/${repo}/pulls/${pr.number}/merge`, token, {
+				method: 'PUT',
+				body: JSON.stringify({ merge_method: 'squash', sha: pr.head })
+			});
+			return 'merged';
 		},
 		async check(c) {
 			await gh(`/repos/${repo}/check-runs`, await installationToken(), {
