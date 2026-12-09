@@ -2,7 +2,6 @@
 import { afterAll, expect, test } from 'bun:test';
 import { closeWork } from '../test/helpers/close-work';
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 let stop = async () => {};
 afterAll(() => stop());
 

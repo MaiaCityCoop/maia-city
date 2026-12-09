@@ -9,13 +9,9 @@ import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { User } from '../api/identity';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let run: (name: string, input: object, user?: User) => Promise<any>;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let zernio: any;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let app: any;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let sql: (q: string, p?: unknown[]) => Promise<any[]>;
 let stop = async () => {};
 const person: User = { id: 'u-sam', name: 'Sam', role: 'admin', liveRole: 'admin', agent: false };
@@ -43,7 +39,7 @@ beforeAll(async () => {
 	const ops = await import('../api/ops');
 	run = (name, input, user = agent) => ops.runOp(name, input, user);
 	zernio = await import('../api/zernio');
-	app = (await import('../api/index')).default;
+	app = (await import('../api/index')).app;
 	sql = (q, p = []) =>
 		import('../api/adapters').then(({ getAdapters }) => getAdapters().db.query(q, p));
 });

@@ -61,9 +61,22 @@ export const REQUIRES_SQL = `SELECT from_id, to_id FROM ref WHERE rel = 'require
 /** I-8: held claims for the board. No now() in a live query: the client compares expires_at. */
 export const CLAIMS_SQL = `SELECT intent_id, agent, actor, claimed_at, expires_at FROM claim
 	WHERE holder IS NOT NULL ORDER BY intent_id`;
-/** Whether a gate's newest verdict passed (null when never measured): one rule for intent.get and intent.progress. */
-/** The newest verdict's pass of the gate g (a constant fragment: values go in as $n). */
-const NEWEST_PASS = `(SELECT v.pass FROM verdict v WHERE v.gate_id = g.id ORDER BY v.at DESC LIMIT 1)`;
+/**
+ * I-226: whether gate g is green for intent i (null when never measured there): one rule for
+ * intent.get and intent.progress. Its newest verdict on the tree that carries the intent: before
+ * merge its own PR (main while it has none), after merge main, next or live; and only of the
+ * version it relies on, the one it proposes or else the active one. Another intent's PR or
+ * version never moves this intent's bar. A constant fragment: values go in as $n.
+ */
+const OWN_PASS = `(SELECT v.pass FROM verdict v
+	WHERE v.gate_id = g.id
+	  AND v.def_hash = coalesce((SELECT c.def_hash FROM gate_change c
+	                             WHERE c.intent_id = i.id AND c.gate_id = g.id), g.def_hash)
+	  AND CASE WHEN i.state IN ('merged', 'proposal', 'shipping', 'live')
+	           THEN v.ref IN ('refs/heads/main', 'refs/heads/next', 'refs/heads/live')
+	           WHEN i.pr_number IS NOT NULL THEN v.pr_number = i.pr_number
+	           ELSE v.ref = 'refs/heads/main' END
+	ORDER BY v.at DESC LIMIT 1)`;
 const MAX_BLOB = 5 * 1024 * 1024;
 /** I-181: every column of an intent row, named (no SELECT *). */
 const INTENT_ROW =
@@ -574,7 +587,7 @@ export const intentOps = [
 		name: 'intent.progress',
 		kind: 'query',
 		description:
-			"Each open intent's progress counts by id: its own gates, how many of them are green (newest verdict passed), its todos and how many are done. The board draws them with the same rule as the detail page.",
+			"Each open intent's progress counts by id: its own gates, how many of them are green (I-226: newest verdict passed on its own tree, its PR before merge and main, next or live after, for the gate version it relies on), its todos and how many are done. The board draws them with the same rule as the detail page.",
 		input: z.object({}),
 		run: async (ctx) => {
 			const rows = await ctx.db.query<{
@@ -588,7 +601,7 @@ export const intentOps = [
 				        (SELECT count(*)::int FROM ref r JOIN gate g ON g.id = r.to_id
 				          WHERE r.from_id = i.id AND r.rel = 'requires') AS gates,
 				        (SELECT count(*)::int FROM ref r JOIN gate g ON g.id = r.to_id
-				          WHERE r.from_id = i.id AND r.rel = 'requires' AND ${NEWEST_PASS} IS TRUE) AS green,
+				          WHERE r.from_id = i.id AND r.rel = 'requires' AND ${OWN_PASS} IS TRUE) AS green,
 				        (SELECT count(*)::int FROM ref r JOIN todo t ON t.id = r.to_id
 				          WHERE r.from_id = i.id AND r.rel = 'todo') AS todos,
 				        (SELECT count(*)::int FROM ref r JOIN todo t ON t.id = r.to_id
@@ -637,8 +650,8 @@ export const intentOps = [
 					        g.strength, g.scope, g.baseline,
 					        (SELECT s.name FROM skill s WHERE s.id = g.skill_id) AS skill,
 					        EXISTS (SELECT 1 FROM ref r WHERE r.from_id = $1 AND r.rel = 'requires' AND r.to_id = g.id) AS required,
-					        ${NEWEST_PASS} AS pass
-					 FROM gate g
+					        ${OWN_PASS} AS pass
+					 FROM gate g JOIN intent i ON i.id = $1
 					 WHERE (g.scope = 'global' AND g.state = 'active')
 					    OR g.id IN (SELECT to_id FROM ref WHERE from_id = $1 AND rel = 'requires')
 					 ORDER BY g.scope DESC, g.seq`,

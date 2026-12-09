@@ -18,7 +18,6 @@ beforeAll(async () => {
 });
 afterAll(() => stop());
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const run = (name: string, input: object = {}) => runOp(name, input, admin) as any;
 
 async function idea(goal: string) {

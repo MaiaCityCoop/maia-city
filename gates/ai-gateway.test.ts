@@ -8,7 +8,6 @@ import { bytesToHex } from '@noble/hashes/utils.js';
 import { readFileSync } from 'node:fs';
 import * as z from 'zod';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
 let ai: typeof import('../api/ai');
 let prompts: typeof import('../api/prompts');

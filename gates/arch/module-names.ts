@@ -2,8 +2,8 @@
 // api, scripts, mods, src, gates, test, e2e and db:
 // - a default export in a .ts or .tsx file (rule 47): export it by name, so every import says what
 //   it takes and a rename reaches every caller. Svelte components are default by design and do not
-//   count. Approved exceptions: api/fn.ts, whose default export is what Neon Functions runs, and
-//   api/index.ts's, which hash-locked gate sources import (it goes when those gates next change);
+//   count. The one approved exception: api/fn.ts, whose default export is what Neon Functions runs
+//   (api/index.ts's went with I-206);
 // - a file name that breaks the pattern (rule 49): .ts and .tsx in kebab-case (dotted parts allowed,
 //   as in intents.svelte.ts or x.test.ts) or SvelteKit's +page/+layout/+server; .svelte in PascalCase
 //   or SvelteKit's +page/+layout;
@@ -25,8 +25,8 @@ const walk = (dir: string): string[] => {
 	}
 };
 
-/** Where a default export is still loaded by name 'default': the platform, or locked gate sources. */
-const DEFAULT_ENTRIES = new Set(['api/fn.ts', 'api/index.ts']);
+/** Where a default export is still loaded by name 'default': the platform. */
+const DEFAULT_ENTRIES = new Set(['api/fn.ts']);
 const KEBAB =
 	/^([a-z0-9]+(-[a-z0-9]+)*(\.[a-z0-9]+(-[a-z0-9]+)*)*|\+(page|layout|server)(\.server)?)\.(ts|tsx|js|mjs)$/;
 const COMPONENT = /^([A-Z][A-Za-z0-9]*|\+(page|layout|error)(@[a-z]*)?)\.svelte$/;

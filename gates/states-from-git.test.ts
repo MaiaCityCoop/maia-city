@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { closeWork } from '../test/helpers/close-work';
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 let stop = async () => {};
 afterAll(() => stop());
 

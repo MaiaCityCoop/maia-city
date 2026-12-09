@@ -10,7 +10,7 @@ import { misplacedReads, workflows } from '../scripts/env-secrets';
 test("the repository's workflows read the per-environment keys only in environment jobs", () => {
 	const all = workflows();
 	expect(all.flatMap(({ file, flow }) => misplacedReads(file, flow))).toEqual([]);
-	const deploy = all.find((w) => w.file === 'deploy.yml')!.flow as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+	const deploy = all.find((w) => w.file === 'deploy.yml')!.flow as any;
 	expect(deploy.jobs.deploy.environment.name).toBe('${{ github.ref_name }}');
 	expect(deploy.jobs.deploy.env.POLAR_API_KEY).toBe('${{ secrets.POLAR_API_KEY }}');
 	expect(deploy.jobs.deploy.env.POSTMARK_SERVER_TOKEN).toBe('${{ secrets.POSTMARK_MAIL_KEY }}');

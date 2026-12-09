@@ -176,5 +176,3 @@ app.onError((err, c) => {
 });
 
 export { app };
-// Hash-locked gate sources still load the app as the module's default (I-185): it goes when they next change.
-export default app;

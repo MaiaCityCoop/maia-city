@@ -6,9 +6,7 @@
 // is refused saying where it belongs, and a turn that ends on a failed call says that error.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let runOp: (name: string, input: unknown, user: any) => Promise<any>;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let setAiGateway: (g: any) => void;
 let stop = async () => {};
 const admin = { id: 'u-one-turn', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };

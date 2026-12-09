@@ -129,7 +129,6 @@ test('the mod wires it: pasted images, tool screenshots, sent files, artifacts, 
 
 // The board accepts an image artifact on an intent.
 let stop = async () => {};
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let runOp: (name: string, input: unknown, user: User) => Promise<any>;
 const admin: User = { id: 'u-media', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
 beforeAll(async () => {

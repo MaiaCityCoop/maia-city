@@ -195,7 +195,6 @@ test('a promotion that cannot merge for 10 minutes is an alarm naming the check 
 
 // --- The signed release check, end to end on a local API -------------------------------------
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let run: (name: string, input: object, user: any) => Promise<any>;
 let sql: (q: string, p?: unknown[]) => Promise<unknown[]>;
 let stop = async () => {};

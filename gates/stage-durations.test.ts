@@ -10,9 +10,7 @@ import type { CiClaims } from '../api/ci';
 import type { User } from '../api/identity';
 import { activeGate } from '../test/helpers/active-gate';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let run: (name: string, input?: object) => Promise<any>;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
 let stop = async () => {};
 const admin: User = { id: 'u-dur', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };

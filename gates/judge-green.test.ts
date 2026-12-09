@@ -12,9 +12,7 @@ import type { User } from '../api/identity';
 
 type Check = { sha: string; name: string; conclusion: string; title: string };
 const checks: Check[] = [];
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let run: (name: string, input: object, user: User) => Promise<any>;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
 let stop = async () => {};
 const person: User = { id: 'u-judge', name: 'Sam', role: 'admin', liveRole: 'admin', agent: false };

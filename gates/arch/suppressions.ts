@@ -1,6 +1,6 @@
 // I-185 (rules 42 and 43 of I-175): every suppression and every skipped test says why. Counts, in
-// api, scripts, mods, src, test, e2e and db (not gates/: a gate's file is its hash-locked source, which
-// the runner places over the workspace, so its comments change only with a new version of that gate):
+// api, scripts, mods, src, gates, test, e2e and db (gates/ since I-206 cleaned its locked sources; there
+// only git-tracked files, as the judge's workspace also holds sources of other intents' drafts):
 // - comments for linters we do not run (ESLint, Biome, oxlint, TSLint): they suppress nothing and
 //   hide what they were for, so delete them (rule 42);
 // - a prettier-ignore, svelte-ignore, @ts-expect-error, c8 or istanbul ignore without its reason: a
@@ -47,10 +47,15 @@ const report = (path: string, line: number, what: string) => {
 	console.error(`${path}:${line} ${what}`);
 };
 
-const dirs = ['api', 'scripts', 'mods', 'src', 'test', 'e2e', 'db'];
+/** The gate files git tracks; null outside a repository (a throwaway tree), where all count. */
+const git = Bun.spawnSync(['git', 'ls-files', '-z', 'gates']);
+const trackedGates = git.success ? new Set(git.stdout.toString().split('\0')) : null;
+
+const dirs = ['api', 'scripts', 'mods', 'src', 'gates', 'test', 'e2e', 'db'];
 for (const f of dirs.flatMap(walk)) {
 	const path = f.replaceAll('\\', '/');
 	if (!/\.(ts|tsx|svelte|js|mjs|sql)$/.test(path)) continue;
+	if (trackedGates && path.startsWith('gates/') && !trackedGates.has(path)) continue;
 	const lines = readFileSync(f, 'utf8').split('\n');
 	lines.forEach((line, i) => {
 		const above = lines[i - 1];

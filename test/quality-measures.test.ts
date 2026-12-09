@@ -102,7 +102,8 @@ describe('rules 42, 43: every suppression and skip says why', () => {
 					'<!-- keeps the inline spaces of the message -->',
 					'<!-- prettier~-ignore -->',
 					'<p>b</p>'
-				)
+				),
+				'gates/g.test.ts': unmask('/* eslint~-disable @typescript-eslint/no-explicit-any */')
 			},
 			'suppressions'
 		);
@@ -112,17 +113,18 @@ describe('rules 42, 43: every suppression and skip says why', () => {
 		expect(r.log).toContain('test/a.test.ts:7 skips a test without the intent');
 		expect(r.log).toContain('test/a.test.ts:10 runs only this test');
 		expect(r.log).toContain('src/lib/C.svelte:1 has prettier-ignore without its reason');
+		expect(r.log).toContain('gates/g.test.ts:1 suppresses a linter we do not run');
 		expect(r.log).not.toContain(':5 ');
 		expect(r.log).not.toContain(':9 ');
 		expect(r.log).not.toContain(':11 ');
 		expect(r.log).not.toContain('C.svelte:4');
-		expect(r.count).toBe(6);
+		expect(r.count).toBe(7);
 	});
 	test('this repository has none', () => expect(measure('suppressions').count).toBe(0));
 });
 
 describe('rules 47, 49: modules are named and placed predictably', () => {
-	test('default exports, odd names and stray tests are found; the platform entry is not', () => {
+	test('default exports, odd names and stray tests are found; only the platform entry is spared', () => {
 		const r = on(
 			{
 				'api/app.ts': 'const app = 1;\nexport default app;',
@@ -141,7 +143,7 @@ describe('rules 47, 49: modules are named and placed predictably', () => {
 			'module-names'
 		);
 		expect(r.log).toContain('api/app.ts:2 has a default export');
-		expect(r.log).not.toContain('api/index.ts');
+		expect(r.log).toContain('api/index.ts:1 has a default export');
 		expect(r.log).toContain('api/myHelper.ts:1 is not named in kebab-case');
 		expect(r.log).toContain('api/ops/x.test.ts:1 is a test where nothing runs it');
 		expect(r.log).toContain('src/lib/card.svelte:1 is not named like a component');
@@ -150,7 +152,7 @@ describe('rules 47, 49: modules are named and placed predictably', () => {
 		expect(r.log).not.toContain('src/routes');
 		expect(r.log).not.toContain('register.test.tsx');
 		expect(r.log).not.toContain('board.spec.ts');
-		expect(r.count).toBe(4);
+		expect(r.count).toBe(5);
 	});
 	test('this repository has none', () => expect(measure('module-names').count).toBe(0));
 });

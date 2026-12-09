@@ -4,7 +4,6 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { ada, useBrain } from '../test/helpers/brain';
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 const app = useBrain('billing');
 const claims = { sha: 'a'.repeat(40), ref: 'refs/heads/main', pr: null, event: 'push', runId: '1' };
 
