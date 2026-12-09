@@ -1,0 +1,58 @@
+// I-169: transcripts of public YouTube videos that are not on our channel, from Supadata
+// (api.supadata.ai, free plan: 100 transcripts a month). mode=native asks only for the caption
+// track YouTube already has, one credit each; a video without one gives none (partial). Behind one
+// seam: where SUPADATA_API_KEY is set (live), the real client; everywhere else none. Only the
+// video's public URL goes to Supadata.
+import { config } from '../config';
+import type { Source } from './types';
+
+export type Transcriber = { transcribe(videoUrl: string): Promise<Source | null> };
+
+/** Supadata's Transcript: chunks with offset and duration in milliseconds, or one string. */
+type Transcript = {
+	content?: { text: string; offset: number; duration: number }[] | string;
+	lang?: string;
+	jobId?: string;
+};
+
+/** A Supadata answer as a Source; null for no transcript (or a job, which we do not wait for). */
+export function sourceOf(t: Transcript): Source | null {
+	if (typeof t.content === 'string')
+		return t.content.trim() ? { text: t.content.trim(), via: 'supadata', language: t.lang } : null;
+	const cues = (t.content ?? []).map((c) => ({
+		start: c.offset / 1000,
+		end: (c.offset + c.duration) / 1000,
+		text: c.text
+	}));
+	if (!cues.length) return null;
+	return { text: cues.map((c) => c.text).join(' '), via: 'supadata', language: t.lang, cues };
+}
+
+function supadata(apiKey: string): Transcriber {
+	return {
+		async transcribe(videoUrl) {
+			const query = new URLSearchParams({ url: videoUrl, mode: 'native' });
+			const res = await fetch(`${config.supadata.baseUrl}/transcript?${query}`, {
+				signal: AbortSignal.timeout(30_000),
+				headers: { 'x-api-key': apiKey }
+			}).catch(() => null);
+			// transcript-unavailable, limit-exceeded, ...: no transcript, the video is kept as partial.
+			if (!res?.ok) return null;
+			return sourceOf((await res.json()) as Transcript);
+		}
+	};
+}
+
+let installed: Transcriber | null | undefined;
+
+/** Tests (and only tests) install a transcriber, or null for none. */
+export function setTranscriber(t: Transcriber | null | undefined) {
+	installed = t;
+}
+
+/** The transcriber where the key is set; null everywhere else. */
+export function getTranscriber(): Transcriber | null {
+	if (installed !== undefined) return installed;
+	installed = config.supadata.apiKey ? supadata(config.supadata.apiKey) : null;
+	return installed;
+}
