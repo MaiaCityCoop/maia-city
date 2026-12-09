@@ -4,6 +4,7 @@ import { CITIZEN_SQL, PAID_SQL } from './citizen';
 import { defineOp, OpError, type OpContext } from './registry';
 import { may, roleGroups } from '../access';
 import { offsetOf, paged, PAGING } from './page';
+import { getAdapters } from '../adapters';
 
 type Role = 'admin' | 'traveler';
 
@@ -96,6 +97,18 @@ function inviteFor(
 	if (r.citizen || stage === 'invited' || stage === 'villager') return null;
 	if (r.id === ctx.user.id && !may(ctx.user, 'onboarding.invite.self')) return null;
 	return r.email ? 'ready' : 'no_email';
+}
+
+/**
+ * I-236: whether this account is the last admin on the account system (live), by the same queries
+ * members.set_role uses for last_admin. The account system refuses to delete it (api/auth.ts).
+ */
+export async function isLastAdmin(userId: string): Promise<boolean> {
+	const { db } = getAdapters();
+	const [me] = await db.query<{ role: Role | null }>(SEAM.accounts.role, [userId]);
+	if (!roleGroups(me?.role).includes('admin')) return false;
+	const [others] = await db.query<{ n: number }>(SEAM.accounts.admins, [userId]);
+	return !others?.n;
 }
 
 export const memberOps = [
