@@ -412,6 +412,9 @@
 		"artifact.update": {
 			"description": "Correct an artifact's title, note or kind"
 		},
+		"runtime.report": {
+			"description": "How many runtime invariants broke on next, as its /health answers after the smoke run (next's push only)"
+		},
 		"stage.report": {
 			"description": "How long this push's stage took, in seconds (main"
 		},

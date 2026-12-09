@@ -1,0 +1,17 @@
+{
+	"name": "runtime.report",
+	"kind": "mutation",
+	"capability": "runtime.report",
+	"input": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"invariants": {
+				"type": "integer",
+				"minimum": 0,
+				"maximum": 1000000000
+			}
+		},
+		"required": ["invariants"]
+	}
+}
