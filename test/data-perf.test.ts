@@ -63,7 +63,7 @@ describe('rule 11: list ops page', () => {
 		expect(r.log).toContain('thing.list (test/golden/surface/ops/thing.list.json)');
 	});
 	test('this repository stays within its ratchet', () =>
-		expect(measure('unpaged-lists').count).toBeLessThanOrEqual(13));
+		expect(measure('unpaged-lists').count).toBeLessThanOrEqual(12));
 });
 
 describe('rule 9: no query per item', () => {
@@ -87,7 +87,7 @@ describe('rule 9: no query per item', () => {
 		expect(r.log).toContain('api/ops/a.ts:3 queries once per item of the loop at line 2');
 	});
 	test('this repository stays within its ratchet', () =>
-		expect(measure('queries-in-loops').count).toBeLessThanOrEqual(16));
+		expect(measure('queries-in-loops').count).toBeLessThanOrEqual(14));
 });
 
 describe('rule 12: several writes, one transaction', () => {
@@ -115,7 +115,7 @@ describe('rule 12: several writes, one transaction', () => {
 		expect(r.log).toContain('a.two writes 2 times outside a transaction');
 	});
 	test('this repository stays within its ratchet', () =>
-		expect(measure('writes-outside-tx').count).toBeLessThanOrEqual(7));
+		expect(measure('writes-outside-tx').count).toBeLessThanOrEqual(4));
 });
 
 describe('rule 13: no unbounded fan-out', () => {
