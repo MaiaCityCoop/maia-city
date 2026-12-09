@@ -1,13 +1,13 @@
 <script lang="ts">
-	// I-169, I-174: what resource.ingest wrote for a link: its description (three sentences at most)
+	// I-169, I-174: what artifact.ingest wrote for a link: its description (three sentences at most)
 	// and its summary (an overview, then the key points), and the original it was read from (a
 	// transcript or the page's text), loaded from its blob.
 	import { onMount } from 'svelte';
 	import { errorText } from './error-text';
 	import Markdown from './Markdown.svelte';
-	import { op, type LibraryResource } from './intents.svelte';
+	import { op, type LibraryArtifact } from './intents.svelte';
 
-	let { r }: { r: LibraryResource } = $props();
+	let { r }: { r: LibraryArtifact } = $props();
 
 	let original = $state<string | null>(null);
 	let loading = $state(false);

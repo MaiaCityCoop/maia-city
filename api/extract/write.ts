@@ -1,5 +1,5 @@
 // I-169, I-174: the description (at most 3 sentences) and the summary (an overview, then the key
-// points as bullets) of an ingested resource, written
+// points as bullets) of an ingested artifact, written
 // by avenMAIA's attested model (api/ai.ts) from the stored original only. The original is data in
 // a fence: the model gets no tools, so nothing in a page can make it act. Without a model, or
 // when its answer is not verified or not usable, the source's own blurb stands in and the summary
@@ -70,12 +70,12 @@ export async function writeUp(
 	if (!gateway) return fallback(metadata, source);
 	const answer = await ask({
 		gateway,
-		prompt: PROMPTS.resourceWrite,
+		prompt: PROMPTS.artifactWrite,
 		messages: [{ role: 'user', content: prompt(kind, metadata, source) }],
-		budget: budget(config.ai.budgets.resourceWrite),
+		budget: budget(config.ai.budgets.artifactWrite),
 		schema: Answer
 	})
-		// No answer from the model: the resource is kept without a write-up.
+		// No answer from the model: the artifact is kept without a write-up.
 		.catch(() => null);
 	const parsed = answer?.data ?? null;
 	if (!parsed) return fallback(metadata, source);

@@ -101,7 +101,7 @@ test('roles hold for agents: a traveler can neither read nor write', async () =>
 	expect(denied.data.stoppedAt).toBe(0);
 	expect(denied.data.results[0].error).toBe('forbidden');
 	const plan = await call(admin, 'execute', {
-		calls: [{ op: 'intent.list' }, { op: 'resource.library' }]
+		calls: [{ op: 'intent.list' }, { op: 'artifact.library' }]
 	});
 	expect(plan.isError).toBe(false);
 });

@@ -37,11 +37,18 @@ async function intentOfPr(ctx: OpContext, pr: number | null) {
 	const [found] = await byPr();
 	if (found) return found;
 	// GitHub unreachable: plan as before, without the link, rather than fail the run.
-	const title = await getForge()
+	const forge = getForge();
+	const title = await forge
 		?.title?.(pr)
 		// No title: plan without the link (see above).
 		.catch(() => null);
-	if (!title || !(await linkPrByTitle(ctx, pr, title))) return null;
+	if (!title) return null;
+	// I-204: no branch known means it cannot be the claim holder's; an unclaimed intent links anyway.
+	const branch = await forge
+		?.branch?.(pr)
+		// Branch unknown: only an unclaimed intent links (linkPrByTitle).
+		.catch(() => null);
+	if (!(await linkPrByTitle(ctx, pr, title, branch ?? null))) return null;
 	return (await byPr())[0] ?? null;
 }
 

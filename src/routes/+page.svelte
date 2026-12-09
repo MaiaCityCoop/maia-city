@@ -17,8 +17,8 @@
 	import Shell from '#lib/shell/Shell.svelte';
 	import { routeTitle } from '#lib/apps.ts';
 	import Members from '#lib/Members.svelte';
-	import ResourceLibrary from '#lib/ResourceLibrary.svelte';
-	import ResourceView from '#lib/ResourceView.svelte';
+	import ArtifactLibrary from '#lib/ArtifactLibrary.svelte';
+	import ArtifactView from '#lib/ArtifactView.svelte';
 	import { readBrainRoute, type Kind, type Screen } from '#lib/brain.ts';
 	import { canonicalView } from '#lib/views.ts';
 	import Waitlist from '#lib/Waitlist.svelte';
@@ -27,7 +27,7 @@
 	let me = $state<Me | null>(null);
 	let loading = $state(true);
 	/** Where we are, kept in the URL so every view can be linked and reloaded:
-	 *  ?v=home|intents|resources|gates|members, ?i=I-12, ?r=<uuid> (a resource), ?g=G-3,
+	 *  ?v=home|intents|artifacts|gates|members, ?i=I-12, ?r=<uuid> (an artifact), ?g=G-3,
 	 *  ?s=Security (an open Skill, I-84), ?k=journal&m=<uuid> (the Brain's tab and memory, I-102),
 	 *  ?v=stories&c=<uuid> (an open story, I-127; ?v=content before I-139 lands there too),
 	 *  ?v=membership (anyone signed in, I-135),
@@ -39,7 +39,7 @@
 	type View =
 		| 'home'
 		| 'intents'
-		| 'resources'
+		| 'artifacts'
 		| 'gates'
 		| 'members'
 		| 'identities'
@@ -65,7 +65,7 @@
 	const VIEWS: View[] = [
 		'home',
 		'intents',
-		'resources',
+		'artifacts',
 		'gates',
 		'members',
 		'identities',
@@ -91,7 +91,7 @@
 		}
 		const brain = readBrainRoute(location.search);
 		return {
-			v: v && VIEWS.includes(v) ? v : i ? 'intents' : r ? 'resources' : g || s ? 'gates' : 'home',
+			v: v && VIEWS.includes(v) ? v : i ? 'intents' : r ? 'artifacts' : g || s ? 'gates' : 'home',
 			i,
 			r,
 			g,
@@ -267,7 +267,7 @@
 								identity={route.p}
 								onOpen={(p) => go({ v: 'identities', p })}
 								onClose={() => go({ v: 'identities' })}
-								onResource={(r) => go({ v: 'resources', r })}
+								onArtifact={(r) => go({ v: 'artifacts', r })}
 							/>
 						{/await}
 					{/key}
@@ -321,21 +321,17 @@
 						onSkill={(s) => go({ v: 'gates', s })}
 						onOpen={(g) => go({ v: 'gates', g })}
 					/>
-				{:else if view === 'resources' && route.r}
+				{:else if view === 'artifacts' && route.r}
 					{#key route.r}
-						<ResourceView
+						<ArtifactView
 							id={route.r}
-							onClose={() => go({ v: 'resources' })}
+							onClose={() => go({ v: 'artifacts' })}
 							onIntent={(i) => go({ v: 'intents', i })}
 							onIdentity={(p) => go({ v: 'identities', p })}
 						/>
 					{/key}
-				{:else if view === 'resources'}
-					<ResourceLibrary
-						onOpen={(r) => go({ v: 'resources', r })}
-						onRecord={(n) =>
-							n.startsWith('G-') ? go({ v: 'gates', g: n }) : go({ v: 'intents', i: n })}
-					/>
+				{:else if view === 'artifacts'}
+					<ArtifactLibrary onOpen={(r) => go({ v: 'artifacts', r })} />
 				{:else if route.i}
 					{#key route.i}
 						<IntentDetail

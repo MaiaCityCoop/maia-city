@@ -102,16 +102,21 @@ test('the mod reads intent.queue and says on the status line when a read answers
 	let tooLarge = true;
 	let poll: F = () => {};
 	const $ = {
+		// I-200: the session's live MCP, found by what its search answers.
+		tool: { list: async () => [{ name: 'mcp__live__search' }, { name: 'mcp__live__execute' }] },
 		mcp: {
-			connect: async () => null,
-			call: async () => ({
+			call: async (_: string, tool: string) => ({
 				content: [
-					{
-						type: 'text',
-						text: tooLarge
-							? 'Error: result (125,650 characters across 3,139 lines) exceeds maximum allowed tokens.'
-							: JSON.stringify({ results: [{ ok: true, result: { intents: [], pending: [] } }] })
-					}
+					tool === 'search'
+						? { type: 'text', text: JSON.stringify({ env: 'live', operations: [] }) }
+						: {
+								type: 'text',
+								text: tooLarge
+									? 'Error: result (125,650 characters across 3,139 lines) exceeds maximum allowed tokens.'
+									: JSON.stringify({
+											results: [{ ok: true, result: { intents: [], pending: [] } }]
+										})
+							}
 				],
 				isError: false
 			})

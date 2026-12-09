@@ -6,7 +6,7 @@
 	import Markdown from './Markdown.svelte';
 	import { seedKey } from './live/seed';
 	import { SCHEMA, seedStore, userKey } from './session';
-	import ResourceChip from './ResourceChip.svelte';
+	import ArtifactChip from './ArtifactChip.svelte';
 	import GateRow from './GateRow.svelte';
 	import ProgressBar from './ProgressBar.svelte';
 	import { countsOf, progress } from './progress';
@@ -94,7 +94,7 @@
 		}
 	});
 
-	// I-196: the intent's name and title are the top bar; its facts, todos, gates and resources the
+	// I-196: the intent's name and title are the top bar; its facts, todos, gates and artifacts the
 	// right aside.
 	useShell(() => ({
 		title: intent ? `${intent.name} · ${intent.title}` : name,
@@ -274,21 +274,21 @@
 			{/each}
 		</AsideSection>
 
-		<AsideSection heading="Resources">
-			<ul class="resources">
-				{#each intent.resources as r (r.id)}
+		<AsideSection heading="Artifacts">
+			<ul class="artifacts">
+				{#each intent.artifacts as r (r.id)}
 					<li>
-						<ResourceChip resource={r} />
+						<ArtifactChip artifact={r} />
 						{#if r.note}<p class="note">{r.note}</p>{/if}
 					</li>
 				{:else}
-					<li class="empty">No resources yet.</li>
+					<li class="empty">No artifacts yet.</li>
 				{/each}
 			</ul>
 			<!-- I-88: the other side of a reference: intents that name this one. -->
 			{#if intent.referenced_by?.length}
 				<h4 class="eyebrow refby">Referenced by</h4>
-				<ul class="resources">
+				<ul class="artifacts">
 					{#each intent.referenced_by as other (other.id)}
 						<li>
 							<button class="gate" onclick={() => onIntent(other.name)}>
@@ -527,7 +527,7 @@
 		border-top: 1px solid var(--line);
 	}
 	.gates p,
-	.resources p {
+	.artifacts p {
 		margin: 0;
 	}
 	.state {
@@ -555,15 +555,15 @@
 	.gate:hover {
 		text-decoration: underline;
 	}
-	.resources li {
+	.artifacts li {
 		display: grid;
 		gap: 0.2rem;
 		padding: 0.3rem 0;
 	}
-	.resources li:last-child {
+	.artifacts li:last-child {
 		border-bottom: none;
 	}
-	.resources .note {
+	.artifacts .note {
 		font-size: 0.82rem;
 		color: var(--muted);
 		margin-top: 0.2rem;

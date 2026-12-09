@@ -1,23 +1,23 @@
 <script lang="ts">
 	import { errorText } from './error-text';
-	// One resource, blob or link, with a preview in place and what references it.
+	// One artifact, blob or link, with a preview in place and what references it.
 	import { onMount } from 'svelte';
 	import { blobUrl as urlOf, openBlob } from './blobs';
 	import Icon from './Icon.svelte';
 	import Markdown from './Markdown.svelte';
-	import ResourceAbout from './ResourceAbout.svelte';
+	import ArtifactAbout from './ArtifactAbout.svelte';
 	import AsideMeta from './shell/AsideMeta.svelte';
 	import AsideSection from './shell/AsideSection.svelte';
 	import { useShell } from './shell/slots.svelte';
-	import ResourceAuthors, { type Author } from './ResourceAuthors.svelte';
+	import ArtifactAuthors, { type Author } from './ArtifactAuthors.svelte';
 	import {
 		op,
-		resourceGroup,
-		resourceHref,
-		resourceSource,
+		artifactGroup,
+		artifactHref,
+		artifactSource,
 		since,
 		subtypeLabel,
-		type LibraryResource
+		type LibraryArtifact
 	} from './intents.svelte';
 
 	let {
@@ -33,8 +33,7 @@
 		onIdentity?: (id: string) => void;
 	} = $props();
 
-	type Full = LibraryResource & {
-		target_name: string | null;
+	type Full = LibraryArtifact & {
 		/** I-189: who made it, in order: each account it came from and the identity behind it. */
 		authors: Author[];
 		referenced_by: {
@@ -48,12 +47,12 @@
 	let blobUrl = $state<string | null>(null);
 	let text = $state<string | null>(null);
 
-	const group = $derived(r ? resourceGroup(r) : null);
+	const group = $derived(r ? artifactGroup(r) : null);
 	const type = $derived(r?.blob_type ?? '');
 	const isImage = $derived(type.startsWith('image/'));
 	const isPdf = $derived(type === 'application/pdf');
 	const isMarkdown = $derived(/markdown/.test(type) || /\.md$/i.test(r?.title ?? ''));
-	const href = $derived(r ? resourceHref(r) : null);
+	const href = $derived(r ? artifactHref(r) : null);
 	const site = $derived.by(() => {
 		try {
 			return r?.url ? new URL(r.url).hostname.replace(/^www\./, '') : '';
@@ -66,7 +65,7 @@
 
 	onMount(async () => {
 		try {
-			r = await op<Full>('resource.get', { id });
+			r = await op<Full>('artifact.get', { id });
 			if (r.blob_hash) {
 				if (r.blob_type?.startsWith('image/') || r.blob_type === 'application/pdf')
 					blobUrl = await urlOf(r.blob_hash);
@@ -80,10 +79,10 @@
 		}
 	});
 
-	// I-196: the resource's title is the top bar; its facts and who references it the right aside.
+	// I-196: the artifact's title is the top bar; its facts and who references it the right aside.
 	useShell(() => ({
-		title: r?.title ?? 'Resource',
-		back: { to: 'resources', onclick: onClose },
+		title: r?.title ?? 'Artifact',
+		back: { to: 'artifacts', onclick: onClose },
 		right: r ? details : undefined
 	}));
 </script>
@@ -93,7 +92,7 @@
 {#if r}
 	<section class="head" data-group={group}>
 		<div>
-			<p class="source">{resourceSource(r)}</p>
+			<p class="source">{artifactSource(r)}</p>
 			{#if r.note}<p class="note">{r.note}</p>{/if}
 		</div>
 		{#if href}
@@ -102,11 +101,6 @@
 			</a>
 		{:else if r.blob_hash}
 			<button class="open" onclick={open}>Download <Icon name="arrow" size={16} /></button>
-		{:else if r.target_name}
-			<button class="open" onclick={() => onIntent(r!.target_name!)}>
-				{r.target_name}
-				<Icon name="arrow" size={16} />
-			</button>
 		{/if}
 	</section>
 
@@ -127,36 +121,11 @@
 					<span class="url">{r.url}</span>
 					<span class="hint">Links open on their own site.</span>
 				</div>
-			{:else if r.locator}
-				<!-- A commit, PR, branch or path saved before I-50. -->
-				<div class="linkcard">
-					<span class="site">
-						<Icon
-							name={r.kind === 'pr'
-								? 'pr'
-								: r.kind === 'branch'
-									? 'branch'
-									: r.kind === 'commit'
-										? 'commit'
-										: 'path'}
-							size={18}
-						/>
-						{r.kind}
-					</span>
-					<span class="url">{r.locator}</span>
-					<span class="hint">
-						{href ? 'In MaiaCityCoop/maia.city on GitHub.' : 'A note, not a link.'}
-					</span>
-				</div>
-			{:else if group === 'intent'}
-				<div class="linkcard">
-					<span class="site">Intent {r.target_name}</span>
-				</div>
 			{:else}
 				<p class="empty">No preview for {type || 'this file'}.</p>
 			{/if}
 		</section>
-		<ResourceAbout {r} />
+		<ArtifactAbout {r} />
 	</div>
 {:else if !error}
 	<p class="empty">Loading...</p>
@@ -166,19 +135,18 @@
 	{#if r}
 		<div class="facts">
 			<AsideMeta
-				heading="Resource"
+				heading="Artifact"
 				rows={[
 					{ label: 'Kind', value: r.kind },
 					{ label: 'Source', value: r.subtype ? subtypeLabel(r.subtype) : '' },
 					{ label: 'Added', value: `${since(r.created_at)} ago` },
 					{ label: 'Type', value: r.blob_type ?? '' },
 					{ label: 'BLAKE3', value: r.blob_hash ?? '' },
-					{ label: 'Address', value: r.url ?? '' },
-					{ label: 'Locator', value: r.locator ?? '' }
+					{ label: 'Address', value: r.url ?? '' }
 				]}
 			/>
 
-			<ResourceAuthors authors={r.authors ?? []} {onIdentity} />
+			<ArtifactAuthors authors={r.authors ?? []} {onIdentity} />
 
 			<AsideSection heading="Referenced by">
 				<ul>
@@ -253,7 +221,7 @@
 		text-decoration: none;
 		cursor: pointer;
 	}
-	/* Also the cards ResourceAbout renders inside the grid. */
+	/* Also the cards ArtifactAbout renders inside the grid. */
 	.main :global(.card) {
 		padding: 1rem 1.2rem;
 		margin-bottom: 0.8rem;
@@ -316,7 +284,7 @@
 		font-size: 0.75rem;
 		color: var(--muted);
 	}
-	/* The reference lists of the right aside and of its author list (ResourceAuthors). */
+	/* The reference lists of the right aside and of its author list (ArtifactAuthors). */
 	.facts :global(ul) {
 		list-style: none;
 		margin: 0;

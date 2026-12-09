@@ -21,6 +21,7 @@ import {
 import { PROMPTS } from '../prompts';
 import { maiaToolsFor, ops, runCalls, type Step, titleOf } from './maia-tools';
 import { defineOp, OpError, type OpContext } from './registry';
+import { offsetOf, paged, PAGING } from './page';
 
 export { maiaToolsFor } from './maia-tools';
 
@@ -133,11 +134,15 @@ const ledger = (turns: Turn[]) => {
 /** Everything a turn's steps changed. */
 const changedIn = (steps: Step[] = []) => steps.flatMap((s) => s.changed ?? []);
 
-const history = (ctx: OpContext) =>
-	ctx.db.query<Turn & { at: string }>(
-		`SELECT role, content, steps, at FROM maia_message WHERE user_id = $1 ORDER BY seq`,
-		[ctx.user.id]
-	);
+/** A person's history, oldest first; a page (I-198) counts back from the newest message. */
+const history = async (ctx: OpContext, limit: number | null = null, offset = 0) =>
+	(
+		await ctx.db.query<Turn & { at: string }>(
+			`SELECT role, content, steps, at FROM maia_message WHERE user_id = $1
+			 ORDER BY seq DESC LIMIT $2 OFFSET $3`,
+			[ctx.user.id, limit, offset]
+		)
+	).reverse();
 
 const remember = async (ctx: OpContext, t: Turn) => {
 	const id = crypto.randomUUID();
@@ -312,8 +317,9 @@ export const maiaOps = [
 		name: 'maia.history',
 		kind: 'query',
 		description:
-			'Your conversation with avenMAIA, oldest first: each message with her tool steps in summary.',
-		input: z.object({}),
-		run: async (ctx) => ({ messages: await history(ctx) })
+			'Your conversation with avenMAIA, oldest first: each message with her tool steps in summary.' +
+			PAGING(200),
+		input: z.object(paged(200, 1000)),
+		run: async (ctx, i) => ({ messages: await history(ctx, i.limit, offsetOf(i.cursor)) })
 	})
 ];

@@ -1,6 +1,6 @@
 // I-169: what every source adapter returns. An adapter turns a URL into raw data (metadata and
 // the original text); it never touches the database and never writes prose. The pipeline
-// (api/extract/ingest.ts) and the op (resource.ingest) do the rest, the same for every source.
+// (api/extract/ingest.ts) and the op (artifact.ingest) do the rest, the same for every source.
 import type { Publisher } from '../zernio';
 import type { Get } from './net';
 import type { Transcriber } from './supadata';
@@ -18,11 +18,11 @@ export type Metadata = {
 	blurb?: string;
 	author?: string;
 	/** I-189: the accounts the source credits, in order (a YouTube channel, profiles, the site): each
-	 *  one's link and the name it goes by. resource.ingest makes them the resource's authors. */
+	 *  one's link and the name it goes by. artifact.ingest makes them the artifact's authors. */
 	by?: Author[];
 	publishedAt?: string;
 	thumbnailUrl?: string;
-	/** Platform extras kept on the resource as meta (channel, video id, site name, ...). */
+	/** Platform extras kept on the artifact as meta (channel, video id, site name, ...). */
 	extra?: Record<string, unknown>;
 };
 
@@ -33,7 +33,7 @@ export type Source = { text: string; via: string; language?: string; cues?: Cue[
 export type AdapterContext = { get: Get; zernio: Publisher; transcriber: Transcriber | null };
 
 export type Adapter = {
-	/** Becomes resource.subtype. */
+	/** Becomes artifact.subtype. */
 	id: string;
 	kind: 'video' | 'article' | 'paper' | 'doc' | 'code';
 	match(url: URL): boolean;

@@ -30,6 +30,8 @@ export type Forge = {
 	dispatch?(event: string, payload: Record<string, unknown>): Promise<void>;
 	/** I-161: a PR's title, which names its intent ("... (I-123)"). */
 	title?(pr: number): Promise<string>;
+	/** I-204: the branch a PR comes from, to tell the claim holder's PR from another session's. */
+	branch?(pr: number): Promise<string>;
 };
 
 let installed: Forge | null = null;
@@ -170,6 +172,13 @@ function appForge(appId: string, pem: string, repo: string): Forge {
 		async title(pr) {
 			return (await gh<{ title: string }>(`/repos/${repo}/pulls/${pr}`, await installationToken()))
 				.title;
+		},
+		async branch(pr) {
+			const p = await gh<{ head: { ref: string } }>(
+				`/repos/${repo}/pulls/${pr}`,
+				await installationToken()
+			);
+			return p.head.ref;
 		},
 		async commit(sha) {
 			const c = await gh<{ tree: { sha: string }; parents: { sha: string }[] }>(

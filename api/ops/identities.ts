@@ -1,11 +1,13 @@
 // I-189: identities. Who made something is an identity (a human, an agent or a coop) that speaks
-// from accounts on any platform; a resource points at the account it came from (ref rel 'author'),
-// so clustering (moving accounts between identities: link, move, merge) never touches resources.
+// from accounts on any platform; an artifact points at the account it came from (ref rel 'author'),
+// so clustering (moving accounts between identities: link, move, merge) never touches artifacts.
 // Every member is an identity with its Maia City account. The account rule is src/lib/accounts.ts.
 import * as z from 'zod';
 import { accountOf, KINDS } from '../../src/lib/accounts';
 import type { Database } from '../adapters';
+import { tx, type Q } from './brain-store';
 import { link } from './intents';
+import { offsetOf, paged, PAGING } from './page';
 import { defineOp, OpError, type OpContext } from './registry';
 
 const TXID = 'pg_current_xact_id()::text AS txid';
@@ -22,7 +24,7 @@ const profile = z
 const ACCOUNTS = `coalesce((SELECT json_agg(json_build_object('id', a.id, 'platform', a.platform,
 	'handle', a.handle, 'url', a.url, 'source', a.source) ORDER BY a.platform, a.handle)
 	FROM identity_account a WHERE a.identity_id = i.id), '[]') AS accounts`;
-/** How many resources an identity authored, through any of its accounts. */
+/** How many artifacts an identity authored, through any of its accounts. */
 const AUTHORED = `(SELECT count(DISTINCT r.from_id)::int FROM ref r JOIN identity_account a ON a.id = r.to_id
 	WHERE r.rel = 'author' AND a.identity_id = i.id) AS authored`;
 /** The member behind an identity's Maia City account, if any. */
@@ -30,7 +32,7 @@ const MEMBER = `(SELECT a.external_id FROM identity_account a JOIN member m ON m
 	WHERE a.identity_id = i.id AND a.platform = 'maia' LIMIT 1) AS member_id`;
 const IDENTITY_COLUMNS = `i.id, i.kind, i.name, i.note, i.created_at, ${ACCOUNTS}, ${AUTHORED}, ${MEMBER}`;
 
-/** A resource's authors: each account it came from, with the identity behind it. */
+/** An artifact's authors: each account it came from, with the identity behind it. */
 export const AUTHORS_OF = `SELECT a.id AS account_id, a.platform, a.handle, a.url, i.id AS identity_id,
 	i.name, i.kind FROM ref r JOIN identity_account a ON a.id = r.to_id JOIN identity i ON i.id = a.identity_id
 	WHERE r.from_id = $1 AND r.rel = 'author' ORDER BY r.position`;
@@ -98,8 +100,8 @@ async function identityOrThrow(ctx: OpContext, id: string) {
 }
 
 /** An identity left with no account is gone: nothing can point at it any more. */
-async function dropIfEmpty(ctx: OpContext, id: string) {
-	await ctx.db.query(
+async function dropIfEmpty(q: Q, id: string) {
+	await q(
 		`DELETE FROM identity i WHERE i.id = $1
 		 AND NOT EXISTS (SELECT 1 FROM identity_account a WHERE a.identity_id = i.id)`,
 		[id]
@@ -112,13 +114,13 @@ async function getIdentity(ctx: OpContext, id: string) {
 		[id]
 	);
 	if (!identity) throw new OpError(404, 'not_found');
-	const resources = await ctx.db.query(
+	const artifacts = await ctx.db.query(
 		`SELECT DISTINCT ON (s.id) s.id, s.kind, s.subtype, s.title, s.url, s.created_at, a.platform, a.handle
-		 FROM ref r JOIN identity_account a ON a.id = r.to_id JOIN resource s ON s.id = r.from_id
+		 FROM ref r JOIN identity_account a ON a.id = r.to_id JOIN artifact s ON s.id = r.from_id
 		 WHERE r.rel = 'author' AND a.identity_id = $1 ORDER BY s.id, s.created_at DESC`,
 		[id]
 	);
-	return { ...identity, resources };
+	return { ...identity, artifacts };
 }
 
 export const identityOps = [
@@ -126,12 +128,14 @@ export const identityOps = [
 		name: 'identity.list',
 		kind: 'query',
 		description:
-			"Every identity (I-189): humans, agents and coops, each with its accounts (YouTube, X, Instagram, a website, its Maia City account), how many resources it authored, and member_id when it is a member. kind 'unclassified' lists the authors read from links that nobody has classified yet; q finds words in a name, handle or account URL.",
+			"Every identity (I-189): humans, agents and coops, each with its accounts (YouTube, X, Instagram, a website, its Maia City account), how many artifacts it authored, and member_id when it is a member. kind 'unclassified' lists the authors read from links that nobody has classified yet; q finds words in a name, handle or account URL." +
+			PAGING(1000),
 		input: z.object({
 			kind: z.enum([...KINDS, 'unclassified']).optional(),
-			q: z.string().trim().max(200).optional()
+			q: z.string().trim().max(200).optional(),
+			...paged(1000, 1000)
 		}),
-		run: async (ctx, { kind: k, q }) =>
+		run: async (ctx, { kind: k, q, limit, cursor }) =>
 			ctx.db.query(
 				`SELECT ${IDENTITY_COLUMNS} FROM identity i
 				 WHERE EXISTS (SELECT 1 FROM identity_account a WHERE a.identity_id = i.id)
@@ -139,15 +143,15 @@ export const identityOps = [
 				   AND ($2::text IS NULL OR i.name ILIKE '%' || $2 || '%' OR EXISTS (
 				     SELECT 1 FROM identity_account a WHERE a.identity_id = i.id
 				       AND (a.handle ILIKE '%' || $2 || '%' OR a.url ILIKE '%' || $2 || '%')))
-				 ORDER BY i.kind NULLS LAST, lower(i.name) LIMIT 1000`,
-				[k ?? null, q || null]
+				 ORDER BY i.kind NULLS LAST, lower(i.name), i.id LIMIT $3 OFFSET $4`,
+				[k ?? null, q || null, limit, offsetOf(cursor)]
 			)
 	}),
 	defineOp({
 		name: 'identity.get',
 		kind: 'query',
 		description:
-			'One identity with its accounts and every resource it authored, through any account.',
+			'One identity with its accounts and every artifact it authored, through any account.',
 		input: z.object({ id: uuid }),
 		run: (ctx, { id }) => getIdentity(ctx, id)
 	}),
@@ -170,26 +174,29 @@ export const identityOps = [
 			});
 			if (!accounts.length)
 				throw new OpError(400, 'bad_input: an identity needs at least one account link');
-			for (const a of accounts) {
-				const [taken] = await ctx.db.query<{ name: string; identity_id: string }>(
-					`SELECT i.name, a.identity_id FROM identity_account a JOIN identity i ON i.id = a.identity_id
-					 WHERE a.platform = $1 AND a.url = $2`,
-					[a.platform, a.url]
+			const platforms = accounts.map((a) => a.platform);
+			const urls = accounts.map((a) => a.url);
+			// I-181: every link is checked in one read, and the identity and its accounts are one write.
+			const [taken] = await ctx.db.query<{ name: string; identity_id: string; url: string }>(
+				`SELECT i.name, a.identity_id, a.url FROM identity_account a JOIN identity i ON i.id = a.identity_id
+				 JOIN unnest($1::text[], $2::text[]) AS l(platform, url) ON l.platform = a.platform AND l.url = a.url
+				 LIMIT 1`,
+				[platforms, urls]
+			);
+			if (taken)
+				throw new OpError(
+					400,
+					`account_taken: ${taken.url} is ${taken.name} (${taken.identity_id})`
 				);
-				if (taken)
-					throw new OpError(400, `account_taken: ${a.url} is ${taken.name} (${taken.identity_id})`);
-			}
 			const id = crypto.randomUUID();
 			await ctx.db.query(
-				'INSERT INTO identity (id, kind, name, note, created_by) VALUES ($1, $2, $3, $4, $5)',
-				[id, k, n, t ?? '', ctx.user.id]
+				`WITH i AS (INSERT INTO identity (id, kind, name, note, created_by)
+				   VALUES ($1, $2, $3, $4, $5) RETURNING id)
+				 INSERT INTO identity_account (id, identity_id, platform, handle, url, source)
+				 SELECT gen_random_uuid(), i.id, l.platform, l.handle, l.url, 'admin'
+				 FROM i, unnest($6::text[], $7::text[], $8::text[]) AS l(platform, handle, url)`,
+				[id, k, n, t ?? '', ctx.user.id, platforms, accounts.map((a) => a.handle), urls]
 			);
-			for (const a of accounts)
-				await ctx.db.query(
-					`INSERT INTO identity_account (id, identity_id, platform, handle, url, source)
-					 VALUES (gen_random_uuid(), $1, $2, $3, $4, 'admin')`,
-					[id, a.platform, a.handle, a.url]
-				);
 			return getIdentity(ctx, id);
 		}
 	}),
@@ -258,21 +265,18 @@ export const identityOps = [
 			if (a.source === 'member')
 				throw new OpError(400, 'member_account: a member stays their own identity');
 			if (to === a.identity_id) return { identity: to };
-			let target = to;
-			if (target) await identityOrThrow(ctx, target);
-			else {
-				target = crypto.randomUUID();
-				await ctx.db.query('INSERT INTO identity (id, name, created_by) VALUES ($1, $2, $3)', [
-					target,
-					a.handle.slice(0, 120),
-					ctx.user.id
-				]);
-			}
-			await ctx.db.query('UPDATE identity_account SET identity_id = $2 WHERE id = $1', [
-				account,
-				target
-			]);
-			await dropIfEmpty(ctx, a.identity_id);
+			if (to) await identityOrThrow(ctx, to);
+			const target = to ?? crypto.randomUUID();
+			await tx(ctx, async (q) => {
+				if (!to)
+					await q('INSERT INTO identity (id, name, created_by) VALUES ($1, $2, $3)', [
+						target,
+						a.handle.slice(0, 120),
+						ctx.user.id
+					]);
+				await q('UPDATE identity_account SET identity_id = $2 WHERE id = $1', [account, target]);
+				await dropIfEmpty(q, a.identity_id);
+			});
 			return { identity: target };
 		}
 	}),
@@ -290,33 +294,35 @@ export const identityOps = [
 				[from, into]
 			);
 			if (members.length === 2) throw new OpError(400, 'two_members: two members are two people');
-			await ctx.db.query('UPDATE identity_account SET identity_id = $2 WHERE identity_id = $1', [
-				from,
-				into
-			]);
-			if (!b.kind && a.kind)
-				await ctx.db.query('UPDATE identity SET kind = $2, updated_at = now() WHERE id = $1', [
-					into,
-					a.kind
+			await tx(ctx, async (q) => {
+				await q('UPDATE identity_account SET identity_id = $2 WHERE identity_id = $1', [
+					from,
+					into
 				]);
-			await dropIfEmpty(ctx, from);
+				if (!b.kind && a.kind)
+					await q('UPDATE identity SET kind = $2, updated_at = now() WHERE id = $1', [
+						into,
+						a.kind
+					]);
+				await dropIfEmpty(q, from);
+			});
 			return getIdentity(ctx, into);
 		}
 	}),
 	defineOp({
-		name: 'resource.author',
+		name: 'artifact.author',
 		kind: 'mutation',
 		description:
-			'Say who made a resource: its authors, in order, each by the link of the account it came from (a YouTube channel, an X profile, a website) and optionally the name it goes by. Accounts and identities are made if new; authors already set stay, and the new ones follow them. resource.ingest does this by itself for the links it reads.',
+			'Say who made an artifact: its authors, in order, each by the link of the account it came from (a YouTube channel, an X profile, a website) and optionally the name it goes by. Accounts and identities are made if new; authors already set stay, and the new ones follow them. artifact.ingest does this by itself for the links it reads.',
 		input: z.object({
-			resource: uuid,
+			artifact: uuid,
 			authors: z
 				.array(z.object({ url: profile, name: name.optional() }))
 				.min(1)
 				.max(20)
 		}),
-		run: async (ctx, { resource, authors }) => {
-			const [r] = await ctx.db.query('SELECT 1 FROM resource WHERE id = $1', [resource]);
+		run: async (ctx, { artifact, authors }) => {
+			const [r] = await ctx.db.query('SELECT 1 FROM artifact WHERE id = $1', [artifact]);
 			if (!r) throw new OpError(404, 'not_found');
 			const bad = authors.find((a) => !accountOf(a.url));
 			if (bad) throw new OpError(400, `not_an_account: ${bad.url}`);
@@ -324,7 +330,7 @@ export const identityOps = [
 			const made: { account: string; identity: string }[] = [];
 			for (const a of authors) {
 				const account = (await accountFor(ctx, a.url, a.name ?? '', 'admin'))!;
-				txid = await link(ctx, resource, 'author', account.id);
+				txid = await link(ctx, artifact, 'author', account.id);
 				made.push({ account: account.id, identity: account.identity_id });
 			}
 			return { authors: made, txid };

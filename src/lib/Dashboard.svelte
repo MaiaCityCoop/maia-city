@@ -16,8 +16,8 @@
 
 	type Summary = {
 		intents: Record<string, number>;
-		/** I-75: by what they point at, as the Resources page groups them. */
-		resources: Record<'file' | 'link' | 'intent', number>;
+		/** I-75: by what they point at, as the Artifacts page groups them. */
+		artifacts: Record<'file' | 'link', number>;
 		trace: number;
 		gates: number;
 		/** I-139: stories by the column they sit in, and the posts that are live. */
@@ -36,7 +36,7 @@
 	function figure(view: AppView): { n: number; unit: string } | null {
 		if (!s) return null;
 		if (view === 'intents') return { n: sum(s.intents, FLIGHT), unit: 'in flight' };
-		if (view === 'resources') return { n: sum(s.resources), unit: 'resources' };
+		if (view === 'artifacts') return { n: sum(s.artifacts), unit: 'artifacts' };
 		if (view === 'gates') return { n: s.gates, unit: 'gates' };
 		if (view === 'stories')
 			return { n: sum(s.stories.columns), unit: `stories · ${s.stories.posted} live` };

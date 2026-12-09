@@ -5,7 +5,7 @@
 	// main (I-52).
 	import { onMount } from 'svelte';
 	import GateRow from './GateRow.svelte';
-	import { op, since } from './intents.svelte';
+	import { allPages, since } from './intents.svelte';
 	import { SKILLS } from './skills';
 	import AsideMeta from './shell/AsideMeta.svelte';
 	import AsideNav from './shell/AsideNav.svelte';
@@ -120,7 +120,7 @@
 
 	onMount(async () => {
 		try {
-			all = await op<LibraryGate[]>('gate.library');
+			all = await allPages<LibraryGate>('gate.library');
 		} catch (e) {
 			error = errorText(e);
 		} finally {

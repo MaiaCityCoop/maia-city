@@ -1,8 +1,8 @@
-// The admin dashboard and the resource library: every resource, whether a blob we
+// The admin dashboard and the artifact library: every artifact, whether a blob we
 // store or a link elsewhere, read the same way.
 import * as z from 'zod';
 import { columnOf, COLUMNS, type Column, type PostState } from '../../src/lib/content';
-import { resourceGroup, type ResourceGroup } from '../../src/lib/resource-group';
+import { artifactGroup, type ArtifactGroup } from '../../src/lib/artifact-group';
 import { extract, plan } from '../extract/ingest';
 import { accountFor, AUTHORS_OF } from './identities';
 import { NetError } from '../extract/net';
@@ -10,13 +10,13 @@ import {
 	intentId,
 	intentKey,
 	link,
-	newResourceKind,
-	RECORDS,
-	resourceKind,
+	artifactKind,
+	artifactUrl,
 	storeBlob,
 	type Write
 } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
+import { offsetOf, paged, PAGING } from './page';
 
 const TXID = 'pg_current_xact_id()::text AS txid';
 const MAX_TEXT = 256 * 1024;
@@ -26,18 +26,10 @@ const uuid = z.uuid();
 const isText = (type: string) =>
 	/^text\//.test(type) || /json|markdown|xml|yaml|toml|javascript|typescript|svg/.test(type);
 
-const RESOURCE_COLUMNS = `s.id, s.kind, s.title, s.note, s.url, s.locator, s.blob_hash, s.target_id, s.created_at,
+const ARTIFACT_COLUMNS = `s.id, s.kind, s.title, s.note, s.url, s.blob_hash, s.created_at,
 	s.subtype, s.description, s.summary, s.source_hash, s.thumbnail_hash, s.meta, s.status,
 	b.size::int AS blob_size, b.content_type AS blob_type,
-	(SELECT count(*)::int FROM ref r WHERE r.to_id = s.id AND r.rel = 'resource') AS refs,
-	(SELECT 'I-' || i.seq FROM intent i WHERE i.id = s.target_id) AS target_name`;
-/** I-88: a referenced record (intent, gate) is listed as itself, not as a copied resource row. */
-const REFERENCED_RECORDS = `SELECT k.id, k.kind, k.title, '' AS note, NULL AS url, NULL AS locator,
-	NULL AS blob_hash, k.id AS target_id, k.created_at, NULL::text AS subtype, NULL::text AS description,
-	NULL::text AS summary, NULL::text AS source_hash, NULL::text AS thumbnail_hash, '{}'::jsonb AS meta,
-	'ready' AS status, NULL::int AS blob_size, NULL::text AS blob_type,
-	(SELECT count(*)::int FROM ref r WHERE r.to_id = k.id AND r.rel = 'resource') AS refs, k.name AS target_name
-	FROM (${RECORDS}) k WHERE EXISTS (SELECT 1 FROM ref r WHERE r.to_id = k.id AND r.rel = 'resource')`;
+	(SELECT count(*)::int FROM ref r WHERE r.to_id = s.id AND r.rel = 'artifact') AS refs`;
 
 /** I-169: a 60-second link to each row's thumbnail, for the browser to show it. */
 async function withThumbnails<R extends { thumbnail_hash?: string | null }>(
@@ -61,27 +53,19 @@ export const libraryOps = [
 		name: 'dashboard.summary',
 		kind: 'query',
 		description:
-			'Counts for the admin dashboard: intents per state, resources by what they point at (file, link, intent: the groups of the Resources page), trace records, gates, and stories by column with the posts that are live (I-139).',
+			'Counts for the admin dashboard: intents per state, artifacts by what they are (file, link: the groups of the Artifacts page), trace records, gates, and stories by column with the posts that are live (I-139).',
 		input: z.object({}),
 		run: async (ctx) => {
-			const [intents, resources, [totals], stories, [live]] = await Promise.all([
+			const [intents, artifacts, [totals], stories, [live]] = await Promise.all([
 				ctx.db.query<{ state: string; n: number }>(
 					'SELECT state, count(*)::int AS n FROM intent GROUP BY state'
 				),
-				// I-75: grouped by the Resources page's own rule; stored blobs that are no resource
+				// I-75: grouped by the Artifacts page's own rule; stored blobs that are no artifact
 				// (gate sources, run logs) are not counted.
-				ctx.db.query<{
-					blob_hash: string | null;
-					url: string | null;
-					target_id: string | null;
-					n: number;
-				}>(
+				ctx.db.query<{ blob_hash: string | null; url: string | null; n: number }>(
 					`SELECT CASE WHEN blob_hash IS NULL THEN NULL ELSE 'x' END AS blob_hash,
-					        CASE WHEN url IS NULL THEN NULL ELSE 'x' END AS url,
-					        CASE WHEN target_id IS NULL THEN NULL ELSE 'x' END AS target_id, count(*)::int AS n
-					 FROM (SELECT blob_hash, url, target_id FROM resource
-					       UNION ALL SELECT blob_hash, url, target_id FROM (${REFERENCED_RECORDS}) k) s
-					 GROUP BY 1, 2, 3`
+					        CASE WHEN url IS NULL THEN NULL ELSE 'x' END AS url, count(*)::int AS n
+					 FROM artifact GROUP BY 1, 2`
 				),
 				ctx.db.query<{ trace: number; gates: number }>(
 					`SELECT (SELECT count(*)::int FROM trace) AS trace, (SELECT count(*)::int FROM gate) AS gates`
@@ -97,50 +81,50 @@ export const libraryOps = [
 			]);
 			const columns = Object.fromEntries(COLUMNS.map((c) => [c, 0])) as Record<Column, number>;
 			for (const { states } of stories) columns[columnOf(states).column]++;
-			const byGroup: Record<ResourceGroup, number> = { file: 0, link: 0, intent: 0 };
-			for (const r of resources) byGroup[resourceGroup(r)] += r.n;
+			const byGroup: Record<ArtifactGroup, number> = { file: 0, link: 0 };
+			for (const r of artifacts) byGroup[artifactGroup(r)] += r.n;
 			return {
 				intents: Object.fromEntries(intents.map((r) => [r.state, r.n])),
-				resources: byGroup,
+				artifacts: byGroup,
 				stories: { columns, posted: live.posted },
 				...totals
 			};
 		}
 	}),
 	defineOp({
-		name: 'resource.library',
+		name: 'artifact.library',
 		kind: 'query',
 		description:
-			'Every resource, newest first, with its blob size and type and how many things reference it. Filter by kind. A referenced intent or gate is listed as itself (target_name I-n or G-n), never as a copy (I-88).',
-		input: z.object({ kind: resourceKind.optional() }),
-		run: async (ctx, { kind }) =>
+			"Every artifact, newest first, with its blob size and type and how many things reference it. Filter by kind. An artifact is a file we store or a link elsewhere (I-192): intents, gates and our repository's PRs are not artifacts." +
+			PAGING(1000),
+		input: z.object({ kind: artifactKind.optional(), ...paged(1000, 1000) }),
+		run: async (ctx, { kind, limit, cursor }) =>
 			withThumbnails(
 				ctx,
 				await ctx.db.query<{ thumbnail_hash: string | null }>(
-					`SELECT * FROM (SELECT ${RESOURCE_COLUMNS} FROM resource s LEFT JOIN blob b ON b.hash = s.blob_hash
-					               UNION ALL ${REFERENCED_RECORDS}) s
-					 WHERE $1::text IS NULL OR s.kind = $1 ORDER BY s.created_at DESC LIMIT 1000`,
-					[kind ?? null]
+					`SELECT ${ARTIFACT_COLUMNS} FROM artifact s LEFT JOIN blob b ON b.hash = s.blob_hash
+					 WHERE $1::text IS NULL OR s.kind = $1 ORDER BY s.created_at DESC, s.id DESC LIMIT $2 OFFSET $3`,
+					[kind ?? null, limit, offsetOf(cursor)]
 				)
 			)
 	}),
 	defineOp({
-		name: 'resource.get',
+		name: 'artifact.get',
 		kind: 'query',
 		description:
-			'One resource with its authors (each account it came from and the identity behind it, I-189) and what references it: intents that list it, and trace records that rest on it (with their intents).',
+			'One artifact with its authors (each account it came from and the identity behind it, I-189) and what references it: intents that list it, and trace records that rest on it (with their intents).',
 		input: z.object({ id: uuid }),
 		run: async (ctx, { id }) => {
 			const [found] = await ctx.db.query<{ thumbnail_hash: string | null }>(
-				`SELECT ${RESOURCE_COLUMNS} FROM resource s LEFT JOIN blob b ON b.hash = s.blob_hash WHERE s.id = $1`,
+				`SELECT ${ARTIFACT_COLUMNS} FROM artifact s LEFT JOIN blob b ON b.hash = s.blob_hash WHERE s.id = $1`,
 				[id]
 			);
 			if (!found) throw new OpError(404, 'not_found');
-			const [resource] = await withThumbnails(ctx, [found]);
+			const [artifact] = await withThumbnails(ctx, [found]);
 			const [intents, trace, authors] = await Promise.all([
 				ctx.db.query(
 					`SELECT i.id, 'I-' || i.seq AS name, i.title, i.state FROM ref r JOIN intent i ON i.id = r.from_id
-					 WHERE r.to_id = $1 AND r.rel = 'resource' ORDER BY i.seq`,
+					 WHERE r.to_id = $1 AND r.rel = 'artifact' ORDER BY i.seq`,
 					[id]
 				),
 				ctx.db.query(
@@ -148,24 +132,21 @@ export const libraryOps = [
 					        (SELECT 'I-' || i.seq FROM ref a JOIN intent i ON i.id = a.to_id
 					          WHERE a.from_id = t.id AND a.rel = 'about' LIMIT 1) AS intent
 					 FROM ref r JOIN trace t ON t.id = r.from_id
-					 WHERE r.to_id = $1 AND r.rel = 'resource' ORDER BY t.at DESC, t.seq DESC`,
+					 WHERE r.to_id = $1 AND r.rel = 'artifact' ORDER BY t.at DESC, t.seq DESC`,
 					[id]
 				),
 				ctx.db.query(AUTHORS_OF, [id])
 			]);
-			return { ...resource, authors, referenced_by: { intents, trace } };
+			return { ...artifact, authors, referenced_by: { intents, trace } };
 		}
 	}),
 	defineOp({
-		name: 'resource.ingest',
+		name: 'artifact.ingest',
 		kind: 'mutation',
 		description:
-			"Add any http(s) link as a resource, read from the source (I-169): use it for every link instead of resource.add. It keeps the original's title, a description of at most 3 sentences, a summary (an overview, then the key points as bullets), the original text (a YouTube transcript, a page's text; read it with blob.text on source_hash) and the thumbnail; the account the source credits (a YouTube channel, the site) becomes its author, an identity (I-189). subtype names the source (youtube, web); status partial means the original could not be read (a video without captions). A link ingested before is returned as it is (deduped: true); refresh: true reads it again. intent links it there.",
+			"Add any http(s) link as an artifact, read from the source (I-169): use it for every link instead of artifact.add. It keeps the original's title, a description of at most 3 sentences, a summary (an overview, then the key points as bullets), the original text (a YouTube transcript, a page's text; read it with blob.text on source_hash) and the thumbnail; the account the source credits (a YouTube channel, the site) becomes its author, an identity (I-189). subtype names the source (youtube, web); status partial means the original could not be read (a video without captions). A link ingested before is returned as it is (deduped: true); refresh: true reads it again. intent links it there.",
 		input: z.object({
-			url: z
-				.url()
-				.regex(/^https?:\/\//)
-				.max(2000),
+			url: artifactUrl,
 			intent: intentKey.optional(),
 			refresh: z.boolean().optional()
 		}),
@@ -173,13 +154,13 @@ export const libraryOps = [
 			const p = plan(url);
 			const owner = intent !== undefined ? await intentId(ctx, intent) : null;
 			const [known] = await ctx.db.query<{ id: string }>(
-				'SELECT id FROM resource WHERE url = $1 AND subtype IS NOT NULL',
+				'SELECT id FROM artifact WHERE url = $1 AND subtype IS NOT NULL',
 				[p.url]
 			);
 			if (known && !refresh) {
-				const txid = owner ? await link(ctx, owner, 'resource', known.id) : undefined;
+				const txid = owner ? await link(ctx, owner, 'artifact', known.id) : undefined;
 				const [r] = await ctx.db.query(
-					`SELECT id, kind, subtype, title, description, summary, status FROM resource WHERE id = $1`,
+					`SELECT id, kind, subtype, title, description, summary, status FROM artifact WHERE id = $1`,
 					[known.id]
 				);
 				return { ...r, txid, deduped: true };
@@ -209,7 +190,7 @@ export const libraryOps = [
 				ctx.user.id
 			];
 			const [w] = await ctx.db.query<Write>(
-				`INSERT INTO resource (id, kind, title, url, subtype, description, summary, source_hash,
+				`INSERT INTO artifact (id, kind, title, url, subtype, description, summary, source_hash,
 				                       thumbnail_hash, meta, status, created_by)
 				 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 				 ON CONFLICT (id) DO UPDATE SET kind = $2, title = $3, subtype = $5, description = $6,
@@ -228,25 +209,25 @@ export const libraryOps = [
 					const account = await accountFor(ctx, by.url, by.name, 'ingest');
 					if (account) await link(ctx, w.id, 'author', account.id);
 				}
-			const txid = owner ? await link(ctx, owner, 'resource', w.id) : w.txid;
+			const txid = owner ? await link(ctx, owner, 'artifact', w.id) : w.txid;
 			const { kind, subtype, title, description, summary, status } = got;
 			return { id: w.id, txid, kind, subtype, title, description, summary, status, deduped: false };
 		}
 	}),
 	defineOp({
-		name: 'resource.update',
+		name: 'artifact.update',
 		kind: 'mutation',
 		description:
-			"Correct a resource's title, note or kind. Its target (url, locator, blob, intent) never changes: add a new resource instead.",
+			"Correct an artifact's title, note or kind. Its target (url or blob) never changes: add a new artifact instead.",
 		input: z.object({
 			id: uuid,
 			title: z.string().trim().min(1).max(200).optional(),
 			note: z.string().max(1000).optional(),
-			kind: newResourceKind.optional()
+			kind: artifactKind.optional()
 		}),
 		run: async (ctx, i) => {
 			const [w] = await ctx.db.query<Write>(
-				`UPDATE resource SET title = coalesce($2, title), note = coalesce($3, note), kind = coalesce($4, kind)
+				`UPDATE artifact SET title = coalesce($2, title), note = coalesce($3, note), kind = coalesce($4, kind)
 				 WHERE id = $1 RETURNING id, ${TXID}`,
 				[i.id, i.title ?? null, i.note ?? null, i.kind ?? null]
 			);

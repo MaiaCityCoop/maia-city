@@ -37,18 +37,16 @@ export type ClaimRow = {
 };
 
 export type Todo = { id: string; title: string; done: boolean; dropped?: string | null };
-export type Resource = {
+export type Artifact = {
 	id: string;
 	kind: string;
 	title: string;
 	note: string;
 	url: string | null;
-	locator: string | null;
 	blob_hash: string | null;
-	target_id: string | null;
 	blob_size?: number | null;
 	blob_type?: string | null;
-	/** I-169: set on links read by resource.ingest. */
+	/** I-169: set on links read by artifact.ingest. */
 	subtype?: string | null;
 	description?: string | null;
 	summary?: string | null;
@@ -58,25 +56,15 @@ export type Resource = {
 	meta?: Record<string, unknown>;
 };
 
-/** I-169: how a resource's source is named in the browser. */
+/** I-169: how an artifact's source is named in the browser. */
 export const SUBTYPE_LABEL: Record<string, string> = { youtube: 'YouTube', web: 'Web' };
 export const subtypeLabel = (s: string) => SUBTYPE_LABEL[s] ?? s;
 
-/** The repository commits, PRs, branches and paths point into. */
+/** The repository an intent's PR, branch and merge commit live in. */
 export const REPO = 'https://github.com/MaiaCityCoop/maia.city';
 
-/** Where a resource opens: its URL, or GitHub for commits, PRs, branches, files and paths. */
-export function resourceHref(r: Resource): string | null {
-	if (r.url) return r.url;
-	const l = r.locator?.trim();
-	if (!l) return null;
-	if (r.kind === 'commit' && /^[0-9a-f]{7,40}$/i.test(l)) return `${REPO}/commit/${l}`;
-	if (r.kind === 'pr' && /^#?\d+$/.test(l)) return `${REPO}/pull/${l.replace('#', '')}`;
-	if (r.kind === 'branch' && /^[\w./-]+$/.test(l)) return `${REPO}/tree/${l}`;
-	if ((r.kind === 'file' || r.kind === 'path') && /^[\w./-]+$/.test(l))
-		return `${REPO}/blob/main/${l}`;
-	return null;
-}
+/** Where an artifact opens: its link; a stored file opens through openBlob (I-192). */
+export const artifactHref = (r: Artifact): string | null => r.url;
 export type Trace = {
 	id: string;
 	kind: string;
@@ -84,7 +72,7 @@ export type Trace = {
 	description: string;
 	summary: string;
 	outcome: 'ok' | 'fail' | 'open';
-	resources: Resource[];
+	artifacts: Artifact[];
 	/** The agent (OAuth client) that wrote it, if not written in the browser. */
 	agent?: string | null;
 	session: string | null;
@@ -119,7 +107,7 @@ export type IntentDetail = IntentCard & {
 	goal: string;
 	research: string;
 	todos: Todo[];
-	resources: Resource[];
+	artifacts: Artifact[];
 	trace: Trace[];
 	gates: Gate[];
 	/** I-88: intents that reference this one, directly or in their trace. */
@@ -131,6 +119,19 @@ export type Write = { id: string; txid: string };
 /** Runs one op through the API (the same ops the MCP offers). */
 export const op = <T>(name: string, input: object = {}) =>
 	apiJson<T>(`/api/op/${name}`, { method: 'POST', body: JSON.stringify(input) });
+
+/**
+ * I-198: every row of a paged list op (G-230), in order: asks page after page until a page comes
+ * back shorter than the limit. For a view that shows the whole list.
+ */
+export async function allPages<T>(name: string, input: object = {}, limit = 500): Promise<T[]> {
+	const rows: T[] = [];
+	for (let offset = 0; ; offset += limit) {
+		const page = await op<T[]>(name, { ...input, limit, cursor: String(offset) });
+		rows.push(...page);
+		if (page.length < limit) return rows;
+	}
+}
 
 /** The intent board as live queries; transport-agnostic (see src/lib/live). */
 export class Board {
@@ -200,15 +201,10 @@ export function since(iso: string, now = Date.now()) {
 	return `${Math.floor(s / 86400)}d`;
 }
 
-/** A resource as the library lists it. */
-/** I-88: target_name (I-n, G-n) marks a referenced record listed as itself. */
-export type LibraryResource = Resource & {
-	created_at: string;
-	refs: number;
-	target_name?: string | null;
-};
+/** An artifact as the library lists it. */
+export type LibraryArtifact = Artifact & { created_at: string; refs: number };
 
-export { resourceGroup, type ResourceGroup } from './resource-group';
+export { artifactGroup, type ArtifactGroup } from './artifact-group';
 
 export function formatBytes(n: number | null | undefined) {
 	if (n == null) return '';
@@ -217,8 +213,8 @@ export function formatBytes(n: number | null | undefined) {
 	return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
 
-/** One line saying where a resource comes from: its site, its hash and size, or its locator. */
-export function resourceSource(r: Resource): string {
+/** One line saying where an artifact comes from: its site, or its hash and size. */
+export function artifactSource(r: Artifact): string {
 	if (r.blob_hash)
 		return [`b3:${r.blob_hash.slice(0, 10)}`, formatBytes(r.blob_size), r.blob_type]
 			.filter(Boolean)
@@ -231,6 +227,5 @@ export function resourceSource(r: Resource): string {
 			return r.url;
 		}
 	}
-	if (r.locator) return r.locator;
-	return 'intent';
+	return '';
 }

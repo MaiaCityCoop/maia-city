@@ -1,8 +1,8 @@
-// G (I-75) Resource counts tell the truth. 2026-12-07 the dashboard said 5830 files stored: every
-// blob was counted, and they were gate run logs and gate sources; resource files were 0. Its 55
-// links and 21 'commits, PRs, paths' disagreed with the Resources page (67 links, 0). Now the
-// dashboard counts resources by what they point at (a stored file, a link, an intent) with the one
-// rule the Resources page groups by, and there is no commit/PR/path group since I-50. The judge
+// G (I-75) Artifact counts tell the truth. 2026-12-07 the dashboard said 5830 files stored: every
+// blob was counted, and they were gate run logs and gate sources; artifact files were 0. Its 55
+// links and 21 'commits, PRs, paths' disagreed with the Artifacts page (67 links, 0). Now the
+// dashboard counts artifacts by what they point at (a stored file or a link, I-192) with the one
+// rule the Artifacts page groups by; there is no commit/PR/path group (I-50) and no intent group. The judge
 // keeps a run log only for a failing verdict (Samuel, 2026-12-07); the gate page opens it.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
@@ -39,8 +39,8 @@ afterAll(() => stop());
 
 const b64 = (s: string) => Buffer.from(s).toString('base64');
 
-test('stored blobs that are no resource are not counted; links and intents match the page', async () => {
-	// Leftovers: a gate source and a blob nobody made a resource of (like a run log).
+test('stored blobs that are no artifact are not counted; files and links match the page', async () => {
+	// Leftovers: a gate source and a blob nobody made an artifact of (like a run log).
 	await run('gate.define', {
 		title: 'counts leftover',
 		runner: 'test',
@@ -52,43 +52,40 @@ test('stored blobs that are no resource are not counted; links and intents match
 	await run('blob.put', { base64: b64('a run log'), contentType: 'text/plain' });
 
 	const { id: intent } = await run('intent.create', { title: 'Counts' });
-	const { id: other } = await run('intent.create', { title: 'Other' });
 	const { hash } = await run('blob.put', { base64: b64('# notes'), contentType: 'text/markdown' });
-	await run('resource.add', { intent, kind: 'file', title: 'notes.md', blob_hash: hash });
-	await run('resource.add', {
+	await run('artifact.add', { intent, kind: 'file', title: 'notes.md', blob_hash: hash });
+	await run('artifact.add', {
 		intent,
 		kind: 'article',
 		title: 'An article',
 		url: 'https://example.com/a'
 	});
-	// A PR is a link like any other.
-	await run('resource.add', {
+	await run('artifact.add', {
 		intent,
-		kind: 'other',
-		title: 'PR 12',
-		url: 'https://github.com/MaiaCityCoop/maia.city/pull/12'
+		kind: 'video',
+		title: 'A talk',
+		url: 'https://example.com/v'
 	});
-	await run('resource.add', { intent, kind: 'intent', title: 'Other', target_id: other });
 
 	const summary = await run('dashboard.summary');
-	expect(summary.resources).toEqual({ file: 1, link: 2, intent: 1 });
+	expect(summary.artifacts).toEqual({ file: 1, link: 2 });
 	expect(summary.blobs).toBeUndefined();
 
-	// The same rule as the Resources page.
-	const { resourceGroup } = await import('../src/lib/resource-group');
+	// The same rule as the Artifacts page.
+	const { artifactGroup } = await import('../src/lib/artifact-group');
 	const page: Record<string, number> = {};
-	for (const r of await run('resource.library'))
-		page[resourceGroup(r)] = (page[resourceGroup(r)] ?? 0) + 1;
-	expect(page).toEqual(summary.resources);
+	for (const r of await run('artifact.library'))
+		page[artifactGroup(r)] = (page[artifactGroup(r)] ?? 0) + 1;
+	expect(page).toEqual(summary.artifacts);
 });
 
-test('no commits, PRs, paths group is left on the dashboard or the Resources page', () => {
+test('no commits, PRs, paths group is left on the dashboard or the Artifacts page', () => {
 	const read = (f: string) => readFileSync(new URL(`../src/lib/${f}`, import.meta.url), 'utf8');
 	const dashboard = read('Dashboard.svelte');
 	expect(dashboard).not.toMatch(/commits, PRs, paths/i);
 	expect(dashboard).not.toMatch(/\.blobs\b/);
-	expect(read('ResourceLibrary.svelte')).not.toMatch(/commits, PRs, paths/i);
-	expect(read('resource-group.ts')).not.toMatch(/'git'/);
+	expect(read('ArtifactLibrary.svelte')).not.toMatch(/commits, PRs, paths/i);
+	expect(read('artifact-group.ts')).not.toMatch(/'git'/);
 });
 
 test('the judge keeps a log only for a failing verdict, and the gate page opens it', async () => {

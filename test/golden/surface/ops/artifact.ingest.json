@@ -1,7 +1,7 @@
 {
-	"name": "resource.ingest",
+	"name": "artifact.ingest",
 	"kind": "mutation",
-	"capability": "resource.ingest",
+	"capability": "artifact.ingest",
 	"input": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",

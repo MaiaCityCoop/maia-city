@@ -1,9 +1,9 @@
 // G-62 (I-176) avenMAIA is a subset of her account, decided by the same authorize as any agent.
 // The admin, 2026-12-09: "avenMAIA shouldn't have some exception/position, it follows the same ACC
 // patterns its human has" and "avenMAIA should be a subset of the authenticated account - like full
-// intent and resource management". Before this, api/maia-policy.ts narrowed her calls by their
+// intent and artifact management". Before this, api/maia-policy.ts narrowed her calls by their
 // input (intent.move only to archived, intent.update only title and description) and refused with
-// not_for_avenmaia. Now she may do full intent, todo, trace and resource management through her
+// not_for_avenmaia. Now she may do full intent, todo, trace and artifact management through her
 // chat; outside her group (gate.define, members.list) and beyond her person she is refused with
 // authorize's own code, and a refusal still ends her turn instead of being retried (I-42).
 import { afterAll, beforeAll, expect, test } from 'bun:test';
@@ -58,9 +58,9 @@ const code = (user: any, capability: string) => {
 	}
 };
 
-test('her group is every intent, todo, trace and resource op the admin has, and nothing human', () => {
+test('her group is every intent, todo, trace and artifact op the admin has, and nothing human', () => {
 	const m = matrix();
-	const mgmt = m.admin.filter((c) => /^(intent|todo|trace|resource)\./.test(c));
+	const mgmt = m.admin.filter((c) => /^(intent|todo|trace|artifact)\./.test(c));
 	expect(mgmt.length).toBeGreaterThan(20);
 	for (const c of mgmt) expect(m.avenmaia).toContain(c);
 	for (const c of ['gate.get', 'gate.list', 'gate.library', 'dashboard.summary', 'brain.recall'])
@@ -72,14 +72,14 @@ test('her group is every intent, todo, trace and resource op the admin has, and 
 });
 
 test('authorize decides: refused outside her group and beyond her person, with its own code', () => {
-	for (const c of ['intent.move', 'intent.update', 'todo.add', 'resource.update', 'trace.append'])
+	for (const c of ['intent.move', 'intent.update', 'todo.add', 'artifact.update', 'trace.append'])
 		expect(code(her('admin'), c)).toBe('ok');
 	for (const c of ['gate.define', 'gate.retire', 'members.list', 'release.sign'])
 		expect(code(her('admin'), c)).not.toBe('ok');
 	expect(code(her('admin'), 'gate.define')).toBe('forbidden');
 	expect(code(her('admin'), 'members.list')).toBe('forbidden');
 	// A traveler's avenMAIA has only what the traveler has and her group allows: none of it.
-	for (const c of ['intent.create', 'intent.move', 'todo.add', 'resource.ingest'])
+	for (const c of ['intent.create', 'intent.move', 'todo.add', 'artifact.ingest'])
 		expect(code(her('traveler'), c)).toBe('forbidden');
 });
 
