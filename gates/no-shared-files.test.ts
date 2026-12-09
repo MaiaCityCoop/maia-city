@@ -35,8 +35,7 @@ const git = (dir: string, ...args: string[]) => {
 const op = (name: string) => ({
 	name,
 	kind: 'query',
-	role: 'admin',
-	mcp: true,
+	capability: 'x.y',
 	input: { type: 'object' }
 });
 const base: Surface = { ops: [op('intent.get'), op('intent.list')], routes: ['GET /health'] };
