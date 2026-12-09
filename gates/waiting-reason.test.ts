@@ -2,7 +2,6 @@
 // webhook (or the reconcile pass's refresh) reports it, and the board follows it live.
 import { afterAll, expect, test } from 'bun:test';
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 let stop = async () => {};
 afterAll(() => stop());
 

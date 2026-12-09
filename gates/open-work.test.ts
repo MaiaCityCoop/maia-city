@@ -7,7 +7,6 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { CiClaims } from '../api/ci';
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 let run: (name: string, input?: object) => Promise<any>;
 let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
 let stop = async () => {};

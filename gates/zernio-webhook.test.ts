@@ -144,7 +144,6 @@ function stubZernio(initial: ZernioWebhook[], endpoint: (body: string, sig: stri
 
 // api/zernio.ts and api/config.ts load inside a running local API, as in every environment.
 let verifySignature: (secret: string, body: string, header: string | null) => boolean;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let appConfig: any;
 let stop = async () => {};
 beforeAll(async () => {

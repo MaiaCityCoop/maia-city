@@ -5,7 +5,6 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { User } from '../api/identity';
 import { activeGate } from '../test/helpers/active-gate';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let runOp: (name: string, input: unknown, user: User) => Promise<any>;
 let build: () => Promise<string>;
 let stop = async () => {};

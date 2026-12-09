@@ -4,7 +4,6 @@ import { afterAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { landPr } from '../scripts/promote';
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 let stop = async () => {};
 afterAll(() => stop());
 

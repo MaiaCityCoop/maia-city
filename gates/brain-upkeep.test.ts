@@ -37,7 +37,7 @@ async function faded(text: string, impact = '', more = '') {
 }
 
 test('the schedule calls a route that runs only what is due', async () => {
-	const app = (await import('../api/index')).default;
+	const app = (await import('../api/index')).app;
 	const call = () => app.request('/jobs/brain-upkeep', { method: 'POST' });
 	const first = await (await call()).json();
 	expect(first.ran).toBe('deep');

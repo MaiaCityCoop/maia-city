@@ -7,7 +7,6 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { SKILLS } from '../src/lib/skills';
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 let run: (name: string, input?: object) => Promise<any>;
 let sql: (q: string, p?: unknown[]) => Promise<any[]>;
 let stop = async () => {};

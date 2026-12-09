@@ -36,6 +36,10 @@ export type Forge = {
 	title?(pr: number): Promise<string>;
 	/** I-204: the branch a PR comes from, to tell the claim holder's PR from another session's. */
 	branch?(pr: number): Promise<string>;
+	/** I-228: the files a commit changes against a base (GitHub's three-dot compare). */
+	compare?(base: string, head: string): Promise<{ path: string; status: string }[]>;
+	/** I-228: one file's bytes at a commit. */
+	raw?(path: string, sha: string): Promise<Uint8Array>;
 };
 
 let installed: Forge | null = null;
@@ -186,6 +190,22 @@ function appForge(appId: string, pem: string, repo: string): Forge {
 				await installationToken()
 			);
 			return p.head.ref;
+		},
+		async compare(base, head) {
+			const c = await gh<{ files?: { filename: string; status: string }[] }>(
+				`/repos/${repo}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}?per_page=100`,
+				await installationToken()
+			);
+			return (c.files ?? []).map((f) => ({ path: f.filename, status: f.status }));
+		},
+		async raw(path, sha) {
+			const file = await gh<{ content?: string; encoding?: string }>(
+				`/repos/${repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${sha}`,
+				await installationToken()
+			);
+			if (file.encoding !== 'base64' || file.content === undefined)
+				throw new Error(`github contents ${path}: not a file`);
+			return new Uint8Array(Buffer.from(file.content, 'base64'));
 		},
 		async commit(sha) {
 			const c = await gh<{ tree: { sha: string }; parents: { sha: string }[] }>(

@@ -36,7 +36,7 @@ export async function surface(): Promise<Surface> {
 	});
 	try {
 		const { ops } = await import('../api/ops');
-		const app = (await import('../api/index')).default;
+		const app = (await import('../api/index')).app;
 		return {
 			ops: ops
 				.map((o) => ({

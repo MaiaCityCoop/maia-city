@@ -5,15 +5,16 @@
 // check turning green shows in seconds; an event that can move a promotion wakes the reconcile
 // pass at once; the reconcile pass refreshes every open PR each run, in case a delivery is lost.
 // The secret is its own random value, on live only: never derived from or shared with the App key.
+// GitHub refuses a repository secret whose name starts with GITHUB_ (HTTP 422), so none of ours does.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { PrFacts } from '../src/lib/waiting';
 import type { User } from '../api/identity';
+import { SECRETS } from '../api/services/registry';
 
 const SECRET = 'test-github-webhook-secret';
 const read = (f: string) => readFileSync(f, 'utf8');
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let run: (name: string, input?: object) => Promise<any>;
 let sql: (q: string, p?: unknown[]) => Promise<Record<string, unknown>[]>;
 let app: { request: (path: string, init?: RequestInit) => Promise<Response> };
@@ -30,7 +31,7 @@ const facts = (state: 'running' | 'passed'): PrFacts => ({
 let reported: PrFacts = facts('running');
 
 beforeAll(async () => {
-	process.env.GITHUB_WEBHOOK_SECRET = SECRET;
+	process.env.MAIA_GITHUB_WEBHOOK_SECRET = SECRET;
 	const { startLocal } = await import('../api/local');
 	const local = await startLocal({
 		dataDir: 'memory://',
@@ -41,7 +42,7 @@ beforeAll(async () => {
 	sql = (q, p = []) => local.adapters.db.query(q, p);
 	const ops = await import('../api/ops');
 	run = (name, input = {}) => ops.runOp(name, input, admin);
-	app = (await import('../api/index')).default as never;
+	app = (await import('../api/index')).app as never;
 	(await import('../api/forge')).setForge({
 		check: async () => {},
 		pulls: async (numbers) => {
@@ -167,6 +168,17 @@ test('the board follows the rows live and no longer polls GitHub', async () => {
 	expect(read('api/ops/prs.ts')).not.toMatch(/getForge|pulls\(/);
 	// The secret reaches live only.
 	expect(read('.github/workflows/deploy.yml')).toContain(
-		"GITHUB_WEBHOOK_SECRET: ${{ github.ref_name == 'live' && secrets.GITHUB_WEBHOOK_SECRET || '' }}"
+		"MAIA_GITHUB_WEBHOOK_SECRET: ${{ github.ref_name == 'live' && secrets.MAIA_GITHUB_WEBHOOK_SECRET || '' }}"
 	);
+});
+
+test('no secret is named so GitHub refuses to store it', () => {
+	const refused = Object.values(SECRETS)
+		.map((s) => s.env)
+		.filter((env) => env.startsWith('GITHUB_'));
+	expect(refused).toEqual([]);
+	const workflows = read('.github/workflows/deploy.yml').match(/secrets\.(\w+)/g) ?? [];
+	expect(
+		workflows.filter((s) => s.startsWith('secrets.GITHUB_') && s !== 'secrets.GITHUB_TOKEN')
+	).toEqual([]);
 });

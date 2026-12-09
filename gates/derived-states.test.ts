@@ -3,9 +3,7 @@
 // when next is green (state.propose), and to live when live serves it.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let runOp: (name: string, input: unknown, user: any) => Promise<any>;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let runCiOp: (name: string, input: unknown, ci: any) => Promise<any>;
 let stop = async () => {};
 const admin = { id: 'u-admin', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };

@@ -10,7 +10,6 @@ import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { ada } from '../test/helpers/brain';
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 const SECRET = 'polar_whs_mirror';
 const ORG = '838af8c7-f755-41e6-88e1-4a51d55c5293';
 const LIVE_ORG = 'e1f13412-d5df-477a-8935-6c0abfaf46fb';
@@ -232,7 +231,7 @@ beforeAll(async () => {
 	).stop;
 	sql = (q, p = []) =>
 		(async () => (await import('../api/adapters')).getAdapters().db.query(q, p))();
-	app = (await import('../api/index')).default;
+	app = (await import('../api/index')).app;
 	const ops = await import('../api/ops');
 	runOp = ops.runOp as never;
 	runCiOp = ops.runCiOp as never;

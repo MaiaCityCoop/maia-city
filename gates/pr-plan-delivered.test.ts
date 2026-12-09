@@ -8,9 +8,7 @@ import type { User } from '../api/identity';
 import { activeGate } from '../test/helpers/active-gate';
 import { closeWork } from '../test/helpers/close-work';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let run: (name: string, input?: object) => Promise<any>;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
 let stop = async () => {};
 const admin: User = { id: 'u-admin', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };

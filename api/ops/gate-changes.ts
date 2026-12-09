@@ -1,6 +1,7 @@
 // I-14: gate changes travel with an intent. Proposing records them; the plan of that PR (and of
 // queued PRs ahead of it) measures them; the judge applies them at merge (api/judge.ts).
 import type { CiClaims } from '../ci';
+import type { GateDef } from '../gates';
 import { appendTrace } from './intents';
 import { OpError, type OpContext } from './registry';
 
@@ -97,4 +98,45 @@ export async function withChanges<T extends { gate_id: string }>(
 		if (row) byGate.set(change.gate_id, row);
 	}
 	return [...byGate.values()];
+}
+
+/** I-190: a version carries the words it was proposed with; activation copies them. */
+export async function storeVersion(
+	ctx: OpContext,
+	gate: string,
+	def: GateDef,
+	def_hash: string,
+	title: string,
+	description: string | undefined
+) {
+	const [w] = await ctx.db.query<{ txid: string }>(
+		`INSERT INTO gate_def (def_hash, gate_id, runner, spec, rule, tolerance, source_hash, created_by,
+		   title, description)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		 ON CONFLICT (gate_id, def_hash) DO UPDATE SET title = excluded.title,
+		   description = coalesce(excluded.description, gate_def.description)
+		 RETURNING pg_current_xact_id()::text AS txid`,
+		[
+			def_hash,
+			gate,
+			def.runner,
+			JSON.stringify(def.spec),
+			def.rule,
+			def.tolerance,
+			def.source_hash,
+			ctx.user.name,
+			title,
+			description ?? null
+		]
+	);
+	return w.txid;
+}
+
+/** The intent requires the gate and proposes this version of it, applied at its PR's merge (I-14). */
+export async function proposeOn(ctx: OpContext, intent: string, gate: string, def_hash: string) {
+	await ctx.db.query(
+		`INSERT INTO ref (from_id, rel, to_id) VALUES ($1, 'requires', $2) ON CONFLICT DO NOTHING`,
+		[intent, gate]
+	);
+	return propose(ctx, intent, gate, def_hash);
 }

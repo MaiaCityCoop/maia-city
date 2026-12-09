@@ -17,6 +17,7 @@ import { zernioWebhook } from './routes/zernio';
 import { opRoutes } from './routes/ops';
 import { streamRoutes } from './routes/stream';
 import { may } from './access';
+import { invariantStats } from './invariant';
 import { log } from './log';
 
 const app = new Hono<AppEnv>();
@@ -45,6 +46,8 @@ app.get('/health', (c) =>
 			commit: config.commit,
 			// I-219: the digest of the bundle serving this answer; its attestation names the commit.
 			bundle: config.bundle,
+			// I-222: how many runtime invariants broke in this process; the next push job reports it.
+			invariants: invariantStats().total,
 			accountSystem: config.isAccountSystem,
 			authUrl: config.authUrl,
 			...(accountSystemError ? { accountSystemError } : {})
@@ -176,5 +179,3 @@ app.onError((err, c) => {
 });
 
 export { app };
-// Hash-locked gate sources still load the app as the module's default (I-185): it goes when they next change.
-export default app;

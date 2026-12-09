@@ -3,7 +3,6 @@
 import { afterAll, expect, test } from 'bun:test';
 import { activeGate } from '../test/helpers/active-gate';
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 let stop = async () => {};
 afterAll(() => stop());
 

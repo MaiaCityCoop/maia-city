@@ -78,11 +78,8 @@ test('the promote job uses both', () => {
 });
 
 // The signature starts the promotion: release.sign sends 'release-signed' with the signed commit.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let run: (name: string, input: object, user: User) => Promise<any>;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let sql: (q: string, p?: unknown[]) => Promise<any[]>;
 let origin = '';
 let rpID = '';
