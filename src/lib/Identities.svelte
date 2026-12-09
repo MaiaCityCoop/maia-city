@@ -4,6 +4,7 @@
 	// splitting one off is asked of avenMAIA, who runs identity.link, identity.merge, identity.move.
 	import { onMount } from 'svelte';
 	import BackButton from './BackButton.svelte';
+	import FilterChips, { type Chip } from './FilterChips.svelte';
 	import { errorText } from './error-text';
 	import { op, since, subtypeLabel } from './intents.svelte';
 	import { KIND_LABEL, KINDS, PLATFORM_LABEL, type IdentityKind, type Platform } from './accounts';
@@ -64,6 +65,15 @@
 	const matches = (i: Identity, f: Filter) =>
 		f === 'all' || (f === 'unclassified' ? !i.kind : i.kind === f);
 	const shown = $derived(all.filter((i) => matches(i, filter)));
+	const chips = $derived<Chip[]>(
+		FILTERS.map((f) => ({
+			key: f.key,
+			label: f.label,
+			count: all.filter((i) => matches(i, f.key)).length,
+			on: filter === f.key,
+			pick: () => (filter = f.key)
+		}))
+	);
 	const kindOf = (i: Identity) => (i.kind ? KIND_LABEL[i.kind] : 'Unclassified');
 	const platform = (a: Account) => PLATFORM_LABEL[a.platform] ?? a.platform;
 
@@ -141,13 +151,7 @@
 		Every author a resource can name: people, agents and coops, each with the accounts it speaks
 		from. Ask avenMAIA to add one, link an account, or merge two that are the same.
 	</p>
-	<div class="filters" role="group" aria-label="Filter identities">
-		{#each FILTERS as f (f.key)}
-			<button class="chip" class:on={filter === f.key} onclick={() => (filter = f.key)}>
-				{f.label} <span>{all.filter((i) => matches(i, f.key)).length}</span>
-			</button>
-		{/each}
-	</div>
+	<FilterChips {chips} label="Filter identities" />
 	<ul class="identities">
 		{#each shown as i (i.id)}
 			<li class="identity">
@@ -175,27 +179,6 @@
 	}
 	.error {
 		color: var(--red);
-	}
-	.filters {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.35rem;
-		margin-bottom: 0.9rem;
-	}
-	.chip {
-		font-size: 0.8rem;
-	}
-	.chip span {
-		color: var(--muted);
-		margin-left: 0.2rem;
-	}
-	.chip.on {
-		background: var(--navy);
-		border-color: var(--navy);
-		color: var(--navy-ink);
-	}
-	.chip.on span {
-		color: rgb(244 238 226 / 70%);
 	}
 	.identities,
 	.accounts,

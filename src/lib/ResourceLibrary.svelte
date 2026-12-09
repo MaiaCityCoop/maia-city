@@ -2,6 +2,7 @@
 	import { errorText } from './error-text';
 	// Every resource, stored blob or link, as the same card. Read-only; filter by chips.
 	import { onMount } from 'svelte';
+	import FilterChips, { type Chip } from './FilterChips.svelte';
 	import Icon, { type IconName } from './Icon.svelte';
 	import {
 		op,
@@ -56,6 +57,23 @@
 		)
 	);
 
+	const chips = $derived<Chip[]>([
+		...GROUPS.map((g) => ({
+			key: g.key,
+			label: g.label,
+			count: count(g.key),
+			on: group === g.key,
+			pick: () => (group = g.key)
+		})),
+		...subtypes.map((st) => ({
+			key: `subtype:${st}`,
+			label: subtypeLabel(st),
+			count: all.filter((r) => r.subtype === st).length,
+			on: subtype === st,
+			pick: () => (subtype = subtype === st ? null : st)
+		}))
+	]);
+
 	onMount(async () => {
 		try {
 			all = await op<LibraryResource[]>('resource.library');
@@ -74,22 +92,7 @@
 </section>
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 
-<div class="filters" role="group" aria-label="Filter resources">
-	{#each GROUPS as g (g.key)}
-		<button class="chip" class:on={group === g.key} onclick={() => (group = g.key)}>
-			{g.label} <span>{count(g.key)}</span>
-		</button>
-	{/each}
-	{#each subtypes as s (s)}
-		<button
-			class="chip"
-			class:on={subtype === s}
-			onclick={() => (subtype = subtype === s ? null : s)}
-		>
-			{subtypeLabel(s)} <span>{all.filter((r) => r.subtype === s).length}</span>
-		</button>
-	{/each}
-</div>
+<FilterChips {chips} label="Filter resources" />
 
 <div class="grid">
 	{#each shown as r (r.id)}
@@ -144,27 +147,6 @@
 	}
 	.empty {
 		color: var(--muted);
-	}
-	.filters {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.35rem;
-		margin-bottom: 0.9rem;
-	}
-	.chip {
-		font-size: 0.8rem;
-	}
-	.chip span {
-		color: var(--muted);
-		margin-left: 0.2rem;
-	}
-	.chip.on {
-		background: var(--navy);
-		border-color: var(--navy);
-		color: var(--navy-ink);
-	}
-	.chip.on span {
-		color: rgb(244 238 226 / 70%);
 	}
 	.grid {
 		display: grid;

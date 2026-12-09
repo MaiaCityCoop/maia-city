@@ -29,35 +29,3 @@
 		</ul>
 	</section>
 {/if}
-
-<style>
-	ul {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-	}
-	.ref {
-		all: unset;
-		cursor: pointer;
-		display: block;
-		padding: 0.35rem 0;
-		font-size: 0.88rem;
-		color: var(--ink);
-		overflow-wrap: anywhere;
-	}
-	.ref:hover {
-		text-decoration: underline;
-	}
-	.tag {
-		font-size: 0.62rem;
-		letter-spacing: 0.12em;
-		text-transform: uppercase;
-		color: var(--muted);
-		margin-right: 0.45rem;
-	}
-	.in {
-		color: var(--muted);
-		font-size: 0.78rem;
-		margin-left: 0.35rem;
-	}
-</style>

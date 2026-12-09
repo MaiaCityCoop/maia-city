@@ -350,33 +350,35 @@
 		font-size: 0.75rem;
 		overflow-wrap: anywhere;
 	}
-	ul {
+	/* The reference lists of this view and of its card components (ResourceAuthors). */
+	.grid :global(ul) {
 		list-style: none;
 		margin: 0;
 		padding: 0;
 	}
-	.ref {
+	.grid :global(.ref) {
 		all: unset;
 		cursor: pointer;
 		display: block;
 		padding: 0.35rem 0;
 		font-size: 0.88rem;
 		color: var(--ink);
+		overflow-wrap: anywhere;
 	}
-	.ref:disabled {
+	.grid :global(.ref:disabled) {
 		cursor: default;
 	}
-	.ref:hover:not(:disabled) {
+	.grid :global(.ref:hover:not(:disabled)) {
 		text-decoration: underline;
 	}
-	.tag {
+	.grid :global(.tag) {
 		font-size: 0.62rem;
 		letter-spacing: 0.12em;
 		text-transform: uppercase;
 		color: var(--muted);
 		margin-right: 0.45rem;
 	}
-	.in {
+	.grid :global(.in) {
 		color: var(--muted);
 		font-size: 0.78rem;
 		margin-left: 0.35rem;

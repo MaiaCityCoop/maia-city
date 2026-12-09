@@ -3,7 +3,7 @@
 // City account). One rule turns a link into an account (src/lib/accounts.ts); an account belongs to
 // one identity; a resource points at the account it came from (ref rel 'author'), so clustering
 // (link, move, merge) carries what an account made. Every member is an identity; the coop and its
-// agent are seeded. Only admins see or change identities, on the Identities page. Network is faked.
+// agent are seeded. Only admins (and avenMAIA for an admin) see or change identities. Network is faked.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { User } from '../api/identity';
@@ -249,7 +249,7 @@ test('clustering: link, refuse a taken account, merge, split; what an account ma
 	);
 });
 
-test('only admins see or change identities', async () => {
+test('only admins, and avenMAIA for an admin, see or change identities', async () => {
 	for (const op of ['identity.list', 'identity.create', 'identity.merge', 'resource.author'])
 		await expect(run(op, {}, traveler)).rejects.toThrow(/forbidden/);
 	const { matrix } = await import('../api/access');
@@ -257,8 +257,9 @@ test('only admins see or change identities', async () => {
 		Object.entries(matrix())
 			.filter(([, caps]) => (caps as string[]).includes(cap))
 			.map(([group]) => group);
+	// avenMAIA does what the page asks of her, for an admin only (never more than her person, G-216).
 	for (const cap of ['identity.list', 'identity.merge', 'identity.link', 'resource.author'])
-		expect(holders(cap), cap).toEqual(['admin']);
+		expect(holders(cap), cap).toEqual(['admin', 'avenmaia']);
 });
 
 test('the Identities page lists every identity with its accounts, read-only (G-5); a resource names its authors', () => {
