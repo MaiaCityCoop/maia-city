@@ -16,7 +16,7 @@ import {
 	imageNote,
 	keepImages,
 	MAX_IMAGES
-} from '../maia-images';
+} from './maia-images';
 import {
 	changeNote,
 	changesOf,

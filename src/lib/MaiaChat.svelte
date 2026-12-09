@@ -76,7 +76,7 @@
 	/** Streams the answer; falls back to the plain op only if the stream never opened. */
 	async function ask(text: string, sent: Attached[]): Promise<Reply> {
 		const images = sent.map((i) => i.hash);
-		const input = { message: text, ...(images.length ? { images } : {}) };
+		const input = images.length ? { message: text, images } : { message: text };
 		try {
 			return await opStream<Reply>('maia.chat', input, onEvent);
 		} catch (e) {
