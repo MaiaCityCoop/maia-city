@@ -6,6 +6,7 @@ import * as z from 'zod';
 import { accountOf, KINDS } from '../../src/lib/accounts';
 import type { Database } from '../adapters';
 import { link } from './intents';
+import { offsetOf, paged, PAGING } from './page';
 import { defineOp, OpError, type OpContext } from './registry';
 
 const TXID = 'pg_current_xact_id()::text AS txid';
@@ -126,12 +127,14 @@ export const identityOps = [
 		name: 'identity.list',
 		kind: 'query',
 		description:
-			"Every identity (I-189): humans, agents and coops, each with its accounts (YouTube, X, Instagram, a website, its Maia City account), how many resources it authored, and member_id when it is a member. kind 'unclassified' lists the authors read from links that nobody has classified yet; q finds words in a name, handle or account URL.",
+			"Every identity (I-189): humans, agents and coops, each with its accounts (YouTube, X, Instagram, a website, its Maia City account), how many resources it authored, and member_id when it is a member. kind 'unclassified' lists the authors read from links that nobody has classified yet; q finds words in a name, handle or account URL." +
+			PAGING(1000),
 		input: z.object({
 			kind: z.enum([...KINDS, 'unclassified']).optional(),
-			q: z.string().trim().max(200).optional()
+			q: z.string().trim().max(200).optional(),
+			...paged(1000, 1000)
 		}),
-		run: async (ctx, { kind: k, q }) =>
+		run: async (ctx, { kind: k, q, limit, cursor }) =>
 			ctx.db.query(
 				`SELECT ${IDENTITY_COLUMNS} FROM identity i
 				 WHERE EXISTS (SELECT 1 FROM identity_account a WHERE a.identity_id = i.id)
@@ -139,8 +142,8 @@ export const identityOps = [
 				   AND ($2::text IS NULL OR i.name ILIKE '%' || $2 || '%' OR EXISTS (
 				     SELECT 1 FROM identity_account a WHERE a.identity_id = i.id
 				       AND (a.handle ILIKE '%' || $2 || '%' OR a.url ILIKE '%' || $2 || '%')))
-				 ORDER BY i.kind NULLS LAST, lower(i.name) LIMIT 1000`,
-				[k ?? null, q || null]
+				 ORDER BY i.kind NULLS LAST, lower(i.name), i.id LIMIT $3 OFFSET $4`,
+				[k ?? null, q || null, limit, offsetOf(cursor)]
 			)
 	}),
 	defineOp({

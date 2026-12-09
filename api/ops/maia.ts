@@ -196,14 +196,8 @@ const ledger = (turns: Turn[]) => {
 /** Everything a turn's steps changed. */
 const changedIn = (steps: Step[] = []) => steps.flatMap((s) => s.changed ?? []);
 
-const history = (ctx: OpContext) =>
-	ctx.db.query<Turn & { at: string }>(
-		`SELECT role, content, steps, at FROM maia_message WHERE user_id = $1 ORDER BY seq`,
-		[ctx.user.id]
-	);
-
-/** I-198: one page of a person's history, counted back from the newest message, shown oldest first. */
-const recent = async (ctx: OpContext, limit: number, offset: number) =>
+/** A person's history, oldest first; a page (I-198) counts back from the newest message. */
+const history = async (ctx: OpContext, limit: number | null = null, offset = 0) =>
 	(
 		await ctx.db.query<Turn & { at: string }>(
 			`SELECT role, content, steps, at FROM maia_message WHERE user_id = $1
@@ -398,6 +392,6 @@ export const maiaOps = [
 			'Your conversation with avenMAIA, oldest first: each message with her tool steps in summary.' +
 			PAGING(200),
 		input: z.object(paged(200, 1000)),
-		run: async (ctx, i) => ({ messages: await recent(ctx, i.limit, offsetOf(i.cursor)) })
+		run: async (ctx, i) => ({ messages: await history(ctx, i.limit, offsetOf(i.cursor)) })
 	})
 ];
