@@ -4,37 +4,26 @@
 // names gates/arch and the measure, and no test imports the app module the measure wraps (as
 // first-load wraps scripts/first-load). Helpers that export functions (frontend-files) are not
 // measures.
-// Write the fixture in a test/*.test.ts that runs the measure on a throwaway tree. Must be 0.
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+// Only files git tracks count. Write the fixture in a test/*.test.ts that runs the measure on a
+// throwaway tree. Must be 0.
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const walk = (dir: string): string[] => {
-	try {
-		return readdirSync(dir).flatMap((f) => {
-			if (f === 'node_modules' || f.startsWith('.')) return [];
-			const p = join(dir, f);
-			return statSync(p).isDirectory() ? walk(p) : [p];
-		});
-	} catch {
-		return []; // a checkout without this folder holds no test
-	}
-};
+/** Only files git tracks count: the gates workspace also holds sources written from live. */
+const tracked = Bun.spawnSync(['git', 'ls-files', 'gates', 'test'])
+	.stdout.toString()
+	.split('\n')
+	.filter(Boolean);
 
-const all = ['test', 'gates']
-	.flatMap(walk)
-	.filter((f) => f.endsWith('.test.ts'))
-	.map((f) => readFileSync(f, 'utf8'));
+const all = tracked.filter((f) => f.endsWith('.test.ts')).map((f) => readFileSync(f, 'utf8'));
 const tests = all.filter((src) => src.includes('gates/arch'));
 /** The app modules a measure imports (../../scripts/x and the like): proved where they live. */
 const wrapped = (src: string) =>
 	[...src.matchAll(/from '(?:\.\.\/)+((?:api|scripts|src|mods)\/[\w./-]+)'/g)].map((m) => m[1]);
 
-let measures: string[] = [];
-try {
-	measures = readdirSync('gates/arch').filter((f) => f.endsWith('.ts'));
-} catch {
-	measures = []; // no measures, nothing to prove
-}
+const measures = tracked
+	.filter((f) => /^gates\/arch\/[^/]+\.ts$/.test(f))
+	.map((f) => f.slice('gates/arch/'.length));
 
 let count = 0;
 for (const f of measures) {

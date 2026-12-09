@@ -203,7 +203,7 @@ describe('what git tracks and tsc reads', () => {
 });
 
 describe('every measure is proved (I-186)', () => {
-	test('unproved-measures counts a measure no test runs, not a helper or a proved one', () => {
+	test('unproved-measures counts a tracked measure no test runs, not a helper, a proved one or an untracked one', () => {
 		const r = on(
 			{
 				'gates/arch/lonely.ts': 'console.log(0);',
@@ -213,10 +213,16 @@ describe('every measure is proved (I-186)', () => {
 				'test/proved.test.ts': "spawn(['bun', 'gates/arch/proved.ts']);",
 				'test/size.test.ts': "import { size } from '../scripts/size';"
 			},
-			'unproved-measures'
+			'unproved-measures',
+			(dir) => {
+				writeFileSync(join(dir, 'gates/arch/live-only.ts'), 'console.log(0);');
+				git(dir, 'init', '-q');
+				git(dir, 'add', 'gates', 'test', ':!gates/arch/live-only.ts');
+			}
 		);
 		expect(r.count).toBe(1);
 		expect(r.log).toContain('gates/arch/lonely.ts');
+		expect(r.log).not.toContain('live-only');
 	});
 	test('this repository: every measure in gates/arch is proved by a test', () => {
 		const r = measure('unproved-measures');
