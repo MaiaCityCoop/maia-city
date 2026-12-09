@@ -6,6 +6,7 @@
 import { config } from '../config';
 import type { Source } from './types';
 import { credential } from '../services';
+import { egress } from '../services/transport';
 
 export type Transcriber = { transcribe(videoUrl: string): Promise<Source | null> };
 
@@ -33,8 +34,7 @@ function supadata(apiKey: string): Transcriber {
 	return {
 		async transcribe(videoUrl) {
 			const query = new URLSearchParams({ url: videoUrl, mode: 'native' });
-			const res = await fetch(`${config.supadata.baseUrl}/transcript?${query}`, {
-				signal: AbortSignal.timeout(30_000),
+			const res = await egress('supadata', `${config.supadata.baseUrl}/transcript?${query}`, {
 				headers: { 'x-api-key': apiKey }
 			}).catch(() => null);
 			// transcript-unavailable, limit-exceeded, ...: no transcript, the video is kept as partial.
