@@ -100,6 +100,7 @@ test('live: initial rows, then each committed write; txid becomes visible', asyn
 	feed.close();
 }, 30_000);
 
+// I-199: on neon this needs the storage keys, which the deploy job does not pass yet.
 test.skipIf(target === 'neon' && !process.env.AWS_ACCESS_KEY_ID)(
 	'files: put, get back, then download via expiring URL',
 	async () => {

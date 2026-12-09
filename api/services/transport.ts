@@ -4,7 +4,7 @@
 // network error, a 429 or a 5xx, with backoff and jitter, and records each call's duration and
 // outcome. It never logs a request's headers or body. RedPill's attested connection (api/ai.ts,
 // api/asr.ts) is its own transport: it verifies the TEE and pins TLS end to end. G-222 holds this.
-import { retry } from '../../scripts/retry';
+import { retry } from '../retry';
 import { SERVICES, type ServiceName } from './registry';
 
 export { SERVICES, type ServiceName } from './registry';

@@ -28,7 +28,6 @@ beforeAll(async () => {
 });
 afterAll(() => stop());
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const run = (name: string, input: object = {}, user = admin) => runOp(name, input, user) as any;
 
 test('BLAKE3 matches the official test vector', () => {

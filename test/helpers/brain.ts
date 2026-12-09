@@ -2,7 +2,6 @@
 // different agents of the one shared brain, and reaches the tables for setting up time.
 import { afterAll, beforeAll } from 'bun:test';
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 export const ada = {
 	id: 'u-ada',
 	name: 'Ada',
