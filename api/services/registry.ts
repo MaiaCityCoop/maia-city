@@ -84,6 +84,13 @@ export const SECRETS = {
 		description:
 			"Checks Zernio's webhook signature; CI hands it to Zernio once, when it registers the webhook."
 	},
+	claudeWorker: {
+		env: 'CLAUDE_WORKER_TOKEN',
+		owners: ['api/cloud-worker.ts'],
+		hosts: ['api.anthropic.com'],
+		description:
+			"The Maia cloud worker routine's API trigger token, live only: a new delegation to Claude fires it (I-215)."
+	},
 	supadata: {
 		env: 'SUPADATA_API_KEY',
 		owners: ['api/extract/supadata.ts'],
@@ -153,6 +160,13 @@ export const SERVICES = {
 		timeoutMs: 30_000,
 		attempts: 3,
 		description: 'Publishing: every write carries an Idempotency-Key, so a retry never posts twice.'
+	},
+	claudeWorker: {
+		hosts: ['api.anthropic.com'],
+		timeoutMs: 15_000,
+		attempts: 1,
+		description:
+			'Fires the Maia cloud worker routine; a fire has no idempotency key, so never retried.'
 	},
 	supadata: {
 		hosts: ['api.supadata.ai'],

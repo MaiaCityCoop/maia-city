@@ -11,7 +11,28 @@ import {
 	LEASE_S,
 	moveIntent
 } from './intents';
+import { fireWorker } from '../cloud-worker';
 import { defineOp, OpError, type OpContext } from './registry';
+
+/** I-215: a new delegation to Claude starts its own cloud session; the intent says what happened. */
+async function startWorker(ctx: OpContext, intent: { id: string; name: string }) {
+	const said = await fireWorker(intent).then(
+		(fired) =>
+			fired && {
+				kind: 'note',
+				title: `Cloud worker started for ${intent.name}`,
+				summary: `The cloud session that claims and builds it: ${fired.url}`,
+				outcome: 'ok'
+			},
+		(err: Error) => ({
+			kind: 'blocked',
+			title: `Cloud worker not started for ${intent.name}`,
+			description: err.message.slice(0, 280),
+			outcome: 'fail'
+		})
+	);
+	if (said) await appendTrace(ctx, { about: [intent.id], ...said });
+}
 
 /** States a session may hold: an idea it starts on, and the work before it lands. */
 const CLAIMABLE = ['idea', 'defined', 'working'];
@@ -155,7 +176,7 @@ export const claimOps = [
 		name: 'intent.delegate',
 		kind: 'mutation',
 		description:
-			"Delegate an intent (usually an idea) to an agent kind ('claude'), or null to take it back. The master Claude session dispatches delegated intents to their own sessions, which claim them and write the definition themselves.",
+			"Delegate an intent (usually an idea) to an agent kind ('claude'), or null to take it back. On live a new delegation to Claude starts its own cloud session (I-215), which claims it and writes the definition itself; the trace links that session.",
 		input: z.object({
 			intent: intentKey,
 			to: z.enum(['claude']).nullable(),
@@ -163,8 +184,8 @@ export const claimOps = [
 		}),
 		run: async (ctx, i) => {
 			const id = await intentId(ctx, i.intent);
-			const [row] = await ctx.db.query<{ state: string }>(
-				'SELECT state FROM intent WHERE id = $1',
+			const [row] = await ctx.db.query<{ state: string; delegate_to: string | null; name: string }>(
+				`SELECT state, delegate_to, 'I-' || seq AS name FROM intent WHERE id = $1`,
 				[id]
 			);
 			if (!row) throw new OpError(404, 'not_found');
@@ -175,12 +196,15 @@ export const claimOps = [
 				   updated_at = now() WHERE id = $1`,
 				[id, i.to]
 			);
-			return appendTrace(ctx, {
+			const done = await appendTrace(ctx, {
 				about: [id],
 				kind: 'decided',
 				title: i.to ? `Delegated to ${i.to}` : 'Delegation withdrawn',
 				description: i.note
 			});
+			if (i.to === 'claude' && row.delegate_to !== 'claude')
+				await startWorker(ctx, { id, name: row.name });
+			return done;
 		}
 	}),
 	// I-49: work that waits for a person says so on its card, and workers leave it alone.
