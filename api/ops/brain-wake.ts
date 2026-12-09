@@ -98,8 +98,6 @@ export const wakeOps = [
 	defineOp({
 		name: 'brain.shown',
 		kind: 'mutation',
-		role: 'admin',
-		mcp: true,
 		description:
 			"Say which of the person's replies (their ids) you have now shown or read: they stop coming back in the briefing.",
 		input: z.object({ ids: z.array(z.string().uuid()).min(1).max(10) }),
@@ -115,8 +113,6 @@ export const wakeOps = [
 	defineOp({
 		name: 'brain.wake',
 		kind: 'query',
-		role: 'admin',
-		mcp: true,
 		description:
 			"What a session wakes with, as structured items, never text: its own handoff (else the newest of the project) and other sessions', beliefs (forming ones too), newest impacts, standing rules, the person's unseen replies (until brain.shown marks them), the latest journal entry and one open question the memory asks (id is what it is about; answer it with brain.reflect). Items of the project and items of no project. session defaults to this MCP session, the one brain.handoff writes under. signed_by names a person, never an agent.",
 		input: z.object({ session, project }),
@@ -125,8 +121,6 @@ export const wakeOps = [
 	defineOp({
 		name: 'brain.cue',
 		kind: 'query',
-		role: 'admin',
-		mcp: true,
 		description:
 			'Memories that may bear on a message, as structured items: at most 10, of the project or of no project, each sharing at least two words with it (no meaning search yet); kind says whether it is a distilled lesson. Nothing is reinforced.',
 		input: z.object({ session, project, prompt: z.string().max(4096) }),

@@ -1,8 +1,7 @@
 {
 	"name": "billing.sync",
 	"kind": "mutation",
-	"role": "ci",
-	"mcp": false,
+	"capability": "billing.sync",
 	"input": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",

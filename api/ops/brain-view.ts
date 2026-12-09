@@ -73,7 +73,6 @@ export const brainViewOps = [
 	defineOp({
 		name: 'brain.summary',
 		kind: 'query',
-		role: 'admin',
 		description:
 			"The shared brain's counts for the Brain view: memories by state (active, dormant, archived) and how many are standing, lessons and asked about (I-145), links, active beliefs, journal entries, notes (and how many wait on a person: an agent's question nobody answered, I-114), active handoffs, the newest memory's time and the last upkeep cycle. Reads only.",
 		input: z.object({}),
@@ -121,7 +120,6 @@ export const brainViewOps = [
 	defineOp({
 		name: 'brain.list',
 		kind: 'query',
-		role: 'admin',
 		description:
 			'One page of the shared brain for the Brain view: memories (not archived; filter all, lessons, standing, asked (a question of the brain names it) or dormant; sort newest, oldest, recalled, connected, easiest (most accessible) or strongest; content cut to 280 characters, with its link count and asked), active beliefs (with the memory each rests on), journal, notes (newest first, waiting marks an agent question nobody answered), handoffs (active ones), questions (open ones first, with the answer), log (every memory, lesson, journal entry, note, handoff, belief and upkeep cycle, newest first) or hours (upkeep cycles with their stats). Returns { kind, items, next }; pass next back as cursor for the following page. Reads only.',
 		input: z.object({
@@ -159,7 +157,6 @@ export const brainViewOps = [
 	defineOp({
 		name: 'brain.graph',
 		kind: 'query',
-		role: 'admin',
 		description:
 			"The shared brain as a graph for the Brain view's map (I-113): every memory that is not archived, the most reachable first, at most limit (default 600, max 2000), with its kind, state, standing, lesson, strength, stability, accessibility, last_accessed and its first words (60 characters, for naming regions); and every link between them (s, t, relation, w). No full content. Reads only.",
 		input: z.object({ limit: z.number().int().min(1).max(2000).default(600) }),

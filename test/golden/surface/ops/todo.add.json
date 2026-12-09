@@ -1,8 +1,7 @@
 {
 	"name": "todo.add",
 	"kind": "mutation",
-	"role": "admin",
-	"mcp": true,
+	"capability": "todo.add",
 	"input": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",

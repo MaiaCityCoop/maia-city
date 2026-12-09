@@ -1,8 +1,7 @@
 {
 	"name": "state.last_green",
 	"kind": "query",
-	"role": "ci",
-	"mcp": false,
+	"capability": "state.last_green",
 	"input": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",

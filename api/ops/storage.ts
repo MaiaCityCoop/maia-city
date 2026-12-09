@@ -7,7 +7,6 @@ export const storageOps = [
 	defineOp({
 		name: 'storage.test_upload',
 		kind: 'mutation',
-		role: 'admin',
 		description:
 			"Store a test file (base64, max 5 MB) in this environment's bucket and return a 60-second download link. Proves storage works end to end.",
 		input: z.object({

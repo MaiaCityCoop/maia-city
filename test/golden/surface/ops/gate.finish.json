@@ -1,8 +1,7 @@
 {
 	"name": "gate.finish",
 	"kind": "mutation",
-	"role": "ci",
-	"mcp": false,
+	"capability": "gate.finish",
 	"input": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",

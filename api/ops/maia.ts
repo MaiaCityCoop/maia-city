@@ -326,8 +326,6 @@ export const maiaOps = [
 	defineOp({
 		name: 'maia.chat',
 		kind: 'mutation',
-		role: 'admin',
-		mcp: false,
 		description:
 			"Talk to avenMAIA: send the new message; your conversation with her is kept on live and she sees its newest turns within 100k tokens. She answers and acts through search and execute as you, marked as agent avenMAIA; every answer's receipt from the attested model is verified before any tool runs.",
 		input: z
@@ -365,8 +363,6 @@ export const maiaOps = [
 	defineOp({
 		name: 'maia.history',
 		kind: 'query',
-		role: 'admin',
-		mcp: false,
 		description:
 			'Your conversation with avenMAIA, oldest first: each message with her tool steps in summary.',
 		input: z.object({}),

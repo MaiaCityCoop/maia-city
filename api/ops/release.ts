@@ -67,11 +67,6 @@ export async function openRelease(ctx: OpContext, nextSha: string) {
 	return id;
 }
 
-function humansOnly(ctx: OpContext) {
-	if (ctx.user.agent)
-		throw new OpError(403, 'humans_only: a person signs a release, never an agent');
-}
-
 async function pendingRelease(ctx: OpContext, id: string) {
 	const [r] = await ctx.db.query<Release>(
 		`SELECT * FROM release WHERE id = $1 AND state = 'pending'`,
@@ -125,7 +120,6 @@ export const releaseOps = [
 	defineOp({
 		name: 'release.pending',
 		kind: 'query',
-		role: 'admin',
 		description:
 			'The release waiting in Proposal for a passkey signature: its next commit and the intents it carries; null when none.',
 		input: z.object({}),
@@ -139,13 +133,10 @@ export const releaseOps = [
 	defineOp({
 		name: 'release.challenge',
 		kind: 'mutation',
-		role: 'admin',
-		mcp: false,
 		description:
 			"A WebAuthn challenge bound to a pending release, for the signer's own passkeys. People only.",
 		input: z.object({ release: uuid }),
 		run: async (ctx, { release }) => {
-			humansOnly(ctx);
 			const r = await pendingRelease(ctx, release);
 			const keys = await passkeysOf(ctx, ctx.user.id);
 			if (!keys.length) throw new OpError(400, 'no_passkeys');
@@ -174,13 +165,10 @@ export const releaseOps = [
 	defineOp({
 		name: 'release.sign',
 		kind: 'mutation',
-		role: 'admin',
-		mcp: false,
 		description:
 			"Signs a pending release with the signer's passkey assertion over its challenge; then it may go live. People only.",
 		input: z.object({ release: uuid, response: z.record(z.string(), z.unknown()) }),
 		run: async (ctx, { release, response }) => {
-			humansOnly(ctx);
 			const r = await pendingRelease(ctx, release);
 			const live = r.challenge_expires && new Date(r.challenge_expires).getTime() > Date.now();
 			if (!r.challenge || r.challenge_user !== ctx.user.id || !live)

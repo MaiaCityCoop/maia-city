@@ -126,8 +126,6 @@ export const contentPublishOps = [
 	defineOp({
 		name: 'stories.publish',
 		kind: 'mutation',
-		role: 'admin',
-		mcp: true,
 		description:
 			"Send an approved post to Zernio, which publishes it at its scheduled_at (or now when it has none). Only a post in state approved, with exactly the approved content; keyed by the post's id, so sending it twice never posts twice. Returns { state, url }. Everywhere but live this goes to a fake that cannot publish.",
 		input: z.object({ post }),
@@ -151,8 +149,6 @@ export const contentPublishOps = [
 	defineOp({
 		name: 'stories.reschedule',
 		kind: 'mutation',
-		role: 'admin',
-		mcp: true,
 		description:
 			'Move a scheduled post to another time at Zernio and here. Only a post in state scheduled.',
 		input: z.object({ post, scheduled_at: at }),
@@ -169,8 +165,6 @@ export const contentPublishOps = [
 	defineOp({
 		name: 'stories.cancel',
 		kind: 'mutation',
-		role: 'admin',
-		mcp: true,
 		description:
 			'Take a scheduled post back from Zernio before it goes out: it is approved again here and can be published, edited (back to draft) or dropped.',
 		input: z.object({ post }),
@@ -189,8 +183,6 @@ export const contentPublishOps = [
 	defineOp({
 		name: 'stories.reconcile',
 		kind: 'mutation',
-		role: 'admin',
-		mcp: true,
 		description:
 			'Read every scheduled or publishing post back from Zernio and set its state, url and error; the schedule runs it too, in case a webhook was missed. Returns { checked, changed }.',
 		input: z.object({}),

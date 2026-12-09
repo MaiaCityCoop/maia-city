@@ -1,8 +1,7 @@
 {
 	"name": "intent.require",
 	"kind": "mutation",
-	"role": "admin",
-	"mcp": true,
+	"capability": "intent.require",
 	"input": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",

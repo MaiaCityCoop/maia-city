@@ -127,7 +127,6 @@ export const gateOps = [
 	defineOp({
 		name: 'gate.define',
 		kind: 'mutation',
-		role: 'admin',
 		description:
 			'Propose a gate, or a new version of one (give id), on an intent: it is measured on that intent\'s PR only and activated by the judge when the PR merges (I-14). There is no other way to make a gate active (I-73); a new gate defined without an intent stays a draft, and a new version needs one. runner: test or metric (CI runs these), or duration (I-67: the wall time of a stage in seconds, reported by the push job; spec.path stage/main, stage/next or stage/live; judged by the median of the last five); spec: { path, name? } where path is where the source is written in the workspace and name filters a test; rule like "== 1" or "<= 180000"; tolerance is the ratchet slack (0.05 = 5%); source is the test or measure script as base64 (or the hash of a stored blob). skill puts it in one of the Skills (I-84); a gate under gates/brain* or on a Brain intent is in Brain, one under gates/content*, gates/stories* or gates/zernio* in Stories, one under gates/billing* in Billing; it goes there when skill is left out (I-103, I-130). A new version may not loosen the rule. Measures must be deterministic: no network, clock or unseeded randomness.',
 		input: z.object({
@@ -235,7 +234,6 @@ export const gateOps = [
 	defineOp({
 		name: 'gate.retire',
 		kind: 'mutation',
-		role: 'admin',
 		description:
 			"Propose retiring a gate on an intent: it stops being measured when that intent's PR merges; its history stays (I-14, I-73).",
 		input: z.object({ id: gateKey, intent: intentKey }),
@@ -248,7 +246,6 @@ export const gateOps = [
 	defineOp({
 		name: 'decision.list',
 		kind: 'query',
-		role: 'admin',
 		description:
 			"What waits for a person: intents that asked a question (intent.ask), newest first. Gate changes wait for no one: they travel with their intent's PR (I-73).",
 		input: z.object({}),
@@ -263,7 +260,6 @@ export const gateOps = [
 	defineOp({
 		name: 'gate.library',
 		kind: 'query',
-		role: 'admin',
 		description:
 			"Every gate for the Skills view, global ones first: its Skill (I-69) and that Skill's line (I-103: the skill table is the one source), rule, strength, state, baseline, active def_hash, its latest verdict (pass, value, limit, commit), its trend (the values of its last 20 verdicts on main, oldest first) and how many intents require it.",
 		input: z.object({}),
@@ -288,7 +284,6 @@ export const gateOps = [
 	defineOp({
 		name: 'gate.skill',
 		kind: 'mutation',
-		role: 'admin',
 		description: `Put a gate in its one Skill (I-69): ${SKILLS.join(', ')}. A grouping for the Skills view and for agents, not part of the gate's definition: no new version, no approval.`,
 		input: z.object({ gate: gateKey, skill: z.enum(SKILLS) }),
 		run: async (ctx, { gate, skill }) => {
@@ -311,7 +306,6 @@ export const gateOps = [
 	defineOp({
 		name: 'gate.audit',
 		kind: 'query',
-		role: 'admin',
 		description:
 			"What really measures each gate, and which active gates have no Skill yet (no_skill, I-69). status: measured (every PR and every push to main), building (only its own intent's PR), text (instructions only, never scored), idle (active, but nothing measures it), draft, retired. Pushes to next and live measure no gates. last_main is the latest verdict on main (value, ms), never a PR's.",
 		input: z.object({}),
@@ -341,7 +335,6 @@ export const gateOps = [
 	defineOp({
 		name: 'gate.get',
 		kind: 'query',
-		role: 'admin',
 		description:
 			'One gate with every version, the ratchet history, its last 50 verdicts (a failing one with its run log_hash, for blob.text) and the intents that require it.',
 		input: z.object({ id: gateKey }),

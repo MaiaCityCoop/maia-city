@@ -15,9 +15,6 @@ import { defineOp, OpError, type OpContext } from './registry';
 
 type Planned = { gate_id: string; name: string; def_hash: string };
 
-/** I-68: the only ops a token from ci.yml (not the gate runner) may call. */
-export const CI_WORKFLOW_OPS = new Set(['ci.passed']);
-
 type Plan = {
 	commit: string;
 	ref: string;
@@ -181,8 +178,6 @@ export const ciOps = [
 	defineOp({
 		name: 'gate.sources',
 		kind: 'query',
-		role: 'ci',
-		mcp: false,
 		description: "I-96: many gate versions' sources in one call, by hash, as base64.",
 		input: z.object({ hashes: z.array(sha64).max(500) }),
 		run: async (ctx, { hashes }) => {
@@ -195,8 +190,6 @@ export const ciOps = [
 	defineOp({
 		name: 'gate.reports',
 		kind: 'mutation',
-		role: 'ci',
-		mcp: false,
 		description:
 			"I-96: several gates' measurements for the token's commit in one call; each is judged on its own, and the answer holds a verdict or the refusal per gate.",
 		input: z.object({ reports: z.array(report).max(100) }),
@@ -206,8 +199,6 @@ export const ciOps = [
 	defineOp({
 		name: 'ci.passed',
 		kind: 'mutation',
-		role: 'ci',
-		mcp: false,
 		description:
 			"CI passed on a push to main (only ci.yml's token from main may call it). The judge records the commit with its git tree (asked of GitHub) and posts the check 'maia ci' on it. Takes no input: the run cannot name a tree.",
 		input: z.object({}).strict(),
@@ -216,8 +207,6 @@ export const ciOps = [
 	defineOp({
 		name: 'ci.carry',
 		kind: 'mutation',
-		role: 'ci',
-		mcp: false,
 		description:
 			"A push to next: the judge posts 'maia ci' on the token's commit, success when CI passed a main commit with the same git tree, failure otherwise. The live promotion PR's head is this commit.",
 		input: z.object({}).strict(),
@@ -229,8 +218,6 @@ export const ciOps = [
 	defineOp({
 		name: 'gate.apply',
 		kind: 'mutation',
-		role: 'ci',
-		mcp: false,
 		description:
 			"I-14: a push to main landed this PR, so the judge activates and retires what its intent proposed, before main's plan is made.",
 		input: z.object({ pr: z.number().int().positive() }),
@@ -242,8 +229,6 @@ export const ciOps = [
 	defineOp({
 		name: 'gate.plan',
 		kind: 'mutation',
-		role: 'ci',
-		mcp: false,
 		description:
 			"The gates to run for the token's run: the active global gates and the gates of delivered intents (merged, proposal, shipping, live) everywhere, plus, on a PR, its own intent's gates. A PR so measures everything main will after it merges (I-44). Gates of other intents still being built are written first and fail until they ship, so no other run measures them. I-76: the plan is pinned to the run; asking again in the same run returns the same plan.",
 		input: z.object({}),
@@ -252,8 +237,6 @@ export const ciOps = [
 	defineOp({
 		name: 'gate.source',
 		kind: 'query',
-		role: 'ci',
-		mcp: false,
 		description: "A gate version's source, by its hash, as base64.",
 		input: z.object({ hash: sha64 }),
 		run: async (ctx, { hash }) => ({ hash, base64: await sourceOf(ctx, hash) })
@@ -261,8 +244,6 @@ export const ciOps = [
 	defineOp({
 		name: 'gate.report',
 		kind: 'mutation',
-		role: 'ci',
-		mcp: false,
 		description:
 			"Report one gate's measurement for the token's commit; the judge returns the verdict.",
 		input: report,
@@ -271,8 +252,6 @@ export const ciOps = [
 	defineOp({
 		name: 'gate.reuse',
 		kind: 'mutation',
-		role: 'ci',
-		mcp: false,
 		description:
 			"I-66: a tree is measured once. The judge looks, in its own verdicts, for a commit with the same git tree as the token's (asked of GitHub) where every planned gate at its active version passed and still passes against today's baseline; if so it judges those values again for this run and nothing needs measuring. Takes no input: the run cannot claim a pass.",
 		input: z.object({}).strict(),
@@ -285,8 +264,6 @@ export const ciOps = [
 	defineOp({
 		name: 'gate.finish',
 		kind: 'mutation',
-		role: 'ci',
-		mcp: false,
 		description:
 			"End the token's run (I-53): the judge posts the required check 'maia judge' on the head commit (head_sha, required on a PR), success only when every planned gate was reported for this commit and passed.",
 		input: z.object({
@@ -344,8 +321,6 @@ export const stateOps = [
 	defineOp({
 		name: 'stage.report',
 		kind: 'mutation',
-		role: 'ci',
-		mcp: false,
 		description:
 			"How long this push's stage took, in seconds (main: measure and report; next: deploy, smoke check and gates; live: deploy and advance). The stage comes from the token. Each active duration gate of the stage judges the median of its last five times.",
 		input: z.object({
@@ -373,8 +348,6 @@ export const stateOps = [
 	defineOp({
 		name: 'state.merged',
 		kind: 'mutation',
-		role: 'ci',
-		mcp: false,
 		description:
 			"A push to main landed this PR: its intent becomes merged, with the token's commit.",
 		input: z.object({ pr: z.number().int().positive() }),
@@ -404,8 +377,6 @@ export const stateOps = [
 	defineOp({
 		name: 'state.candidates',
 		kind: 'query',
-		role: 'ci',
-		mcp: false,
 		description: 'Intents whose merge commit may now be on the pushed branch (next or live).',
 		input: z.object({}),
 		run: async (ctx) => {
@@ -421,8 +392,6 @@ export const stateOps = [
 	defineOp({
 		name: 'state.advance',
 		kind: 'mutation',
-		role: 'ci',
-		mcp: false,
 		description:
 			'These merge commits are on the pushed branch and its environment serves them: next marks their intents as being checked on next (they stay merged), live moves them to live.',
 		input: z.object({ shas: z.array(z.string().regex(/^[0-9a-f]{40}$/)).max(200) }),
@@ -464,8 +433,6 @@ export const stateOps = [
 	defineOp({
 		name: 'state.queue',
 		kind: 'mutation',
-		role: 'ci',
-		mcp: false,
 		description:
 			"A merge-queue run of the token's PR: 'queued' marks its intent as waiting in the queue; 'dropped' clears the mark and writes why (the failing gates) to its trace.",
 		input: z.object({
@@ -497,8 +464,6 @@ export const stateOps = [
 	defineOp({
 		name: 'state.propose',
 		kind: 'mutation',
-		role: 'ci',
-		mcp: false,
 		description:
 			'next measured every planned gate green at this push: merged intents whose merge commits it carries move to proposal (I-78), and one release of everything in proposal opens for this commit, where a person signs it with a passkey (I-11).',
 		input: z.object({ shas: z.array(z.string().regex(/^[0-9a-f]{40}$/)).max(200) }),
@@ -524,8 +489,6 @@ export const stateOps = [
 	defineOp({
 		name: 'state.last_green',
 		kind: 'query',
-		role: 'ci',
-		mcp: false,
 		description:
 			"main's newest commit whose verdicts all passed: the lower bound when a red main is bisected.",
 		input: z.object({}),
@@ -542,8 +505,6 @@ export const stateOps = [
 	defineOp({
 		name: 'state.red',
 		kind: 'mutation',
-		role: 'ci',
-		mcp: false,
 		description:
 			"Bisect on main blamed this PR's commit: its intent goes back to working with the failing gates and the revert recipe.",
 		input: z.object({
@@ -573,8 +534,6 @@ export const stateOps = [
 	defineOp({
 		name: 'state.red_train',
 		kind: 'mutation',
-		role: 'ci',
-		mcp: false,
 		description:
 			"next's smoke check failed after a promotion and the train bisect blamed this PR's commit on main: its intent goes back to working; the train's other intents are untouched.",
 		input: z.object({

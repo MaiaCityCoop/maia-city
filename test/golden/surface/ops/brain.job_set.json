@@ -1,8 +1,7 @@
 {
 	"name": "brain.job_set",
 	"kind": "mutation",
-	"role": "admin",
-	"mcp": false,
+	"capability": "brain.job_set",
 	"input": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",
