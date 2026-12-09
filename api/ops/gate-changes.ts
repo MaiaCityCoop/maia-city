@@ -2,7 +2,7 @@
 // queued PRs ahead of it) measures them; the judge applies them at merge (api/judge.ts).
 import type { CiClaims } from '../ci';
 import { appendTrace } from './intents';
-import type { OpContext } from './registry';
+import { OpError, type OpContext } from './registry';
 
 /** Records a proposed version (or, with def_hash null, a retirement) on the intent. */
 export async function propose(
@@ -26,6 +26,41 @@ export async function propose(
 		about: [intent, gate],
 		kind: 'note',
 		title: `${g.name}: ${def_hash ? 'new version' : 'retirement'} proposed, takes effect at merge`
+	});
+	return w.txid;
+}
+
+/**
+ * I-194: takes back an intent's proposed, unapplied change to one gate (a version or a
+ * retirement), for a change proposed on the wrong intent. The version itself stays, so the right
+ * intent can propose it; an applied change is the judge's history and is refused.
+ */
+export async function withdraw(ctx: OpContext, intent: string, gate: string) {
+	const [w] = await ctx.db.query<{ txid: string }>(
+		`DELETE FROM gate_change WHERE intent_id = $1 AND gate_id = $2 AND applied_at IS NULL
+		 RETURNING pg_current_xact_id()::text AS txid`,
+		[intent, gate]
+	);
+	if (!w) {
+		const [applied] = await ctx.db.query(
+			`SELECT 1 FROM gate_change WHERE intent_id = $1 AND gate_id = $2`,
+			[intent, gate]
+		);
+		if (applied)
+			throw new OpError(
+				400,
+				'applied: merged with its intent; retire the gate or define a new version'
+			);
+		throw new OpError(404, 'not_found');
+	}
+	const [g] = await ctx.db.query<{ name: string }>(
+		`SELECT 'G-' || seq AS name FROM gate WHERE id = $1`,
+		[gate]
+	);
+	await appendTrace(ctx, {
+		about: [intent, gate],
+		kind: 'note',
+		title: `${g.name}: proposed version withdrawn`
 	});
 	return w.txid;
 }
