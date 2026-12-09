@@ -7,7 +7,7 @@ import * as z from 'zod';
 import { author, sessionOf, tx, type Q } from './brain-store';
 import { defineOp, OpError, type OpContext } from './registry';
 
-/** I-123: dreaming is always on and runs only in Claude Code sessions, one at a time. */
+/** I-123, I-218: dreaming is always on and runs only in Claude sessions, one at a time. */
 export const DREAM = { everyHours: 4, per24h: 6, leaseMinutes: 30 } as const;
 
 /** Why a dream is not due now, or null when it is. */
@@ -99,7 +99,7 @@ export const brainJobOps = [
 		name: 'brain.dream_claim',
 		kind: 'mutation',
 		description:
-			'Dreaming is always on (I-123). The maia mod asks this after a turn in a Claude Code session: it takes a due dream for the session, one session at a time (a 30-minute lease), at most every 4 hours, at most 6 in 24 hours, and only when something new came in since the last dream. Only a Claude Code session may: any other agent or a person is refused (claude_code_only). Returns { due: true, dream, material } (dream with brain.reflect and brain.journal, then brain.dream_done) or { due: false, reason }.',
+			'Dreaming is always on (I-123). The maia mod asks this after a turn in a Claude Code session, and the Maia dreaming cloud task asks it through the claude.ai connector: it takes a due dream for the session, one session at a time (a 30-minute lease), at most every 4 hours, at most 6 in 24 hours, and only when something new came in since the last dream. Only a Claude session (Claude Code, or Claude through the connector) may: any other agent or a person is refused (claude_only). Returns { due: true, dream, material } (dream with brain.reflect and brain.journal, then brain.dream_done) or { due: false, reason }.',
 		input: z.object({ session: z.string().min(1).max(256).optional() }),
 		run: async (ctx, i) => {
 			const session = sessionOf(ctx, i.session);
@@ -122,7 +122,7 @@ export const brainJobOps = [
 		name: 'brain.dream_done',
 		kind: 'mutation',
 		description:
-			'End a dream this Claude Code session took with brain.dream_claim, so the lease frees and the 4-hour wait starts (I-123).',
+			'End a dream this Claude session took with brain.dream_claim, so the lease frees and the 4-hour wait starts (I-123).',
 		input: z.object({ dream: z.uuid() }),
 		run: async (ctx, i) => {
 			const [row] = await ctx.db.query<{ id: string }>(
