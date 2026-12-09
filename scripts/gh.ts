@@ -18,8 +18,14 @@ export function tools(dir: string) {
 		// ls-remote exits 2 when no such branch exists.
 		branchExists: async (b: string) =>
 			sh(['git', 'ls-remote', '--exit-code', '--heads', 'origin', b]).code === 0,
-		/** Opens a PR and returns its number. */
-		openPr: async (o: { head: string; base: string; title: string; body: string }) => {
+		/** Opens a PR (a draft with draft, I-215) and returns its number. */
+		openPr: async (o: {
+			head: string;
+			base: string;
+			title: string;
+			body: string;
+			draft?: boolean;
+		}) => {
 			const url = must([
 				'gh',
 				'pr',
@@ -31,7 +37,8 @@ export function tools(dir: string) {
 				'--title',
 				o.title,
 				'--body',
-				o.body
+				o.body,
+				...(o.draft ? ['--draft'] : [])
 			]);
 			const n = /\/pull\/(\d+)/.exec(url)?.[1];
 			if (!n) throw new Error(`no PR number in "${url}"`);

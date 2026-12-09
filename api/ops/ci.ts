@@ -12,6 +12,7 @@ import { appendTrace, linkPrByTitle, moveIntent } from './intents';
 import { openWork } from './open-work';
 import { openRelease } from './release';
 import { defineOp, OpError, type OpContext } from './registry';
+import { startWorker } from './worker';
 
 type Planned = { gate_id: string; name: string; def_hash: string };
 
@@ -319,6 +320,12 @@ async function handBack(ctx: OpContext, i: { id: string; state: string }, pr: nu
 		title: `PR #${pr} cleared: back to a worker`,
 		description: 'Delegated to claude again so a worker fixes it and ships a new PR.'
 	});
+	// I-215: the cloud worker takes it again from a fresh draft, and fixes it forward.
+	const [it] = await ctx.db.query<{ name: string; title: string }>(
+		`SELECT 'I-' || seq AS name, title FROM intent WHERE id = $1`,
+		[i.id]
+	);
+	if (it) await startWorker(ctx, { id: i.id, ...it });
 	// The state record stays the newest, as before (G-21).
 	await moveIntent(ctx, i.id, i.state, 'working', why);
 }
