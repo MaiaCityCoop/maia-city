@@ -32,8 +32,8 @@ export function readsInbox(
 	ran: InboxResult
 ): held is InboxClaim {
 	if (!held || step.agentId || ran.deny !== undefined) return false;
-	if (step.tool === 'mcp__maia__execute' && step.calls?.some((c) => c.op === 'intent.inbox'))
-		return false;
+	// The agent's own inbox read, whatever the live server is called here (I-200): an execute call's ops.
+	if (step.calls?.some((c) => c.op === 'intent.inbox')) return false;
 	return true;
 }
 

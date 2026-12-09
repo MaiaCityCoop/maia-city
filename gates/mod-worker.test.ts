@@ -45,9 +45,14 @@ test('one hook per event and matcher; one poll, one claim of free work', async (
 		return { claim: { token: 1 }, brief: {} };
 	};
 	const $: Record<string, unknown> = {
+		// I-200: the session's live MCP, found by what its search answers.
+		tool: { list: async () => [{ name: 'mcp__live__search' }, { name: 'mcp__live__execute' }] },
 		mcp: {
-			connect: async () => null,
-			call: async (_: string, __: string, a: { calls: { op: string; input?: any }[] }) => {
+			call: async (_: string, tool: string, a: { calls: { op: string; input?: any }[] }) => {
+				if (tool === 'search')
+					return {
+						content: [{ type: 'text', text: JSON.stringify({ env: 'live', operations: [] }) }]
+					};
 				const results = a.calls.map((c) => ({
 					ok: true,
 					result: answer(c.op, c.input?.intent)

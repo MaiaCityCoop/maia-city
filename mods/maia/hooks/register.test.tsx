@@ -44,6 +44,13 @@ function board(
 ) {
 	const ops: { op: string; input?: Record<string, unknown> }[] = [];
 	const prompts: string[] = [];
+	// I-200: the session's live MCP, found by what its search answers; maia here, any name works.
+	on('tool.list', () => ({
+		value: [
+			{ name: 'mcp__maia__search', description: 'search', mcp: true },
+			{ name: 'mcp__maia__execute', description: 'execute', mcp: true }
+		]
+	}));
 	on(
 		'mcp.call',
 		(
@@ -54,6 +61,13 @@ function board(
 				args: { calls: { op: string; input?: Record<string, unknown> }[] };
 			}
 		) => {
+			if (e.tool === 'search')
+				return {
+					value: {
+						content: [{ type: 'text', text: JSON.stringify({ env: 'live', operations: [] }) }],
+						isError: false
+					}
+				};
 			ops.push(...e.args.calls);
 			return ok(
 				...e.args.calls.map((c) => {
