@@ -10,6 +10,19 @@ import { RUNNABLE } from './open-work';
 import { intentId, intentKey, storeBlob } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
 
+/** I-181: every column of a gate and of a gate_def row, named (no SELECT *). */
+const GATE_FIELDS =
+	'id, seq, title, description, runner, spec, rule, strength, scope, baseline, def_hash, owner, created_at, updated_at, state, activated_by, activated_at, skill_id'.split(
+		', '
+	);
+const DEF_FIELDS =
+	'def_hash, gate_id, runner, spec, rule, tolerance, source_hash, created_by, created_at, title, description'.split(
+		', '
+	);
+const G_GATE_ROW = GATE_FIELDS.map((c) => `g.${c}`).join(', ');
+const DEF_ROW = DEF_FIELDS.join(', ');
+const D_DEF_ROW = DEF_FIELDS.map((c) => `d.${c}`).join(', ');
+
 const TXID = 'pg_current_xact_id()::text AS txid';
 const uuid = z.uuid();
 const hash = z.string().regex(/^[0-9a-f]{64}$/);
@@ -91,7 +104,7 @@ type Def = {
 /** A new version may never loosen the active rule, however it is activated (I-6). */
 async function refuseLooser(ctx: OpContext, id: string, next: Def) {
 	const [cur] = await ctx.db.query<Def>(
-		`SELECT d.* FROM gate g JOIN gate_def d ON d.gate_id = g.id AND d.def_hash = g.def_hash
+		`SELECT ${D_DEF_ROW} FROM gate g JOIN gate_def d ON d.gate_id = g.id AND d.def_hash = g.def_hash
 		 WHERE g.id = $1 AND g.state = 'active'`,
 		[id]
 	);
@@ -346,12 +359,15 @@ export const gateOps = [
 		run: async (ctx, i) => {
 			const id = await gateId(ctx, i.id);
 			const [gate] = await ctx.db.query(
-				`SELECT g.*, 'G-' || g.seq AS name FROM gate g WHERE g.id = $1`,
+				`SELECT ${G_GATE_ROW}, 'G-' || g.seq AS name FROM gate g WHERE g.id = $1`,
 				[id]
 			);
 			if (!gate) throw new OpError(404, 'not_found');
 			const [defs, baselines, verdicts, intents] = await Promise.all([
-				ctx.db.query('SELECT * FROM gate_def WHERE gate_id = $1 ORDER BY created_at DESC', [id]),
+				ctx.db.query(
+					`SELECT ${DEF_ROW} FROM gate_def WHERE gate_id = $1 ORDER BY created_at DESC`,
+					[id]
+				),
 				ctx.db.query('SELECT value, commit_sha, at FROM baseline WHERE gate_id = $1 ORDER BY at', [
 					id
 				]),
