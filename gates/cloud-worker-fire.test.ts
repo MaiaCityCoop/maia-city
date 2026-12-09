@@ -47,8 +47,8 @@ beforeAll(async () => {
 	const ops = await import('../api/ops');
 	run = (name, input) => ops.runOp(name, input, admin);
 	ctx = ops.contextFor(admin);
-	const { getAdapters } = await import('../api/adapters');
-	sql = (q, p = []) => getAdapters().db.query(q, p);
+	// One database for the whole file, even if another file's local live replaces the global one.
+	sql = (q, p = []) => ctx.db.query(q, p);
 	({ setForge } = await import('../api/forge'));
 	({ setFire } = await import('../api/cloud-worker'));
 	outbox = await import('../api/ops/forge-outbox');

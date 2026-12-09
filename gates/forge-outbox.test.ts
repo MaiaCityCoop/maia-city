@@ -45,9 +45,9 @@ beforeAll(async () => {
 		filesDir: `/tmp/maia-gate-outbox-${process.pid}`
 	});
 	stop = local.stop;
-	const { getAdapters } = await import('../api/adapters');
-	sql = (q, p = []) => getAdapters().db.query(q, p);
 	ctx = (await import('../api/ops')).contextFor(admin);
+	// One database for the whole file, even if another file's local live replaces the global one.
+	sql = (q, p = []) => ctx.db.query(q, p);
 	({ setForge } = await import('../api/forge'));
 	// Another file may have left a forge installed in this process.
 	setForge(null);
