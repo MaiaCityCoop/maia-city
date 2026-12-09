@@ -11,7 +11,7 @@ await startLocal({
 	log: (m) => console.log(`[db] ${m}`)
 });
 const { config } = await import('./config');
-const { default: app } = await import('./index');
+const { app } = await import('./index');
 Bun.serve({ port, fetch: app.fetch, idleTimeout: 0 });
 console.log(
 	`API (${config.env}${config.isAccountSystem ? ', account system' : ''}) on http://localhost:${port}`

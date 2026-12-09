@@ -61,7 +61,7 @@ const sent = new Set<string>();
 type Call = { op: string; input?: Record<string, unknown> };
 type Result = { op: string; ok: boolean; result?: unknown; error?: string };
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+// The host's API types ship with Claude Code, not with this repository: the hook's $ is untyped here.
 type Api = any;
 
 /** Runs ops through the MCP's execute tool; returns each op's result or throws its error. */

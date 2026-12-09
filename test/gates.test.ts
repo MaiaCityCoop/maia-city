@@ -20,7 +20,6 @@ beforeAll(async () => {
 });
 afterAll(() => stop());
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const run = (name: string, input: object = {}, user = admin) => runOp(name, input, user) as any;
 const src = (s: string) => ({ base64: Buffer.from(s).toString('base64') });
 
