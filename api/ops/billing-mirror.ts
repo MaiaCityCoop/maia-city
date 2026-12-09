@@ -5,7 +5,7 @@ import type { Polar } from '@polar-sh/sdk/2026-10';
 import { kindOf, rowOf, type Kind } from '../billing/mirror';
 import type { Q } from './brain-store';
 import { storeBlob } from './intents';
-import { egress } from '../services/transport';
+import { egress } from '../services';
 import type { OpContext } from './registry';
 
 /** A table or column name from the mirror's code, checked so it can only ever be a name. */

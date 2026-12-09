@@ -100,7 +100,7 @@ export const wakeOps = [
 		kind: 'mutation',
 		description:
 			"Say which of the person's replies (their ids) you have now shown or read: they stop coming back in the briefing.",
-		input: z.object({ ids: z.array(z.string().uuid()).min(1).max(10) }),
+		input: z.object({ ids: z.array(z.uuid()).min(1).max(10) }),
 		run: async (ctx, i) => {
 			const rows = await ctx.db.query(
 				`UPDATE brain_mail SET delivered_at = now()

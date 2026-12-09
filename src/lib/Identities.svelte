@@ -145,7 +145,7 @@
 		Every author a resource can name: people, agents and coops, each with the accounts it speaks
 		from. Ask avenMAIA to add one, link an account, or merge two that are the same.
 	</p>
-	<ul class="identities">
+	<ul class="identities" aria-busy={!loaded}>
 		{#each shown as i (i.id)}
 			<li class="identity">
 				<button class="who" onclick={() => onOpen(i.id)}>

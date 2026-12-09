@@ -175,7 +175,7 @@ const added = [
 		kind: 'mutation',
 		description: '',
 		input: z.object({
-			target_id: z.string().uuid(),
+			target_id: z.uuid(),
 			text: z.string().min(1).max(16_384),
 			verdict: z.enum([...BELIEF, ...MEMORY]).default('')
 		}),

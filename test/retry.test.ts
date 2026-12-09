@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { backoffDelay, retry } from '../scripts/retry';
+import { backoffDelay, retry } from '../api/retry';
 
 test('delays grow exponentially, capped, with jitter in [0, cap]', () => {
 	const at = (n: number, r: number) =>
