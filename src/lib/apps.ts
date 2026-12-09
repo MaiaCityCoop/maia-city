@@ -12,6 +12,7 @@ export type AppView =
 	| 'brain'
 	| 'stories'
 	| 'members'
+	| 'identities'
 	| 'membership'
 	| 'inbox'
 	| 'automations';
@@ -19,7 +20,7 @@ export type AppView =
 /** The drawn icons a card may show (each one is an IconName of Icon.svelte). Kept here, not
  *  imported, so plain TypeScript (gates, tests) reads this file without the Svelte compiler. */
 export type AppIcon =
-	'working' | 'file' | 'gauge' | 'memory' | 'story' | 'people' | 'mail' | 'badge' | 'path';
+	'working' | 'file' | 'gauge' | 'memory' | 'story' | 'people' | 'mail' | 'badge' | 'path' | 'link';
 
 export type AppSize = 'feature' | 'wide' | 'small';
 
@@ -91,7 +92,16 @@ export const APPS: readonly App[] = [
 		icon: 'people',
 		group: 'People',
 		line: 'Who is in, and with which role.',
-		size: 'small',
+		size: 'wide',
+		who: 'admin'
+	},
+	{
+		view: 'identities',
+		title: 'Identities',
+		icon: 'link',
+		group: 'People',
+		line: 'Every author: people, agents, coops, their accounts.',
+		size: 'wide',
 		who: 'admin'
 	},
 	{
@@ -100,7 +110,7 @@ export const APPS: readonly App[] = [
 		icon: 'mail',
 		group: 'Mail',
 		line: 'Every mail in and out.',
-		size: 'small',
+		size: 'wide',
 		who: 'admin'
 	},
 	{

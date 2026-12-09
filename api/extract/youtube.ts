@@ -87,6 +87,7 @@ export const youtube: Adapter = {
 			metadata: {
 				title: o.title?.trim() || `YouTube video ${id}`,
 				author: o.author_name,
+				by: o.author_url ? [{ name: o.author_name ?? '', url: o.author_url }] : [],
 				thumbnailUrl: o.thumbnail_url ?? `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
 				extra: { videoId: id, channel: o.author_name, channelUrl: o.author_url }
 			},

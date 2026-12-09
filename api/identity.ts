@@ -3,6 +3,7 @@ import type { MiddlewareHandler } from 'hono';
 import { config, JWT_AUDIENCE } from './config';
 import { getAdapters } from './adapters';
 import { CITIZEN_SQL } from './ops/citizen';
+import { ensureMemberIdentity } from './ops/identities';
 
 export type Role = 'admin' | 'traveler';
 export type User = {
@@ -59,14 +60,16 @@ async function resolve(authorization: string | undefined, audience: string): Pro
 				)[0]?.role
 			)
 		: asRole(claims.role);
-	const rows = await db.query<{ role: Role | null; citizen: boolean }>(
+	const rows = await db.query<{ role: Role | null; citizen: boolean; inserted: boolean }>(
 		`INSERT INTO member (user_id, name, live_role, email) VALUES ($1, $2, $3, $4)
 		 ON CONFLICT (user_id) DO UPDATE SET name = excluded.name, live_role = excluded.live_role,
 		   email = COALESCE(excluded.email, member.email), last_seen = now()
 		 RETURNING role, EXISTS (SELECT 1 FROM billing_citizen c
-		   WHERE c.user_id = member.user_id AND ${CITIZEN_SQL('c')}) AS citizen`,
+		   WHERE c.user_id = member.user_id AND ${CITIZEN_SQL('c')}) AS citizen, (xmax = 0) AS inserted`,
 		[id, name, liveRole, email]
 	);
+	// I-189: a member is an identity from the first time this environment sees them.
+	if (rows[0]?.inserted) await ensureMemberIdentity(db, { id, name });
 	// On live the account's role is authoritative; elsewhere a local override wins.
 	const role = config.isAccountSystem ? liveRole : (rows[0]?.role ?? liveRole);
 	const agent = claims.agent === true;
