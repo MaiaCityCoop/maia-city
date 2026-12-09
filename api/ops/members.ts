@@ -40,12 +40,13 @@ const SEAM = {
 		}
 	}
 };
-const seam = (ctx: OpContext) => SEAM[ctx.isAccountSystem ? 'accounts' : 'env'];
+const side = (ctx: OpContext) => (ctx.isAccountSystem ? 'accounts' : 'env');
+const seam = (ctx: OpContext) => SEAM[side(ctx)];
 
 /** A person's verified email, so they can be invited by their user id (onboarding.invite). */
 export async function emailOf(ctx: OpContext, id: string): Promise<string | null> {
 	const [row] = await ctx.db.query<{ email: string | null }>(
-		`SELECT email FROM (${seam(ctx).people}) p WHERE p.id = $1`,
+		`SELECT email FROM (${SEAM[side(ctx)].people}) p WHERE p.id = $1`,
 		[id]
 	);
 	return row?.email ?? null;
@@ -90,7 +91,7 @@ export const memberOps = [
 		input: z.object({}),
 		run: async (ctx) => {
 			const rows = await ctx.db.query<Row>(
-				`WITH people AS (${seam(ctx).people})
+				`WITH people AS (${SEAM[side(ctx)].people})
 				 SELECT p.id, p.name, p.email, p.live_role, p.override,
 				        coalesce(p.override, p.live_role) AS role, p.last_seen,
 				        coalesce(${CITIZEN_SQL('c')}, false) AS citizen,

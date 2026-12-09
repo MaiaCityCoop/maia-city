@@ -34,7 +34,7 @@ export default defineConfig({
 			AUTH_MODE: 'provider',
 			APP_ORIGIN: 'http://localhost:5174',
 			RP_ID: 'localhost',
-			BETTER_AUTH_SECRET: 'e2e-only-secret-0123456789abcdef0123456789abcdef'
+			BETTER_AUTH_SECRET: 'end-to-end-only-secret-made-up-for-the-local-run-never-used-elsewhere'
 		}),
 		api(8787, { AUTH_URL: 'http://localhost:8788' }),
 		app(5174, '.e2e/live'),

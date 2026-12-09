@@ -72,9 +72,9 @@ function diskFiles(
 	root: string,
 	apiUrl: string
 ): FileStore & { serve(req: Request): Promise<Response | null> } {
-	const secret = randomBytes(32);
+	const signingKey = randomBytes(32);
 	const sign = (key: string, exp: number) =>
-		createHmac('sha256', secret).update(`${key}\n${exp}`).digest('base64url');
+		createHmac('sha256', signingKey).update(`${key}\n${exp}`).digest('base64url');
 	const pathFor = (key: string) => {
 		const p = normalize(join(root, key));
 		if (!p.startsWith(normalize(root))) throw new Error('bad key');
