@@ -4,10 +4,10 @@
 // item, in one call) and fields (only the named paths). No op needs its own batch or projection.
 import { config } from './config';
 import type { User } from './identity';
-import { catalog, kindOf, OpError, runOp } from './ops';
+import { catalog, kindFor, OpError, runOp } from './ops';
 
 export const SEARCH_DESCRIPTION = (user: User) =>
-	`Find the queries and mutations available in the "${config.env}" environment. Returns each operation's name, kind, required role and JSON input schema. You are ${user.name} with role "${user.role}" here.`;
+	`Find the queries and mutations available in the "${config.env}" environment. Returns the operations you may run: each one's name, kind and JSON input schema. You are ${user.name} with role "${user.role}" here.`;
 export const EXECUTE_DESCRIPTION =
 	'Run operations from `search`, in order. Stops at the first error and reports it; earlier calls stay applied. Mutations return { id, txid }. Any call may give fields (paths to keep, such as "trace.title"; arrays are walked through). A query may give each (inputs merged over input, at most 200): it runs once per item and answers a list in order, with { error } in the slot of an item that failed.';
 
@@ -73,9 +73,7 @@ async function inOrder<T, R>(items: T[], limit: number, fn: (item: T) => Promise
 async function runCall(user: User, call: OpCall) {
 	const shape = (r: unknown) => (call.fields?.length ? pick(r, call.fields) : r);
 	if (!call.each) return shape(await runOp(call.op, call.input ?? {}, user));
-	const kind = kindOf(call.op);
-	if (!kind) throw new OpError(404, 'unknown_op');
-	if (kind !== 'query') throw new OpError(400, 'each_is_for_queries');
+	if (kindFor(call.op, user) !== 'query') throw new OpError(400, 'each_is_for_queries');
 	if (call.each.length > EACH_MAX) throw new OpError(400, 'each_too_long');
 	return inOrder(call.each, EACH_AT_ONCE, (item) =>
 		runOp(call.op, { ...call.input, ...item }, user).then(shape, (e) => ({ error: codeOf(e) }))

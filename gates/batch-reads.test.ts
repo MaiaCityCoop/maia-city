@@ -7,15 +7,19 @@
 //     a failed item answers { error } in its slot and the rest still run. Mutations refuse it.
 //   - fields: keep only the named paths ("trace.title"), walking through arrays.
 // avenMAIA's execute keeps fields and never gets each: her policy checks every call's input.
+// Deny by default (I-173) holds for a batch: the op is authorized once before any item runs, and
+// runOp authorizes every item again.
 import { expect, test } from 'bun:test';
 import { useBrain } from '../test/helpers/brain';
 
 const { run } = useBrain('batch-reads');
 
-async function execute(calls: Record<string, unknown>[]) {
+const traveler = { id: 'u-tess', name: 'Tess', role: 'traveler', liveRole: 'traveler' };
+
+async function execute(calls: Record<string, unknown>[], user?: object) {
 	const { executeOps } = await import('../api/agent-tools');
 	const { ada } = await import('../test/helpers/brain');
-	return executeOps(ada as never, calls as never);
+	return executeOps((user ?? ada) as never, calls as never);
 }
 
 async function seed(n: number) {
@@ -111,6 +115,14 @@ test('each is bounded and needs a known op', async () => {
 		ok: false,
 		error: 'unknown_op'
 	});
+});
+
+test('a batch is refused whole for an op the principal may not run, and says nothing of its kind', async () => {
+	const [name] = await seed(1);
+	for (const op of ['intent.get', 'intent.create'])
+		expect(
+			(await execute([{ op, each: [{ intent: name }, { title: 'X' }] }], traveler)).results[0]
+		).toMatchObject({ ok: false, error: 'forbidden' });
 });
 
 test('avenMAIA keeps fields and never gets each', async () => {
