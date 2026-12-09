@@ -137,22 +137,21 @@
 			z-index: var(--z-nav);
 			border-radius: 0;
 			padding: calc(1rem + env(safe-area-inset-top)) 1rem calc(var(--bar-room) + 1rem);
-			visibility: hidden;
-			transition:
-				transform 0.22s ease-out,
-				visibility 0.22s;
+			/* closed, a drawer has no box: nothing reaches past the screen's edge (G-148) */
+			display: none;
 		}
 		.side.l {
 			left: 0;
-			transform: translateX(-105%);
 		}
 		.side.r {
 			right: 0;
-			transform: translateX(105%);
 		}
 		.side.open {
-			transform: none;
-			visibility: visible;
+			display: block;
+			animation: from-left 0.22s ease-out;
+		}
+		.side.r.open {
+			animation-name: from-right;
 		}
 		.scrim {
 			display: block;
@@ -163,6 +162,16 @@
 			border: 0;
 			border-radius: 0;
 			background: rgb(6 10 28 / 35%);
+		}
+	}
+	@keyframes from-left {
+		from {
+			transform: translateX(-105%);
+		}
+	}
+	@keyframes from-right {
+		from {
+			transform: translateX(105%);
 		}
 	}
 </style>

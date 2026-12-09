@@ -341,7 +341,12 @@ test('one account system, roles per environment, live board, storage', async ({ 
 
 	// --- Localhost environment: same accounts via hand-off, roles mirror live
 	await handoff(alice);
-	await expect(alice.getByText('localhost', { exact: true })).toBeVisible();
+	// I-196: the environment's name is in the account menu, not a badge in the top bar.
+	await alice.getByRole('button', { name: /^Account: / }).click();
+	await expect(
+		alice.getByRole('menu', { name: 'Account' }).getByText(/· localhost$/)
+	).toBeVisible();
+	await alice.keyboard.press('Escape');
 	await roleIs(alice, 'admin');
 	await handoff(bob);
 	await roleIs(bob, 'traveler');
