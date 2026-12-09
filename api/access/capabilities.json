@@ -195,6 +195,9 @@
 		"gate.finish": {
 			"description": "End the token's run (I-53)"
 		},
+		"gate.from_branch": {
+			"description": "Propose new versions of existing gates from the intent's own branch (I-228)"
+		},
 		"gate.get": {
 			"description": "One gate with every version, the ratchet history, its last 50 verdicts (a failing one with its run log_hash, for blob.text) and the intents that require it"
 		},

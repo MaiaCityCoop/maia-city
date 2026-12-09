@@ -4,9 +4,9 @@ import * as z from 'zod';
 import { owningSkill, SKILLS, type Skill } from '../../src/lib/skills';
 import { gateTwins } from './duplicates';
 import { defHash, isLooser, parseRule } from '../gates';
-import { propose, withdraw } from './gate-changes';
+import { proposeOn, propose, storeVersion, withdraw } from './gate-changes';
 import { RUNNABLE } from './open-work';
-import { editable, intentId, intentKey, storeBlob } from './intents';
+import { editable, intentKey, storeBlob } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
 import { DEF_ROW, D_DEF_ROW, G_GATE_ROW } from './gate-columns';
 import { offsetOf, paged, PAGING } from './page';
@@ -205,36 +205,12 @@ export const gateOps = [
 					]
 				);
 			}
-			const [w] = await ctx.db.query<{ txid: string }>(
-				// I-190: the version carries the words it was proposed with; activation copies them.
-				`INSERT INTO gate_def (def_hash, gate_id, runner, spec, rule, tolerance, source_hash, created_by,
-				   title, description)
-				 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-				 ON CONFLICT (gate_id, def_hash) DO UPDATE SET title = excluded.title,
-				   description = coalesce(excluded.description, gate_def.description)
-				 RETURNING ${TXID}`,
-				[
-					def_hash,
-					id,
-					def.runner,
-					JSON.stringify(def.spec),
-					def.rule,
-					def.tolerance,
-					source_hash,
-					ctx.user.name,
-					g.title,
-					g.description ?? null
-				]
-			);
+			const txid = await storeVersion(ctx, id, def, def_hash, g.title, g.description);
 			// Without an intent a new gate is only a draft: nothing but a merged proposal activates it.
 			// I-86: a twin is reported for reuse, never merged: this gate keeps its own UUID.
 			const duplicates = await gateTwins(ctx, id, def_hash);
-			if (!intent) return { id, def_hash, txid: w.txid, duplicates };
-			await ctx.db.query(
-				`INSERT INTO ref (from_id, rel, to_id) VALUES ($1, 'requires', $2) ON CONFLICT DO NOTHING`,
-				[intent, id]
-			);
-			return { id, def_hash, txid: await propose(ctx, intent, id, def_hash), duplicates };
+			if (!intent) return { id, def_hash, txid, duplicates };
+			return { id, def_hash, txid: await proposeOn(ctx, intent, id, def_hash), duplicates };
 		}
 	}),
 	defineOp({
