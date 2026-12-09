@@ -101,6 +101,8 @@
 	let route = $state<Route>(readRoute());
 
 	function go(next: Partial<Route>) {
+		// I-196: moving on closes an open drawer; a view that wants one opens it again.
+		shell.open = null;
 		route = { v: 'home', i: null, r: null, g: null, s: null, k: null, m: null, c: null, ...next };
 		const url = new URL(location.href);
 		for (const k of ['v', 'i', 'r', 'g', 's', 'k', 'm', 'c']) url.searchParams.delete(k);
@@ -181,7 +183,7 @@
 	}
 
 	onMount(async () => {
-		addEventListener('popstate', () => (route = readRoute()));
+		addEventListener('popstate', () => ((shell.open = null), (route = readRoute())));
 		const remembered = handoffTo ? null : rememberedMe();
 		if (remembered) {
 			me = remembered;

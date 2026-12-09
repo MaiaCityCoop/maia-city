@@ -342,7 +342,10 @@ test('one account system, roles per environment, live board, storage', async ({ 
 
 	// --- Localhost environment: same accounts via hand-off, roles mirror live
 	await handoff(alice);
-	await expect(alice.getByText('localhost', { exact: true })).toBeVisible();
+	// I-196: no badge in the top bar; the account menu names the environment beside the role.
+	await alice.getByRole('button', { name: /^Account: / }).click();
+	await expect(alice.getByRole('menu', { name: 'Account' })).toContainText('localhost');
+	await alice.keyboard.press('Escape');
 	await roleIs(alice, 'admin');
 	await handoff(bob);
 	await roleIs(bob, 'traveler');
@@ -486,7 +489,7 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	await noSideways('a Skill');
 	await open('intents');
 	await alice.locator('.card', { hasText: card }).click();
-	await expect(alice.locator('.hero [role=progressbar]')).toBeVisible();
+	await expect(alice.locator('.status [role=progressbar]')).toBeVisible();
 	await expect(alice.locator('.ring')).toHaveCount(0);
 	await noSideways('intent page');
 	await expect(alice.getByText('src/routes/+layout.svelte')).toBeVisible();
@@ -537,6 +540,8 @@ test('one account system, roles per environment, live board, storage', async ({ 
 		expect(b.x + b.width).toBeLessThan(pill.x);
 	}
 	await alice.setViewportSize({ width: 390, height: 844 });
+	// I-196: on a phone the intent's gates are in the right aside, a drawer opened from the bar.
+	await alice.getByRole('button', { name: 'Open the right panel' }).click();
 	// Skill groups start collapsed (I-87) and a fresh read may redraw them: open, then click.
 	await expect(async () => {
 		await alice

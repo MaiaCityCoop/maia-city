@@ -42,7 +42,7 @@
 		</aside>
 	{/if}
 </div>
-{#if shell.open}
+{#if shell.open && shell[shell.open]}
 	<button class="scrim" aria-label="Close the panel" onclick={() => (shell.open = null)}></button>
 {/if}
 <BottomBar {centre} />
@@ -94,7 +94,8 @@
 			display: none;
 		}
 	}
-	/* Phone and tablet: each aside is a drawer from its own edge, above the content, below the bar. */
+	/* Phone and tablet: each aside is a drawer from its own edge, above the content, below the bar.
+	   A closed drawer is not drawn at all (no off-screen box to pan to, nothing to tab into). */
 	@media (max-width: 1099.98px) {
 		.side {
 			position: fixed;
@@ -107,24 +108,18 @@
 			background: var(--bg);
 			box-shadow: var(--shadow);
 			z-index: 36;
-			/* A closed drawer is out of reach of the keyboard too. */
-			visibility: hidden;
-			transition:
-				transform 0.2s ease-out,
-				visibility 0s 0.2s;
+			display: none;
+		}
+		.side.open {
+			display: flex;
 		}
 		.left {
 			left: 0;
-			transform: translateX(-105%);
+			animation: from-left 0.2s ease-out;
 		}
 		.right {
 			right: 0;
-			transform: translateX(105%);
-		}
-		.side.open {
-			transform: none;
-			visibility: visible;
-			transition: transform 0.2s ease-out;
+			animation: from-right 0.2s ease-out;
 		}
 		.scrim {
 			position: fixed;
@@ -133,6 +128,16 @@
 			border: 0;
 			background: rgba(6, 10, 28, 0.32);
 			z-index: 35;
+		}
+	}
+	@keyframes from-left {
+		from {
+			transform: translateX(-105%);
+		}
+	}
+	@keyframes from-right {
+		from {
+			transform: translateX(105%);
 		}
 	}
 </style>

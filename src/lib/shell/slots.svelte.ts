@@ -27,25 +27,31 @@ export const shell = $state<{
 /**
  * Called once in a view's script: hands the shell the view's slots while it is shown, and takes
  * them back when it goes. `slots` is read in an effect, so a slot that comes and goes (a detail
- * pane) follows the view's state.
+ * pane) follows the view's state; a refresh of the view's data leaves an open drawer open.
  */
 export function useShell(slots: () => Slots) {
+	let mine: Slots = {};
 	$effect(() => {
-		const s = slots();
-		shell.title = s.title ?? null;
-		shell.back = s.back ?? null;
-		shell.left = s.left ?? null;
-		shell.right = s.right ?? null;
-		if (shell.open && !shell[shell.open]) shell.open = null;
-		return () => {
-			// Only what this view set: the next view may already have handed in its own.
-			if (shell.back === (s.back ?? null)) shell.back = null;
-			if (shell.left === (s.left ?? null)) shell.left = null;
-			if (shell.right === (s.right ?? null)) shell.right = null;
-			if (shell.title === (s.title ?? null)) shell.title = null;
-			shell.open = null;
-		};
+		mine = slots();
+		shell.title = mine.title ?? null;
+		shell.back = mine.back ?? null;
+		shell.left = mine.left ?? null;
+		shell.right = mine.right ?? null;
+		closeIfGone();
 	});
+	// When the view goes: take back only what it set (the next view may already have handed in its own).
+	$effect(() => () => {
+		if (shell.back === (mine.back ?? null)) shell.back = null;
+		if (shell.left === (mine.left ?? null)) shell.left = null;
+		if (shell.right === (mine.right ?? null)) shell.right = null;
+		if (shell.title === (mine.title ?? null)) shell.title = null;
+		closeIfGone();
+	});
+}
+
+/** An open drawer whose aside went closes with it. */
+function closeIfGone() {
+	if (shell.open && !shell[shell.open]) shell.open = null;
 }
 
 /** Opens a drawer, or closes it when it is the open one. */
