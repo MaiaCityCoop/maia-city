@@ -6,6 +6,8 @@ import { appendTrace, holderOf, intentId, intentKey, intentOps, moveIntent } fro
 import { defineOp, OpError, type OpContext } from './registry';
 
 const LEASE_S = 600;
+/** States a session may hold: an idea it starts on, and the work before it lands. */
+const CLAIMABLE = ['idea', 'defined', 'working'];
 const token = z.number().int().positive();
 
 const who = (ctx: OpContext) =>
@@ -37,20 +39,19 @@ export const claimOps = [
 		name: 'intent.claim',
 		kind: 'mutation',
 		description:
-			"Claim a defined or working intent for this session and get its brief (as intent.get) plus { token, expires_at }. A defined intent moves to working. Refused with 'claimed' while another session's lease runs; claiming again in the same session renews it. Keep it with intent.heartbeat (default lease 10 minutes), free it with intent.release.",
+			"Claim an idea, defined or working intent for this session (an idea before your first edit on it, delegated or not: it stays an idea and shows under Define, I-187) and get its brief (as intent.get) plus { token, expires_at }. A defined intent moves to working. Refused with 'claimed' while another session's lease runs; claiming again in the same session renews it. Keep it with intent.heartbeat (default lease 10 minutes), free it with intent.release.",
 		input: z.object({ intent: intentKey, lease_s: z.number().int().min(60).max(3600).optional() }),
 		run: async (ctx, i) => {
 			const id = await intentId(ctx, i.intent);
-			const [intent] = await ctx.db.query<{ state: string; delegate_to: string | null }>(
-				'SELECT state, delegate_to FROM intent WHERE id = $1',
+			const [intent] = await ctx.db.query<{ state: string }>(
+				'SELECT state FROM intent WHERE id = $1',
 				[id]
 			);
 			if (!intent) throw new OpError(404, 'not_found');
-			// A delegated idea is claimed to be defined; it stays an idea until the session defines it.
-			const claimable =
-				['defined', 'working'].includes(intent.state) ||
-				(intent.state === 'idea' && intent.delegate_to !== null);
-			if (!claimable) throw new OpError(400, `not_claimable: ${intent.state}`);
+			// I-187: any idea is claimed to be defined, delegated or not; it stays an idea until the
+			// session defines it, and the board shows it under Define with its holder.
+			if (!CLAIMABLE.includes(intent.state))
+				throw new OpError(400, `not_claimable: ${intent.state}`);
 			const holder = holderOf(ctx);
 			const [before] = await ctx.db.query<{
 				holder: string | null;

@@ -5,6 +5,7 @@
 import { config } from './config';
 import type { User } from './identity';
 import { catalog, kindFor, OpError, runOp } from './ops';
+import { log } from './log';
 
 export const SEARCH_DESCRIPTION = (user: User) =>
 	`Find the queries and mutations available in the "${config.env}" environment. Returns the operations you may run: each one's name, kind and JSON input schema. You are ${user.name} with role "${user.role}" here.`;
@@ -52,7 +53,7 @@ export function pick(value: unknown, fields: string[]): unknown {
 }
 
 const codeOf = (e: unknown) => {
-	if (!(e instanceof OpError)) console.error(e);
+	if (!(e instanceof OpError)) log('error', 'agent_tool.failed', { error: e });
 	return e instanceof OpError ? e.code : 'internal';
 };
 

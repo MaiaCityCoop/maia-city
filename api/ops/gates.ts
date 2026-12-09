@@ -5,7 +5,7 @@ import { owningSkill, SKILLS, type Skill } from '../../src/lib/skills';
 import { gateTwins } from './duplicates';
 import { defHash } from '../gates/def-hash';
 import { isLooser, parseRule } from '../gates/rule';
-import { propose } from './gate-changes';
+import { propose, withdraw } from './gate-changes';
 import { RUNNABLE } from './open-work';
 import { intentId, intentKey, storeBlob } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
@@ -205,9 +205,12 @@ export const gateOps = [
 				);
 			}
 			const [w] = await ctx.db.query<{ txid: string }>(
-				`INSERT INTO gate_def (def_hash, gate_id, runner, spec, rule, tolerance, source_hash, created_by)
-				 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-				 ON CONFLICT (gate_id, def_hash) DO UPDATE SET def_hash = excluded.def_hash
+				// I-190: the version carries the words it was proposed with; activation copies them.
+				`INSERT INTO gate_def (def_hash, gate_id, runner, spec, rule, tolerance, source_hash, created_by,
+				   title, description)
+				 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+				 ON CONFLICT (gate_id, def_hash) DO UPDATE SET title = excluded.title,
+				   description = coalesce(excluded.description, gate_def.description)
 				 RETURNING ${TXID}`,
 				[
 					def_hash,
@@ -217,7 +220,9 @@ export const gateOps = [
 					def.rule,
 					def.tolerance,
 					source_hash,
-					ctx.user.name
+					ctx.user.name,
+					g.title,
+					g.description ?? null
 				]
 			);
 			// Without an intent a new gate is only a draft: nothing but a merged proposal activates it.
@@ -240,6 +245,17 @@ export const gateOps = [
 		run: async (ctx, i) => {
 			const id = await gateId(ctx, i.id);
 			return { id, txid: await propose(ctx, await intentId(ctx, i.intent), id, null) };
+		}
+	}),
+	defineOp({
+		name: 'gate.withdraw',
+		kind: 'mutation',
+		description:
+			"Take back a gate change proposed on an intent by mistake (I-194): its proposed version or retirement leaves that intent, so its PR no longer measures it and its merge no longer activates it. The version stays, for the right intent to propose; other intents' changes to the gate stay. Refused once applied (applied) or when there is none (not_found).",
+		input: z.object({ id: gateKey, intent: intentKey }),
+		run: async (ctx, i) => {
+			const id = await gateId(ctx, i.id);
+			return { id, txid: await withdraw(ctx, await intentId(ctx, i.intent), id) };
 		}
 	}),
 	// I-56: people are asked on the board, not in a chat.

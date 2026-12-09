@@ -9,6 +9,7 @@ import { OpError, type OpContext } from './registry';
 async function treeOf(sha: string): Promise<string> {
 	const forge = getForge();
 	if (!forge?.commit) throw new OpError(400, 'no_forge');
+	// An unreadable commit is answered as unknown_commit just below.
 	const c = await forge.commit(sha).catch(() => null);
 	if (!c) throw new OpError(404, 'unknown_commit');
 	return c.tree;

@@ -3,6 +3,7 @@
 // fake with the methods they need.
 import { createPolar, type Polar } from '@polar-sh/sdk/2026-10';
 import { config } from '../config';
+import { credential } from '../services';
 
 let installed: Polar | null = null;
 
@@ -12,7 +13,8 @@ export function setPolar(polar: Polar | null) {
 }
 
 export function getPolar(): Polar | null {
-	const { accessToken, environment } = config.polar;
+	const accessToken = credential('polar');
+	const { environment } = config.polar;
 	if (installed || !accessToken) return installed;
 	installed = createPolar({ accessToken, environment, timeout: 30 });
 	return installed;

@@ -5,6 +5,8 @@
 // video's public URL goes to Supadata.
 import { config } from '../config';
 import type { Source } from './types';
+import { credential } from '../services';
+import { egress } from '../services/transport';
 
 export type Transcriber = { transcribe(videoUrl: string): Promise<Source | null> };
 
@@ -32,9 +34,9 @@ function supadata(apiKey: string): Transcriber {
 	return {
 		async transcribe(videoUrl) {
 			const query = new URLSearchParams({ url: videoUrl, mode: 'native' });
-			const res = await fetch(`${config.supadata.baseUrl}/transcript?${query}`, {
-				signal: AbortSignal.timeout(30_000),
+			const res = await egress('supadata', `${config.supadata.baseUrl}/transcript?${query}`, {
 				headers: { 'x-api-key': apiKey }
+				// Unreachable: no transcript, and the video is kept as partial.
 			}).catch(() => null);
 			// transcript-unavailable, limit-exceeded, ...: no transcript, the video is kept as partial.
 			if (!res?.ok) return null;
@@ -53,6 +55,7 @@ export function setTranscriber(t: Transcriber | null | undefined) {
 /** The transcriber where the key is set; null everywhere else. */
 export function getTranscriber(): Transcriber | null {
 	if (installed !== undefined) return installed;
-	installed = config.supadata.apiKey ? supadata(config.supadata.apiKey) : null;
+	const key = credential('supadata');
+	installed = key ? supadata(key) : null;
 	return installed;
 }

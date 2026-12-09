@@ -206,6 +206,7 @@ type Earlier = { id: string; gate_id: string; def_hash: string; value: number; c
 async function sameTree(ctx: OpContext, ci: CiClaims): Promise<string[]> {
 	const forge = getForge();
 	if (!forge?.commit) return [];
+	// An unreadable commit has no known twin: it is measured on its own.
 	const me = await forge.commit(ci.sha).catch(() => null);
 	if (!me) return [];
 	const [last] =
@@ -220,6 +221,7 @@ async function sameTree(ctx: OpContext, ci: CiClaims): Promise<string[]> {
 	// The commit itself counts too: the merge queue measured exactly what main now holds.
 	const same: string[] = [ci.sha];
 	for (const sha of others) {
+		// An unreadable commit is simply not counted as the same tree.
 		const c = await forge.commit(sha).catch(() => null);
 		if (c?.tree === me.tree) same.push(sha);
 	}
@@ -338,10 +340,14 @@ export async function restoreGateChanges(ctx: OpContext, intent: string) {
 	await ctx.db.query('UPDATE gate_change SET applied_at = NULL WHERE intent_id = $1', [intent]);
 }
 
-/** Points a gate at a version (null keeps the one it has) in a state. */
+/**
+ * Points a gate at a version (null keeps the one it has) in a state. I-190: the version's title and
+ * description become the gate's, so a gate says what its active version tests.
+ */
 async function setVersion(ctx: OpContext, gate: string, def_hash: string | null, state: string) {
 	await ctx.db.query(
 		`UPDATE gate g SET state = $3, def_hash = d.def_hash, runner = d.runner, spec = d.spec, rule = d.rule,
+		   title = coalesce(d.title, g.title), description = coalesce(d.description, g.description),
 		   activated_by = CASE WHEN $3 = 'active' THEN $4 ELSE g.activated_by END,
 		   activated_at = CASE WHEN $3 = 'active' THEN now() ELSE g.activated_at END, updated_at = now()
 		 FROM gate_def d WHERE g.id = $1 AND d.gate_id = g.id AND d.def_hash = coalesce($2, g.def_hash)`,

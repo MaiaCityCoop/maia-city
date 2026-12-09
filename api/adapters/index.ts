@@ -2,6 +2,7 @@
 import { config } from '../config';
 import { neonAdapters } from './neon';
 import type { Adapters } from './types';
+import { requiredCredential } from '../services';
 
 let current: Adapters | undefined;
 
@@ -13,7 +14,11 @@ export function setAdapters(adapters: Adapters) {
 export function getAdapters(): Adapters {
 	if (!current) {
 		// Deployed on Neon (live, next).
-		current = neonAdapters(config.databaseUrl, config.bucket, config.realtime.secret);
+		current = neonAdapters(
+			requiredCredential('database'),
+			config.bucket,
+			requiredCredential('realtime')
+		);
 	}
 	return current;
 }

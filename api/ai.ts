@@ -3,6 +3,7 @@
 // receipt is verified before anything acts on it. Tests install a scripted gateway instead.
 import { firstFree } from './busy';
 import { config } from './config';
+import { credential } from './services';
 
 export type ToolCall = {
 	id: string;
@@ -44,7 +45,7 @@ export function setAiGateway(g: AiGateway | null) {
 /** The gateway, or null when this environment has no key. */
 export function getAiGateway(): AiGateway | null {
 	if (installed) return installed;
-	if (!config.ai.apiKey) return null;
+	if (!credential('redpill')) return null;
 	installed = redpill();
 	return installed;
 }
@@ -86,7 +87,7 @@ export function attested(apiKey: string): () => Promise<Attested> {
 
 /** RedPill through @phala/aci-verifier: attested, TLS-pinned, receipts verified per answer. */
 function redpill(): AiGateway {
-	const connection = attested(config.ai.apiKey);
+	const connection = attested(credential('redpill'));
 	return {
 		async chat({ messages, tools, onDelta, toolChoice }) {
 			const { aci, client } = await connection();
@@ -138,6 +139,7 @@ export function attestedEmbeddings(apiKey: string, model: string, dims: number) 
 	};
 	return (input: string[]): Promise<number[][]> => {
 		const next = queue.then(() => one(input));
+		// The queue only orders calls; each caller still gets its own failure from next.
 		queue = next.catch(() => {});
 		return next;
 	};

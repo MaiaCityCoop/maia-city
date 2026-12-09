@@ -225,6 +225,9 @@
 		"gate.sources": {
 			"description": "I-96"
 		},
+		"gate.withdraw": {
+			"description": "Take back a gate change proposed on an intent by mistake"
+		},
 		"harness.metrics": {
 			"description": "How the harness itself performs in a window (default the last 7 days; from and to as ISO times)"
 		},

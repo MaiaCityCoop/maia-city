@@ -1,6 +1,7 @@
 // I-98 Brain 2: meaning, behind one seam. An embedder turns texts into unit vectors of one model.
 // Meaning is a rebuildable cache: words always work. A slow or failing embedder never holds or
 // fails a write or a recall; it costs at most the budget and then recall ranks by words alone.
+import { egress } from '../services/transport';
 
 export type Embedder = {
 	/** Vectors are compared only within one model name. */
@@ -50,7 +51,7 @@ export const sized = (
 /** A plain OpenAI-compatible /embeddings endpoint (scripts/brain-record.ts records with it). */
 export const hosted = (baseUrl: string, apiKey: string, model: string, dims: number) =>
 	sized(model, dims, async (texts) => {
-		const res = await fetch(`${baseUrl.replace(/\/$/, '')}/embeddings`, {
+		const res = await egress('redpill', `${baseUrl.replace(/\/$/, '')}/embeddings`, {
 			method: 'POST',
 			headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
 			body: JSON.stringify({ model, input: texts, dimensions: dims })
@@ -102,5 +103,6 @@ function within<T>(p: Promise<T>, ms: number): Promise<T | null> {
 	const late = new Promise<null>((resolve) =>
 		signal.addEventListener('abort', () => resolve(null), { once: true })
 	);
+	// A failed embedding counts as none: recall ranks by words alone.
 	return Promise.race([p.catch(() => null), late]);
 }

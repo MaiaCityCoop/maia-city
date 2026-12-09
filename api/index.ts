@@ -16,6 +16,7 @@ import { zernioWebhook } from './routes/zernio';
 import { opRoutes } from './routes/ops';
 import { streamRoutes } from './routes/stream';
 import { may } from './access';
+import { log } from './log';
 
 const app = new Hono<AppEnv>();
 
@@ -55,7 +56,7 @@ export async function startAccountSystem(): Promise<typeof import('./auth') | nu
 		return await import('./auth');
 	} catch (e) {
 		accountSystemError = e instanceof Error ? e.message : String(e);
-		console.error('[account system] failed to start:', e instanceof Error ? e.stack : e);
+		log('error', 'account_system.start_failed', { error: e });
 		return null;
 	}
 }
@@ -165,7 +166,7 @@ app.route('/api/voice', voiceRoutes);
 app.notFound((c) => c.json({ error: 'not_found' }, 404));
 app.onError((err, c) => {
 	if (err instanceof OpError) return c.json({ error: err.code }, err.status);
-	console.error(err);
+	log('error', 'request.failed', { method: c.req.method, path: c.req.path, error: err });
 	return c.json({ error: 'internal' }, 500);
 });
 
