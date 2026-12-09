@@ -47,6 +47,27 @@ export function pick(value: unknown, fields: string[]): unknown {
 	return out;
 }
 
+/** The top-level keys of a result, or of each item of a list result. */
+const keysOf = (value: unknown): string[] =>
+	(Array.isArray(value) ? value : [value])
+		.filter((v): v is object => !!v && typeof v === 'object' && !Array.isArray(v))
+		.flatMap((v) => Object.keys(v));
+
+/**
+ * I-233: fields of which none names a key of the result answered a list of empty objects, and
+ * avenMAIA spent her turn guessing again. Refused instead, naming the keys the result has; an
+ * empty result is no mistake.
+ */
+function project(value: unknown, fields: string[]) {
+	const keys = new Set(keysOf(value));
+	if (!keys.size || fields.some((f) => keys.has(f.split('.')[0]))) return pick(value, fields);
+	const has = [...keys].slice(0, 40).join(', ');
+	throw new OpError(
+		400,
+		`bad_input: fields ${fields.join(', ')} match nothing; the result has ${has}`
+	);
+}
+
 const codeOf = (e: unknown) => {
 	if (!(e instanceof OpError)) log('error', 'agent_tool.failed', { error: e });
 	return e instanceof OpError ? e.code : 'internal';
@@ -79,7 +100,7 @@ async function runCall(user: User, call: OpCall) {
 			`bad_input: ${stray.join(', ')} ${stray.length > 1 ? 'belong' : 'belongs'} inside input`
 		);
 	const fields = Array.isArray(call.fields) ? call.fields.filter((f) => typeof f === 'string') : [];
-	const shape = (r: unknown) => (fields.length ? pick(r, fields) : r);
+	const shape = (r: unknown) => (fields.length ? project(r, fields) : r);
 	if (call.each === undefined) return shape(await runOp(call.op, call.input ?? {}, user));
 	if (!Array.isArray(call.each) || !call.each.every((i) => i && typeof i === 'object'))
 		throw new OpError(400, 'bad_input: each is a list of inputs');
