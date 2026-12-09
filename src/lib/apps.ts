@@ -188,7 +188,13 @@ export function pack(sizes: readonly AppSize[], columns: number): { rows: number
 }
 
 /** I-196: the views that are not apps, and the title the top bar shows on each. */
-export const EXCEPTIONS = { home: 'Maia City', game: 'Game', journey: 'Journey' } as const;
+export const EXCEPTIONS = {
+	home: 'Maia City',
+	game: 'Game',
+	journey: 'Journey',
+	// I-236: your own account, for everyone signed in; reached from the account menu.
+	profile: 'Profile'
+} as const;
 
 /** The top bar's title for a route: the app's title here, or a named exception's. A detail view
  *  may name its record instead (the shell's title slot). */

@@ -7,7 +7,7 @@
 import { expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { APPS, appsFor } from '../src/lib/apps';
+import { APPS, appsFor, EXCEPTIONS } from '../src/lib/apps';
 
 const root = new URL('../', import.meta.url).pathname;
 const read = (path: string) => readFileSync(join(root, path), 'utf8');
@@ -25,9 +25,10 @@ function pageViews() {
 	);
 	return [...list.matchAll(/'([a-z]+)'/g)].map((m) => m[1]);
 }
-/** Views that are not apps: the Dashboard itself, the citizens' game (reached from Citizenship)
- *  and the onboarding journey (reached from the wait list). */
-const NOT_APPS = ['home', 'game', 'journey'];
+/** Views that are not apps: apps.ts names them (I-196), the Dashboard itself, the citizens' game
+ *  (reached from Citizenship), the onboarding journey (reached from the wait list) and your own
+ *  profile (reached from the account menu, I-236). One list, read here, not a copy. */
+const NOT_APPS: string[] = Object.keys(EXCEPTIONS);
 
 test('no tab bar: the page and its views have no Main nav and no tab buttons', () => {
 	const shown = markup(page);
