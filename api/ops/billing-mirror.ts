@@ -7,22 +7,29 @@ import type { Q } from './brain-store';
 import { storeBlob } from './intents';
 import type { OpContext } from './registry';
 
+/** A table or column name from the mirror's code, checked so it can only ever be a name. */
+const IDENT = (name: string) => {
+	if (!/^[a-z_][a-z0-9_]*$/.test(name)) throw new Error(`not an identifier: ${name}`);
+	return name;
+};
+const NAMES = (names: string[]) => names.map(IDENT).join(', ');
+const PARAMS = (n: number) => Array.from({ length: n }, (_, i) => `$${i + 1}`).join(', ');
+const UPDATES = (names: string[]) =>
+	names.map((c) => `${IDENT(c)} = EXCLUDED.${IDENT(c)}`).join(', ');
+
 /** Writes one entity's row, unless the row already holds a newer state. Returns whether it wrote. */
 export async function mirrorEntity(q: Q, kind: Kind, entity: unknown, type?: string) {
 	const r = rowOf(kind, entity, type);
 	if (!r) return false;
 	const cols = Object.keys(r.row);
 	const values = cols.map((c) => (c === 'data' ? JSON.stringify(r.row[c]) : r.row[c]));
-	const set = cols
-		.filter((c) => c !== r.key)
-		.map((c) => `${c} = EXCLUDED.${c}`)
-		.join(', ');
 	const written = await q(
-		`INSERT INTO ${r.table} (${cols.join(', ')}, updated_at)
-		 VALUES (${cols.map((_, i) => `$${i + 1}`).join(', ')}, now())
-		 ON CONFLICT (${r.key}) DO UPDATE SET ${set}, updated_at = now()
-		 WHERE ${r.table}.modified_at IS NULL OR EXCLUDED.modified_at IS NULL
-		    OR EXCLUDED.modified_at >= ${r.table}.modified_at
+		`INSERT INTO ${IDENT(r.table)} (${NAMES(cols)}, updated_at)
+		 VALUES (${PARAMS(cols.length)}, now())
+		 ON CONFLICT (${IDENT(r.key)}) DO UPDATE SET ${UPDATES(cols.filter((c) => c !== r.key))},
+		   updated_at = now()
+		 WHERE ${IDENT(r.table)}.modified_at IS NULL OR EXCLUDED.modified_at IS NULL
+		    OR EXCLUDED.modified_at >= ${IDENT(r.table)}.modified_at
 		 RETURNING 1`,
 		values
 	);

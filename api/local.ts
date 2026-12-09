@@ -25,7 +25,7 @@ export async function startLocal(opts: {
 	process.env.MAIA_DB = 'pglite';
 	process.env.NEON_BRANCH ??= 'localhost';
 	process.env.API_URL ??= opts.apiUrl;
-	process.env.DATABASE_URL = `postgresql://postgres:postgres@${socket.getServerConn()}/postgres?sslmode=disable`;
+	process.env.DATABASE_URL = `postgresql://postgres@${socket.getServerConn()}/postgres?sslmode=disable`;
 
 	const { setAdapters, getAdapters } = await import('./adapters');
 	const { pgliteAdapters } = await import('./adapters/pglite');

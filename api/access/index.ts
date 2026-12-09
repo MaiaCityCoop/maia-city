@@ -42,6 +42,7 @@ const FIELD = [
 	'board.live',
 	'billing.order.any',
 	'onboarding.invite.without_citizenship',
+	'onboarding.invite.self',
 	'brain.unfenced',
 	'brain.person_rule'
 ] as const;
@@ -100,6 +101,14 @@ export function authorize(user: User, capability: string): void {
 	if (agent && !holds(roleGroups(user.role), capability))
 		throw new OpError(403, spec.refused ?? 'forbidden');
 }
+
+/** The codes authorize refuses with (403): forbidden and every capability's own. */
+const REFUSALS = new Set([
+	'forbidden',
+	...Object.values(CAPS).flatMap((c) => [c.denied, c.refused].filter((x): x is string => !!x))
+]);
+/** True when an op's error is authorize's refusal, not a failure of the op itself. */
+export const isRefusal = (code: string) => REFUSALS.has(code);
 
 /** authorize as a yes or no, for a check that changes what is shown rather than refusing. */
 export function may(user: User, capability: FieldCapability | string): boolean {
