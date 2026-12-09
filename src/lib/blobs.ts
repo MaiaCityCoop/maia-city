@@ -1,5 +1,5 @@
 // A stored file's address, asked of live (blob.url), and opening it in a new tab: shared by the
-// resource chip and the resource view.
+// artifact chip and the artifact view.
 import { op } from './intents.svelte';
 
 export const blobUrl = async (hash: string) =>

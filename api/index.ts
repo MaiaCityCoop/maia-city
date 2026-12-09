@@ -114,7 +114,7 @@ const resourceMetadata = () => ({
 	resource: config.mcpUrl,
 	authorization_servers: [config.authUrl],
 	bearer_methods_supported: ['header'],
-	resource_name: `Maia City (${config.env})`
+	artifact_name: `Maia City (${config.env})`
 });
 app.get('/.well-known/oauth-protected-resource', (c) => c.json(resourceMetadata()));
 app.get('/.well-known/oauth-protected-resource/mcp', (c) => c.json(resourceMetadata()));

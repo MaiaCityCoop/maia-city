@@ -1,6 +1,6 @@
 // I-189: identities. Who made something is an identity (a human, an agent or a coop) that speaks
-// from accounts on any platform; a resource points at the account it came from (ref rel 'author'),
-// so clustering (moving accounts between identities: link, move, merge) never touches resources.
+// from accounts on any platform; an artifact points at the account it came from (ref rel 'author'),
+// so clustering (moving accounts between identities: link, move, merge) never touches artifacts.
 // Every member is an identity with its Maia City account. The account rule is src/lib/accounts.ts.
 import * as z from 'zod';
 import { accountOf, KINDS } from '../../src/lib/accounts';
@@ -24,7 +24,7 @@ const profile = z
 const ACCOUNTS = `coalesce((SELECT json_agg(json_build_object('id', a.id, 'platform', a.platform,
 	'handle', a.handle, 'url', a.url, 'source', a.source) ORDER BY a.platform, a.handle)
 	FROM identity_account a WHERE a.identity_id = i.id), '[]') AS accounts`;
-/** How many resources an identity authored, through any of its accounts. */
+/** How many artifacts an identity authored, through any of its accounts. */
 const AUTHORED = `(SELECT count(DISTINCT r.from_id)::int FROM ref r JOIN identity_account a ON a.id = r.to_id
 	WHERE r.rel = 'author' AND a.identity_id = i.id) AS authored`;
 /** The member behind an identity's Maia City account, if any. */
@@ -32,7 +32,7 @@ const MEMBER = `(SELECT a.external_id FROM identity_account a JOIN member m ON m
 	WHERE a.identity_id = i.id AND a.platform = 'maia' LIMIT 1) AS member_id`;
 const IDENTITY_COLUMNS = `i.id, i.kind, i.name, i.note, i.created_at, ${ACCOUNTS}, ${AUTHORED}, ${MEMBER}`;
 
-/** A resource's authors: each account it came from, with the identity behind it. */
+/** An artifact's authors: each account it came from, with the identity behind it. */
 export const AUTHORS_OF = `SELECT a.id AS account_id, a.platform, a.handle, a.url, i.id AS identity_id,
 	i.name, i.kind FROM ref r JOIN identity_account a ON a.id = r.to_id JOIN identity i ON i.id = a.identity_id
 	WHERE r.from_id = $1 AND r.rel = 'author' ORDER BY r.position`;
@@ -114,13 +114,13 @@ async function getIdentity(ctx: OpContext, id: string) {
 		[id]
 	);
 	if (!identity) throw new OpError(404, 'not_found');
-	const resources = await ctx.db.query(
+	const artifacts = await ctx.db.query(
 		`SELECT DISTINCT ON (s.id) s.id, s.kind, s.subtype, s.title, s.url, s.created_at, a.platform, a.handle
-		 FROM ref r JOIN identity_account a ON a.id = r.to_id JOIN resource s ON s.id = r.from_id
+		 FROM ref r JOIN identity_account a ON a.id = r.to_id JOIN artifact s ON s.id = r.from_id
 		 WHERE r.rel = 'author' AND a.identity_id = $1 ORDER BY s.id, s.created_at DESC`,
 		[id]
 	);
-	return { ...identity, resources };
+	return { ...identity, artifacts };
 }
 
 export const identityOps = [
@@ -128,7 +128,7 @@ export const identityOps = [
 		name: 'identity.list',
 		kind: 'query',
 		description:
-			"Every identity (I-189): humans, agents and coops, each with its accounts (YouTube, X, Instagram, a website, its Maia City account), how many resources it authored, and member_id when it is a member. kind 'unclassified' lists the authors read from links that nobody has classified yet; q finds words in a name, handle or account URL." +
+			"Every identity (I-189): humans, agents and coops, each with its accounts (YouTube, X, Instagram, a website, its Maia City account), how many artifacts it authored, and member_id when it is a member. kind 'unclassified' lists the authors read from links that nobody has classified yet; q finds words in a name, handle or account URL." +
 			PAGING(1000),
 		input: z.object({
 			kind: z.enum([...KINDS, 'unclassified']).optional(),
@@ -151,7 +151,7 @@ export const identityOps = [
 		name: 'identity.get',
 		kind: 'query',
 		description:
-			'One identity with its accounts and every resource it authored, through any account.',
+			'One identity with its accounts and every artifact it authored, through any account.',
 		input: z.object({ id: uuid }),
 		run: (ctx, { id }) => getIdentity(ctx, id)
 	}),
@@ -310,19 +310,19 @@ export const identityOps = [
 		}
 	}),
 	defineOp({
-		name: 'resource.author',
+		name: 'artifact.author',
 		kind: 'mutation',
 		description:
-			'Say who made a resource: its authors, in order, each by the link of the account it came from (a YouTube channel, an X profile, a website) and optionally the name it goes by. Accounts and identities are made if new; authors already set stay, and the new ones follow them. resource.ingest does this by itself for the links it reads.',
+			'Say who made an artifact: its authors, in order, each by the link of the account it came from (a YouTube channel, an X profile, a website) and optionally the name it goes by. Accounts and identities are made if new; authors already set stay, and the new ones follow them. artifact.ingest does this by itself for the links it reads.',
 		input: z.object({
-			resource: uuid,
+			artifact: uuid,
 			authors: z
 				.array(z.object({ url: profile, name: name.optional() }))
 				.min(1)
 				.max(20)
 		}),
-		run: async (ctx, { resource, authors }) => {
-			const [r] = await ctx.db.query('SELECT 1 FROM resource WHERE id = $1', [resource]);
+		run: async (ctx, { artifact, authors }) => {
+			const [r] = await ctx.db.query('SELECT 1 FROM artifact WHERE id = $1', [artifact]);
 			if (!r) throw new OpError(404, 'not_found');
 			const bad = authors.find((a) => !accountOf(a.url));
 			if (bad) throw new OpError(400, `not_an_account: ${bad.url}`);
@@ -330,7 +330,7 @@ export const identityOps = [
 			const made: { account: string; identity: string }[] = [];
 			for (const a of authors) {
 				const account = (await accountFor(ctx, a.url, a.name ?? '', 'admin'))!;
-				txid = await link(ctx, resource, 'author', account.id);
+				txid = await link(ctx, artifact, 'author', account.id);
 				made.push({ account: account.id, identity: account.identity_id });
 			}
 			return { authors: made, txid };

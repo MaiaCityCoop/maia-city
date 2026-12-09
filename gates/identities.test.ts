@@ -1,7 +1,7 @@
 // G (I-189) Identities. Who made something is an identity (a human, an agent or a coop) that speaks
 // from accounts on any platform (a YouTube channel, an X or Instagram profile, a website, its Maia
 // City account). One rule turns a link into an account (src/lib/accounts.ts); an account belongs to
-// one identity; a resource points at the account it came from (ref rel 'author'), so clustering
+// one identity; an artifact points at the account it came from (ref rel 'author'), so clustering
 // (link, move, merge) carries what an account made. Every member is an identity; the coop and its
 // agent are seeded. Only admins (and avenMAIA for an admin) see or change identities. Network is faked.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
@@ -149,11 +149,11 @@ test('every member is an identity with its Maia City account; the coop and its a
 });
 
 test('an ingested link is authored by the account its source credits; one channel is one identity', async () => {
-	const a = await run('resource.ingest', { url: 'https://youtu.be/aaaaaaaaaaa' });
-	const b = await run('resource.ingest', { url: 'https://www.youtube.com/watch?v=bbbbbbbbbbb' });
-	const page = await run('resource.ingest', { url: 'https://commons.example/post' });
+	const a = await run('artifact.ingest', { url: 'https://youtu.be/aaaaaaaaaaa' });
+	const b = await run('artifact.ingest', { url: 'https://www.youtube.com/watch?v=bbbbbbbbbbb' });
+	const page = await run('artifact.ingest', { url: 'https://commons.example/post' });
 	const [ra, rb, rp] = await Promise.all(
-		[a, b, page].map((r) => run('resource.get', { id: r.id }))
+		[a, b, page].map((r) => run('artifact.get', { id: r.id }))
 	);
 	expect(ra.authors).toHaveLength(1);
 	expect(ra.authors[0]).toMatchObject({
@@ -170,32 +170,32 @@ test('an ingested link is authored by the account its source credits; one channe
 		name: 'Commons'
 	});
 	// A refresh keeps the author; nobody has said yet what kind of identity these are.
-	await run('resource.ingest', { url: 'https://youtu.be/aaaaaaaaaaa', refresh: true });
-	expect((await run('resource.get', { id: a.id })).authors).toHaveLength(1);
+	await run('artifact.ingest', { url: 'https://youtu.be/aaaaaaaaaaa', refresh: true });
+	expect((await run('artifact.get', { id: a.id })).authors).toHaveLength(1);
 	const unclassified = (await run('identity.list', { kind: 'unclassified' })) as any[];
 	expect(unclassified.map((i) => i.name).sort()).toEqual(['By Degrees', 'Commons']);
 	expect((await named('By Degrees')).authored).toBe(2);
-	// A resource added by hand gets its author by the account's link.
-	const { id: manual } = await run('resource.add', {
+	// An artifact added by hand gets its author by the account's link.
+	const { id: manual } = await run('artifact.add', {
 		kind: 'article',
 		title: 'Notes',
 		url: 'https://notes.example/1'
 	});
-	// A resource has any number of authors, kept in order.
-	await run('resource.author', {
-		resource: manual,
+	// An artifact has any number of authors, kept in order.
+	await run('artifact.author', {
+		artifact: manual,
 		authors: [
 			{ url: 'https://x.com/bydegrees', name: 'By Degrees on X' },
 			{ url: 'https://github.com/ada', name: 'Ada' }
 		]
 	});
-	const both = (await run('resource.get', { id: manual })).authors;
+	const both = (await run('artifact.get', { id: manual })).authors;
 	expect(both.map((a: any) => [a.platform, a.handle])).toEqual([
 		['x', '@bydegrees'],
 		['github', 'ada']
 	]);
 	await expect(
-		run('resource.author', { resource: manual, authors: [{ url: 'https://x.com/i/web/status/1' }] })
+		run('artifact.author', { artifact: manual, authors: [{ url: 'https://x.com/i/web/status/1' }] })
 	).rejects.toThrow(/not_an_account/);
 });
 
@@ -203,7 +203,7 @@ test('clustering: link, refuse a taken account, merge, split; what an account ma
 	const degrees = await named('By Degrees');
 	await run('identity.update', { id: degrees.id, kind: 'coop' });
 	await run('identity.link', { identity: degrees.id, url: 'https://www.instagram.com/bydegrees/' });
-	// The X account is its own identity (made by resource.author): linking it here is refused, by name.
+	// The X account is its own identity (made by artifact.author): linking it here is refused, by name.
 	await expect(
 		run('identity.link', { identity: degrees.id, url: 'https://twitter.com/ByDegrees' })
 	).rejects.toThrow(/account_taken: https:\/\/x\.com\/bydegrees is By Degrees on X/);
@@ -219,15 +219,15 @@ test('clustering: link, refuse a taken account, merge, split; what an account ma
 	const merged = await run('identity.merge', { from: onX.id, into: degrees.id });
 	expect(merged.accounts.map((a: any) => a.platform).sort()).toEqual(['instagram', 'x', 'youtube']);
 	expect(merged.kind).toBe('coop');
-	expect(merged.resources).toHaveLength(3);
-	// The note's second author (Ada on GitHub) stays its own identity: a resource has many authors.
+	expect(merged.artifacts).toHaveLength(3);
+	// The note's second author (Ada on GitHub) stays its own identity: an artifact has many authors.
 	expect((await named('Ada'))?.authored).toBe(1);
 	await expect(run('identity.get', { id: onX.id })).rejects.toThrow(/not_found/);
 	// Split the X account off again: it takes its note with it, the channel keeps its videos.
 	const x = merged.accounts.find((a: any) => a.platform === 'x');
 	const { identity: alone } = await run('identity.move', { account: x.id });
-	expect((await run('identity.get', { id: alone })).resources).toHaveLength(1);
-	expect((await run('identity.get', { id: degrees.id })).resources).toHaveLength(2);
+	expect((await run('identity.get', { id: alone })).artifacts).toHaveLength(1);
+	expect((await run('identity.get', { id: degrees.id })).artifacts).toHaveLength(2);
 	// A new identity made by hand, with its links.
 	const ada = await run('identity.create', {
 		kind: 'human',
@@ -250,7 +250,7 @@ test('clustering: link, refuse a taken account, merge, split; what an account ma
 });
 
 test('only admins, and avenMAIA for an admin, see or change identities', async () => {
-	for (const op of ['identity.list', 'identity.create', 'identity.merge', 'resource.author'])
+	for (const op of ['identity.list', 'identity.create', 'identity.merge', 'artifact.author'])
 		await expect(run(op, {}, traveler)).rejects.toThrow(/forbidden/);
 	const { matrix } = await import('../api/access');
 	const holders = (cap: string) =>
@@ -258,11 +258,11 @@ test('only admins, and avenMAIA for an admin, see or change identities', async (
 			.filter(([, caps]) => (caps as string[]).includes(cap))
 			.map(([group]) => group);
 	// avenMAIA does what the page asks of her, for an admin only (never more than her person, G-216).
-	for (const cap of ['identity.list', 'identity.merge', 'identity.link', 'resource.author'])
+	for (const cap of ['identity.list', 'identity.merge', 'identity.link', 'artifact.author'])
 		expect(holders(cap), cap).toEqual(['admin', 'avenmaia']);
 });
 
-test('the Identities page lists every identity with its accounts, read-only (G-5); a resource names its authors', () => {
+test('the Identities page lists every identity with its accounts, read-only (G-5); an artifact names its authors', () => {
 	const page = readFileSync('src/lib/Identities.svelte', 'utf8');
 	expect(page).toContain("op<Identity[]>('identity.list'");
 	expect(page).toContain("op<Full>('identity.get'");
@@ -277,7 +277,7 @@ test('the Identities page lists every identity with its accounts, read-only (G-5
 	expect(apps).toMatch(/view: 'identities',[\s\S]*?who: 'admin'/);
 	const route = readFileSync('src/routes/+page.svelte', 'utf8');
 	expect(route).toContain("view === 'identities'");
-	const resource = readFileSync('src/lib/ResourceView.svelte', 'utf8');
-	expect(resource).toContain('r.authors');
-	expect(resource).toContain('onIdentity');
+	const artifact = readFileSync('src/lib/ArtifactView.svelte', 'utf8');
+	expect(artifact).toContain('r.authors');
+	expect(artifact).toContain('onIdentity');
 });

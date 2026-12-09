@@ -1,5 +1,5 @@
-// I-54: images and artifacts from a Claude session land on the intent it holds, as resources.
-// The maia mod uploads them itself (blob.put, then resource.add): the bytes never pass through
+// I-54: images and artifacts from a Claude session land on the intent it holds, as artifacts.
+// The maia mod uploads them itself (blob.put, then artifact.add): the bytes never pass through
 // the model. A visible switch in the /maia pane turns it off; a session without a claim, or
 // with the switch off, sends nothing; items over 5 MB are skipped and said so.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
@@ -36,7 +36,7 @@ test('an item is stored as a blob, then linked to the held intent by its hash', 
 	expect(b.calls).toEqual([
 		{ op: 'blob.put', input: { base64: png, contentType: 'image/png' } },
 		{
-			op: 'resource.add',
+			op: 'artifact.add',
 			input: {
 				intent: 'i-54',
 				kind: 'image',
@@ -80,7 +80,7 @@ test('an item over 5 MB is skipped and named; the same bytes are sent once', asy
 	expect(b.calls.filter((c) => c.op === 'blob.put')).toHaveLength(1);
 });
 
-test('a non-image file is a file resource', async () => {
+test('a non-image file is a file artifact', async () => {
 	const b = board();
 	await attachMedia(b.exec, held, true, [
 		{ base64: png, mediaType: 'application/pdf', title: 'report.pdf' }
@@ -127,7 +127,7 @@ test('the mod wires it: pasted images, tool screenshots, sent files, artifacts, 
 	expect(src).toMatch(/key="media"/);
 });
 
-// The board accepts an image resource on an intent.
+// The board accepts an image artifact on an intent.
 let stop = async () => {};
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let runOp: (name: string, input: unknown, user: User) => Promise<any>;
@@ -144,16 +144,16 @@ beforeAll(async () => {
 });
 afterAll(() => stop());
 
-test('live stores an image resource on the intent', async () => {
+test('live stores an image artifact on the intent', async () => {
 	const i = await runOp('intent.create', { title: 'Has a screenshot' }, admin);
 	const { hash } = await runOp('blob.put', { base64: png, contentType: 'image/png' }, admin);
 	await runOp(
-		'resource.add',
+		'artifact.add',
 		{ intent: i.id, kind: 'image', title: 'Screenshot', blob_hash: hash },
 		admin
 	);
 	const got = await runOp('intent.get', { intent: i.id }, admin);
 	expect(
-		got.resources.map((r: { kind: string; blob_hash: string }) => [r.kind, r.blob_hash])
+		got.artifacts.map((r: { kind: string; blob_hash: string }) => [r.kind, r.blob_hash])
 	).toEqual([['image', hash]]);
 });
