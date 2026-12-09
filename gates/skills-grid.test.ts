@@ -44,7 +44,8 @@ test('gate.define takes the Skill, so a new gate never lands without one', async
 
 test('the view is a grid of Skill tiles; opening one shows its gates with a way back', () => {
 	const lib = readFileSync('src/lib/GateLibrary.svelte', 'utf8');
-	const grid = lib.slice(lib.indexOf('<div class="grid">'), lib.indexOf('{:else}\n\t<BackButton'));
+	const grid = lib.slice(lib.indexOf('<div class="grid">'), lib.indexOf('<ul class="list">'));
+	expect(grid.length).toBeGreaterThan(0);
 	expect(grid).toMatch(/class="tile"/);
 	expect(grid).toMatch(/data-state=\{stateOf\(group\.gates\)\}/);
 	expect(grid).toMatch(/onclick=\{\(\) => onSkill\(group\.skill\)\}/);
