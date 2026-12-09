@@ -40,6 +40,11 @@ export default defineConfig({
 				POLAR_ORGANIZATION_ID: { value: process.env.POLAR_ORGANIZATION_ID, required: false },
 				POLAR_SERVER: { value: process.env.POLAR_SERVER, required: false },
 				ZERNIO_WEBHOOK_SECRET: { value: process.env.ZERNIO_WEBHOOK_SECRET, required: false },
+				// I-220: GitHub's webhook signs with it; live only (I-230: it never reached the function).
+				MAIA_GITHUB_WEBHOOK_SECRET: {
+					value: process.env.MAIA_GITHUB_WEBHOOK_SECRET,
+					required: 'default-branch'
+				},
 				// I-169: Supadata transcripts for videos not on our channel; unset, they are kept partial.
 				SUPADATA_API_KEY: { value: process.env.SUPADATA_API_KEY, required: false },
 				// I-147: the environment's Postmark server token (next sandbox, live production).
