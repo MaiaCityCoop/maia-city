@@ -9,11 +9,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CiClaims } from '../api/ci';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let run: (name: string, input?: object) => Promise<any>;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let sql: (q: string, p?: unknown[]) => Promise<any[]>;
 let stop = async () => {};
 const person = {

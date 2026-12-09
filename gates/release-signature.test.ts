@@ -12,11 +12,8 @@ import { readFileSync } from 'node:fs';
 import type { CiClaims } from '../api/ci';
 import type { User } from '../api/identity';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let run: (name: string, input: object, user: User) => Promise<any>;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let sql: (q: string, p?: unknown[]) => Promise<any[]>;
 let app: { request: (path: string) => Promise<Response> };
 let origin = '';
@@ -40,7 +37,7 @@ beforeAll(async () => {
 	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
 	const { getAdapters } = await import('../api/adapters');
 	sql = (q, p = []) => getAdapters().db.query(q, p);
-	app = (await import('../api/index')).default as never;
+	app = (await import('../api/index')).app as never;
 	const { config } = await import('../api/config');
 	origin = config.passkeyOrigins[0]!;
 	rpID = config.rpID;

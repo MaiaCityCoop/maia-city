@@ -10,7 +10,6 @@ import type { User } from '../api/identity';
 import type { Fetched } from '../api/extract/net';
 import { accountOf } from '../src/lib/accounts';
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 let run: (name: string, input?: object, user?: User) => Promise<any>;
 let sql: (q: string, p?: unknown[]) => Promise<any[]>;
 let script: (q: string) => Promise<unknown>;

@@ -26,7 +26,6 @@ beforeAll(async () => {
 });
 afterAll(() => stop());
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const run = (name: string, input: object = {}) => runOp(name, input, admin) as any;
 const sha = (n: number) => n.toString(16).padStart(40, '0');
 const main = (n: number): CiClaims => ({

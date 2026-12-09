@@ -8,7 +8,6 @@ import { readFileSync } from 'node:fs';
 import { SKILLS } from '../src/lib/skills';
 import { activeGate } from '../test/helpers/active-gate';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let run: (name: string, input?: object) => Promise<any>;
 let stop = async () => {};
 const person = {

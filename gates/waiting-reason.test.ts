@@ -1,7 +1,6 @@
 // I-61: every card with an open PR says why it waits.
 import { afterAll, expect, test } from 'bun:test';
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 let stop = async () => {};
 afterAll(() => stop());
 

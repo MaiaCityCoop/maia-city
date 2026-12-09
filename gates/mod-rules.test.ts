@@ -16,7 +16,7 @@ mock.module('claude-code', () => ({
 }));
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: () => null, Fragment: 'fragment' }));
 
-type Hook = (...a: any[]) => Promise<any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+type Hook = (...a: any[]) => Promise<any>;
 const hooks: Record<string, Hook> = {};
 const agent: User = {
 	id: 'u-rules',
@@ -26,7 +26,7 @@ const agent: User = {
 	agent: true,
 	session: 'mcp-rules-1'
 };
-let run: (name: string, input: object) => Promise<any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+let run: (name: string, input: object) => Promise<any>;
 let build: () => Promise<string>;
 let stop = async () => {};
 

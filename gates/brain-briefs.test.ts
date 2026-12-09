@@ -16,7 +16,6 @@ mock.module('claude-code', () => ({
 }));
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: () => null, Fragment: 'fragment' }));
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Hook = (...a: any[]) => Promise<any>;
 const hooks: { event: string; matcher: object | null; fn: Hook }[] = [];
 const sent: string[] = [];
@@ -30,7 +29,6 @@ const agent: User = {
 	agent: true,
 	session: 'mcp-session-1'
 };
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let run: (name: string, input: object, user?: User) => Promise<any>;
 
 /** What Claude Code hands the mod: the session's live MCP (I-200), the session, inert UI and clock. */
