@@ -10,6 +10,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { PrFacts } from '../src/lib/waiting';
+import type { User } from '../api/identity';
 import { webhookSecret } from '../api/webhook-secret';
 
 const KEY = '-----BEGIN RSA PRIVATE KEY-----\\ntest\\n-----END RSA PRIVATE KEY-----';
@@ -22,7 +23,7 @@ let app: { request: (path: string, init?: RequestInit) => Promise<Response> };
 let stop = async () => {};
 const asked: number[][] = [];
 const dispatched: string[] = [];
-const admin = { id: 'u-hook', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const admin: User = { id: 'u-hook', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
 const facts = (state: 'running' | 'passed'): PrFacts => ({
 	conflict: false,
 	review: false,
