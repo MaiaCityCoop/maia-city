@@ -46,6 +46,18 @@ export type Publisher = {
 	reschedule(externalId: string, scheduledFor: string, timezone: string): Promise<Publication>;
 	cancel(externalId: string): Promise<void>;
 	read(externalId: string): Promise<Publication>;
+	/**
+	 * I-169: the caption track YouTube holds for a video of a connected channel, or null when
+	 * there is none or the video is not that channel's (v2 VideoTranscript).
+	 */
+	captions(accountId: string, videoId: string): Promise<Captions | null>;
+};
+
+/** v2 VideoTranscript, the fields we keep (cues in seconds). */
+export type Captions = {
+	text: string;
+	language: string;
+	cues?: { start: number; end: number; text: string }[];
 };
 
 /** Our destination name to Zernio's platform name; a new one is a line here and a connection. */
@@ -177,13 +189,24 @@ export function zernioPublisher(apiKey: string, base = config.zernio.baseUrl): P
 		cancel: async (id) => {
 			await call(`/posts/${encodeURIComponent(id)}`, { method: 'DELETE' });
 		},
-		read: async (id) => publicationOf(await call<ZernioPost>(`/posts/${encodeURIComponent(id)}`))
+		read: async (id) => publicationOf(await call<ZernioPost>(`/posts/${encodeURIComponent(id)}`)),
+		captions: async (accountId, videoId) => {
+			const path = `/accounts/${encodeURIComponent(accountId)}/youtube-videos/${encodeURIComponent(videoId)}/captions?format=json`;
+			// Not this channel's video, no track, or no access: no captions, not an error.
+			const r = await call<Captions>(path).catch(() => null);
+			return r?.text ? { text: r.text, language: r.language, cues: r.cues } : null;
+		}
 	};
 }
 
 /** The fake: posts live in memory, nothing leaves the process. One X account is connected. */
-export function fakePublisher(): Publisher & { posts: Map<string, Publication & PublishInput> } {
+export function fakePublisher(): Publisher & {
+	posts: Map<string, Publication & PublishInput>;
+	tracks: Map<string, Captions>;
+} {
 	const posts = new Map<string, Publication & PublishInput>();
+	/** Caption tracks by video id, as tests set them. */
+	const tracks = new Map<string, Captions>();
 	const byKey = new Map<string, string>();
 	const get = (id: string) => {
 		const p = posts.get(id);
@@ -199,6 +222,8 @@ export function fakePublisher(): Publisher & { posts: Map<string, Publication & 
 	return {
 		real: false,
 		posts,
+		tracks,
+		captions: async (_accountId, videoId) => tracks.get(videoId) ?? null,
 		accounts: async () => [{ id: 'fake-x-account', platform: 'twitter', active: true }],
 		publish: async (p) => {
 			// Same key, same post: a retry never makes a second one (Zernio's Idempotency-Key).

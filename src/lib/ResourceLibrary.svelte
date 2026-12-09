@@ -8,6 +8,7 @@
 		resourceGroup,
 		resourceSource,
 		since,
+		subtypeLabel,
 		type LibraryResource,
 		type ResourceGroup
 	} from './intents.svelte';
@@ -22,6 +23,8 @@
 	let loaded = $state(false);
 	let error = $state<string | null>(null);
 	let group = $state<ResourceGroup | 'all'>('all');
+	/** I-169: the source a link was read from (YouTube, Web), or every source. */
+	let subtype = $state<string | null>(null);
 
 	const GROUPS: { key: ResourceGroup | 'all'; label: string }[] = [
 		{ key: 'all', label: 'All' },
@@ -44,7 +47,14 @@
 	};
 	const count = (g: ResourceGroup | 'all') =>
 		g === 'all' ? all.length : all.filter((r) => resourceGroup(r) === g).length;
-	const shown = $derived(group === 'all' ? all : all.filter((r) => resourceGroup(r) === group));
+	const subtypes = $derived([
+		...new Set(all.map((r) => r.subtype).filter((s): s is string => !!s))
+	]);
+	const shown = $derived(
+		all.filter(
+			(r) => (group === 'all' || resourceGroup(r) === group) && (!subtype || r.subtype === subtype)
+		)
+	);
 
 	onMount(async () => {
 		try {
@@ -70,6 +80,15 @@
 			{g.label} <span>{count(g.key)}</span>
 		</button>
 	{/each}
+	{#each subtypes as s (s)}
+		<button
+			class="chip"
+			class:on={subtype === s}
+			onclick={() => (subtype = subtype === s ? null : s)}
+		>
+			{subtypeLabel(s)} <span>{all.filter((r) => r.subtype === s).length}</span>
+		</button>
+	{/each}
 </div>
 
 <div class="grid">
@@ -79,15 +98,23 @@
 			data-group={resourceGroup(r)}
 			onclick={() => (r.target_name ? onRecord(r.target_name) : onOpen(r.id))}
 		>
-			<span class="tile">
-				<Icon name={r.blob_hash ? 'file' : (KIND_ICON[r.kind] ?? 'link')} size={20} />
-				<span class="type">{r.blob_type ?? r.kind}</span>
-			</span>
+			{#if r.thumbnail_url}
+				<img class="tile thumb" src={r.thumbnail_url} alt="" loading="lazy" />
+			{:else}
+				<span class="tile">
+					<Icon name={r.blob_hash ? 'file' : (KIND_ICON[r.kind] ?? 'link')} size={20} />
+					<span class="type">{r.blob_type ?? r.kind}</span>
+				</span>
+			{/if}
 			<span class="body">
-				<span class="eyebrow">{r.kind} · {since(r.created_at)}</span>
+				<span class="eyebrow">
+					{r.kind}{#if r.subtype}
+						· {subtypeLabel(r.subtype)}{/if} · {since(r.created_at)}
+				</span>
 				<span class="title">{r.title}</span>
 				<span class="source">{resourceSource(r)}</span>
-				{#if r.note}<span class="note">{r.note}</span>{/if}
+				{#if r.description || r.note}<span class="note">{r.description || r.note}</span>{/if}
+				{#if r.status === 'partial'}<span class="partial">No transcript or text</span>{/if}
 			</span>
 			<span class="refs" title="referenced by">{r.refs}</span>
 		</button>
@@ -174,6 +201,15 @@
 		background: var(--card-2);
 		border: 1px solid var(--line);
 		color: var(--ink);
+	}
+	.thumb {
+		width: 3.4rem;
+		object-fit: cover;
+		padding: 0;
+	}
+	.partial {
+		font-size: 0.66rem;
+		color: var(--muted);
 	}
 	.card[data-group='file'] .tile {
 		background: var(--navy);

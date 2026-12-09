@@ -3,8 +3,19 @@
 import * as z from 'zod';
 import { columnOf, COLUMNS, type Column, type PostState } from '../../src/lib/content';
 import { resourceGroup, type ResourceGroup } from '../../src/lib/resource-group';
-import { newResourceKind, RECORDS, resourceKind, type Write } from './intents';
-import { defineOp, OpError } from './registry';
+import { extract, plan } from '../extract/ingest';
+import { NetError } from '../extract/net';
+import {
+	intentId,
+	intentKey,
+	link,
+	newResourceKind,
+	RECORDS,
+	resourceKind,
+	storeBlob,
+	type Write
+} from './intents';
+import { defineOp, OpError, type OpContext } from './registry';
 
 const TXID = 'pg_current_xact_id()::text AS txid';
 const MAX_TEXT = 256 * 1024;
@@ -15,14 +26,34 @@ const isText = (type: string) =>
 	/^text\//.test(type) || /json|markdown|xml|yaml|toml|javascript|typescript|svg/.test(type);
 
 const RESOURCE_COLUMNS = `s.id, s.kind, s.title, s.note, s.url, s.locator, s.blob_hash, s.target_id, s.created_at,
+	s.subtype, s.description, s.summary, s.source_hash, s.thumbnail_hash, s.meta, s.status,
 	b.size::int AS blob_size, b.content_type AS blob_type,
 	(SELECT count(*)::int FROM ref r WHERE r.to_id = s.id AND r.rel = 'resource') AS refs,
 	(SELECT 'I-' || i.seq FROM intent i WHERE i.id = s.target_id) AS target_name`;
 /** I-88: a referenced record (intent, gate) is listed as itself, not as a copied resource row. */
 const REFERENCED_RECORDS = `SELECT k.id, k.kind, k.title, '' AS note, NULL AS url, NULL AS locator,
-	NULL AS blob_hash, k.id AS target_id, k.created_at, NULL::int AS blob_size, NULL::text AS blob_type,
+	NULL AS blob_hash, k.id AS target_id, k.created_at, NULL::text AS subtype, NULL::text AS description,
+	NULL::text AS summary, NULL::text AS source_hash, NULL::text AS thumbnail_hash, '{}'::jsonb AS meta,
+	'ready' AS status, NULL::int AS blob_size, NULL::text AS blob_type,
 	(SELECT count(*)::int FROM ref r WHERE r.to_id = k.id AND r.rel = 'resource') AS refs, k.name AS target_name
 	FROM (${RECORDS}) k WHERE EXISTS (SELECT 1 FROM ref r WHERE r.to_id = k.id AND r.rel = 'resource')`;
+
+/** I-169: a 60-second link to each row's thumbnail, for the browser to show it. */
+async function withThumbnails<R extends { thumbnail_hash?: string | null }>(
+	ctx: OpContext,
+	rows: R[]
+): Promise<(R & { thumbnail_url: string | null })[]> {
+	return Promise.all(
+		rows.map(async (r) => ({
+			...r,
+			thumbnail_url: r.thumbnail_hash
+				? await ctx.files.downloadUrl(`blobs/${r.thumbnail_hash}`, 60)
+				: null
+		}))
+	);
+}
+
+const utf8 = (text: string) => new TextEncoder().encode(text);
 
 export const libraryOps = [
 	defineOp({
@@ -83,12 +114,15 @@ export const libraryOps = [
 		description:
 			'Every resource, newest first, with its blob size and type and how many things reference it. Filter by kind. A referenced intent or gate is listed as itself (target_name I-n or G-n), never as a copy (I-88).',
 		input: z.object({ kind: resourceKind.optional() }),
-		run: (ctx, { kind }) =>
-			ctx.db.query(
-				`SELECT * FROM (SELECT ${RESOURCE_COLUMNS} FROM resource s LEFT JOIN blob b ON b.hash = s.blob_hash
-				               UNION ALL ${REFERENCED_RECORDS}) s
-				 WHERE $1::text IS NULL OR s.kind = $1 ORDER BY s.created_at DESC LIMIT 1000`,
-				[kind ?? null]
+		run: async (ctx, { kind }) =>
+			withThumbnails(
+				ctx,
+				await ctx.db.query<{ thumbnail_hash: string | null }>(
+					`SELECT * FROM (SELECT ${RESOURCE_COLUMNS} FROM resource s LEFT JOIN blob b ON b.hash = s.blob_hash
+					               UNION ALL ${REFERENCED_RECORDS}) s
+					 WHERE $1::text IS NULL OR s.kind = $1 ORDER BY s.created_at DESC LIMIT 1000`,
+					[kind ?? null]
+				)
 			)
 	}),
 	defineOp({
@@ -99,11 +133,12 @@ export const libraryOps = [
 			'One resource with what references it: intents that list it, and trace records that rest on it (with their intents).',
 		input: z.object({ id: uuid }),
 		run: async (ctx, { id }) => {
-			const [resource] = await ctx.db.query(
+			const [found] = await ctx.db.query<{ thumbnail_hash: string | null }>(
 				`SELECT ${RESOURCE_COLUMNS} FROM resource s LEFT JOIN blob b ON b.hash = s.blob_hash WHERE s.id = $1`,
 				[id]
 			);
-			if (!resource) throw new OpError(404, 'not_found');
+			if (!found) throw new OpError(404, 'not_found');
+			const [resource] = await withThumbnails(ctx, [found]);
 			const [intents, trace] = await Promise.all([
 				ctx.db.query(
 					`SELECT i.id, 'I-' || i.seq AS name, i.title, i.state FROM ref r JOIN intent i ON i.id = r.from_id
@@ -120,6 +155,73 @@ export const libraryOps = [
 				)
 			]);
 			return { ...resource, referenced_by: { intents, trace } };
+		}
+	}),
+	defineOp({
+		name: 'resource.ingest',
+		kind: 'mutation',
+		role: 'admin',
+		description:
+			"Add any http(s) link as a resource, read from the source (I-169): use it for every link instead of resource.add. It keeps the original's title, a description of at most 2 paragraphs, a compact summary, the original text (a YouTube transcript, a page's text; read it with blob.text on source_hash) and the thumbnail. subtype names the source (youtube, web); status partial means the original could not be read (a video without captions). A link ingested before is returned as it is (deduped: true); refresh: true reads it again. intent links it there.",
+		input: z.object({
+			url: z
+				.url()
+				.regex(/^https?:\/\//)
+				.max(2000),
+			intent: intentKey.optional(),
+			refresh: z.boolean().optional()
+		}),
+		run: async (ctx, { url, intent, refresh }) => {
+			const p = plan(url);
+			const owner = intent !== undefined ? await intentId(ctx, intent) : null;
+			const [known] = await ctx.db.query<{ id: string }>(
+				'SELECT id FROM resource WHERE url = $1 AND subtype IS NOT NULL',
+				[p.url]
+			);
+			if (known && !refresh) {
+				const txid = owner ? await link(ctx, owner, 'resource', known.id) : undefined;
+				const [r] = await ctx.db.query(
+					`SELECT id, kind, subtype, title, description, summary, status FROM resource WHERE id = $1`,
+					[known.id]
+				);
+				return { ...r, txid, deduped: true };
+			}
+			const got = await extract(p).catch((e) => {
+				if (e instanceof NetError) throw new OpError(400, e.message);
+				throw e;
+			});
+			const source = got.source
+				? await storeBlob(ctx, utf8(got.source.text), 'text/markdown; charset=utf-8')
+				: null;
+			const thumbnail = got.thumbnail
+				? await storeBlob(ctx, got.thumbnail.bytes, got.thumbnail.type)
+				: null;
+			const values = [
+				known?.id ?? crypto.randomUUID(),
+				got.kind,
+				got.title,
+				p.url,
+				got.subtype,
+				got.description,
+				got.summary,
+				source,
+				thumbnail,
+				JSON.stringify(got.meta),
+				got.status,
+				ctx.user.id
+			];
+			const [w] = await ctx.db.query<Write>(
+				`INSERT INTO resource (id, kind, title, url, subtype, description, summary, source_hash,
+				                       thumbnail_hash, meta, status, created_by)
+				 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+				 ON CONFLICT (id) DO UPDATE SET kind = $2, title = $3, subtype = $5, description = $6,
+				   summary = $7, source_hash = $8, thumbnail_hash = $9, meta = $10, status = $11
+				 RETURNING id, ${TXID}`,
+				values
+			);
+			const txid = owner ? await link(ctx, owner, 'resource', w.id) : w.txid;
+			const { kind, subtype, title, description, summary, status } = got;
+			return { id: w.id, txid, kind, subtype, title, description, summary, status, deduped: false };
 		}
 	}),
 	defineOp({

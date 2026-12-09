@@ -153,6 +153,16 @@ export const config = {
 		webhookUrl: ZERNIO_WEBHOOK_URL,
 		/** How a planned time without an offset is read (ours always carry one). */
 		timezone: 'Europe/Berlin'
+	},
+	/**
+	 * I-169: transcripts of public YouTube videos that are not on our channel, from Supadata's
+	 * free plan. The key is set on live only; without it such a video is kept as partial.
+	 */
+	supadata: {
+		get apiKey() {
+			return process.env.SUPADATA_API_KEY ?? '';
+		},
+		baseUrl: 'https://api.supadata.ai/v1'
 	}
 };
 
