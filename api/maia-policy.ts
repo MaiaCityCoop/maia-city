@@ -4,7 +4,18 @@
 // todos, gates and moves past idea are written by the Claude sessions and external agents
 // that take the work. Pure, so the rule is tested without a model or a database.
 
-export type Call = { op: string; input?: Record<string, unknown> };
+export type Call = { op: string; input?: Record<string, unknown>; fields?: string[] };
+
+/**
+ * I-171: what of a call reaches her policy and her ops: op, input and fields. each would carry
+ * inputs past the checks below, so she never gets it; fields only drops data.
+ */
+export const herCalls = (calls: (Call & { each?: unknown })[]): Call[] =>
+	calls.map(({ op, input, fields }) => ({
+		op,
+		...(input === undefined ? {} : { input }),
+		...(Array.isArray(fields) ? { fields: fields.filter((f) => typeof f === 'string') } : {})
+	}));
 
 const MAIA_OPS = new Set([
 	'intent.list',
