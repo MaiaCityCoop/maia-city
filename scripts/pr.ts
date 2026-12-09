@@ -8,7 +8,7 @@
 // subject ends in "(#PR)". Never merge one with --merge; only promotions keep merge commits (I-141).
 import { readFileSync } from 'node:fs';
 import { openPrOf } from './gh';
-import { retry } from './retry';
+import { retry } from '../api/retry';
 
 const PROTECTED = new Set(['main', 'next', 'live']);
 
