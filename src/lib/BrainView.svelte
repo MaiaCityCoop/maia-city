@@ -100,7 +100,7 @@
 
 <svelte:window onkeydown={keys} />
 
-<div class="notebook" class:reading={memory} aria-busy={!s && !error}>
+<div class="notebook" class:reading={memory}>
 	<header class="rail">
 		<div class="house">Maia City</div>
 		<div class="who">
@@ -308,7 +308,7 @@
 			position: fixed;
 			inset: 0;
 			top: 0;
-			z-index: var(--z-pane-over);
+			z-index: 35;
 			width: auto;
 			max-height: none;
 			border-radius: 0;

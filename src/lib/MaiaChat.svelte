@@ -203,7 +203,7 @@
 		position: fixed;
 		inset: 0;
 		background: color-mix(in srgb, var(--ink) 25%, transparent);
-		z-index: var(--z-modal);
+		z-index: 50;
 	}
 	.chat {
 		position: fixed;
@@ -217,7 +217,7 @@
 		background: var(--card);
 		border-radius: var(--radius);
 		box-shadow: var(--shadow);
-		z-index: var(--z-modal-top);
+		z-index: 51;
 	}
 	header {
 		display: flex;

@@ -200,6 +200,7 @@
 	}
 
 	onMount(async () => {
+		addEventListener('popstate', () => (route = readRoute()));
 		const remembered = handoffTo ? null : rememberedMe();
 		if (remembered) {
 			me = remembered;
@@ -210,7 +211,6 @@
 	});
 </script>
 
-<svelte:window onpopstate={() => (route = readRoute())} />
 <svelte:document onvisibilitychange={reloadIfAway} />
 
 {#if !me && !handoffTo}
@@ -388,17 +388,13 @@
 		width: min(560px, calc(100vw - 24px));
 		box-sizing: border-box;
 		padding: 40px 40px 36px;
-		border: 1px solid color-mix(in srgb, var(--cream) 16%, transparent);
+		border: 1px solid rgba(255, 244, 220, 0.16);
 		border-radius: 28px;
 		background:
-			radial-gradient(
-				120% 80% at 100% 0%,
-				color-mix(in srgb, var(--ember) 16%, transparent),
-				transparent 60%
-			),
-			linear-gradient(180deg, var(--night-2), var(--night));
-		color: var(--cream);
-		box-shadow: 0 30px 80px color-mix(in srgb, var(--shade) 55%, transparent);
+			radial-gradient(120% 80% at 100% 0%, rgba(243, 154, 30, 0.16), transparent 60%),
+			linear-gradient(180deg, #121c40, #0c1830);
+		color: #fff4dc;
+		box-shadow: 0 30px 80px rgba(4, 8, 24, 0.55);
 	}
 	.account[open] {
 		animation: rise 0.22s ease-out;
@@ -414,10 +410,10 @@
 		margin: 3rem auto;
 		padding: 40px;
 		border-radius: 28px;
-		background: linear-gradient(180deg, var(--night-2), var(--night));
+		background: linear-gradient(180deg, #121c40, #0c1830);
 	}
 	.account::backdrop {
-		background: color-mix(in srgb, var(--shade) 62%, transparent);
+		background: rgba(6, 10, 28, 0.62);
 		backdrop-filter: blur(6px);
 	}
 	.close {
@@ -427,15 +423,15 @@
 		width: 40px;
 		height: 40px;
 		padding: 0;
-		border: 1.5px solid color-mix(in srgb, var(--cream) 22%, transparent);
+		border: 1.5px solid rgba(255, 244, 220, 0.22);
 		border-radius: 999px;
 		background: none;
-		color: var(--cream);
+		color: #fff4dc;
 		font-size: 20px;
 		line-height: 1;
 	}
 	.close:hover {
-		border-color: var(--cream);
+		border-color: #fff4dc;
 	}
 	@media (max-width: 560px) {
 		.account {
@@ -460,7 +456,7 @@
 	header {
 		position: sticky;
 		top: 0.5rem;
-		z-index: var(--z-header);
+		z-index: 30;
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
@@ -486,7 +482,7 @@
 		background: var(--bg);
 	}
 	.env[data-env='live'] {
-		background: var(--mint);
+		background: #e2eedb;
 		color: var(--green);
 	}
 	.handoff {

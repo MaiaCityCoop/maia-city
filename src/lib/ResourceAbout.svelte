@@ -3,26 +3,18 @@
 	// and its summary (an overview, then the key points), and the original it was read from (a
 	// transcript or the page's text), loaded from its blob.
 	import { onMount } from 'svelte';
-	import { errorText } from './error-text';
 	import Markdown from './Markdown.svelte';
 	import { op, type LibraryResource } from './intents.svelte';
 
 	let { r }: { r: LibraryResource } = $props();
 
 	let original = $state<string | null>(null);
-	let loading = $state(false);
-	let failed = $state<string | null>(null);
 
 	onMount(async () => {
 		if (!r.source_hash) return;
-		loading = true;
 		original = await op<{ text: string }>('blob.text', { hash: r.source_hash })
 			.then((t) => t.text)
-			.catch((e) => {
-				failed = errorText(e);
-				return null;
-			});
-		loading = false;
+			.catch(() => null);
 	});
 </script>
 
@@ -44,14 +36,6 @@
 			<summary class="eyebrow">{r.kind === 'video' ? 'Transcript' : 'Original text'}</summary>
 			<Markdown text={original} />
 		</details>
-	</section>
-{:else if loading}
-	<section class="card" aria-busy="true">
-		<p class="empty">Loading the original.</p>
-	</section>
-{:else if failed}
-	<section class="card">
-		<p class="empty" role="alert">The original could not be loaded: {failed}</p>
 	</section>
 {:else if r.status === 'partial'}
 	<section class="card">

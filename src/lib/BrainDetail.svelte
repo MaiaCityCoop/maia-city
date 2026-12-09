@@ -5,7 +5,6 @@
 	// beliefs resting on it, the sessions it came back in and its words before. A person reading it
 	// changes nothing (brain.get, I-108). Correcting goes through the chat: no field here.
 	import { errorText } from './error-text';
-	import Icon from './Icon.svelte';
 	import { op } from './intents.svelte';
 	import * as b from './brain';
 
@@ -46,7 +45,7 @@
 	const relation = (r: string) => r.replace(/_/g, ' ');
 </script>
 
-<div class="detail" aria-label="A memory" aria-busy={!d && !error}>
+<div class="detail" aria-label="A memory">
 	<div class="pane-h">
 		<div class="meta">
 			{#if d}{#each b.rowMeta({ ...d, asked: false }) as x, i (x)}<span class:k={i > 0}>
@@ -60,13 +59,40 @@
 				title="Previous (up)"
 				onclick={() => onStep(-1)}
 			>
-				<Icon name="up" size={16} />
+				<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+					<path
+						d="M4 10l4-4 4 4"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="1.5"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+					/>
+				</svg>
 			</button>
 			<button class="icon" aria-label="Next memory" title="Next (down)" onclick={() => onStep(1)}>
-				<Icon name="down" size={16} />
+				<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+					<path
+						d="M4 6l4 4 4-4"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="1.5"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+					/>
+				</svg>
 			</button>
 			<button class="icon" aria-label="Close" title="Close (Esc)" onclick={onClose}>
-				<Icon name="x" size={16} />
+				<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+					<path
+						d="M4.5 4.5l7 7M11.5 4.5l-7 7"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="1.5"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+					/>
+				</svg>
 			</button>
 		</div>
 	</div>
