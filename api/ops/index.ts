@@ -84,6 +84,16 @@ export const allOps = () => ops;
 const byName = new Map(ops.map((op) => [op.name, op]));
 /** True for an op that writes: what avenMAIA's replies report as changed (I-55). */
 export const isMutation = (name: string) => byName.get(name)?.kind === 'mutation';
+/**
+ * I-171: checks an op once before a batch (each): it exists and the principal may run it, so a
+ * refused op is refused whole and its kind is told only to who may run it. Answers its kind.
+ */
+export function kindFor(name: string, user: User) {
+	const op = byName.get(name);
+	if (!op) throw new OpError(404, 'unknown_op');
+	authorize(user, op.capability);
+	return op.kind;
+}
 
 export { OpError };
 export type { Emit, Op };
@@ -93,7 +103,7 @@ export function contextFor(user: User): OpContext {
 }
 
 /**
- * Validate, authorize and run one op. Throws OpError on bad input, role or missing rows.
+ * Validate, authorize and run one op. Throws OpError on bad input, a capability not held or missing rows.
  * emit, when given, receives the op's progress events (the stream route, I-33).
  */
 export async function runOp(
