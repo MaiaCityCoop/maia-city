@@ -1,4 +1,5 @@
 <script lang="ts">
+	import AsideSection from './shell/AsideSection.svelte';
 	// I-189: who made a resource, in order: each account it came from and the identity behind it,
 	// which opens on the Identities page.
 	import { PLATFORM_LABEL, type Platform } from './accounts';
@@ -15,8 +16,7 @@
 </script>
 
 {#if authors.length}
-	<section class="card">
-		<h3 class="eyebrow">{authors.length === 1 ? 'Author' : 'Authors'}</h3>
+	<AsideSection heading={authors.length === 1 ? 'Author' : 'Authors'}>
 		<ul>
 			{#each authors as a (a.account_id)}
 				<li>
@@ -27,5 +27,5 @@
 				</li>
 			{/each}
 		</ul>
-	</section>
+	</AsideSection>
 {/if}

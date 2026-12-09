@@ -3,7 +3,8 @@
 // before the change: the columns ended 204 px above the window's bottom, held off by main's 7rem
 // bottom padding (room for the nav pill) and the footer. Now main.fit keeps under 1rem of it;
 // each column carries the pill's room inside itself, so its last card still scrolls clear of the
-// pill. Read from the sources, like I-48 (G-67).
+// pill. Read from the sources, like I-48 (G-67). v2 (I-196): the shell's bottom bar places the pill,
+// so the pill's distance from the bottom is the bar's.
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 
@@ -11,6 +12,7 @@ const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf
 const board = read('../src/lib/IntentBoard.svelte');
 const page = read('../src/routes/+page.svelte');
 const pill = read('../src/lib/NavPill.svelte');
+const bar = read('../src/lib/shell/BottomBar.svelte');
 
 /** The declarations of the first top-level rule whose selector is exactly `sel`. */
 function rule(src: string, sel: string) {
@@ -46,8 +48,7 @@ test('on the board, main leaves under 1rem below the columns', () => {
 });
 
 test('each column carries room for the nav pill, so its last card scrolls clear of it', () => {
-	const p = rule(pill, '.pill');
-	const room = rem(decl(p, 'bottom')) + rem(decl(rule(pill, '.star'), 'height'));
+	const room = rem(decl(rule(bar, '.bar'), 'bottom')) + rem(decl(rule(pill, '.star'), 'height'));
 	expect(room).toBeGreaterThan(0);
 	expect(rem(decl(rule(board, '.column'), 'padding-bottom'))).toBeGreaterThanOrEqual(room);
 });

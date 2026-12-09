@@ -73,7 +73,6 @@
 </script>
 
 <section class="membership" aria-label="Membership">
-	<p class="eyebrow">Membership</p>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if m}
 		<h2>{b.standing(m)}</h2>

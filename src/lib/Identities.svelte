@@ -3,8 +3,9 @@
 	// authored. Read-only like every view (G-5): linking an account, merging two identities or
 	// splitting one off is asked of avenMAIA, who runs identity.link, identity.merge, identity.move.
 	import { onMount } from 'svelte';
-	import BackButton from './BackButton.svelte';
-	import FilterChips, { type Chip } from './FilterChips.svelte';
+	import AsideMeta from './shell/AsideMeta.svelte';
+	import AsideNav from './shell/AsideNav.svelte';
+	import { useShell } from './shell/slots.svelte';
 	import { errorText } from './error-text';
 	import { op, since, subtypeLabel } from './intents.svelte';
 	import { KIND_LABEL, KINDS, PLATFORM_LABEL, type IdentityKind, type Platform } from './accounts';
@@ -65,14 +66,16 @@
 	const matches = (i: Identity, f: Filter) =>
 		f === 'all' || (f === 'unclassified' ? !i.kind : i.kind === f);
 	const shown = $derived(all.filter((i) => matches(i, filter)));
-	const chips = $derived<Chip[]>(
-		FILTERS.map((f) => ({
-			key: f.key,
-			label: f.label,
-			count: all.filter((i) => matches(i, f.key)).length,
-			on: filter === f.key,
-			pick: () => (filter = f.key)
-		}))
+	// I-196: a person's name is the top bar and their facts the right aside; the list's kinds are the
+	// left aside; back is the bottom bar's.
+	useShell(() =>
+		identity
+			? {
+					title: one?.name ?? 'Identity',
+					back: { to: 'identities', onclick: onClose },
+					right: one ? facts : undefined
+				}
+			: { left: kinds }
 	);
 	const kindOf = (i: Identity) => (i.kind ? KIND_LABEL[i.kind] : 'Unclassified');
 	const platform = (a: Account) => PLATFORM_LABEL[a.platform] ?? a.platform;
@@ -108,16 +111,7 @@
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 
 {#if identity}
-	<BackButton to="identities" onclick={onClose} />
 	{#if one}
-		<section class="head">
-			<p class="eyebrow">
-				{kindOf(one)}{#if one.member_id}
-					· member{/if} · since {since(one.created_at)} ago
-			</p>
-			<h2>{one.name}</h2>
-			{#if one.note}<p class="note">{one.note}</p>{/if}
-		</section>
 		<section class="card">
 			<h3 class="eyebrow">Accounts</h3>
 			{@render accounts(one.accounts)}
@@ -144,14 +138,13 @@
 	{:else if loaded && !error}
 		<p class="empty">Not found.</p>
 	{:else if !error}
-		<p class="empty">Loading...</p>
+		<p class="empty" role="status">Loading...</p>
 	{/if}
 {:else}
 	<p class="hint">
 		Every author a resource can name: people, agents and coops, each with the accounts it speaks
 		from. Ask avenMAIA to add one, link an account, or merge two that are the same.
 	</p>
-	<FilterChips {chips} label="Filter identities" />
 	<ul class="identities">
 		{#each shown as i (i.id)}
 			<li class="identity">
@@ -169,9 +162,35 @@
 	</ul>
 {/if}
 
+{#snippet kinds()}
+	<AsideNav
+		heading="Kind"
+		items={FILTERS.map((f) => ({
+			key: f.key,
+			label: f.label,
+			count: all.filter((i) => matches(i, f.key)).length,
+			on: filter === f.key,
+			pick: () => (filter = f.key)
+		}))}
+	/>
+{/snippet}
+
+{#snippet facts()}
+	{#if one}
+		<AsideMeta
+			heading="Identity"
+			rows={[
+				{ label: 'Kind', value: kindOf(one) },
+				{ label: 'Member', value: one.member_id ? 'yes' : '' },
+				{ label: 'Since', value: `${since(one.created_at)} ago` },
+				{ label: 'Note', value: one.note }
+			]}
+		/>
+	{/if}
+{/snippet}
+
 <style>
 	.hint,
-	.note,
 	.empty,
 	.count,
 	.via {
@@ -241,10 +260,6 @@
 	.platform {
 		color: var(--muted);
 		font-size: 0.75rem;
-	}
-	.head h2 {
-		margin: 0.2rem 0 0.4rem;
-		overflow-wrap: anywhere;
 	}
 	.card {
 		margin: 1rem 0;
