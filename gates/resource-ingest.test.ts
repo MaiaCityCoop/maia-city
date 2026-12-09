@@ -243,8 +243,9 @@ test('the real GET reaches only the public internet', async () => {
 });
 
 test('avenMAIA may ingest a link, and is told to when one is pasted', async () => {
-	const { allowedShape } = await import('../api/maia-policy');
-	expect(allowedShape({ op: 'resource.ingest', input: { url: 'https://example.com' } })).toBe(true);
+	const { authorize } = await import('../api/access');
+	const her = { id: 'u-ri', name: 'Sam', role: 'admin', agent: true, client: 'avenMAIA' };
+	expect(() => authorize(her as never, 'resource.ingest')).not.toThrow();
 	const { readFileSync } = await import('node:fs');
 	const maia = readFileSync(new URL('../api/ops/maia.ts', import.meta.url), 'utf8');
 	expect(maia).toMatch(/pastes a link[^.]*resource\.ingest/);
