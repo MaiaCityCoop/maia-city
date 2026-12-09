@@ -35,7 +35,7 @@ beforeAll(async () => {
 	// Test files share one process: no forge left over from another file.
 	(await import('../api/forge')).setForge(null);
 	const { CI_AUDIENCE, CI_ISSUER, CI_RUNNER_WORKFLOW, useCiKeys } = await import('../api/ci');
-	const app = (await import('../api/index')).default;
+	const app = (await import('../api/index')).app;
 	api = Bun.serve({ port: 0, fetch: (req) => app.fetch(req) });
 
 	// Stands in for GitHub's OIDC endpoint: a PR run of the pinned runner.
@@ -69,7 +69,6 @@ afterAll(async () => {
 });
 
 let runs = 0;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const run = (name: string, input: object = {}) => runOp(name, input, admin) as any;
 const b64 = (s: string) => ({ base64: Buffer.from(s).toString('base64') });
 
