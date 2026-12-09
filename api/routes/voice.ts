@@ -4,6 +4,7 @@
 import { Hono } from 'hono';
 import { getAsrGateway } from '../asr';
 import type { AppEnv, User } from '../identity';
+import { may } from '../access';
 
 /** About two minutes of compressed speech is far below this. */
 export const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
@@ -16,7 +17,7 @@ export async function transcribeAudio(
 	audio: ArrayBuffer | null,
 	type: string
 ): Promise<Response> {
-	if (user.role !== 'admin') return fail('forbidden', 403);
+	if (!may(user, 'voice.use')) return fail('forbidden', 403);
 	if (!type.startsWith('audio/')) return fail('not_audio', 415);
 	if (!audio || audio.byteLength === 0) return fail('empty_audio', 400);
 	if (audio.byteLength > MAX_AUDIO_BYTES) return fail('audio_too_large', 413);

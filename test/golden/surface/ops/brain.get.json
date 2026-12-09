@@ -1,8 +1,7 @@
 {
 	"name": "brain.get",
 	"kind": "query",
-	"role": "admin",
-	"mcp": true,
+	"capability": "brain.get",
 	"input": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",

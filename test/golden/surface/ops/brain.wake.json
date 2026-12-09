@@ -1,8 +1,7 @@
 {
 	"name": "brain.wake",
 	"kind": "query",
-	"role": "admin",
-	"mcp": true,
+	"capability": "brain.wake",
 	"input": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",

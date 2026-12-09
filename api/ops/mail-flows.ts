@@ -31,8 +31,6 @@ const ZERO = { total: 0, delivered: 0, opened: 0, bounced: 0, failed: 0, last_se
 
 export const mailFlowOps = [
 	defineOp({
-		role: 'admin',
-		mcp: true,
 		name: 'mail.flows',
 		kind: 'query',
 		description:

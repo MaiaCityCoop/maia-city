@@ -63,8 +63,6 @@ export const syncOps = [
 	defineOp({
 		name: 'state.sync',
 		kind: 'mutation',
-		role: 'ci',
-		mcp: false,
 		description:
 			"What git holds, after a green push: each intent named by main's commits (its newest, and whether next and live hold them all) and the intents whose commits were reverted. Their states are set to match; intents no commit names are left alone.",
 		input: z.object({

@@ -1,8 +1,7 @@
 {
 	"name": "billing.checkout",
 	"kind": "mutation",
-	"role": "traveler",
-	"mcp": false,
+	"capability": "billing.checkout",
 	"input": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",

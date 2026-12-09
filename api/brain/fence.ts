@@ -1,6 +1,7 @@
 // I-110: what an agent reads from the brain was written by someone earlier. It is marked as data,
 // and no stored text can open or close a tag, as in the briefing. People's views read it raw.
 import type { Op } from '../ops/registry';
+import { may } from '../access';
 
 /** The ops that hand stored words back. */
 const READS = new Set(
@@ -26,7 +27,7 @@ export const fencedForAgents = (op: Op): Op =>
 				...op,
 				run: async (ctx, input) => {
 					const result = await op.run(ctx, input);
-					if (!ctx.user.agent) return result;
+					if (may(ctx.user, 'brain.unfenced')) return result;
 					return { data_notice: DATA_NOTICE, ...(inert(result) as object) };
 				}
 			};

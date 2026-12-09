@@ -90,7 +90,8 @@ test('the MCP operations are stories.*; content.* are aliases for one release', 
 		expect(alias!.description.startsWith(`Old name of ${op.name}`)).toBe(true);
 		expect(alias!.run).toBe(op.run);
 		expect(alias!.input).toBe(op.input);
-		expect([alias!.kind, alias!.role]).toEqual([op.kind, op.role]);
+		// I-173: an alias needs the same capability as the op it names.
+		expect([alias!.kind, alias!.capability]).toEqual([op.kind, op.capability]);
 	}
 	expect(ops.filter((o) => o.name.startsWith('content.')).length).toBe(stories.length);
 	// An alias runs the same op.

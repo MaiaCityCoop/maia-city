@@ -130,8 +130,6 @@ export const billingOps = [
 	defineOp({
 		name: 'billing.sync',
 		kind: 'mutation',
-		role: 'ci',
-		mcp: false,
 		description:
 			"Make Polar's products match the products file and register our one webhook for every event type, removing any other. Counts only.",
 		input: z.object({}),

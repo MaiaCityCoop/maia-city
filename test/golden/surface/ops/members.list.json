@@ -1,8 +1,7 @@
 {
 	"name": "members.list",
 	"kind": "query",
-	"role": "admin",
-	"mcp": true,
+	"capability": "members.list",
 	"input": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",

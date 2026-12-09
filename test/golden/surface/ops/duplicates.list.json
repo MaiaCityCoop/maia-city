@@ -1,8 +1,7 @@
 {
 	"name": "duplicates.list",
 	"kind": "query",
-	"role": "admin",
-	"mcp": true,
+	"capability": "duplicates.list",
 	"input": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",

@@ -160,8 +160,6 @@ export const billingEventOps = [
 	defineOp({
 		name: 'billing.reconcile',
 		kind: 'mutation',
-		role: 'admin',
-		mcp: true,
 		description:
 			"Read every Polar customer's state again and write citizenship from it, healing missed webhooks. Citizen means an active or trialing subscription to the citizen product (kept until the end of a period cancelled at its end) held by someone who finished the onboarding (I-159). Next only; elsewhere it does nothing. Returns { checked, citizens }.",
 		input: z.object({}),
@@ -170,8 +168,6 @@ export const billingEventOps = [
 	defineOp({
 		name: 'billing.backfill',
 		kind: 'mutation',
-		role: 'ci',
-		mcp: false,
 		description:
 			"After billing.sync (I-150): read Polar's customers, products, subscriptions, orders and benefit grants into the mirror and write citizenship from Polar's state. Counts only.",
 		input: z.object({}),

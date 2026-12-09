@@ -1,8 +1,7 @@
 {
 	"name": "onboarding.status",
 	"kind": "query",
-	"role": "traveler",
-	"mcp": true,
+	"capability": "onboarding.status",
 	"input": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",

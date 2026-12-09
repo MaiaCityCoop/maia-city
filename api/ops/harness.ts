@@ -17,7 +17,6 @@ export const harnessOps = [
 	defineOp({
 		name: 'harness.metrics',
 		kind: 'query',
-		role: 'admin',
 		description:
 			"How the harness itself performs in a window (default the last 7 days; from and to as ISO times): idea to live (hours from an intent's creation to its move to live: count, median, p80), revert rate (intents handed back after a red main or next, per merge), gate failure rate (failed verdicts per verdict, on PRs and on main) and expired claims (leases that ran out while still held). From the trace, verdicts and claims only.",
 		input: z.object({ from: z.iso.datetime().optional(), to: z.iso.datetime().optional() }),
