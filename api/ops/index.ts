@@ -34,6 +34,7 @@ import { releaseOps } from './release';
 import { rulesOps } from './rules';
 import { storageOps } from './storage';
 import { syncOps } from './sync';
+import { workerOps } from './worker';
 
 /** The stories app's ops (I-126, I-128), named stories.* since I-139. */
 const storiesOps = [...contentOps, ...contentPublishOps] as Op[];
@@ -60,6 +61,7 @@ export const ops: (Op & { capability: string })[] = [
 	...claimOps,
 	...gateOps,
 	...rulesOps,
+	...workerOps,
 	...libraryOps,
 	...identityOps,
 	...maiaOps,
