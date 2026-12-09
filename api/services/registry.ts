@@ -13,6 +13,12 @@ export type Secret = {
 	/** Where it may be sent; empty for one that never leaves this process (a signing key). */
 	hosts: string[];
 	description: string;
+	/**
+	 * I-230: how an api-owned secret reaches the deployed function. Left out, deploy.yml passes it
+	 * from GitHub's secrets and neon.ts hands it to the function (G-283 holds both). 'neon': Neon
+	 * provides it (env pull). false: never deployed (dev and tests only).
+	 */
+	deploy?: 'neon' | false;
 };
 
 export const SECRETS = {
@@ -20,12 +26,14 @@ export const SECRETS = {
 		env: 'DATABASE_URL',
 		owners: ['api/adapters/index.ts', 'scripts/bundle-smoke.mjs'],
 		hosts: ['neon.tech'],
+		deploy: 'neon',
 		description: "This environment's Postgres: the pool the Neon adapters open."
 	},
 	realtime: {
 		env: 'NEON_REALTIME_SECRET',
 		owners: ['api/adapters/index.ts', 'scripts/bundle-smoke.mjs'],
 		hosts: [],
+		deploy: 'neon',
 		description: 'Seals the live queries a browser may subscribe to (Neon Realtime).'
 	},
 	auth: {
@@ -45,7 +53,8 @@ export const SECRETS = {
 		env: 'BRAIN_EMBED_KEY',
 		owners: ['api/ops/brain-recall.ts', 'scripts/brain-record.ts'],
 		hosts: ['tee.redpill.ai'],
-		description: "The only key PGlite (dev, tests) embeds with; it never borrows RedPill's."
+		description: "The only key PGlite (dev, tests) embeds with; it never borrows RedPill's.",
+		deploy: false
 	},
 	polar: {
 		env: 'POLAR_API_KEY',
