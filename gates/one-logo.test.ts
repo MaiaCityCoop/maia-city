@@ -1,4 +1,5 @@
 // I-82: one logo, the singularity at the centre of the landing page, and a smaller nav pill.
+// v2 (I-196): the top bar, and with it the logo, is the app shell's (src/lib/shell/Shell.svelte).
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 
@@ -11,7 +12,7 @@ test('the logo is the landing page mark, used wherever the brand shows', () => {
 	const mark = scene.slice(start, scene.indexOf('</g>', start));
 	expect(paths(read('src/lib/assets/singularity.svg'))).toEqual(paths(mark));
 	expect(read('src/lib/Logo.svelte')).toContain('assets/singularity.svg');
-	for (const f of ['routes/+page', 'lib/NavPill', 'lib/Waitlist', 'lib/MaiaChat']) {
+	for (const f of ['lib/shell/Shell', 'lib/NavPill', 'lib/Waitlist', 'lib/MaiaChat']) {
 		const src = read(`src/${f}.svelte`);
 		expect(src).toContain('<Logo ');
 		expect(src).not.toContain('M20 3 23.2 16.8');

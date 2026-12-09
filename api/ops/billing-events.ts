@@ -19,17 +19,22 @@ import { defineOp, OpError, type OpContext } from './registry';
 import * as z from 'zod';
 
 /** The fields citizenship needs, from Polar's customer state (SDK and webhook alike, snake_case). */
-type PolarState = {
-	id: string;
-	external_id?: string | null;
-	active_subscriptions?: {
-		id: string;
-		status: string;
-		product_id: string;
-		current_period_end?: string | null;
-		cancel_at_period_end?: boolean;
-	}[];
-};
+const polarState = z.object({
+	id: z.string(),
+	external_id: z.string().nullish(),
+	active_subscriptions: z
+		.array(
+			z.object({
+				id: z.string(),
+				status: z.string(),
+				product_id: z.string(),
+				current_period_end: z.string().nullish(),
+				cancel_at_period_end: z.boolean().optional()
+			})
+		)
+		.optional()
+});
+type PolarState = z.infer<typeof polarState>;
 
 export const toState = (s: PolarState): CustomerState => ({
 	id: s.id,
@@ -85,10 +90,12 @@ export async function handleWebhook(
 	const type = event.type ?? 'unknown';
 	const relevant = RELEVANT.test(type);
 	const user = userOf(event);
+	// A state_changed event carries the state itself; one that does not parse is asked of Polar.
+	const carried = type === 'customer.state_changed' ? polarState.safeParse(event.data) : null;
 	const state = !relevant
 		? null
-		: type === 'customer.state_changed'
-			? toState(event.data as unknown as PolarState)
+		: carried?.success
+			? toState(carried.data)
 			: user
 				? await stateOf(user)
 				: null;

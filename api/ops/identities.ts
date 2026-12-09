@@ -5,6 +5,7 @@
 import * as z from 'zod';
 import { accountOf, KINDS } from '../../src/lib/accounts';
 import type { Database } from '../adapters';
+import { tx, type Q } from './brain-store';
 import { link } from './intents';
 import { offsetOf, paged, PAGING } from './page';
 import { defineOp, OpError, type OpContext } from './registry';
@@ -99,8 +100,8 @@ async function identityOrThrow(ctx: OpContext, id: string) {
 }
 
 /** An identity left with no account is gone: nothing can point at it any more. */
-async function dropIfEmpty(ctx: OpContext, id: string) {
-	await ctx.db.query(
+async function dropIfEmpty(q: Q, id: string) {
+	await q(
 		`DELETE FROM identity i WHERE i.id = $1
 		 AND NOT EXISTS (SELECT 1 FROM identity_account a WHERE a.identity_id = i.id)`,
 		[id]
@@ -173,26 +174,29 @@ export const identityOps = [
 			});
 			if (!accounts.length)
 				throw new OpError(400, 'bad_input: an identity needs at least one account link');
-			for (const a of accounts) {
-				const [taken] = await ctx.db.query<{ name: string; identity_id: string }>(
-					`SELECT i.name, a.identity_id FROM identity_account a JOIN identity i ON i.id = a.identity_id
-					 WHERE a.platform = $1 AND a.url = $2`,
-					[a.platform, a.url]
+			const platforms = accounts.map((a) => a.platform);
+			const urls = accounts.map((a) => a.url);
+			// I-181: every link is checked in one read, and the identity and its accounts are one write.
+			const [taken] = await ctx.db.query<{ name: string; identity_id: string; url: string }>(
+				`SELECT i.name, a.identity_id, a.url FROM identity_account a JOIN identity i ON i.id = a.identity_id
+				 JOIN unnest($1::text[], $2::text[]) AS l(platform, url) ON l.platform = a.platform AND l.url = a.url
+				 LIMIT 1`,
+				[platforms, urls]
+			);
+			if (taken)
+				throw new OpError(
+					400,
+					`account_taken: ${taken.url} is ${taken.name} (${taken.identity_id})`
 				);
-				if (taken)
-					throw new OpError(400, `account_taken: ${a.url} is ${taken.name} (${taken.identity_id})`);
-			}
 			const id = crypto.randomUUID();
 			await ctx.db.query(
-				'INSERT INTO identity (id, kind, name, note, created_by) VALUES ($1, $2, $3, $4, $5)',
-				[id, k, n, t ?? '', ctx.user.id]
+				`WITH i AS (INSERT INTO identity (id, kind, name, note, created_by)
+				   VALUES ($1, $2, $3, $4, $5) RETURNING id)
+				 INSERT INTO identity_account (id, identity_id, platform, handle, url, source)
+				 SELECT gen_random_uuid(), i.id, l.platform, l.handle, l.url, 'admin'
+				 FROM i, unnest($6::text[], $7::text[], $8::text[]) AS l(platform, handle, url)`,
+				[id, k, n, t ?? '', ctx.user.id, platforms, accounts.map((a) => a.handle), urls]
 			);
-			for (const a of accounts)
-				await ctx.db.query(
-					`INSERT INTO identity_account (id, identity_id, platform, handle, url, source)
-					 VALUES (gen_random_uuid(), $1, $2, $3, $4, 'admin')`,
-					[id, a.platform, a.handle, a.url]
-				);
 			return getIdentity(ctx, id);
 		}
 	}),
@@ -261,21 +265,18 @@ export const identityOps = [
 			if (a.source === 'member')
 				throw new OpError(400, 'member_account: a member stays their own identity');
 			if (to === a.identity_id) return { identity: to };
-			let target = to;
-			if (target) await identityOrThrow(ctx, target);
-			else {
-				target = crypto.randomUUID();
-				await ctx.db.query('INSERT INTO identity (id, name, created_by) VALUES ($1, $2, $3)', [
-					target,
-					a.handle.slice(0, 120),
-					ctx.user.id
-				]);
-			}
-			await ctx.db.query('UPDATE identity_account SET identity_id = $2 WHERE id = $1', [
-				account,
-				target
-			]);
-			await dropIfEmpty(ctx, a.identity_id);
+			if (to) await identityOrThrow(ctx, to);
+			const target = to ?? crypto.randomUUID();
+			await tx(ctx, async (q) => {
+				if (!to)
+					await q('INSERT INTO identity (id, name, created_by) VALUES ($1, $2, $3)', [
+						target,
+						a.handle.slice(0, 120),
+						ctx.user.id
+					]);
+				await q('UPDATE identity_account SET identity_id = $2 WHERE id = $1', [account, target]);
+				await dropIfEmpty(q, a.identity_id);
+			});
 			return { identity: target };
 		}
 	}),
@@ -293,16 +294,18 @@ export const identityOps = [
 				[from, into]
 			);
 			if (members.length === 2) throw new OpError(400, 'two_members: two members are two people');
-			await ctx.db.query('UPDATE identity_account SET identity_id = $2 WHERE identity_id = $1', [
-				from,
-				into
-			]);
-			if (!b.kind && a.kind)
-				await ctx.db.query('UPDATE identity SET kind = $2, updated_at = now() WHERE id = $1', [
-					into,
-					a.kind
+			await tx(ctx, async (q) => {
+				await q('UPDATE identity_account SET identity_id = $2 WHERE identity_id = $1', [
+					from,
+					into
 				]);
-			await dropIfEmpty(ctx, from);
+				if (!b.kind && a.kind)
+					await q('UPDATE identity SET kind = $2, updated_at = now() WHERE id = $1', [
+						into,
+						a.kind
+					]);
+				await dropIfEmpty(q, from);
+			});
 			return getIdentity(ctx, into);
 		}
 	}),

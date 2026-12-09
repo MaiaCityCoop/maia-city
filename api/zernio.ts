@@ -5,8 +5,7 @@
 // planned time. Pure apart from fetch, so the mapping and the signature check are tested directly.
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { config } from './config';
-import { credential } from './services';
-import { egress } from './services/transport';
+import { credential, egress } from './services';
 
 /** Zernio's status of a post, and of one platform target in it (openapi-v2.json Post, *PostLeg). */
 export type ZernioStatus =

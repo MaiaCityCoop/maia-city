@@ -168,7 +168,7 @@ export const billingSelfOps = [
 		kind: 'mutation',
 		description:
 			"Become a citizen (I-146: invite only): with a verified email and an invite younger than 24 h, a Polar checkout for you, returning to this app's game screen when paid. Refused while you are a citizen (change plan instead).",
-		input: z.object({ product: key, origin: z.string().url() }),
+		input: z.object({ product: key, origin: z.url() }),
 		run: async (ctx, i) => {
 			if (!config.isAllowedOrigin(i.origin, '/api/op/')) throw new OpError(400, 'bad_origin');
 			const p = polar();

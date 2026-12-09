@@ -28,10 +28,10 @@ const POST = `id, story_id, platform, type, content, state, scheduled_at, approv
 /** A post handed to the publisher, or out, is no longer ours to change. */
 const OPEN: PostState[] = ['draft', 'review', 'approved', 'failed'];
 
-const id = z.string().uuid();
+const id = z.uuid();
 const title = z.string().trim().min(1).max(200);
 const body = z.string().max(20_000);
-const scheduled = z.string().datetime({ offset: true });
+const scheduled = z.iso.datetime({ offset: true });
 const content = z.strictObject({
 	text: z.string().max(100_000).optional(),
 	title: z.string().max(500).optional(),

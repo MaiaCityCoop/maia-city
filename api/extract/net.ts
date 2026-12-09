@@ -4,7 +4,7 @@
 // touches the network.
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
-import { egress } from '../services/transport';
+import { egress } from '../services';
 
 export type Fetched = { status: number; url: string; contentType: string; bytes: Uint8Array };
 export type Get = (url: string, headers?: Record<string, string>) => Promise<Fetched>;

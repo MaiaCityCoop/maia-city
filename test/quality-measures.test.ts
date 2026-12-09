@@ -1,0 +1,213 @@
+// I-185: the code-quality measures of I-175's eighth slice see what they claim to see. Each measure
+// is run on a throwaway tree holding one violation per shape it counts (it must find every one, with
+// file and line) and the safe forms next to them (it must find none of those), then on this repository.
+import { describe, expect, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+
+const ROOT = resolve(import.meta.dir, '..');
+
+type Run = { count: number; log: string };
+const measure = (name: string, cwd = ROOT): Run => {
+	const r = Bun.spawnSync(['bun', join(ROOT, 'gates/arch', `${name}.ts`)], { cwd });
+	return { count: Number(r.stdout.toString().trim()), log: r.stderr.toString() };
+};
+
+const on = (files: Record<string, string>, name: string, setup?: (dir: string) => void): Run => {
+	const dir = mkdtempSync(join(tmpdir(), 'i185-'));
+	try {
+		for (const [path, text] of Object.entries(files)) {
+			mkdirSync(dirname(join(dir, path)), { recursive: true });
+			writeFileSync(join(dir, path), text);
+		}
+		setup?.(dir);
+		return measure(name, dir);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+};
+const lines = (...l: string[]) => l.join('\n');
+/** Fixture lines with a ~ inside each directive, so this file does not hold the directives itself. */
+const unmask = (...l: string[]) => lines(...l).replaceAll('~', '');
+
+describe('rules 40, 41, 44, 45: shipped code is typed, finished and real', () => {
+	test('any, double casts, ts-ignore, placeholders and test data are found; their safe forms are not', () => {
+		const r = on(
+			{
+				'api/a.ts': lines(
+					'export const f = (x: any) => x;',
+					'export const g = (x: unknown) => x as unknown as number;',
+					'export const h = (x: string) => (x as any) as number;',
+					'export const ok = (x: unknown) => x as number;',
+					'// TODO: finish this',
+					'export const todos = [] as string[]; // a todo is our entity'
+				),
+				'src/lib/B.svelte': lines(
+					'<script lang="ts">',
+					'	let v: any = 1;',
+					'</script>',
+					'<p>any text here as unknown as words</p>'
+				),
+				'scripts/c.ts': lines('// @ts-ignore', 'throw new Error("Not implemented");'),
+				'gates/d.test.ts': lines('// @ts-nocheck', 'const x: any = 1;'),
+				'api/fixtures.ts': 'export const rows = [];',
+				'api/e.ts': "import { x } from '../test/helpers/brain';",
+				'api/gates/rule.ts': 'export const r = 1;',
+				'api/f.ts': "import { r } from './gates/rule';",
+				'mods/m/hooks/register.tsx': 'type Api = any;',
+				'scripts/fixtures.ts': "import { s } from '../test/brain/recall-set';"
+			},
+			'shipped-code'
+		);
+		expect(r.log).toContain('api/a.ts:1 uses the any type');
+		expect(r.log).toContain('api/a.ts:2 casts through unknown');
+		expect(r.log).toContain('api/a.ts:3 casts through unknown');
+		expect(r.log).toContain('api/a.ts:5 holds a placeholder');
+		expect(r.log).toContain('src/lib/B.svelte:2 uses the any type');
+		expect(r.log).toContain('scripts/c.ts:1 switches the type checker off');
+		expect(r.log).toContain('scripts/c.ts:2 holds a placeholder');
+		expect(r.log).toContain('gates/d.test.ts:1 switches the type checker off');
+		expect(r.log).toContain('api/fixtures.ts:1 is test data in shipped code');
+		expect(r.log).toContain('api/e.ts:1 imports ../test/helpers/brain from the tests');
+		expect(r.log).not.toContain('api/f.ts');
+		expect(r.log).not.toContain('mods/');
+		expect(r.log).not.toContain('scripts/fixtures.ts');
+		expect(r.log).not.toContain('gates/d.test.ts:2');
+		expect(r.count).toBe(10);
+	});
+	test('this repository has none', () => expect(measure('shipped-code').count).toBe(0));
+});
+
+describe('rules 42, 43: every suppression and skip says why', () => {
+	test('foreign linter comments, bare ignores, unexplained skips and .only are found', () => {
+		const r = on(
+			{
+				'test/a.test.ts': unmask(
+					'// eslint~-disable-next-line @typescript-eslint/no-explicit-any',
+					'const x = 1; // eslint~-disable-line',
+					'// @ts~-expect-error',
+					'const y: number = "s";',
+					'// @ts~-expect-error the fake has no id on purpose',
+					'const z: number = "s";',
+					'test~.skip("waits", () => {});',
+					'// I-12: needs AWS',
+					'test~.skipIf(true)("aws", () => {});',
+					'test~.only("one", () => {});',
+					'// the comment says: eslint~-disable is dead here'
+				),
+				'src/lib/C.svelte': unmask(
+					'<!-- prettier~-ignore -->',
+					'<p>a</p>',
+					'<!-- keeps the inline spaces of the message -->',
+					'<!-- prettier~-ignore -->',
+					'<p>b</p>'
+				)
+			},
+			'suppressions'
+		);
+		expect(r.log).toContain('test/a.test.ts:1 suppresses a linter we do not run');
+		expect(r.log).toContain('test/a.test.ts:2 suppresses a linter we do not run');
+		expect(r.log).toContain('test/a.test.ts:3 has @ts-expect-error without its reason');
+		expect(r.log).toContain('test/a.test.ts:7 skips a test without the intent');
+		expect(r.log).toContain('test/a.test.ts:10 runs only this test');
+		expect(r.log).toContain('src/lib/C.svelte:1 has prettier-ignore without its reason');
+		expect(r.log).not.toContain(':5 ');
+		expect(r.log).not.toContain(':9 ');
+		expect(r.log).not.toContain(':11 ');
+		expect(r.log).not.toContain('C.svelte:4');
+		expect(r.count).toBe(6);
+	});
+	test('this repository has none', () => expect(measure('suppressions').count).toBe(0));
+});
+
+describe('rules 47, 49: modules are named and placed predictably', () => {
+	test('default exports, odd names and stray tests are found; the platform entry is not', () => {
+		const r = on(
+			{
+				'api/app.ts': 'const app = 1;\nexport default app;',
+				'api/index.ts': 'export default 2;',
+				'api/fn.ts': 'export default 1;',
+				'api/myHelper.ts': 'export const a = 1;',
+				'api/ops/x.test.ts': 'test("x", () => {});',
+				'src/lib/card.svelte': '<p>card</p>',
+				'src/lib/Card.svelte': '<script>export default {}</script>',
+				'src/routes/+page.svelte': '<p></p>',
+				'src/routes/+layout.ts': 'export const ssr = false;',
+				'src/lib/intents.svelte.ts': 'export const a = 1;',
+				'mods/maia/hooks/register.test.tsx': 'test("m", () => {});',
+				'e2e/board.spec.ts': 'test("b", () => {});'
+			},
+			'module-names'
+		);
+		expect(r.log).toContain('api/app.ts:2 has a default export');
+		expect(r.log).not.toContain('api/index.ts');
+		expect(r.log).toContain('api/myHelper.ts:1 is not named in kebab-case');
+		expect(r.log).toContain('api/ops/x.test.ts:1 is a test where nothing runs it');
+		expect(r.log).toContain('src/lib/card.svelte:1 is not named like a component');
+		expect(r.log).not.toContain('api/fn.ts');
+		expect(r.log).not.toContain('Card.svelte');
+		expect(r.log).not.toContain('src/routes');
+		expect(r.log).not.toContain('register.test.tsx');
+		expect(r.log).not.toContain('board.spec.ts');
+		expect(r.count).toBe(4);
+	});
+	test('this repository has none', () => expect(measure('module-names').count).toBe(0));
+});
+
+describe('rule 46: no deprecated API', () => {
+	test('a call of a @deprecated signature or symbol is found once per line', () => {
+		const r = on(
+			{
+				'api/tsconfig.json': JSON.stringify({
+					compilerOptions: { strict: true, module: 'esnext', target: 'es2022', noEmit: true },
+					include: ['./**/*.ts']
+				}),
+				'api/lib.ts': lines(
+					'/** @deprecated use next() */',
+					'export const old = () => 1;',
+					'export const next = () => 2;',
+					'export class C {',
+					'	/** @deprecated use run() */',
+					'	go() {}',
+					'	run() {}',
+					'}'
+				),
+				'api/use.ts': lines(
+					"import { old, next, C } from './lib';",
+					'export const a = old();',
+					'export const b = next();',
+					'new C().go();',
+					'new C().run();'
+				)
+			},
+			'deprecated-apis'
+		);
+		expect(r.log).toContain('api/use.ts:2 uses');
+		expect(r.log).toContain('api/use.ts:4 uses');
+		expect(r.log).toContain('marked @deprecated');
+		expect(r.log).not.toContain('api/use.ts:3');
+		expect(r.log).not.toContain('api/use.ts:5');
+		expect(r.count).toBe(2);
+	});
+	test('this repository has none', () => expect(measure('deprecated-apis').count).toBe(0), 60_000);
+});
+
+describe('rule 50: every op is run by a test', () => {
+	test('an op no test names is found; one named in quotes is not', () => {
+		const r = on(
+			{
+				'test/golden/surface/ops/a.run.json': '{}',
+				'test/golden/surface/ops/b.run.json': '{}',
+				'test/golden/surface/ops/c.run.json': '{}',
+				'test/x.test.ts': "await run('a.run', {});",
+				'gates/y.test.ts': 'await run("b.run", {});',
+				'gates/arch/z.ts': "const ignored = 'c.run';"
+			},
+			'untested-ops'
+		);
+		expect(r.log).toContain('c.run is run by no test');
+		expect(r.count).toBe(1);
+	});
+	test('this repository has none', () => expect(measure('untested-ops').count).toBe(0));
+});
