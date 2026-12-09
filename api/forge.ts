@@ -109,8 +109,14 @@ function facts(p: Pull): PrFacts {
 	};
 }
 
-/** The App's installation token on the repository, asked for anew on each call. */
-function appToken(appId: string, pem: string, repo: string) {
+/** A token is asked for again this long before GitHub's expiry, so none expires mid-call. */
+const TOKEN_MARGIN_MS = 5 * 60_000;
+
+/**
+ * The App's installation token on the repository, kept until shortly before it expires (an hour):
+ * asking GitHub for a new one on every call doubled every write live made (I-249).
+ */
+export function appToken(appId: string, pem: string, repo: string) {
 	// App keys come as PKCS#1; node:crypto reads both PKCS#1 and PKCS#8.
 	const key = createPrivateKey(pem.replace(/\\n/g, '\n'));
 	const appJwt = () => {
@@ -122,12 +128,18 @@ function appToken(appId: string, pem: string, repo: string) {
 			.setExpirationTime(now + 540)
 			.sign(key);
 	};
+	let kept: { token: string; expires: number } | null = null;
 	return async () => {
+		if (kept && kept.expires - TOKEN_MARGIN_MS > Date.now()) return kept.token;
 		const jwt = await appJwt();
 		const inst = await gh<{ id: number }>(`/repos/${repo}/installation`, jwt);
-		const t = await gh<{ token: string }>(`/app/installations/${inst.id}/access_tokens`, jwt, {
-			method: 'POST'
-		});
+		const t = await gh<{ token: string; expires_at?: string }>(
+			`/app/installations/${inst.id}/access_tokens`,
+			jwt,
+			{ method: 'POST' }
+		);
+		const expires = t.expires_at ? Date.parse(t.expires_at) : Date.now() + 60 * 60_000;
+		kept = { token: t.token, expires };
 		return t.token;
 	};
 }

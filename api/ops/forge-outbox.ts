@@ -1,0 +1,180 @@
+// I-249: every GitHub write live makes goes through here. A write is a row in forge_outbox first,
+// keyed so that unsent duplicates merge (the newest wins: one 'maia judge' per commit, one dispatch
+// per event and subject). It is sent at once when the budget allows, else by the drain on Neon's
+// schedule (/jobs/forge-outbox). The budget stays under GitHub's limits for content-creating
+// requests (about 80 a minute, 500 an hour per App), so no loop or burst in live can spend them;
+// a refused write (403, 429, a network error) waits with backoff and is sent again, never lost.
+import { canonical } from '../gates/def-hash';
+import { type Check, getForge } from '../forge';
+import { log } from '../log';
+import type { OpContext } from './registry';
+
+/** Sends per window, below GitHub's secondary limits (80 a minute, 500 an hour). */
+export const BUDGET = { perMinute: 60, perHour: 400 };
+/** How long a row a drain took stays its own before another drain may take it. */
+const LEASE_S = 60;
+/** The longest wait before a refused write is tried again. */
+const MAX_BACKOFF_S = 15 * 60;
+
+export type Write =
+	| { kind: 'check'; check: Check }
+	| {
+			kind: 'dispatch';
+			event: string;
+			payload: Record<string, unknown>;
+			/** What makes two dispatches the same; the payload when left out. */
+			subject?: string;
+	  };
+
+/** sent: GitHub has it; queued: it waits in the outbox; none: no forge here (tests, next). */
+export type Sent = 'sent' | 'queued' | 'none';
+
+/** Two unsent writes with the same key are one: the newest body wins. */
+export function keyOf(w: Write): string {
+	if (w.kind === 'check') return `check:${w.check.sha}:${w.check.name}`;
+	return `dispatch:${w.event}:${w.subject ?? canonical(w.payload)}`;
+}
+
+type Row = { id: string; kind: Write['kind']; body: Write; attempts: number; at: number };
+
+/** Records the write and sends what the budget allows now. */
+export async function send(ctx: OpContext, w: Write): Promise<Sent> {
+	if (!getForge()) return 'none';
+	const [row] = await ctx.db.query<{ id: string }>(
+		`INSERT INTO forge_outbox (key, kind, body) VALUES ($1, $2, $3::jsonb)
+		 ON CONFLICT (key) WHERE sent_at IS NULL DO UPDATE SET body = excluded.body
+		 RETURNING id`,
+		[keyOf(w), w.kind, JSON.stringify(w)]
+	);
+	await drain(ctx);
+	const [after] = await ctx.db.query<{ sent: boolean }>(
+		'SELECT sent_at IS NOT NULL AS sent FROM forge_outbox WHERE id = $1',
+		[row!.id]
+	);
+	return after?.sent ? 'sent' : 'queued';
+}
+
+/**
+ * How many more sends the budget allows right now: none while GitHub's last refusal (403, 429)
+ * still waits out its backoff, so a burst of new writes never asks a GitHub that said slow down.
+ */
+async function room(ctx: OpContext): Promise<number> {
+	const [n] = await ctx.db.query<{ minute: number; hour: number; throttled: boolean }>(
+		`SELECT count(*) FILTER (WHERE sent_at > now() - interval '1 minute')::int AS minute,
+		        count(*) FILTER (WHERE sent_at > now() - interval '1 hour')::int AS hour,
+		        bool_or(sent_at IS NULL AND not_before > now() AND error ~ ': (403|429)') AS throttled
+		 FROM forge_outbox WHERE sent_at IS NULL OR sent_at > now() - interval '1 hour'`
+	);
+	if (n?.throttled) return 0;
+	return Math.max(0, Math.min(BUDGET.perMinute - n!.minute, BUDGET.perHour - n!.hour));
+}
+
+/** A refused or failed send is tried again after 30 s, 60 s, 120 s ... up to 15 minutes. */
+const backoffS = (attempts: number) => Math.min(30 * 2 ** (attempts - 1), MAX_BACKOFF_S);
+
+/** GitHub said slow down: the rest of this drain waits too. */
+const throttled = (e: Error) => /: (403|429)\b/.test(e.message);
+
+async function deliver(w: Write) {
+	const forge = getForge();
+	if (!forge) throw new Error('no_forge');
+	if (w.kind === 'check') return forge.check(w.check);
+	if (!forge.dispatch) throw new Error('no_dispatch');
+	return forge.dispatch(w.event, w.payload);
+}
+
+type Failed = { id: string; error: string; wait: number };
+
+/**
+ * Sends the taken rows one by one. When GitHub says slow down (403, 429), the rest of the batch
+ * waits too instead of asking again at once.
+ */
+async function deliverAll(rows: Row[]) {
+	const sent: Row[] = [];
+	const failed: Failed[] = [];
+	for (const [i, row] of rows.entries()) {
+		const failure = await deliver(row.body).then(
+			() => null,
+			(e: Error) => e
+		);
+		if (!failure) {
+			sent.push(row);
+			continue;
+		}
+		log('warn', 'forge.write_refused', { key: keyOf(row.body), error: failure });
+		failed.push({
+			id: row.id,
+			error: failure.message.slice(0, 500),
+			wait: backoffS(row.attempts + 1)
+		});
+		if (!throttled(failure)) continue;
+		const rest = rows.slice(i + 1);
+		failed.push(
+			...rest.map((r) => ({ id: r.id, error: 'waits: GitHub said slow down', wait: backoffS(1) }))
+		);
+		break;
+	}
+	return { sent, failed };
+}
+
+/**
+ * What a drain did, in two statements. A sent row whose body changed on the way (a newer write
+ * merged in) stays unsent: it goes next. A failed row waits its backoff; one that only waited
+ * behind a refusal keeps its attempt count.
+ */
+async function record(ctx: OpContext, sent: Row[], failed: Failed[]) {
+	if (sent.length)
+		await ctx.db.query(
+			`UPDATE forge_outbox o SET sent_at = now(), error = NULL
+			 FROM unnest($1::uuid[], $2::jsonb[]) AS s(id, body)
+			 WHERE o.id = s.id AND o.body = s.body`,
+			[sent.map((r) => r.id), sent.map((r) => JSON.stringify(r.body))]
+		);
+	if (failed.length)
+		await ctx.db.query(
+			`UPDATE forge_outbox o
+			 SET attempts = o.attempts + CASE WHEN f.error LIKE 'waits:%' THEN 0 ELSE 1 END,
+			     error = CASE WHEN f.error LIKE 'waits:%' THEN o.error ELSE f.error END,
+			     not_before = now() + make_interval(secs => f.wait)
+			 FROM unnest($1::uuid[], $2::text[], $3::int[]) AS f(id, error, wait)
+			 WHERE o.id = f.id`,
+			[failed.map((f) => f.id), failed.map((f) => f.error), failed.map((f) => f.wait)]
+		);
+}
+
+/**
+ * Sends due writes, oldest first, as far as the budget allows; up to max. Each row is taken under a
+ * short lease, so two drains never send the same row. Returns what it did and what still waits.
+ */
+export async function drain(ctx: OpContext, max = 20) {
+	const done = { sent: 0, failed: 0, pending: 0 };
+	if (!getForge()) return done;
+	const n = Math.min(max, await room(ctx));
+	const rows = n
+		? await ctx.db.query<Row>(
+				`UPDATE forge_outbox SET not_before = now() + make_interval(secs => $2)
+				 WHERE id IN (SELECT id FROM forge_outbox WHERE sent_at IS NULL AND not_before <= now()
+				              ORDER BY created_at, id LIMIT $1 FOR UPDATE SKIP LOCKED)
+				 RETURNING id, kind, body, attempts, extract(epoch FROM created_at)::float8 AS at`,
+				[n, LEASE_S]
+			)
+		: [];
+	// RETURNING keeps no order: oldest first, as they were taken.
+	rows.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+	const { sent, failed } = await deliverAll(rows);
+	await record(ctx, sent, failed);
+	done.sent = sent.length;
+	done.failed = failed.length;
+	const [left] = await ctx.db.query<{ n: number }>(
+		'SELECT count(*)::int AS n FROM forge_outbox WHERE sent_at IS NULL'
+	);
+	done.pending = left!.n;
+	return done;
+}
+
+/** The drain on Neon's schedule: sends what waits, and forgets sent rows older than a day. */
+export async function drainJob(ctx: OpContext) {
+	const done = await drain(ctx, BUDGET.perMinute);
+	await ctx.db.query(`DELETE FROM forge_outbox WHERE sent_at < now() - interval '1 day'`);
+	return done;
+}

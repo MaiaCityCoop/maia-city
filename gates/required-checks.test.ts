@@ -225,7 +225,14 @@ afterAll(async () => {
 test("live's 'maia release' is posted on the signed next commit, and can be posted again", async () => {
 	const { postReleaseCheck } = await import('../api/ops/release');
 	const sha = 'a'.repeat(40);
-	await postReleaseCheck({} as never, { seq: '7', next_sha: sha, digest: 'd1', signer: 'Sam' });
+	// I-249: the check goes through live's outbox, so the context carries live's database.
+	const { contextFor } = await import('../api/ops');
+	await postReleaseCheck(contextFor(person), {
+		seq: '7',
+		next_sha: sha,
+		digest: 'd1',
+		signer: 'Sam'
+	});
 	expect(posted.at(-1)).toMatchObject({
 		sha,
 		name: 'maia release',

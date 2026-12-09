@@ -73,6 +73,13 @@ export default defineConfig({
 			cron: '*/10 * * * *',
 			functionPath: '/jobs/content-reconcile'
 		},
+		// I-249: send the GitHub writes that wait in the outbox (over budget, or refused for now).
+		'forge-outbox': {
+			type: 'schedule',
+			function: 'api',
+			cron: '*/2 * * * *',
+			functionPath: '/jobs/forge-outbox'
+		},
 		// I-134: read citizenship back from Polar (webhooks can be missed); next only has a key.
 		'billing-reconcile': {
 			type: 'schedule',

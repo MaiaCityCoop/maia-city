@@ -3,6 +3,7 @@
 // or baseline, only ci_pass.
 import type { CiClaims } from '../ci';
 import { CI_CHECK_NAME, getForge } from '../forge';
+import { send } from './forge-outbox';
 import { OpError, type OpContext } from './registry';
 
 /** The commit's git tree, asked of GitHub; never taken from the run. */
@@ -15,14 +16,17 @@ async function treeOf(sha: string): Promise<string> {
 	return c.tree;
 }
 
-/** Posts 'maia ci' on a commit, through the App (I-68). */
-async function postCi(sha: string, pass: boolean, summary: string) {
-	await getForge()?.check({
-		sha,
-		name: CI_CHECK_NAME,
-		conclusion: pass ? 'success' : 'failure',
-		title: pass ? 'CI passed this tree on main' : 'CI has not passed this tree',
-		summary
+/** Posts 'maia ci' on a commit, through the App (I-68), by way of the outbox (I-249). */
+async function postCi(ctx: OpContext, sha: string, pass: boolean, summary: string) {
+	await send(ctx, {
+		kind: 'check',
+		check: {
+			sha,
+			name: CI_CHECK_NAME,
+			conclusion: pass ? 'success' : 'failure',
+			title: pass ? 'CI passed this tree on main' : 'CI has not passed this tree',
+			summary
+		}
 	});
 }
 
@@ -37,7 +41,7 @@ export async function recordCiPass(ctx: OpContext, ci: CiClaims) {
 		 ON CONFLICT (commit_sha) DO NOTHING`,
 		[ci.sha, tree, ci.runId]
 	);
-	await postCi(ci.sha, true, `CI run ${ci.runId} passed ${ci.sha} on main (tree ${tree}).`);
+	await postCi(ctx, ci.sha, true, `CI run ${ci.runId} passed ${ci.sha} on main (tree ${tree}).`);
 	return { commit: ci.sha, tree };
 }
 
@@ -52,6 +56,7 @@ export async function carryCiPass(ctx: OpContext, ci: CiClaims) {
 		[tree]
 	);
 	await postCi(
+		ctx,
 		ci.sha,
 		!!hit,
 		hit
