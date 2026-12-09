@@ -115,6 +115,8 @@
 		--pill-safe: max(0px, calc(env(safe-area-inset-bottom) - 1rem));
 		/* I-196: the shell's asides, and the room the bottom bar keeps under the content. */
 		--aside-width: 17rem;
+		/* I-235: an aside as a drawer on a phone or tablet; its close tab slides to this edge. */
+		--drawer-width: min(var(--aside-width), 85vw);
 		--bar-room: calc(var(--pill-height) + var(--pill-safe) + 1rem);
 	}
 	.page {
@@ -196,6 +198,41 @@
 		border-color: var(--amber);
 		color: var(--amber-ink);
 		font-size: 1rem;
+	}
+	/* I-235: the one dark control of the bottom area: the bar's buttons, the nav pill and the close
+	   tabs. After button.round, so it wins over the amber at the same weight. */
+	:global(.control, button.control) {
+		color: var(--navy-ink);
+		background: var(--navy);
+		border-color: var(--navy);
+		box-shadow: var(--shadow);
+	}
+	:global(button.control:hover:not(:disabled)) {
+		color: var(--white);
+		border-color: var(--navy);
+	}
+	/* I-235: the one close tab: a half circle on the edge of what it closes, moving with it. Named
+	   by the way it bulges: down under the chat, right of the left drawer, left of the right one. */
+	:global(button.close-tab) {
+		padding: 0;
+		border: 0;
+		display: grid;
+		place-items: center;
+	}
+	:global(.close-tab.down) {
+		width: var(--pill-height);
+		height: calc(var(--pill-height) / 2);
+		border-radius: 0 0 999px 999px;
+	}
+	:global(.close-tab.right) {
+		width: calc(var(--pill-height) / 2);
+		height: var(--pill-height);
+		border-radius: 0 999px 999px 0;
+	}
+	:global(.close-tab.left) {
+		width: calc(var(--pill-height) / 2);
+		height: var(--pill-height);
+		border-radius: 999px 0 0 999px;
 	}
 	:global(button:disabled) {
 		opacity: 0.4;

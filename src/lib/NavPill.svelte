@@ -58,7 +58,7 @@
 
 <svelte:window onpointerdown={outside} onkeydown={key} onresize={() => open && place()} />
 
-<nav class="pill" aria-label="Quick">
+<nav class="pill control" aria-label="Quick">
 	<button class="home" aria-label="Home" onclick={onHome}>
 		<Icon name="home" size={19} />
 	</button>
@@ -107,9 +107,7 @@
 		gap: 0.3rem;
 		padding: 0 0.35rem;
 		border-radius: 999px;
-		background: color-mix(in srgb, var(--card) 80%, transparent);
-		backdrop-filter: blur(12px);
-		box-shadow: var(--shadow);
+		/* I-235: navy with light icons, the one dark control (+layout.svelte); the menu stays light. */
 		z-index: var(--z-nav);
 	}
 	button {
@@ -121,8 +119,11 @@
 		display: grid;
 		place-items: center;
 	}
+	.home {
+		color: var(--navy-ink);
+	}
 	.home:hover {
-		color: var(--ink);
+		color: var(--white);
 	}
 	.home,
 	.me {
