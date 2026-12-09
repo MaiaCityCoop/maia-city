@@ -24,6 +24,8 @@ export type AiMessage = {
 	content: string | null;
 	tool_calls?: ToolCall[];
 	tool_call_id?: string;
+	/** I-232: images a user message carries, as data: URLs; only toOpenAi turns them into parts. */
+	images?: string[];
 };
 export type ToolDef = {
 	type: 'function';
@@ -104,14 +106,18 @@ export function attested(apiKey: string): () => Promise<Attested> {
 }
 
 /** Our message as the OpenAI-compatible API takes it: each role with exactly its own fields. */
-function toOpenAi(m: AiMessage): OpenAI.Chat.Completions.ChatCompletionMessageParam {
+export function toOpenAi(m: AiMessage): OpenAI.Chat.Completions.ChatCompletionMessageParam {
 	switch (m.role) {
 		case 'assistant':
 			return { role: 'assistant', content: m.content, tool_calls: m.tool_calls };
 		case 'tool':
 			return { role: 'tool', content: m.content ?? '', tool_call_id: m.tool_call_id ?? '' };
-		default:
-			return { role: m.role, content: m.content ?? '' };
+		default: {
+			const text = m.content ?? '';
+			if (m.role === 'system' || !m.images?.length) return { role: m.role, content: text };
+			const parts = m.images.map((url) => ({ type: 'image_url' as const, image_url: { url } }));
+			return { role: 'user', content: [{ type: 'text', text }, ...parts] };
+		}
 	}
 }
 
@@ -239,8 +245,19 @@ export const budget = (limit: { steps: number; tokens: number }): Budget => ({
 /** True once a loop may not ask again: its steps are used up or its tokens are. */
 export const spent = (b: Budget) => b.spent.steps >= b.steps || b.spent.tokens >= b.tokens;
 
-/** About four characters a token (as I-35's window does) where the provider did not count. */
-const estimate = (value: unknown) => Math.ceil(JSON.stringify(value).length / 4);
+/** I-232: what one image is estimated to cost, whatever its size as base64. */
+export const IMAGE_TOKENS = 1500;
+/**
+ * About four characters a token (as I-35's window does) where the provider did not count; an
+ * image counts IMAGE_TOKENS, not the length of its data: URL.
+ */
+const estimate = (value: unknown) => {
+	let images = 0;
+	const text = JSON.stringify(value, (key, v: unknown) =>
+		key === 'images' && Array.isArray(v) ? ((images += v.length), undefined) : v
+	);
+	return Math.ceil(text.length / 4) + images * IMAGE_TOKENS;
+};
 
 /** One model call as ai_call keeps it (rule 59). */
 export type AiCall = {
