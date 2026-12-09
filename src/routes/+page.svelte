@@ -251,11 +251,6 @@
 					{/await}
 				</Waitlist>
 			{/if}
-			<!-- I-71: no account in the top bar; travelers sign out here. -->
-			<p class="leave">
-				Signed in as {me.name} · <strong class={me.role}>{me.role}</strong>
-				<button onclick={signOut}>Sign out</button>
-			</p>
 		{:else if me}
 			{#if view === 'members'}
 				<Members {me} />
@@ -335,22 +330,25 @@
 			{:else}
 				<IntentBoard onOpen={(i) => go({ v: 'intents', i })} />
 			{/if}
-			<!-- I-71: the account lives in the pill's right wing (admins; G-47 keeps the pill theirs). -->
+		{:else}
+			<!-- Our sign-in is drawn for the navy brand, so it keeps a navy card on the paper app. -->
+			<div class="account-card"><Auth onSignedIn={loadMe} /></div>
+		{/if}
+		{#if me && !loading && !handoffTo}
+			<!-- I-195: every signed-in view has the pill, so home is always one tap away; the account
+			     is its right wing (I-71). The star and the chat stay the admins' (G-47). -->
 			<NavPill
 				{me}
 				onHome={() => go({ v: 'home' })}
-				onMaia={() => (chatOpen = !chatOpen)}
+				onMaia={isAdmin ? () => (chatOpen = !chatOpen) : undefined}
 				onSignOut={signOut}
 			/>
-			{#if chatOpen}
+			{#if isAdmin && chatOpen}
 				<MaiaChat
 					onClose={() => (chatOpen = false)}
 					onIntent={(i) => ((chatOpen = false), go({ v: 'intents', i }))}
 				/>
 			{/if}
-		{:else}
-			<!-- Our sign-in is drawn for the navy brand, so it keeps a navy card on the paper app. -->
-			<div class="account-card"><Auth onSignedIn={loadMe} /></div>
 		{/if}
 	</main>
 {/if}
@@ -456,17 +454,6 @@
 	.env[data-env='live'] {
 		background: #e2eedb;
 		color: var(--green);
-	}
-	.leave {
-		margin-top: 1.5rem;
-		color: var(--muted);
-		display: flex;
-		gap: 0.6rem;
-		align-items: center;
-		justify-content: center;
-	}
-	.leave .traveler {
-		color: var(--navy);
 	}
 	.handoff {
 		background: var(--card);
