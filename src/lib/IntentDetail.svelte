@@ -570,10 +570,16 @@
 	}
 
 	@media (max-width: 900px) {
+		/* stacked, the stepper and the progress line each take the card's width, not a basis */
 		.hero {
 			flex-direction: column;
-			align-items: flex-start;
+			align-items: stretch;
+			gap: 1.2rem;
 			padding: 1.8rem;
+		}
+		.hero .lead,
+		.progress-line {
+			flex: none;
 		}
 	}
 </style>
