@@ -27,6 +27,11 @@ export { maiaToolsFor } from './maia-tools';
 
 /** Her turn's budget ran out (I-182): what ran is listed, and she can go on when asked. */
 export const STOPPED = 'I stopped at the limit of one turn; ask me to continue.';
+/** I-221: when the budget ends her turn right after a failed call, she says that call's error. */
+const stoppedReply = (steps: Step[]) => {
+	const error = steps.at(-1)?.error;
+	return error ? `${STOPPED}\n\nMy last call failed: ${error}.` : STOPPED;
+};
 const BUSY_AFTER_STEPS =
 	'The model became busy before I could finish; what ran is listed here. Ask me to continue.';
 const isCode = (e: unknown, code: string) => e instanceof OpError && e.code === code;
@@ -231,13 +236,6 @@ async function converse(ctx: OpContext, gateway: AiGateway, context: string, con
 	let toolChoice: 'required' | undefined;
 	// I-182 (rules 54, 55): the turn's steps and tokens are bounded, whatever the model asks.
 	const limit = budget(config.ai.budgets.maiaTurn);
-	/** I-221: the newest call's error, told when the budget ends the turn right after it. */
-	let lastError: string | undefined;
-	const run: typeof runTool = async (user, name, args) => {
-		const r = await runTool(user, name, args);
-		lastError = r.error;
-		return r;
-	};
 	for (let round = 0; !spent(limit); round++) {
 		// Deltas are shown as unverified (I-33); nothing acts on them until verified.
 		let streamed = false;
@@ -284,13 +282,13 @@ async function converse(ctx: OpContext, gateway: AiGateway, context: string, con
 			continue;
 		}
 		convo.push(answer.message);
-		const refused = await runCalls({ as, run, calls, round, steps, convo, emit });
+		const refused = await runCalls({ as, run: runTool, calls, round, steps, convo, emit });
 		if (refused === null) continue;
 		// A refusal ends the turn: asking the model again only retried it (I-42).
 		emit('text-delta', { round, text: refusedReply(refused) });
 		return { reply: refusedReply(refused), ...record() };
 	}
-	return done(lastError ? `${STOPPED}\n\nMy last call failed: ${lastError}.` : STOPPED);
+	return done(stoppedReply(steps));
 }
 
 const text = z.string().trim().min(1).max(20_000);
