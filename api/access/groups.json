@@ -9,7 +9,8 @@
 	"runners": {
 		"gates": ["ci-gates"],
 		"ci": ["ci-workflow"],
-		"billing": ["billing-runner"]
+		"billing": ["billing-runner"],
+		"cloud": ["cloud-runner"]
 	},
 	"groups": {
 		"traveler": {
@@ -265,6 +266,10 @@
 		"billing-runner": {
 			"description": "The billing sync workflow (I-133)",
 			"grants": ["billing.backfill", "billing.sync"]
+		},
+		"cloud-runner": {
+			"description": "The needs-fixing sweep (I-215): which delegated intents still have no draft PR",
+			"grants": ["cloud.pending"]
 		}
 	}
 }

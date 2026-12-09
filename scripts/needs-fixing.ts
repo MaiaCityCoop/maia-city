@@ -9,8 +9,12 @@
 //   - its worker went quiet: still a draft, nothing pushed for an hour (a fire that was skipped, a
 //     session that ended early).
 // A PR that waits on a person (needs-person) is left alone, and so is one labeled within the hour.
+// The sweep also asks live (cloud.pending, with this job's OIDC token) for intents delegated a while
+// ago that still have no PR, a draft that never opened, and opens each.
 // No package imports: this job never runs `bun install`.
+import { draftFor, type Delegated } from './cloud-draft';
 import { tools } from './gh';
+import { call, oidcToken } from './live-call';
 
 type Gh = Pick<ReturnType<typeof tools>, 'sh' | 'must'>;
 
@@ -111,6 +115,20 @@ export function sweep(gh: Gh, repo: string, now = Date.now()): string[] {
 	return done;
 }
 
+/** Opens the drafts live asked for that never opened; draftFor finds one already there. */
+export async function openMissing(
+	gh: ReturnType<typeof tools>,
+	repo: string,
+	pending: { id: string; name: string; title: string }[]
+): Promise<string[]> {
+	const done: string[] = [];
+	for (const p of pending) {
+		const d: Delegated = { intent: p.id, name: p.name, title: p.title };
+		done.push(`${p.name}: draft #${await draftFor(gh, repo, d)} (it had none)`);
+	}
+	return done;
+}
+
 if (import.meta.main) {
 	const gh = tools('.');
 	const repo = process.env.GITHUB_REPOSITORY ?? 'MaiaCityCoop/maia.city';
@@ -121,5 +139,13 @@ if (import.meta.main) {
 			label(gh, repo, pr);
 			console.log(`#${pr}: a run failed, labeled ${LABEL}`);
 		}
-	} else for (const line of sweep(gh, repo)) console.log(line);
+	} else {
+		for (const line of sweep(gh, repo)) console.log(line);
+		const { intents } = await call<{ intents: { id: string; name: string; title: string }[] }>(
+			await oidcToken(),
+			'cloud.pending',
+			{}
+		);
+		for (const line of await openMissing(gh, repo, intents)) console.log(line);
+	}
 }

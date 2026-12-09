@@ -8,17 +8,22 @@
 //   - a PR that needs its worker (a failed check, a conflict, a review asking for changes, a worker
 //     gone quiet) is labeled needs-fixing as the App, and the worker fires again to fix it; a person's
 //     question (needs-person) holds it; open-pr marks the draft ready when the worker is done;
-//   - an intent handed back after a red main or next asks for a fresh draft, so it is fixed forward.
+//   - an intent handed back after a red main or next asks for a fresh draft, so it is fixed forward;
+//   - a draft that never opened is opened by the sweep: live trusts needs-fixing.yml from main, on its
+//     schedule or by hand, as the cloud runner, which may ask cloud.pending and nothing else.
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import type { Forge } from '../api/forge';
 import type { User } from '../api/identity';
 import { branchOf, delegated, draftFor } from '../scripts/cloud-draft';
-import { needs, QUIET_MS, type PrFacts } from '../scripts/needs-fixing';
+import { needs, openMissing, QUIET_MS, type PrFacts } from '../scripts/needs-fixing';
+import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { openFor } from '../scripts/open-pr';
 
 const admin: User = { id: 'u-fire', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
 let run: (name: string, input: object) => Promise<any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+let runCi: (name: string, input: object, ci: object) => Promise<any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+let sql: (q: string, p?: unknown[]) => Promise<unknown[]>;
 let stop = async () => {};
 let setForge: (f: Forge | null) => void = () => {};
 
@@ -42,6 +47,9 @@ beforeAll(async () => {
 	stop = local.stop;
 	const ops = await import('../api/ops');
 	run = (name, input) => ops.runOp(name, input, admin);
+	runCi = (name, input, ci) => ops.runCiOp(name, input, ci as never);
+	const { getAdapters } = await import('../api/adapters');
+	sql = (q, p = []) => getAdapters().db.query(q, p);
 	({ setForge } = await import('../api/forge'));
 });
 afterEach(() => {
@@ -242,4 +250,94 @@ test('an intent handed back after a red main or next asks for a fresh draft', ()
 	const back = ci.slice(ci.indexOf('async function handBack('));
 	expect(back.slice(0, back.indexOf('\n}\n'))).toMatch(/startWorker\(ctx, /);
 	expect(readFileSync('api/ops/claims.ts', 'utf8')).toMatch(/startWorker\(ctx, /);
+});
+
+test('live trusts the sweep from main, on its schedule or by hand, as the cloud runner only', async () => {
+	const { CI_AUDIENCE, CI_ISSUER, CI_CLOUD_WORKFLOW, useCiKeys, verifyCiToken } =
+		await import('../api/ci');
+	const { publicKey, privateKey } = await generateKeyPair('RS256');
+	useCiKeys(
+		createLocalJWKSet({ keys: [{ ...(await exportJWK(publicKey)), kid: 'k', alg: 'RS256' }] })
+	);
+	const token = (claims: Record<string, unknown>) =>
+		new SignJWT({
+			repository: 'MaiaCityCoop/maia.city',
+			job_workflow_ref: CI_CLOUD_WORKFLOW,
+			sha: 'a'.repeat(40),
+			run_id: '7',
+			ref: 'refs/heads/main',
+			...claims
+		})
+			.setProtectedHeader({ alg: 'RS256', kid: 'k' })
+			.setIssuer(CI_ISSUER)
+			.setAudience(CI_AUDIENCE)
+			.setIssuedAt()
+			.setExpirationTime('5m')
+			.sign(privateKey);
+	const verify = async (c: Record<string, unknown>) => verifyCiToken(`Bearer ${await token(c)}`);
+	expect(CI_CLOUD_WORKFLOW).toBe(
+		'MaiaCityCoop/maia.city/.github/workflows/needs-fixing.yml@refs/heads/main'
+	);
+	expect((await verify({ event_name: 'schedule' })).runner).toBe('cloud');
+	expect((await verify({ event_name: 'workflow_dispatch' })).runner).toBe('cloud');
+	await expect(verify({ event_name: 'workflow_run' })).rejects.toThrow('untrusted: event');
+	await expect(verify({ event_name: 'pull_request', ref: 'refs/pull/5/merge' })).rejects.toThrow();
+	await expect(verify({ event_name: 'schedule', ref: 'refs/heads/next' })).rejects.toThrow();
+});
+
+const cloudRun = {
+	sha: 'a'.repeat(40),
+	ref: 'refs/heads/main',
+	pr: null,
+	event: 'push',
+	runId: '7',
+	branch: 'main'
+};
+
+test('cloud.pending names the delegations still without a draft, and only to the sweep', async () => {
+	const ago = (id: string, min: number) =>
+		sql(`UPDATE intent SET delegated_at = now() - make_interval(mins => $2) WHERE id = $1`, [
+			id,
+			min
+		]);
+	const due = await idea('Draft never opened');
+	const fresh = await idea('Just delegated');
+	const opened = await idea('Has its PR');
+	const held = await idea('A session works on it');
+	for (const i of [due, fresh, opened, held])
+		await run('intent.delegate', { intent: i.id, to: 'claude' });
+	await ago(due.id, 30);
+	await ago(opened.id, 30);
+	await ago(held.id, 30);
+	await sql('UPDATE intent SET pr_number = 4242 WHERE id = $1', [opened.id]);
+	await run('intent.claim', { intent: held.id });
+
+	const { intents } = await runCi('cloud.pending', {}, { ...cloudRun, runner: 'cloud' });
+	const names = (intents as { name: string }[]).map((i) => i.name);
+	expect(names).toContain(due.name);
+	for (const not of [fresh, opened, held]) expect(names).not.toContain(not.name);
+	expect(intents.find((i: { name: string }) => i.name === due.name)).toEqual({
+		id: due.id,
+		name: due.name,
+		title: 'Draft never opened'
+	});
+	// Nobody else may ask: not the billing sync, not the gate runner, not a person.
+	await expect(runCi('cloud.pending', {}, { ...cloudRun, runner: 'billing' })).rejects.toThrow();
+	await expect(runCi('cloud.pending', {}, cloudRun)).rejects.toThrow();
+	await expect(run('cloud.pending', {})).rejects.toThrow();
+});
+
+test('the sweep opens every missing draft, and the job may ask live for them', async () => {
+	const f = fakeGh();
+	const lines = await openMissing(f.gh as never, 'o/r', [
+		{ id: '874829f9-2140-4230-8f61-3244fad9c41f', name: 'I-216', title: 'Small claim' }
+	]);
+	expect(lines).toEqual(['I-216: draft #77 (it had none)']);
+	expect(f.opened).toEqual([
+		expect.objectContaining({ head: 'avenMAIA/i-216', title: 'Small claim (I-216)', draft: true })
+	]);
+	const [job] = Object.values(flow('.github/workflows/needs-fixing.yml').jobs) as {
+		permissions?: Record<string, string>;
+	}[];
+	expect(job.permissions).toEqual({ contents: 'read', 'id-token': 'write' });
 });

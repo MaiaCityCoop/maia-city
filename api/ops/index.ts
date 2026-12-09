@@ -33,6 +33,7 @@ import { OpError, type Emit, type Op, type OpContext } from './registry';
 import { releaseOps } from './release';
 import { storageOps } from './storage';
 import { syncOps } from './sync';
+import { workerOps } from './worker';
 
 /** The stories app's ops (I-126, I-128), named stories.* since I-139. */
 const storiesOps = [...contentOps, ...contentPublishOps] as Op[];
@@ -58,6 +59,7 @@ export const ops: (Op & { capability: string })[] = [
 	...intentOps,
 	...claimOps,
 	...gateOps,
+	...workerOps,
 	...libraryOps,
 	...identityOps,
 	...maiaOps,
