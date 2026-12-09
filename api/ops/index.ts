@@ -84,6 +84,8 @@ export const allOps = () => ops;
 const byName = new Map(ops.map((op) => [op.name, op]));
 /** True for an op that writes: what avenMAIA's replies report as changed (I-55). */
 export const isMutation = (name: string) => byName.get(name)?.kind === 'mutation';
+/** An op's kind, or undefined for a name no op has (I-171: each runs only queries). */
+export const kindOf = (name: string) => byName.get(name)?.kind;
 
 export { OpError };
 export type { Emit, Op };

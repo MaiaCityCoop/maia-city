@@ -6,7 +6,18 @@
 
 import { effective } from './access';
 
-export type Call = { op: string; input?: Record<string, unknown> };
+export type Call = { op: string; input?: Record<string, unknown>; fields?: string[] };
+
+/**
+ * I-171: what of a call reaches her policy and her ops: op, input and fields. each would carry
+ * inputs past the checks below, so she never gets it; fields only drops data.
+ */
+export const herCalls = (calls: (Call & { each?: unknown })[]): Call[] =>
+	calls.map(({ op, input, fields }) => ({
+		op,
+		...(input === undefined ? {} : { input }),
+		...(Array.isArray(fields) ? { fields: fields.filter((f) => typeof f === 'string') } : {})
+	}));
 
 /**
  * The ops she may run at all are the avenmaia group's in api/access/groups.json (I-173): reads,
