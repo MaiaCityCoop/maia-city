@@ -9,7 +9,9 @@
 		state: { label: 'State', icon: 'node' },
 		operation: { label: 'Operation', icon: 'diamond' },
 		outbox: { label: 'Outbox', icon: 'tray' },
-		adapter: { label: 'Adapter', icon: 'plug' }
+		adapter: { label: 'Adapter', icon: 'plug' },
+		lane: { label: 'Who acts', icon: 'people' },
+		step: { label: 'Step', icon: 'node' }
 	};
 </script>
 
@@ -37,37 +39,86 @@
 	} = $props();
 </script>
 
-<button
-	class="node {n.type}"
-	class:lit
-	class:here
-	class:selected
-	class:initial={n.initial}
-	data-source={n.source}
-	style:left="{n.x}px"
-	style:top="{n.y}px"
-	style:width="{n.w}px"
-	style:height="{n.h}px"
-	aria-pressed={selected}
-	aria-label={`${TYPES[n.type].label} ${n.name}${n.kind && n.type !== 'actor' ? ` of ${n.kind}` : ''}`}
-	onclick={onpick}
->
-	<span class="head">
-		<span class="mark"><Icon name={TYPES[n.type].icon} size={15} /></span>
-		<span class="type">{n.type === 'actor' ? 'Actor' : TYPES[n.type].label}</span>
-		<strong>{n.name}</strong>
-	</span>
-	{#if why}
-		<span class="why">{why}</span>
-	{:else if n.stats}
-		<span class="sub">
-			{n.stats.instances} in it{#if n.stats.waiting}&nbsp;· {n.stats.waiting} waiting{/if}{#if n.stats.failed}&nbsp;·
-				<span class="bad">{n.stats.failed} failed</span>{/if}
+{#if n.type === 'lane'}
+	<!-- I-369: a lane: one party's band across the story, its name at the left. -->
+	<div
+		class="band"
+		style:left="{n.x}px"
+		style:top="{n.y}px"
+		style:width="{n.w}px"
+		style:height="{n.h}px"
+	>
+		<span class="who">
+			{#if n.sub}<span class="flow">{n.sub}</span>{/if}
+			<strong>{n.name}</strong>
 		</span>
-	{:else if n.sub}
-		<span class="sub">{n.sub}</span>
-	{/if}
-</button>
+	</div>
+{:else if n.type === 'step'}
+	<!-- I-369: a step: who does what in one sentence, its detail, its numbers and its plumbing. -->
+	<button
+		class="node step"
+		class:lit
+		class:here
+		class:selected
+		class:traced={n.traced}
+		class:end={n.end}
+		style:left="{n.x}px"
+		style:top="{n.y}px"
+		style:width="{n.w}px"
+		style:height="{n.h}px"
+		aria-pressed={selected}
+		aria-label={`Step: ${n.name}${n.sub ? `, ${n.sub}` : ''}`}
+		onclick={onpick}
+	>
+		{#if n.start}<span class="start">Start · {n.start}</span>{/if}
+		<span class="title">{n.name}</span>
+		{#if n.sub}<span class="sub">{n.sub}</span>{/if}
+		{#if why}
+			<span class="why">{why}</span>
+		{:else if n.stats}
+			<span class="count">
+				{n.stats.instances} in it now{#if n.stats.waiting}&nbsp;· {n.stats.waiting} waiting{/if}{#if n.stats.failed}&nbsp;·
+					<span class="bad">{n.stats.failed} failed</span>{/if}
+			</span>
+		{:else if n.traced}
+			<span class="count">from the trace</span>
+		{/if}
+		{#if n.note}<span class="note">{n.note}</span>{/if}
+		{#if n.end}<span class="endmark">End</span>{/if}
+	</button>
+{:else}
+	<button
+		class="node {n.type}"
+		class:lit
+		class:here
+		class:selected
+		class:initial={n.initial}
+		data-source={n.source}
+		style:left="{n.x}px"
+		style:top="{n.y}px"
+		style:width="{n.w}px"
+		style:height="{n.h}px"
+		aria-pressed={selected}
+		aria-label={`${TYPES[n.type].label} ${n.name}${n.kind && n.type !== 'actor' ? ` of ${n.kind}` : ''}`}
+		onclick={onpick}
+	>
+		<span class="head">
+			<span class="mark"><Icon name={TYPES[n.type].icon} size={15} /></span>
+			<span class="type">{n.type === 'actor' ? 'Actor' : TYPES[n.type].label}</span>
+			<strong>{n.name}</strong>
+		</span>
+		{#if why}
+			<span class="why">{why}</span>
+		{:else if n.stats}
+			<span class="sub">
+				{n.stats.instances} in it{#if n.stats.waiting}&nbsp;· {n.stats.waiting} waiting{/if}{#if n.stats.failed}&nbsp;·
+					<span class="bad">{n.stats.failed} failed</span>{/if}
+			</span>
+		{:else if n.sub}
+			<span class="sub">{n.sub}</span>
+		{/if}
+	</button>
+{/if}
 
 <style>
 	.node {
@@ -163,6 +214,94 @@
 	.adapter {
 		--tone: var(--green);
 		border-radius: var(--radius-sm) var(--radius) var(--radius) var(--radius-sm);
+	}
+	/* I-369: a story's lane band and its steps. */
+	.band {
+		position: absolute;
+		box-sizing: border-box;
+		border-top: 1px solid var(--line);
+		background: color-mix(in srgb, var(--navy) 3%, transparent);
+	}
+	.band:nth-of-type(even) {
+		background: transparent;
+	}
+	.who {
+		position: absolute;
+		top: 0.6rem;
+		left: 0.75rem;
+		display: flex;
+		flex-direction: column;
+		gap: 0.1rem;
+		max-width: 7rem;
+		color: var(--navy);
+		font-size: var(--text-sm);
+	}
+	.who strong {
+		font-family: inherit;
+		font-size: var(--text-sm);
+		white-space: normal;
+	}
+	.flow {
+		color: var(--muted);
+		font-family: var(--mono);
+		font-size: var(--text-xs);
+	}
+	.step {
+		justify-content: flex-start;
+		gap: 0.1rem;
+		overflow: visible;
+		border-left-width: 4px;
+	}
+	.step.traced {
+		border-style: dashed;
+		border-left-style: solid;
+	}
+	.step.end {
+		border-right-width: 4px;
+	}
+	.title {
+		display: -webkit-box;
+		overflow: hidden;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		-webkit-box-orient: vertical;
+		color: var(--ink);
+		font-weight: 600;
+		line-height: 1.2;
+	}
+	.count {
+		color: var(--navy);
+		font-size: var(--text-xs);
+		font-weight: 600;
+	}
+	.note {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		color: var(--muted);
+		font-family: var(--mono);
+		font-size: var(--text-xs);
+	}
+	.start,
+	.endmark {
+		position: absolute;
+		padding: 0.05rem 0.5rem;
+		border-radius: var(--radius-pill);
+		font-size: var(--text-xs);
+		font-weight: 600;
+		white-space: nowrap;
+	}
+	.start {
+		top: -1.45rem;
+		left: -4px;
+		background: var(--coral);
+		color: var(--card);
+	}
+	.endmark {
+		top: calc(50% - 0.7rem);
+		right: -3.1rem;
+		background: var(--navy);
+		color: var(--card);
 	}
 	.lit {
 		border-color: var(--amber);
