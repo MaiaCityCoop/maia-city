@@ -97,7 +97,7 @@ test('the bound is the queue, not workers at work: no atOnce cap is left', () =>
 	expect(queuedChecks!).toBeLessThan(config.github.actionsAtOnce);
 });
 
-test("a check run that waits for a runner is kept as waiting; one at work and statuses are not", () => {
+test('a check run that waits for a runner is kept as waiting; one at work and statuses are not', () => {
 	const s = forge.checkState;
 	for (const status of ['QUEUED', 'WAITING', 'PENDING', 'REQUESTED'])
 		expect(s({ name: 'ci', status, conclusion: null })).toEqual({
@@ -112,16 +112,17 @@ test("a check run that waits for a runner is kept as waiting; one at work and st
 	expect(s({ context: 'x', state: 'PENDING' })).toEqual({ name: 'x', state: 'running' });
 });
 
+// Ten: the fires budget per minute (api/outbox/claude-tasks.ts); twenty claims held, past the old 8.
 test('a burst with idle runners starts at once, however many workers are at work', async () => {
 	setFire(fire);
 	await held(20);
 	await queued(config.cloudWorker.queuedChecks);
 	const ids = [];
-	for (let k = 0; k < 12; k++) ids.push(await idea(`Burst ${k}`));
+	for (let k = 0; k < 10; k++) ids.push(await idea(`Burst ${k}`));
 	const answers = [];
 	for (const id of ids) answers.push(await start(id));
 	expect(answers.every((a) => a === 'sent')).toBe(true);
-	expect(fired).toHaveLength(12);
+	expect(fired).toHaveLength(10);
 });
 
 test('with more checks queued than the margin, a start waits in the outbox, attempts untouched', async () => {

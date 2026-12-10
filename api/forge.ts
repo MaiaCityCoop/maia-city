@@ -119,12 +119,20 @@ const PULL = `mergeable reviewDecision isInMergeQueue isDraft labels(first: 20) 
 	commits(last: 1) { nodes { commit { committedDate statusCheckRollup { contexts(first: 100) { nodes {
 	... on CheckRun { name status conclusion title } ... on StatusContext { context state } } } } } } }`;
 
-function checkState(c: Context): PrCheck {
+/** I-366: GitHub's statuses of a check run that waits for a runner. */
+const WAITING = ['QUEUED', 'WAITING', 'PENDING', 'REQUESTED'];
+
+export function checkState(c: Context): PrCheck {
 	if ('context' in c) {
 		const state = c.state === 'SUCCESS' ? 'passed' : c.state === 'PENDING' ? 'running' : 'failed';
 		return { name: c.context, state };
 	}
-	if (c.status !== 'COMPLETED') return { name: c.name, state: 'running' };
+	if (c.status !== 'COMPLETED')
+		return {
+			name: c.name,
+			state: 'running',
+			...(WAITING.includes(c.status) ? { waiting: true } : {})
+		};
 	const ok = ['SUCCESS', 'SKIPPED', 'NEUTRAL'].includes(c.conclusion ?? '');
 	return { name: c.name, state: ok ? 'passed' : 'failed', ...(c.title ? { title: c.title } : {}) };
 }
