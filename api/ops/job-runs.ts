@@ -10,6 +10,7 @@ export const SCHEDULE: Record<string, string> = {
 	'/jobs/content-reconcile': '*/10 * * * *',
 	'/jobs/actors': '* * * * *',
 	'/jobs/reconcile': '*/10 * * * *',
+	'/jobs/thumbnails': '*/10 * * * *',
 	'/jobs/billing-reconcile': '23 * * * *'
 };
 
