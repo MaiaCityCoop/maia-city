@@ -8,7 +8,8 @@
 	// until its receipt checks out; the plain op is the fallback when the stream cannot open.
 	import { ApiError, opStream } from './api.ts';
 	import { op } from './intents.svelte.ts';
-	import { changeLine, describeCall } from './maia-calls.ts';
+	import { changeLine } from './maia-calls.ts';
+	import ChatSteps from './ChatSteps.svelte';
 	import { streamText, tidy } from './maia-stream.ts';
 	import VoiceInput from './VoiceInput.svelte';
 	import ChatImages from './ChatImages.svelte';
@@ -89,11 +90,6 @@
 		}
 	}
 
-	/** Intent names an execute step touched, for the chips. */
-	const intentsIn = (s: Step) => [...new Set(s.input.match(/I-\d+/g) ?? [])];
-	/** The real ops a step runs, with a short summary of each input (from I-38). */
-	const opsIn = (s: Step) => describeCall(s.tool, s.input);
-
 	async function send() {
 		const text = draft.trim();
 		if (!text || busy) return;
@@ -133,26 +129,6 @@
 	}
 </script>
 
-{#snippet chips(list: Step[])}
-	<div class="steps">
-		{#each list as s, j (j)}
-			{#each opsIn(s) as c, k (k)}
-				<span
-					class="chip"
-					class:failed={s.ok === false}
-					class:running={s.ok === undefined}
-					title={c.detail}
-				>
-					{c.op}{#if s.ok === undefined && c.detail}<small>{c.detail}</small>{/if}
-				</span>
-			{/each}
-			{#each intentsIn(s) as name (name)}
-				<button class="chip link" onclick={() => onIntent(name)}>{name}</button>
-			{/each}
-		{/each}
-	</div>
-{/snippet}
-
 <div class="backdrop" role="presentation" onclick={onClose}></div>
 <div class="chat" role="dialog" aria-label="avenMAIA" aria-modal="true" tabindex="-1">
 	<div class="log" bind:this={log}>
@@ -167,14 +143,14 @@
 			<p class="msg {m.role}">{tidy(m.content)}</p>
 			{#if m.images?.length}<ChatImages images={m.images} />{/if}
 			{#if m.steps?.length}
-				{@render chips(m.steps)}
+				<ChatSteps steps={m.steps} {onIntent} />
 			{/if}
 			<!-- I-55: what changed is read from the ops that ran, not from her words. -->
 			{@const changed = m.role === 'assistant' ? changeLine(m.steps) : null}
 			{#if changed}<p class="changed" class:none={changed.startsWith('Nothing')}>{changed}</p>{/if}
 		{/each}
 		{#if busy && liveSteps.length}
-			{@render chips(liveSteps)}
+			<ChatSteps steps={liveSteps} {onIntent} />
 		{/if}
 		{#if busy && liveText}
 			<!-- One line on purpose: the bubble keeps white-space, so a line break would show as a gap. -->
@@ -348,35 +324,6 @@
 	}
 	.changed.none {
 		color: var(--muted);
-	}
-	.steps {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.3rem;
-		margin: -0.2rem 3rem 0.5rem 0;
-	}
-	.chip {
-		font-size: 0.75rem;
-		padding: 0.1rem 0.5rem;
-		border-radius: 999px;
-		background: var(--card-2);
-		color: var(--muted);
-		border: 0;
-	}
-	.chip.link {
-		cursor: pointer;
-		color: var(--navy);
-	}
-	.chip.failed {
-		color: var(--red);
-	}
-	.chip small {
-		margin-left: 0.35rem;
-		opacity: 0.8;
-	}
-	.chip.running {
-		color: var(--navy);
-		outline: 1px dashed currentColor;
 	}
 	.streaming.unverified {
 		opacity: 0.7;
