@@ -10,6 +10,8 @@ export type GateChange = {
 	rule?: string | null;
 	prev_rule?: string | null;
 	loosens?: boolean;
+	/** I-396: a Security gate got a new source or rule; the signer reads it. */
+	security_changed?: boolean;
 };
 
 export type ReleaseIntent = {
@@ -34,16 +36,21 @@ export function signLabel(intents: ReleaseIntent[]): string {
 
 export const loosensAny = (i: ReleaseIntent) => i.gates.some((g) => g.loosens);
 
-/** Intents that loosen a gate first, otherwise the release's own order. */
+/** A gate change the signer must read: a loosening, or a Security gate's new source (I-396). */
+export const loud = (g: GateChange) => !!(g.loosens || g.security_changed);
+const securityAny = (i: ReleaseIntent) => i.gates.some((g) => g.security_changed);
+const loudAny = (i: ReleaseIntent) => i.gates.some(loud);
+
+/** Intents that loosen a gate or change a Security gate first, otherwise the release's own order. */
 export function cardOrder(intents: ReleaseIntent[]): ReleaseIntent[] {
-	return [...intents].sort((a, b) => Number(loosensAny(b)) - Number(loosensAny(a)));
+	return [...intents].sort((a, b) => Number(loudAny(b)) - Number(loudAny(a)));
 }
 
 const GROUP = { new: 1, changed: 2, retired: 2 } as const;
 
-/** Gate changes for the details: loosening first, then new, then changed (and kept retirements). */
+/** Gate changes for the details: loud ones first, then new, then changed (and kept retirements). */
 export function gateOrder(gates: GateChange[]): GateChange[] {
-	const rank = (g: GateChange) => (g.loosens ? 0 : GROUP[g.change]);
+	const rank = (g: GateChange) => (loud(g) ? 0 : GROUP[g.change]);
 	return [...gates].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 }
 
@@ -53,13 +60,15 @@ export function gateLine(g: GateChange): string {
 	if (g.change === 'new') return `${g.name} new${g.rule ? `, ${g.rule}` : ''}`;
 	const rule =
 		g.prev_rule && g.prev_rule !== g.rule ? `${g.prev_rule} to ${g.rule}` : (g.rule ?? '');
-	return `${g.name} changed${rule ? `, ${rule}` : ''}`;
+	const read = g.security_changed ? ', Security: read its source' : '';
+	return `${g.name} changed${rule ? `, ${rule}` : ''}${read}`;
 }
 
 /** The chip row: loosens (red), the count of gate changes, then the risk areas; unknown areas left out. */
 export function chips(i: ReleaseIntent): { text: string; loud?: boolean }[] {
 	const out: { text: string; loud?: boolean }[] = [];
 	if (loosensAny(i)) out.push({ text: 'loosens', loud: true });
+	if (securityAny(i)) out.push({ text: 'security gate changed', loud: true });
 	if (i.gates.length) out.push({ text: plural(i.gates.length, 'gate') });
 	if (i.quiet) out.push({ text: 'tests only' });
 	for (const a of i.areas ?? []) out.push({ text: a });

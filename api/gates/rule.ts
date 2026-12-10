@@ -78,6 +78,12 @@ export function improves(rule: string, value: number, baseline: number | null): 
 	return d === 'lower' ? value < baseline : value > baseline;
 }
 
+/**
+ * I-396: the most ratchet slack an agent may give a new gate (5%). More is a person's decision, as
+ * G-162's 0.99 was; a new version can never raise it (refuseLooser).
+ */
+export const TOLERANCE_CAP = 0.05;
+
 /** True if `next` would accept something `prev` rejects: a looser rule. */
 export function isLooser(next: string, prev: string): boolean {
 	const a = parseRule(prev);

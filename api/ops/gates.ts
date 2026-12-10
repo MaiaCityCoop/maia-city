@@ -1,10 +1,11 @@
 // The gate library (I-6): gates are standalone and versioned. Every version is immutable
 // and named by its def_hash; activating a version may never loosen the gate's rule.
 import * as z from 'zod';
+import { authorize } from '../access';
 import { owningSkill, SKILLS, type Skill } from '../../src/lib/skills';
 import { gateTwins } from './duplicates';
 import { IS_DELIVERED, IS_OPEN } from '../intent-lifecycle';
-import { defHash, direction, isLooser, parseRule } from '../gates';
+import { defHash, direction, isLooser, parseRule, TOLERANCE_CAP } from '../gates';
 import { proposeOn, propose, storeVersion, withdraw } from './gate-changes';
 import { REPORTED, RUNNABLE } from './open-work';
 import { editing, intentKey, storeBlob } from './intents';
@@ -162,7 +163,7 @@ export const gateOps = [
 		name: 'gate.define',
 		kind: 'mutation',
 		description:
-			'Propose a gate, or a new version of one (give id), on an intent: it is measured on that intent\'s PR only and activated by the judge when the PR merges (I-14). There is no other way to make a gate active (I-73); a new gate defined without an intent stays a draft, and a new version needs one. runner: test or metric (CI runs these), or duration (I-67: the wall time of a stage in seconds, reported by the push job; spec.path stage/main, stage/next or stage/live; judged by the median of the last five), or runtime (I-222: the runtime invariant count on next, read from /health after the smoke run; spec.path runtime/invariants); spec: { path, name? } where path is where the source is written in the workspace and name filters a test; rule like "== 1" or "<= 180000"; tolerance is the ratchet slack (0.05 = 5%); source is the test or measure script as base64 (or the hash of a stored blob). skill puts it in one of the Skills (I-84); a gate under gates/brain* or on a Brain intent is in Brain, one under gates/content*, gates/stories* or gates/zernio* in Stories, one under gates/billing* in Billing; it goes there when skill is left out (I-103, I-130). A new version may not loosen the rule. Measures must be deterministic: no network, clock or unseeded randomness.',
+			'Propose a gate, or a new version of one (give id), on an intent: it is measured on that intent\'s PR only and activated by the judge when the PR merges (I-14). There is no other way to make a gate active (I-73); a new gate defined without an intent stays a draft, and a new version needs one. runner: test or metric (CI runs these), or duration (I-67: the wall time of a stage in seconds, reported by the push job; spec.path stage/main, stage/next or stage/live; judged by the median of the last five), or runtime (I-222: the runtime invariant count on next, read from /health after the smoke run; spec.path runtime/invariants); spec: { path, name? } where path is where the source is written in the workspace and name filters a test; rule like "== 1" or "<= 180000"; tolerance is the ratchet slack (0.05 = 5%; a new gate from an agent takes at most 0.05, more is for a person to decide: tolerance_cap, I-396); source is the test or measure script as base64 (or the hash of a stored blob). skill puts it in one of the Skills (I-84); a gate under gates/brain* or on a Brain intent is in Brain, one under gates/content*, gates/stories* or gates/zernio* in Stories, one under gates/billing* in Billing; it goes there when skill is left out (I-103, I-130). A new version may not loosen the rule. Measures must be deterministic: no network, clock or unseeded randomness.',
 		input: z.object({
 			id: gateKey.optional(),
 			intent: intentKey.optional(),
@@ -207,6 +208,8 @@ export const gateOps = [
 				source_hash
 			};
 			const def_hash = defHash(def);
+			// I-396: a new gate takes little slack; more is a person's decision (human-only).
+			if (!g.id && def.tolerance > TOLERANCE_CAP) authorize(ctx.user, 'gate.slack_above_cap');
 			if (g.id && g.intent === undefined)
 				throw new OpError(400, 'bad_input: a new version of a gate is proposed on an intent');
 			const write = async (ctx: OpContext, intent: string | null) => {

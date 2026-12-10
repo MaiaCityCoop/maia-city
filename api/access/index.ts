@@ -65,6 +65,7 @@ const FIELD = [
 	'onboarding.invite.self',
 	'brain.unfenced',
 	'brain.person_rule',
+	'gate.slack_above_cap',
 	'outside.unfenced'
 ] as const;
 export type FieldCapability = (typeof FIELD)[number];

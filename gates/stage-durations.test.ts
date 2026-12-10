@@ -24,7 +24,8 @@ const push = (branch: 'main' | 'next' | 'live'): CiClaims => {
 
 async function durationGate(stage: string, rule = '<= 300', tolerance = 0.2) {
 	const g = await activeGate(
-		agent,
+		// I-396: a person defines these: their 0.2 slack is above an agent's cap.
+		actors.admin,
 		// A duration is measured, not tested.
 		gateDef(`stage/${stage}`, {
 			title: `${stage} stage is fast`,

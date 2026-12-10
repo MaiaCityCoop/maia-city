@@ -55,6 +55,12 @@
 		"description": "I-66",
 		"groups": ["ci-gates"]
 	},
+	"gate.slack_above_cap": {
+		"description": "I-396: define a new gate with more ratchet slack than TOLERANCE_CAP (0.05); a person's decision",
+		"humanOnly": true,
+		"denied": "tolerance_cap: an agent's new gate takes at most 0.05 slack; more is a person's decision",
+		"groups": ["admin"]
+	},
 	"gate.skill": {
 		"description": "Put a gate in its one Skill (I-69)",
 		"groups": ["admin"]
