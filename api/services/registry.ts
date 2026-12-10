@@ -63,7 +63,7 @@ export const SECRETS = {
 	},
 	polar: {
 		env: 'POLAR_API_KEY',
-		owners: ['api/billing/polar.ts', 'scripts/env-secrets.ts'],
+		owners: ['api/billing/polar.ts', 'api/adapters/boot.ts', 'scripts/env-secrets.ts'],
 		hosts: ['api.polar.sh', 'sandbox-api.polar.sh'],
 		description: "Polar's organization key: next the sandbox org's, live the production org's."
 	},

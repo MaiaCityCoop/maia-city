@@ -11,9 +11,8 @@ export function bootProblems(): string[] {
 	// I-401: with a Polar key, the server and organisation are named; live's is production.
 	if (credential('polar')) {
 		const want = config.env === 'live' ? 'production' : 'sandbox';
-		if (!process.env.POLAR_SERVER) problems.push('POLAR_SERVER is not set, and Polar needs it');
-		else if (config.polar.environment !== want)
-			problems.push(`POLAR_SERVER must be ${want} on ${config.env}`);
+		if (config.polar.environment !== want)
+			problems.push(`POLAR_SERVER must be ${want} on ${config.env}, and Polar needs it`);
 		if (!config.polar.organizationId)
 			problems.push('POLAR_ORGANIZATION_ID is not set, and Polar needs it');
 	}
