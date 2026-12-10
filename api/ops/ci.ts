@@ -480,9 +480,12 @@ export const stateOps = [
 		name: 'state.merged',
 		kind: 'mutation',
 		description:
-			"A push to main landed this PR: its intent becomes merged, with the token's commit.",
-		input: z.object({ pr: z.number().int().positive() }),
-		run: async (ctx, { pr }) => {
+			"A push to main landed this PR: its intent becomes merged, with the token's commit and the paths the merge touched (paths, from main's checkout; I-272).",
+		input: z.object({
+			pr: z.number().int().positive(),
+			paths: z.array(z.string().min(1).max(500)).max(5000).optional()
+		}),
+		run: async (ctx, { pr, paths }) => {
 			if (pushedBranch(ctx.ci) !== 'main') throw new OpError(400, 'main_only');
 			const [i] = await ctx.db.query<{ id: string; seq: string; state: string }>(
 				'SELECT id, seq, state FROM intent WHERE pr_number = $1',
@@ -491,10 +494,10 @@ export const stateOps = [
 			if (!i || !['defined', 'working'].includes(i.state)) return { moved: [] };
 			// A runner that did not call gate.apply still lands the changes with the merge.
 			await applyGateChanges(ctx, pr);
-			await ctx.db.query('UPDATE intent SET merge_sha = $2, queued_at = NULL WHERE id = $1', [
-				i.id,
-				ctx.ci!.sha
-			]);
+			await ctx.db.query(
+				'UPDATE intent SET merge_sha = $2, merge_paths = $3, queued_at = NULL WHERE id = $1',
+				[i.id, ctx.ci!.sha, paths ?? null]
+			);
 			await moveIntent(
 				ctx,
 				i.id,

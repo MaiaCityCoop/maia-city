@@ -16,9 +16,32 @@
 			name: string;
 			title: string;
 			pr_number: number | null;
-			gates: { name: string; title: string; change: 'new' | 'changed' | 'retired' }[];
+			// I-272: what the signer reviews, per intent: its intent, not its diff.
+			principles?: string | null;
+			gates: {
+				name: string;
+				title: string;
+				change: 'new' | 'changed' | 'retired';
+				rule?: string | null;
+				prev_rule?: string | null;
+				loosens?: boolean;
+			}[];
+			areas?: string[] | null;
+			quiet?: boolean;
+			numbers?: { fix_rounds: number; reverts: number; idea_to_proposal_s: number };
 		}[];
 	};
+
+	/** The rule a gate change sets, against the one it replaces. */
+	const ruleText = (g: Release['intents'][number]['gates'][number]) =>
+		g.change === 'retired'
+			? `was ${g.prev_rule ?? '?'}`
+			: g.prev_rule && g.prev_rule !== g.rule
+				? `${g.prev_rule} to ${g.rule}`
+				: (g.rule ?? '');
+
+	const days = (s: number) =>
+		s < 86400 ? `${Math.max(1, Math.round(s / 3600))} h` : `${Math.round(s / 86400)} d`;
 
 	let release = $state<Release | null>(null);
 	let busy = $state(false);
@@ -69,19 +92,46 @@
 		{busy ? 'Signing...' : `Sign ${release.intents.length} for live`}
 	</button>
 {/if}
-<!-- I-14: what the signature also covers; the test diff is in the intent's PR. -->
-{#if release?.intents.some((i) => i.gates.length)}
-	<ul class="gates" aria-label="Gate changes in this release">
+<!-- I-272: signing reviews intents, not diffs. Per intent: its First principles, its gate changes
+     with their rules (a loosening loud), the risky areas its merge touched and its numbers. I-14:
+     the gate changes are part of what the signature covers; the diff stays one click away. -->
+{#if release}
+	<ul class="review" aria-label="What this release carries">
 		{#each release.intents as i (i.id)}
-			{#each i.gates as g (g.name)}
-				<li title={g.title}>
-					{g.name}
-					{g.change} by {i.name}
-					{#if i.pr_number}<a href={`${REPO}/pull/${i.pr_number}/files`} target="_blank">
-							diff
-						</a>{/if}
-				</li>
-			{/each}
+			<li>
+				<details open={!i.quiet}>
+					<summary>
+						<b>{i.name}</b>
+						{i.title}
+						{#if i.quiet}<span class="tag">quiet: tests and gates only</span>{/if}
+						{#if i.gates.some((g) => g.loosens)}<span class="tag loud">loosens a gate</span>{/if}
+					</summary>
+					{#if i.principles}<p class="principles">{i.principles}</p>{/if}
+					{#if i.gates.length}
+						<ul class="gates" aria-label={`Gate changes by ${i.name}`}>
+							{#each i.gates as g (g.name)}
+								<li title={g.title} class:loud={g.loosens}>
+									{g.name}
+									{g.change}
+									{ruleText(g)}
+									{#if g.loosens}<strong>loosens</strong>{/if}
+								</li>
+							{/each}
+						</ul>
+					{/if}
+					<p class="meta">
+						{#if i.areas == null}areas unknown{:else if i.areas.length}touches {i.areas.join(
+								', '
+							)}{:else}no risky area{/if}
+						{#if i.numbers}
+							· {i.numbers.fix_rounds} fix rounds · {i.numbers.reverts} reverts · {days(
+								i.numbers.idea_to_proposal_s
+							)} from idea{/if}
+						{#if i.pr_number}
+							· <a href={`${REPO}/pull/${i.pr_number}/files`} target="_blank">diff</a>{/if}
+					</p>
+				</details>
+			</li>
 		{/each}
 	</ul>
 {/if}
@@ -89,10 +139,40 @@
 {#if failed}<p class="note" role="alert">{failed}</p>{/if}
 
 <style>
-	.gates {
+	.review {
+		list-style: none;
 		margin: 0.35rem 0 0;
+		padding: 0;
+		font-size: 0.75rem;
+	}
+	.review > li + li {
+		margin-top: 0.3rem;
+	}
+	summary {
+		cursor: pointer;
+	}
+	.principles {
+		margin: 0.2rem 0;
+		white-space: pre-line;
+	}
+	.gates {
+		margin: 0.2rem 0;
 		padding-left: 1rem;
 		font-size: 0.7rem;
+	}
+	.meta {
+		margin: 0.2rem 0 0;
+		color: var(--muted);
+		font-size: 0.7rem;
+	}
+	.tag {
+		margin-left: 0.3rem;
+		color: var(--muted);
+		font-size: 0.7rem;
+	}
+	.loud {
+		color: var(--red);
+		font-weight: 700;
 	}
 	/* I-77: brand yellow, the column's full width, one line. */
 	.sign {
