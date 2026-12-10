@@ -45,15 +45,20 @@
 	const relation = (r: string) => r.replace(/_/g, ' ');
 </script>
 
-<div class="detail" aria-label="A memory" aria-busy={!d && !error}>
+<section class="detail" aria-label="A memory" aria-busy={!d && !error}>
 	<div class="pane-h">
 		<div class="meta">
-			{#if d}{#each b.rowMeta({ ...d, asked: false }) as x, i (x)}<span class:k={i > 0}>
+			{#if d}
+				{#each b.rowMeta({ ...d, asked: false }) as x, i (x)}
+					<span class:k={i > 0}>
 						{x}
-					</span>{/each}{/if}
+					</span>
+				{/each}
+			{/if}
 		</div>
 		<div class="acts">
 			<button
+				type="button"
 				class="icon"
 				aria-label="Previous memory"
 				title="Previous (up)"
@@ -61,15 +66,23 @@
 			>
 				<Icon name="up" size={16} />
 			</button>
-			<button class="icon" aria-label="Next memory" title="Next (down)" onclick={() => onStep(1)}>
+			<button
+				type="button"
+				class="icon"
+				aria-label="Next memory"
+				title="Next (down)"
+				onclick={() => onStep(1)}
+			>
 				<Icon name="down" size={16} />
 			</button>
-			<button class="icon" aria-label="Close" title="Close (Esc)" onclick={onClose}>
+			<button type="button" class="icon" aria-label="Close" title="Close (Esc)" onclick={onClose}>
 				<Icon name="x" size={16} />
 			</button>
 		</div>
 	</div>
-	{#if error}<p class="error" role="alert">{error}</p>{/if}
+	{#if error}
+		<p class="error" role="alert">{error}</p>
+	{/if}
 	{#if d}
 		<div class="body">
 			<p class="words">{d.content}</p>
@@ -82,13 +95,15 @@
 			<div class="about">
 				<span class="life">{b.lifeLine(d)}</span>
 				<span class="readings">
-					{#each b.readings(d, d.link_list.length) as [k, v] (k)}<span><i>{k}</i>{v}</span>{/each}
+					{#each b.readings(d, d.link_list.length) as [k, v] (k)}
+						<span><i>{k}</i>{v}</span>
+					{/each}
 				</span>
 				<span class="signed">{signed}</span>
 			</div>
 		</div>
 		<div class="alsos">
-			<button class="also-link" onclick={() => onMind(d!.id)}>
+			<button type="button" class="also-link" onclick={() => onMind(d!.id)}>
 				<span>See it in the mind</span>
 			</button>
 			{#if d.link_list.length}
@@ -97,9 +112,10 @@
 					<ul class="rows">
 						{#each d.link_list.slice(0, 24) as l (l.id + l.relation + l.direction)}
 							<li>
-								<button class="rowb" onclick={() => onMemory(l.id)}>
+								<button type="button" class="rowb" onclick={() => onMemory(l.id)}>
 									<span class="meta">
-										<span>{b.shortDay(l.formed_at)}</span><span class="k">
+										<span>{b.shortDay(l.formed_at)}</span
+										><span class="k">
 											{relation(l.relation)}
 										</span><span>{b.n2(l.weight)}</span>
 									</span>
@@ -108,7 +124,9 @@
 							</li>
 						{/each}
 					</ul>
-					{#if d.link_list.length > 24}<p class="count">and {d.link_list.length - 24} more</p>{/if}
+					{#if d.link_list.length > 24}
+						<p class="count">and {d.link_list.length - 24} more</p>
+					{/if}
 				</details>
 			{/if}
 			{#if d.beliefs.length}
@@ -117,11 +135,12 @@
 						<span>Beliefs resting on it</span><span class="n">{d.beliefs.length}</span>
 					</summary>
 					<ul class="lines">
-						{#each d.beliefs as x (x.id)}<li>
-								<span class="a">{x.statement}</span><span class="m">
-									held at {b.pct(x.confidence)}
-								</span>
-							</li>{/each}
+						{#each d.beliefs as x (x.id)}
+							<li>
+								<span class="a">{x.statement}</span
+								><span class="m"> held at {b.pct(x.confidence)} </span>
+							</li>
+						{/each}
 					</ul>
 				</details>
 			{/if}
@@ -129,9 +148,11 @@
 				<details class="also">
 					<summary><span>In its hours</span><span class="n">{d.hours.length}</span></summary>
 					<ul class="lines">
-						{#each d.hours as h (h.session)}<li>
+						{#each d.hours as h (h.session)}
+							<li>
 								Came to mind in a session, {b.longDay(h.at)}<span class="m">{h.session}</span>
-							</li>{/each}
+							</li>
+						{/each}
 					</ul>
 				</details>
 			{/if}
@@ -139,14 +160,17 @@
 				<details class="also">
 					<summary><span>Its words before</span><span class="n">{d.versions.length}</span></summary>
 					<ul class="lines">
-						{#each d.versions as v (v.at)}<li>
-								<span class="a">{v.words}</span><span class="m">
+						{#each d.versions as v (v.at)}
+							<li>
+								<span class="a">{v.words}</span
+								><span class="m">
 									{b.longDay(v.at)}{v.author_agent ? ` · ${v.author_agent}` : ''}
 								</span>
-							</li>{/each}
+							</li>
+						{/each}
 					</ul>
 				</details>
 			{/if}
 		</div>
 	{/if}
-</div>
+</section>
