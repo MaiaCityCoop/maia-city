@@ -3,6 +3,7 @@
 import type { CiClaims } from '../ci';
 import type { GateDef } from '../gates';
 import { appendTrace } from './intents';
+import { recheck } from './judge-check';
 import { OpError, type OpContext } from './registry';
 
 /** Records a proposed version (or, with def_hash null, a retirement) on the intent. */
@@ -28,6 +29,7 @@ export async function propose(
 		kind: 'note',
 		title: `${g.name}: ${def_hash ? 'new version' : 'retirement'} proposed, takes effect at merge`
 	});
+	await recheckOn(ctx, intent);
 	return w.txid;
 }
 
@@ -63,7 +65,17 @@ export async function withdraw(ctx: OpContext, intent: string, gate: string) {
 		kind: 'note',
 		title: `${g.name}: proposed version withdrawn`
 	});
+	await recheckOn(ctx, intent);
 	return w.txid;
+}
+
+/**
+ * I-295: a change to the gates an intent proposes changes its open work, as a todo does (I-166):
+ * post its PR's check again, so a green check never stands over a version no run measured.
+ * Never fails the proposal; the next run posts the check anyway.
+ */
+async function recheckOn(ctx: OpContext, intent: string) {
+	await recheck(ctx, intent).catch(() => null);
 }
 
 /** Which intents' unapplied changes a run measures: its PR's, and in the queue those ahead. */
