@@ -64,6 +64,11 @@ export function deployedProblems(): string[] {
 	return problems;
 }
 
+/** I-401: the Polar server POLAR_SERVER names, or null when it names none. */
+export function polarServer(value: string | undefined): 'production' | 'sandbox' | null {
+	return value === 'production' || value === 'sandbox' ? value : null;
+}
+
 export const config = {
 	/** Environment name: the Neon branch (live, next), or localhost for PGlite runs. */
 	env,
@@ -112,12 +117,14 @@ export const config = {
 	},
 	/**
 	 * I-133, I-150: Polar. next holds the sandbox org's key, live the production org's; without a key
-	 * there is no billing. The server is production only where POLAR_SERVER says so.
+	 * there is no billing. I-401: the server and the organisation are named, never guessed: a
+	 * deployed process with a key refuses to start without them (api/adapters/boot.ts), and no
+	 * client is made off PGlite without a server (api/billing/polar.ts); a local run talks to the
+	 * sandbox.
 	 */
 	polar: {
-		organizationId: process.env.POLAR_ORGANIZATION_ID ?? '',
-		environment: (process.env.POLAR_SERVER === 'production' ? 'production' : 'sandbox') as
-			'production' | 'sandbox'
+		organizationId: process.env.POLAR_ORGANIZATION_ID || null,
+		environment: polarServer(process.env.POLAR_SERVER) ?? (isLocal ? 'sandbox' : null)
 	},
 	/**
 	 * I-146: mail through Postmark (codes, invites, level mails). The server token is read from

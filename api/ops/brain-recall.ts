@@ -4,7 +4,7 @@
 // Meaning is a rebuildable cache: with no embedder, or a failing one, recall ranks by words.
 import { config, isPglite } from '../config';
 import { attestedEmbeddings } from '../ai';
-import { configureEmbedder, embedAll, getEmbedder, sized } from '../brain';
+import { type Embedder, embedAll, installedEmbedder, sized } from '../brain';
 import { searchWords } from '../brain';
 import { passages, PASSAGE, SOURCE_HASH_SQL } from '../brain';
 import { FUSION, fuse, meaningOrder, order, spread, type Link, type Node } from '../brain';
@@ -26,12 +26,24 @@ export const INDEX = {
 } as const;
 export type IndexLimits = { memories: number; passages: number; budgetMs: number };
 
-configureEmbedder(() => {
-	const { model, dims } = config.embed;
-	// PGlite (dev, tests) never borrows avenMAIA's key: it embeds only with its own.
-	const apiKey = credential('embed') || (isPglite ? '' : credential('redpill'));
-	return apiKey ? sized(model, dims, attestedEmbeddings(apiKey, model, dims)) : null;
-});
+let made: Embedder | null | undefined;
+
+/**
+ * I-401: the brain's embedder, made here where it is used and nowhere else: the one a test
+ * installed, else this environment's, from its one key with no fallback. A deployed function
+ * embeds with RedPill's key (avenMAIA's, set on live only); PGlite (dev, tests) only with
+ * BRAIN_EMBED_KEY, never borrowing avenMAIA's. Without its key the brain ranks by words alone.
+ */
+export function brainEmbedder(): Embedder | null {
+	const test = installedEmbedder();
+	if (test !== undefined) return test;
+	if (made === undefined) {
+		const { model, dims } = config.embed;
+		const apiKey = isPglite ? credential('embed') : credential('redpill');
+		made = apiKey ? sized(model, dims, attestedEmbeddings(apiKey, model, dims)) : null;
+	}
+	return made;
+}
 
 const toVector = (v: number[]) => `[${v.join(',')}]`;
 
@@ -43,7 +55,7 @@ type Row = { id: string; content: string; impact: string; impact_source: string 
  * vectors are written or none: a memory is never half indexed. Returns whether it is complete.
  */
 async function indexOne(q: Q, m: Row, deadline: number): Promise<boolean> {
-	const e = getEmbedder();
+	const e = brainEmbedder();
 	if (!e) return false;
 	const want = passages(m.content, m.impact_source ? m.impact : '');
 	const have = await q<{ part: number; text_hash: string }>(
@@ -56,7 +68,8 @@ async function indexOne(q: Q, m: Row, deadline: number): Promise<boolean> {
 	const got = missing.length
 		? await embedAll(
 				missing.map((p) => p.text),
-				deadline - Date.now()
+				deadline - Date.now(),
+				e
 			)
 		: null;
 	if (missing.length && (!got || got.vectors.some((v) => !v))) return false;
@@ -102,7 +115,7 @@ export async function indexPending(
 		...INDEX.recall,
 		...(typeof limits === 'number' ? { ...INDEX.upkeep, memories: limits } : limits)
 	};
-	const e = getEmbedder();
+	const e = brainEmbedder();
 	if (!e) return 0;
 	const deadline = Date.now() + o.budgetMs;
 	await q('SAVEPOINT brain_index');
@@ -237,7 +250,7 @@ export type RecallRank = {
 /** Ranks live memories for a query: words and meaning fused, then spread over links, cut to limit. */
 export async function rankRecall(q: Q, query: string, limit: number): Promise<RecallRank[]> {
 	await indexPending(q);
-	const asked = await embedAll([query]);
+	const asked = await embedAll([query], undefined, brainEmbedder());
 	const vector = asked?.vectors[0] ?? null;
 	const model = vector ? asked!.model : null;
 	const words = await wordsList(q, query, model);
