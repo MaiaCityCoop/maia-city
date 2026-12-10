@@ -120,7 +120,7 @@ const button = (label: string) => {
 };
 
 test('one composer holds the field and the three buttons, as labelled icons', () => {
-	expect(classAt(drawn, drawn.indexOf('<form'))).toBe('composer');
+	expect(classAt(drawn, drawn.indexOf('<form')).split(' ')).toContain('composer');
 	expect(drawn.match(/<form/g)?.length).toBe(1);
 	expect(form).toContain('aria-label="Message avenMAIA"');
 	for (const label of ['Attach image', 'Voice', 'Send']) {
@@ -160,7 +160,7 @@ test('idle it is one row; the field takes the width the buttons leave', () => {
 
 test('with text or images it grows into a card: thumbnails on top, the field, then the buttons', async () => {
 	expect(chat).toContain("const open = $derived(draft !== '' || attached.length > 0);");
-	expect(markup).toContain('<form class="composer" class:open');
+	expect(markup).toContain('<form class="composer radius-lg" class:open');
 	expect(decl(rule(chat, '.composer.open'), 'grid-template-areas')?.replace(/\s+/g, ' ')).toBe(
 		"'images images images images' 'field field field field' 'add . voice send'"
 	);

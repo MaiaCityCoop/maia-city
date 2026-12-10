@@ -134,7 +134,7 @@
 </script>
 
 <div class="backdrop" role="presentation" onclick={onClose}></div>
-<div class="chat" role="dialog" aria-label="avenMAIA" aria-modal="true" tabindex="-1">
+<div class="chat card" role="dialog" aria-label="avenMAIA" aria-modal="true" tabindex="-1">
 	<div class="log" bind:this={log}>
 		{#if loading}
 			<p class="hint">Loading your conversation with avenMAIA.</p>
@@ -144,14 +144,16 @@
 			</p>
 		{/if}
 		{#each messages as m, i (i)}
-			<p class="msg {m.role}">{tidy(m.content)}</p>
+			<p class="msg radius-sm {m.role}">{tidy(m.content)}</p>
 			{#if m.images?.length}<ChatImages images={m.images} />{/if}
 			{#if m.steps?.length}
 				<ChatSteps steps={m.steps} {onIntent} />
 			{/if}
 			<!-- I-55: what changed is read from the ops that ran, not from her words. -->
 			{@const changed = m.role === 'assistant' ? changeLine(m.steps) : null}
-			{#if changed}<p class="changed" class:none={changed.startsWith('Nothing')}>{changed}</p>{/if}
+			{#if changed}<p class="changed text-xs" class:none={changed.startsWith('Nothing')}>
+					{changed}
+				</p>{/if}
 		{/each}
 		{#if busy && liveSteps.length}
 			<ChatSteps steps={liveSteps} {onIntent} />
@@ -159,10 +161,10 @@
 		{#if busy && liveText}
 			<!-- One line on purpose: the bubble keeps white-space, so a line break would show as a gap. -->
 			<!-- prettier-ignore -->
-			<p class="msg assistant streaming" class:unverified>{liveText}{#if unverified}<small class="badge">unverified, checking the receipt</small>{/if}</p>
+			<p class="msg assistant streaming radius-sm" class:unverified>{liveText}{#if unverified}<small class="badge text-xs">unverified, checking the receipt</small>{/if}</p>
 		{/if}
 		{#if busy}
-			<div class="msg assistant thinking" role="status" aria-live="polite">
+			<div class="msg assistant thinking radius-sm" role="status" aria-live="polite">
 				<Logo size={22} class="spark" /><ChatThinking />
 			</div>
 		{/if}
@@ -171,7 +173,7 @@
 	<!-- I-283: one composer, after the Claude app's (Samuel, 2026-12-10): idle, one pill row of
 	     attach, the field and voice and send; with text or images it grows into a card, the images
 	     at its top, the field across it, the buttons in a row below. The log scrolls above it. -->
-	<form class="composer" class:open onsubmit={(e) => (e.preventDefault(), send())}>
+	<form class="composer radius-lg" class:open onsubmit={(e) => (e.preventDefault(), send())}>
 		<ChatImages bind:images={attached} removable />
 		<textarea
 			bind:this={field}
@@ -232,8 +234,8 @@
 		max-height: min(76vh, 44rem);
 		display: flex;
 		flex-direction: column;
+		/* the global .card gives its corners; its colour and shadow are named here for the tab */
 		background: var(--card);
-		border-radius: var(--radius);
 		box-shadow: var(--shadow);
 		z-index: var(--z-modal-top);
 	}
@@ -271,7 +273,6 @@
 		white-space: pre-wrap;
 		margin: 0.5rem 0;
 		padding: 0.55rem 0.8rem;
-		border-radius: var(--radius-sm);
 	}
 	.msg.user {
 		background: var(--card-2);
@@ -309,7 +310,6 @@
 	}
 	.changed {
 		margin: -0.2rem 3rem 0.6rem 0;
-		font-size: 0.75rem;
 		color: var(--green);
 	}
 	.changed.none {
@@ -322,7 +322,6 @@
 		display: block;
 		margin-top: 0.3rem;
 		color: var(--muted);
-		font-size: 0.75rem;
 	}
 	/* I-283: one rounded container on the card's raised surface; the log above it may shrink, it may not. */
 	.composer {
@@ -335,7 +334,6 @@
 		margin: 0.6rem 0.75rem 0.75rem;
 		padding: 0.2rem;
 		border: 1px solid var(--line);
-		border-radius: 1.5rem;
 		background: var(--card-2);
 	}
 	.composer:focus-within {
@@ -389,8 +387,5 @@
 	}
 	.send {
 		grid-area: send;
-	}
-	.error {
-		color: var(--red);
 	}
 </style>
