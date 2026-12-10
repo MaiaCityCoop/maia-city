@@ -37,6 +37,7 @@ import { forProofs, toolchain } from './lean';
 import { callLive, LIVE } from './live-call';
 import { inParallel } from './pool';
 import { retry } from '../api/retry';
+import { REPOSITORY } from '../api/urls';
 import { invariantCount, smoke } from './smoke';
 import { trainRange } from './train';
 import { OpCallError, tolerant } from './state-sync';
@@ -434,9 +435,7 @@ async function exitStage(code: number): Promise<never> {
 	const neonWait =
 		REF === 'refs/heads/next' && servedAt !== undefined
 			? neonSwitch({
-					deployed: deployedAt(
-						commitStatuses(process.env.GITHUB_REPOSITORY ?? 'MaiaCityCoop/maia.city', SHA)
-					),
+					deployed: deployedAt(commitStatuses(process.env.GITHUB_REPOSITORY ?? REPOSITORY, SHA)),
 					served: servedAt,
 					stageStarted: STAGE_STARTED
 				})
@@ -573,7 +572,7 @@ const pr =
 		? landedPr({
 				sha: SHA,
 				subject,
-				lookup: githubLookup(process.env.GITHUB_REPOSITORY ?? 'MaiaCityCoop/maia.city')
+				lookup: githubLookup(process.env.GITHUB_REPOSITORY ?? REPOSITORY)
 			})
 		: null;
 // I-14: the merge activates the gate changes its intent proposed, before main is planned.

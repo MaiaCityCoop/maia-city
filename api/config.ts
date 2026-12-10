@@ -1,6 +1,7 @@
 import { audienceFor, isLocalOrigin, passkeyOriginsFor, signOriginsFor } from './audience';
 import {
 	LIVE_API_URL,
+	REPOSITORY,
 	LIVE_ORIGIN,
 	NEXT_API_URL,
 	STAGING_ORIGIN,
@@ -137,10 +138,16 @@ export const config = {
 		budgets: {
 			maiaTurn: { steps: 8, tokens: 600_000 },
 			artifactWrite: { steps: 1, tokens: 30_000 },
-			/** I-212: one play of a rule-eval task (test/evals/rule-set.ts). */
+			/** I-212: one play of a rule-eval task (api/evals/rule-set.ts). */
 			ruleEval: { steps: 6, tokens: 60_000 }
 		}
 	},
+	/**
+	 * I-223: live's rule evals (api/ops/rule-evals-actor.ts). A run plays the set (60 plays, each
+	 * under ai.budgets.ruleEval) once a week, and on a deploy of a set or model never recorded; it
+	 * stops once it has spent tokensPerRun (about 0.2 USD at the model's price).
+	 */
+	evals: { every_s: 7 * 86_400, tokensPerRun: 1_500_000 },
 	/**
 	 * The brain's embedding model (I-98): Qwen3 Embedding 8B in RedPill's TEE, on the same key as
 	 * avenMAIA (Samuel, 2026-12-08: the best quality RedPill offers), through its own attested
@@ -156,7 +163,7 @@ export const config = {
 	},
 	/** The GitHub App the judge posts its check with (I-53). Set on live only. */
 	github: {
-		repository: 'MaiaCityCoop/maia.city',
+		repository: REPOSITORY,
 		/** I-274: Actions jobs that may run at once on the organisation's plan (GitHub Free: 20). */
 		actionsAtOnce: 20
 	},

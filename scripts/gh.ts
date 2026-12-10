@@ -1,9 +1,10 @@
 // git and gh for the jobs that act with the GitHub App's token (I-22 revert, I-56 promote).
 // No package imports: these jobs never run `bun install`.
 import { retry, type RetryOptions } from '../api/retry';
+import { REPOSITORY } from '../api/urls';
 
 /** The repository every gh call from a sandbox names (I-269): origin may point at a proxy there. */
-export const REPO = 'MaiaCityCoop/maia.city';
+export const REPO = REPOSITORY;
 
 export function tools(dir: string) {
 	const sh = (cmd: string[]) => {
