@@ -5,10 +5,10 @@
 // I-279: live's MCP briefs every session itself, so this drives the real MCP (api/mcp.ts) the way
 // a client connects, against the real ops on a local server: what an agent keeps in one MCP
 // session is what the next session's instructions show, and no prompt is ever sent for a cue.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { beforeAll, expect, test } from 'bun:test';
 import type { User } from '../api/identity';
+import { useLocal } from '../test/helpers/local';
 
-let stop = async () => {};
 const agent: User = {
 	id: 'u-brief',
 	name: 'Ada',
@@ -17,7 +17,7 @@ const agent: User = {
 	agent: true,
 	session: 'mcp-session-1'
 };
-let run: (name: string, input: object, user?: User) => Promise<any>;
+const { run } = useLocal('gate-briefs', { as: agent });
 let handleMcp: (req: Request, user: User) => Promise<Response>;
 
 /** A client connecting: the initialize answer's instructions, for the repository the URL names. */
@@ -50,18 +50,8 @@ async function connect(project?: string): Promise<string> {
 }
 
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-briefs-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input, user = agent) => ops.runOp(name, input, user);
 	({ handleMcp } = await import('../api/mcp'));
 });
-afterAll(() => stop());
 
 test('what an agent kept in this MCP session is in the next briefing, own handoff first', async () => {
 	// The agent keeps things the way the instructions say, project left out where it holds anywhere.

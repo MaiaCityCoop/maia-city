@@ -10,35 +10,21 @@
 //   - the schedule's relaunch (I-285: it fires the task), intent.queue (the mod) and the board's card
 //     read the same answer;
 //   - a migration turned today's description phrases into links once, and the phrase parser is gone.
-import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
+import { afterEach, beforeAll, expect, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import type { Fire } from '../api/cloud-worker';
 import type { User } from '../api/identity';
-import type { OpContext } from '../api/ops/registry';
+import { useLocal } from '../test/helpers/local';
 
 const admin: User = { id: 'u-waits', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
-let run: (name: string, input: object) => Promise<any>;
-let sql: (q: string, p?: unknown[]) => Promise<any[]>;
-let ctx: OpContext;
+const { run, sql, ctx } = useLocal('gate-waits', { as: admin });
 let move: (id: string, from: string, to: string) => Promise<unknown>;
-let stop = async () => {};
 let setFire: (f: Fire | null) => void = () => {};
 
 const fired: string[] = [];
 const fire: Fire = async (text) => void fired.push(text);
 
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-waits-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input) => ops.runOp(name, input, admin);
-	ctx = ops.contextFor(admin);
-	sql = (q, p = []) => ctx.db.query(q, p);
 	({ setFire } = await import('../api/cloud-worker'));
 	const { moveIntent } = await import('../api/ops/intents');
 	// The one place every state change goes through: state.merge, the release and intent.move alike.
@@ -52,7 +38,6 @@ afterEach(async () => {
 	setFire(null);
 	await sql('DELETE FROM forge_outbox');
 });
-afterAll(() => stop());
 
 const land = (id: string) => move(id, 'working', 'merged');
 async function idea(title: string, description?: string) {
