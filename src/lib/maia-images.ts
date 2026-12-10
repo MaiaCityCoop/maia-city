@@ -1,6 +1,6 @@
 // I-232: images for avenMAIA. The chat stores each one with blob.put (the one blob path) and
 // sends maia.chat the hashes; the preview is the image's own data: URL, so nothing is revoked.
-import { op } from './intents.svelte';
+import { op } from './data.svelte';
 
 /** What the file picker offers: the types maia.chat takes. */
 export const IMAGE_ACCEPT = 'image/png,image/jpeg,image/webp,image/gif';

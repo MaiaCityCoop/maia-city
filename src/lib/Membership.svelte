@@ -2,8 +2,7 @@
 	// I-135: your membership, self-served here: subscribe, see where it stands, cancel at the end of
 	// the period or keep it, change plan, and what you paid for with its invoice. Buttons
 	// only (G-5); Polar is reached only through the billing.* ops, never its portal.
-	import { errorText } from './error-text';
-	import { op } from './intents.svelte';
+	import { errorText, op } from './data.svelte';
 	import * as b from './billing-view';
 
 	let { onGame, onJourney }: { onGame: () => void; onJourney: () => void } = $props();

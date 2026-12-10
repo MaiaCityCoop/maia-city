@@ -26,7 +26,8 @@ const decl = (body: string, prop: string) =>
 	body.match(new RegExp(`(?:^|\\s)${prop}:\\s*([^;]+);`))?.[1].trim();
 
 test('the header is sticky at the top', () => {
-	expect(shell).toMatch(/<header class="top">[\s\S]*<h1>[\s\S]*<\/header>/);
+	// v3 (I-326): the top bar is a global .card and its title the .text-xl step (G-353).
+	expect(shell).toMatch(/<header class="top card">[\s\S]*<h1 class="text-xl">[\s\S]*<\/header>/);
 	const h = rule(shell, '.top');
 	expect(decl(h, 'position')).toBe('sticky');
 	expect(decl(h, 'top')).toBeDefined();
