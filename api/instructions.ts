@@ -35,6 +35,7 @@ export async function buildInstructions(adapters: Adapters, user: User): Promise
 		[
 			'- `search` finds operations; `execute` runs them. Every query and change is an operation.',
 			'- Every piece of work is an intent: read it with `intent.get` first, and claim it with `intent.claim` before your first edit, an idea too.',
+			'- While you hold a claim, every `execute` renews its lease and answers the messages the board left for it under `board`, each once.',
 			'- Gates are the spec. Measured gates run on every change; `gate.list` shows them.'
 		].join('\n'),
 		guidelines.length ? `## Guidelines\n\n${guidelines.join('\n\n')}` : ''

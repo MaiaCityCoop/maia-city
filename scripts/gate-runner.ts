@@ -52,7 +52,15 @@ type Gate = {
 type Verdict = { gate: string; value: number; limit: number; pass: boolean; tightened: boolean };
 
 const run = (cmd: string[]) => runIn(WS, cmd);
-const measure = (g: Gate) => measureIn(WS, g);
+/**
+ * I-239: only a push run records what a gate read: it runs merged code under main's runner, so
+ * the judge may reuse its verdict elsewhere. Needs the image's strace (nothing is installed at run
+ * time, I-79); without it nothing is recorded.
+ */
+const RECORDS = MODE === null && !!Bun.which('strace');
+if (MODE === null && !RECORDS)
+	console.log('::warning::no strace on this runner: gate inputs are not recorded (I-239)');
+const measure = (g: Gate, record = false) => measureIn(WS, g, record);
 
 // The measuring job has no token, and must not need one. I-246: the others hold none either: each
 // call to live asks live-call.ts for one, fetched again before it expires.
@@ -193,13 +201,14 @@ async function placeSource(g: Gate) {
 
 /** One gate measured (its source already placed): a failed run is 0; NaN means no number was printed. */
 async function measured(g: Gate): Promise<Result> {
-	const m = await measure(g);
+	const m = await measure(g, RECORDS);
 	return {
 		gate_id: g.gate_id,
 		def_hash: g.def_hash,
 		value: Number.isFinite(m.value) ? m.value : 0,
 		ms: m.ms,
-		log: Number.isFinite(m.value) ? m.log : `no number printed\n${m.log}`
+		log: Number.isFinite(m.value) ? m.log : `no number printed\n${m.log}`,
+		...(m.inputs && Number.isFinite(m.value) ? { inputs: m.inputs } : {})
 	};
 }
 
@@ -229,15 +238,18 @@ type Reuse = {
 	missing: string[];
 	verdicts: (Verdict & { gate_id: string })[];
 };
-/** I-66: asks the judge whether this tree was already judged; it decides from its own verdicts. */
+/**
+ * I-66: asks the judge whether this tree was already judged; it decides from its own verdicts.
+ * I-239: and whether a push run judged a gate on the same inputs (it hashes them from git).
+ */
 async function reuse(): Promise<Reuse | null> {
 	const r = await tolerant('gate.reuse', () => callLive<Reuse>('gate.reuse', {}));
 	if (r?.reused)
 		console.log(
-			`Already judged: the same tree passed at ${r.from.map((s) => s.slice(0, 7)).join(', ')}; nothing to measure.`
+			`Already judged: ${r.from.map((s) => s.slice(0, 7)).join(', ') || 'this commit'} passed every gate with the same inputs; nothing to measure.`
 		);
 	else if (r)
-		console.log(`Measuring: ${r.missing.length} gates have no passing verdict for this tree.`);
+		console.log(`Measuring: ${r.missing.length} gates have no passing verdict for these inputs.`);
 	return r;
 }
 
@@ -267,12 +279,13 @@ function afterReuse(gates: Gate[], r: Reuse | null): Gate[] {
 
 type Reported = { gate_id: string; verdict?: Verdict; error?: string };
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const wire = ({ gate_id, def_hash, value, ms, log }: Result) => ({
+const wire = ({ gate_id, def_hash, value, ms, log, inputs }: Result) => ({
 	gate_id,
 	def_hash,
 	value,
 	ms,
-	log: log.slice(-100_000)
+	log: log.slice(-100_000),
+	...(inputs ? { inputs } : {})
 });
 
 /** One gate at a time, for a live that does not serve gate.reports yet. */
