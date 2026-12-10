@@ -256,15 +256,18 @@ export const claimOps = [
 			if (!row) throw new OpError(404, 'not_found');
 			if (!HOLDABLE.includes(row.state)) throw new OpError(400, `landed: ${row.state}`);
 			const keys = i.needs.map((n) => String(n.intent));
-			const named = await ctx.db.query<{ id: string; key: string }>(
-				`SELECT x.id, k.key FROM unnest($1::text[]) AS k (key)
+			const named = await ctx.db.query<{ id: string; key: string; name: string }>(
+				`SELECT x.id, k.key, 'I-' || x.seq AS name FROM unnest($1::text[]) AS k (key)
 				 JOIN intent x ON x.id::text = k.key OR 'I-' || x.seq = upper(k.key) OR x.seq::text = k.key`,
 				[keys]
 			);
-			const idOf = new Map(named.map((n) => [n.key, n.id]));
+			const idOf = new Map(named.map((n) => [n.key, n]));
 			const missing = keys.filter((k) => !idOf.has(k));
 			if (missing.length) throw new OpError(404, `not_found: ${missing.join(', ')}`);
-			const needs = i.needs.map((n) => ({ id: idOf.get(String(n.intent))!, level: n.level }));
+			const needs = i.needs.map((n) => {
+				const x = idOf.get(String(n.intent))!;
+				return { id: x.id, name: x.name, level: n.level };
+			});
 			if (needs.some((n) => n.id === id))
 				throw new OpError(400, 'self: an intent cannot need itself');
 			const [loop] = await ctx.db.query<{ name: string }>(
@@ -289,7 +292,7 @@ export const claimOps = [
 				about: [id, ...needs.map((n) => n.id)],
 				kind: 'decided',
 				title: after.length ? `Needs ${waitText(after)}` : 'Waits for nothing',
-				description: `Its needs: ${needs.length ? needs.map((n) => `${named.find((x) => x.id === n.id)?.key} (${n.level})`).join(', ') : 'none'}.`
+				description: `Its needs: ${needs.length ? needs.map((n) => `${n.name} (${n.level})`).join(', ') : 'none'}.`
 			});
 			// A delegation that waited and now waits for nothing starts, as a landing would start it.
 			if (row.free && before.length && !after.length)
@@ -390,7 +393,7 @@ async function setDecision(
 	return appendTrace(ctx, {
 		about: [id],
 		kind,
-		title: title.slice(0, 200),
+		title,
 		outcome: question ? 'open' : 'ok'
 	});
 }

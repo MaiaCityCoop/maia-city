@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { errorText } from './error-text';
 	// Read-only: everything here is written by agents through the MCP.
+	import { errorText, op } from './data.svelte';
+	import { ago } from './format';
 	import { onMount } from 'svelte';
 	import Icon from './Icon.svelte';
 	import Markdown from './Markdown.svelte';
@@ -15,15 +16,7 @@
 	import AsideMeta from './shell/AsideMeta.svelte';
 	import AsideSection from './shell/AsideSection.svelte';
 	import { useShell } from './shell/slots.svelte';
-	import {
-		op,
-		REPO,
-		since,
-		STATE_HINT,
-		STATE_LABEL,
-		STATES,
-		type IntentDetail
-	} from './intents.svelte';
+	import { REPO, STATE_HINT, STATE_LABEL, STATES, type IntentDetail } from './intents.svelte';
 
 	let {
 		name,
@@ -206,7 +199,7 @@
 		<AsideMeta
 			heading="Intent"
 			rows={[
-				{ label: 'State', value: `${STATE_LABEL[intent.state]} for ${since(intent.state_since)}` },
+				{ label: 'State', value: `${STATE_LABEL[intent.state]} for ${ago(intent.state_since)}` },
 				{ label: 'About', value: intent.description ?? '' },
 				{ label: 'PR', value: intent.pr_number ? prLink : '' },
 				{ label: 'Branch', value: intent.branch ?? '' },

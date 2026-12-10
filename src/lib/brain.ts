@@ -1,6 +1,7 @@
 // I-102: what the Brain view reads, and the little it works out itself. The view only reads
 // (brain.summary, brain.list, brain.get); every write reaches the brain through MCP (G-5).
 // Shapes: Brain 1's contract (brain-contract.md); field names are the tables' own.
+import { clock, day, monthDay, plural, stamp } from './format';
 
 export const BRAIN_OPS = ['brain.summary', 'brain.list', 'brain.get'] as const;
 
@@ -167,27 +168,15 @@ export function readings(m: Omit<Memory, 'links' | 'asked'>, links: number): [st
 	];
 }
 
-/** 'Oct 30': the day a thing was kept, in the list's short form (UTC, so it reads the same anywhere). */
-export const shortDay = (at: string) =>
-	new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-/** 'Friday, October 30, 9:20 AM UTC': the signed line under a memory. */
-export const longDay = (at: string) =>
-	new Date(at).toLocaleString('en-US', {
-		weekday: 'long',
-		month: 'long',
-		day: 'numeric',
-		hour: 'numeric',
-		minute: '2-digit',
-		timeZone: 'UTC',
-		timeZoneName: 'short'
-	});
+/** 'Oct 30' and 'Friday, October 30, 9:20 AM UTC': a memory's days, from the one formatter. */
+export { monthDay as shortDay, longStamp as longDay } from './format';
 
 /** I-145: a row's meta line: its date, what it is, and how often it came back. */
 export function rowMeta(
 	m: Pick<Memory, 'created_at' | 'lesson' | 'standing' | 'asked' | 'state' | 'access_count'>
 ) {
 	return [
-		shortDay(m.created_at),
+		monthDay(m.created_at),
 		m.lesson ? 'a lesson' : null,
 		m.standing ? 'standing' : null,
 		m.asked ? 'asked about' : null,
@@ -206,16 +195,14 @@ export function filterCount(s: Summary | null, f: Filter): number {
 
 /** The list's count: every memory, or how many of them the filter shows. */
 export const countLine = (shown: number, all: number) =>
-	shown === all ? `${all} ${all === 1 ? 'memory' : 'memories'}` : `${shown} of ${all}`;
+	shown === all ? plural(all, 'memory', 'memories') : `${shown} of ${all}`;
 
 /** I-145: the life line above the readings: what it is, and where it came from or went. */
 export function lifeLine(d: MemoryDetail) {
 	const from = d.link_list.filter((l) => l.relation === 'distilled_into' && l.direction === 'in');
 	const into = d.link_list.filter((l) => l.relation === 'distilled_into' && l.direction === 'out');
 	if (d.lesson)
-		return from.length
-			? `A lesson, kept from ${from.length} ${from.length === 1 ? 'experience' : 'experiences'}`
-			: 'A lesson';
+		return from.length ? `A lesson, kept from ${plural(from.length, 'experience')}` : 'A lesson';
 	const what = d.state === 'dormant' ? 'An experience, gone quiet' : 'An experience';
 	return into.length
 		? `${what}, kept as ${into.length === 1 ? 'a lesson' : `${into.length} lessons`}`
@@ -306,8 +293,6 @@ export type Row = {
 	open?: string;
 };
 
-const time = (at: string) => at.slice(11, 16);
-
 /** I-114: what each screen shows, as rows, so one list draws them all. */
 export function rowsOf(
 	screen: Screen,
@@ -316,23 +301,23 @@ export function rowsOf(
 	jobs: Job[]
 ): Row[] {
 	if (screen === 'log') {
-		let day = '';
+		let today = '';
 		return (items as LogEvent[]).flatMap((e) => {
 			const row: Row = {
 				id: e.kind + e.id,
-				meta: `${time(e.at)} · ${e.kind} · ${e.agent || e.person || 'upkeep'}`,
+				meta: `${clock(e.at)} · ${e.kind} · ${e.agent || e.person || 'upkeep'}`,
 				text: e.kind === 'upkeep' ? cycleLine(JSON.parse(e.text)) || 'nothing to do' : e.text,
 				open: e.kind === 'memory' || e.kind === 'lesson' ? e.id : undefined
 			};
-			const head = e.at.slice(0, 10) !== day;
-			day = e.at.slice(0, 10);
-			return head ? [{ id: day, meta: '', text: day, head }, row] : [row];
+			const head = day(e.at) !== today;
+			today = day(e.at);
+			return head ? [{ id: today, meta: '', text: today, head }, row] : [row];
 		});
 	}
 	if (screen === 'questions')
 		return (items as Question[]).map((q) => ({
 			id: q.id,
-			meta: `${q.agent || q.person} · ${q.created_at.slice(0, 10)}`,
+			meta: `${q.agent || q.person} · ${day(q.created_at)}`,
 			text: q.answer ? `${q.text}\nAnswered: ${q.answer}` : q.text,
 			waiting: !q.answer
 		}));
@@ -343,13 +328,13 @@ export function rowsOf(
 				id: 'state',
 				meta: next.overdue ? 'overdue' : 'on time',
 				text: checks?.last_cycle_at
-					? `Last upkeep ${checks.last_cycle_at.slice(0, 16).replace('T', ' ')}; next due ${next.due!.slice(0, 16).replace('T', ' ')} UTC`
+					? `Last upkeep ${stamp(checks.last_cycle_at)}; next due ${stamp(next.due!)} UTC`
 					: 'Upkeep has not run yet',
 				waiting: next.overdue
 			},
 			...(items as Cycle[]).map((c) => ({
 				id: c.id,
-				meta: c.at.slice(0, 16).replace('T', ' '),
+				meta: stamp(c.at),
 				text: cycleLine(c.stats) || 'nothing to do'
 			}))
 		];

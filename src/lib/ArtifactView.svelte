@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { errorText } from './error-text';
 	// One artifact, blob or link, with a preview in place and what references it.
+	import { errorText, op } from './data.svelte';
+	import { ago } from './format';
 	import { onMount } from 'svelte';
 	import { blobUrl as urlOf, openBlob } from './blobs';
 	import BlobImage from './BlobImage.svelte';
@@ -12,11 +13,9 @@
 	import { useShell } from './shell/slots.svelte';
 	import ArtifactAuthors, { type Author } from './ArtifactAuthors.svelte';
 	import {
-		op,
 		artifactGroup,
 		artifactHref,
 		artifactSource,
-		since,
 		subtypeLabel,
 		type LibraryArtifact
 	} from './intents.svelte';
@@ -145,7 +144,7 @@
 				rows={[
 					{ label: 'Kind', value: r.kind },
 					{ label: 'Source', value: r.subtype ? subtypeLabel(r.subtype) : '' },
-					{ label: 'Added', value: `${since(r.created_at)} ago` },
+					{ label: 'Added', value: `${ago(r.created_at)} ago` },
 					{ label: 'Type', value: r.blob_type ?? '' },
 					{ label: 'BLAKE3', value: r.blob_hash ?? '' },
 					{ label: 'Address', value: r.url ?? '' }
