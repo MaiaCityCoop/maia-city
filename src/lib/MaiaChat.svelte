@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { chatError } from './maia-errors';
+	import Icon from './Icon.svelte';
 	import Logo from './Logo.svelte';
 	// Talk to avenMAIA (I-30). The one deliberate text input in the app (G-5 allows exactly this
 	// file): everything she does goes through maia.chat, as you, marked as agent avenMAIA.
@@ -7,7 +8,8 @@
 	// until its receipt checks out; the plain op is the fallback when the stream cannot open.
 	import { ApiError, opStream } from './api.ts';
 	import { op } from './intents.svelte.ts';
-	import { changeLine, describeCall } from './maia-calls.ts';
+	import { changeLine } from './maia-calls.ts';
+	import ChatSteps from './ChatSteps.svelte';
 	import { streamText, tidy } from './maia-stream.ts';
 	import VoiceInput from './VoiceInput.svelte';
 	import ChatImages from './ChatImages.svelte';
@@ -29,10 +31,7 @@
 			.then((h) => (messages = h.messages))
 			// no history yet (or not readable): the chat starts empty
 			.catch(() => {})
-			.finally(() => {
-				loading = false;
-				queueMicrotask(() => log?.scrollTo({ top: log.scrollHeight }));
-			});
+			.finally(() => (loading = false));
 	});
 	let draft = $state('');
 	/** I-232: images stored for the message being written, sent with it by hash. */
@@ -49,6 +48,12 @@
 	const liveText = $derived(streamText(rounds));
 	const unverified = $derived(rounds.some((r) => r.text && !r.verified));
 	let log: HTMLElement | undefined = $state();
+	/** I-235: one rule keeps the newest message in view. An effect runs after the DOM is updated, so
+	 *  it scrolls to the real bottom, whatever grew the log: history, a message, a step, the stream. */
+	$effect(() => {
+		void [messages.length, liveText, liveSteps.length, busy, error, loading];
+		log?.scrollTo({ top: log.scrollHeight });
+	});
 	/** Seconds since the question was sent, while avenMAIA works. */
 	let waited = $state(0);
 	$effect(() => {
@@ -71,7 +76,6 @@
 			const i = liveSteps.findLastIndex((s) => s.tool === d.tool && s.ok === undefined);
 			if (i >= 0) liveSteps[i] = { ...liveSteps[i], ok: d.ok === true };
 		}
-		queueMicrotask(() => log?.scrollTo({ top: log.scrollHeight }));
 	}
 
 	/** Streams the answer; falls back to the plain op only if the stream never opened. */
@@ -85,11 +89,6 @@
 			return op<Reply>('maia.chat', input);
 		}
 	}
-
-	/** Intent names an execute step touched, for the chips. */
-	const intentsIn = (s: Step) => [...new Set(s.input.match(/I-\d+/g) ?? [])];
-	/** The real ops a step runs, with a short summary of each input (from I-38). */
-	const opsIn = (s: Step) => describeCall(s.tool, s.input);
 
 	async function send() {
 		const text = draft.trim();
@@ -118,7 +117,6 @@
 			busy = false;
 			rounds = [];
 			liveSteps = [];
-			queueMicrotask(() => log?.scrollTo({ top: log.scrollHeight }));
 		}
 	}
 
@@ -131,33 +129,8 @@
 	}
 </script>
 
-{#snippet chips(list: Step[])}
-	<div class="steps">
-		{#each list as s, j (j)}
-			{#each opsIn(s) as c, k (k)}
-				<span
-					class="chip"
-					class:failed={s.ok === false}
-					class:running={s.ok === undefined}
-					title={c.detail}
-				>
-					{c.op}{#if s.ok === undefined && c.detail}<small>{c.detail}</small>{/if}
-				</span>
-			{/each}
-			{#each intentsIn(s) as name (name)}
-				<button class="chip link" onclick={() => onIntent(name)}>{name}</button>
-			{/each}
-		{/each}
-	</div>
-{/snippet}
-
 <div class="backdrop" role="presentation" onclick={onClose}></div>
 <div class="chat" role="dialog" aria-label="avenMAIA" aria-modal="true" tabindex="-1">
-	<header>
-		<strong>avenMAIA</strong>
-		<span class="eyebrow">orchestrates intents</span>
-		<button class="close" aria-label="Close" onclick={onClose}>Close</button>
-	</header>
 	<div class="log" bind:this={log}>
 		{#if loading}
 			<p class="hint">Loading your conversation with avenMAIA.</p>
@@ -170,14 +143,14 @@
 			<p class="msg {m.role}">{tidy(m.content)}</p>
 			{#if m.images?.length}<ChatImages images={m.images} />{/if}
 			{#if m.steps?.length}
-				{@render chips(m.steps)}
+				<ChatSteps steps={m.steps} {onIntent} />
 			{/if}
 			<!-- I-55: what changed is read from the ops that ran, not from her words. -->
 			{@const changed = m.role === 'assistant' ? changeLine(m.steps) : null}
 			{#if changed}<p class="changed" class:none={changed.startsWith('Nothing')}>{changed}</p>{/if}
 		{/each}
 		{#if busy && liveSteps.length}
-			{@render chips(liveSteps)}
+			<ChatSteps steps={liveSteps} {onIntent} />
 		{/if}
 		{#if busy && liveText}
 			<!-- One line on purpose: the bubble keeps white-space, so a line break would show as a gap. -->
@@ -225,6 +198,10 @@
 		<!-- I-39: speech becomes the prompt, sent the same way as typed text. -->
 		<VoiceInput disabled={busy} onTranscript={(text) => ((draft = text), send())} />
 	</form>
+	<!-- I-235: no header; the chat is closed by the one close tab, a half circle at its bottom centre. -->
+	<button class="control close-tab down" aria-label="Close" onclick={onClose}>
+		<Icon name="x" size={16} />
+	</button>
 </div>
 
 <style>
@@ -237,10 +214,11 @@
 	.chat {
 		position: fixed;
 		left: 50%;
-		bottom: 6.5rem;
+		/* I-235: lower, its close tab just clear of the pill's star; a little larger than 36rem x 40rem. */
+		bottom: calc(var(--pill-safe) + 5.25rem);
 		transform: translateX(-50%);
-		width: min(36rem, calc(100vw - 2rem));
-		max-height: min(70vh, 40rem);
+		width: min(40rem, calc(100vw - 2rem));
+		max-height: min(76vh, 44rem);
 		display: flex;
 		flex-direction: column;
 		background: var(--card);
@@ -248,19 +226,26 @@
 		box-shadow: var(--shadow);
 		z-index: var(--z-modal-top);
 	}
-	header {
-		display: flex;
-		align-items: baseline;
-		gap: 0.6rem;
-		padding: 0.8rem 1rem 0.5rem;
+	/* Slides up from the bar; the tab moves with it. */
+	.chat {
+		animation: rise 0.22s ease-out;
 	}
-	.close {
-		margin-left: auto;
+	@keyframes rise {
+		from {
+			opacity: 0;
+			transform: translate(-50%, 1.5rem);
+		}
+	}
+	.close-tab {
+		position: absolute;
+		top: 100%;
+		left: 50%;
+		transform: translateX(-50%);
 	}
 	.log {
 		flex: 1;
 		overflow-y: auto;
-		padding: 0 1rem;
+		padding: 0.8rem 1rem 0;
 	}
 	.hint {
 		color: var(--muted);
@@ -326,6 +311,7 @@
 		}
 	}
 	@media (prefers-reduced-motion: reduce) {
+		.chat,
 		:global(.spark),
 		.dots i {
 			animation: none;
@@ -338,35 +324,6 @@
 	}
 	.changed.none {
 		color: var(--muted);
-	}
-	.steps {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.3rem;
-		margin: -0.2rem 3rem 0.5rem 0;
-	}
-	.chip {
-		font-size: 0.75rem;
-		padding: 0.1rem 0.5rem;
-		border-radius: 999px;
-		background: var(--card-2);
-		color: var(--muted);
-		border: 0;
-	}
-	.chip.link {
-		cursor: pointer;
-		color: var(--navy);
-	}
-	.chip.failed {
-		color: var(--red);
-	}
-	.chip small {
-		margin-left: 0.35rem;
-		opacity: 0.8;
-	}
-	.chip.running {
-		color: var(--navy);
-		outline: 1px dashed currentColor;
 	}
 	.streaming.unverified {
 		opacity: 0.7;
