@@ -10,6 +10,11 @@
 				"type": "number",
 				"exclusiveMinimum": 0,
 				"maximum": 86400
+			},
+			"switch": {
+				"type": "number",
+				"minimum": 0,
+				"maximum": 86400
 			}
 		},
 		"required": ["seconds"]
