@@ -6,7 +6,7 @@ import { CHECK_NAME, getForge } from '../forge';
 import { applyGateChanges, judgeReport, restoreGateChanges, reuseVerdicts } from '../judge';
 import { carryCiPass, recordCiPass } from './ci-pass';
 import { send } from './forge-outbox';
-import { withChanges } from './gate-changes';
+import { proposedChanges, withChanges } from './gate-changes';
 import { plannedGates, RUNNABLE } from './gates';
 import { heldByCommit } from './in-commit';
 import { appendTrace, linkPrByTitle, moveIntent } from './intents';
@@ -22,6 +22,8 @@ type Plan = {
 	ref: string;
 	pr: number | null;
 	intent: string | null;
+	/** I-241: the PR's proposed gate changes this plan was made from (absent on older plans). */
+	proposed?: string[];
 	gates: Planned[];
 	/** I-240: on a PR, the main commit its merge commit sits on (first parent), or null. */
 	base?: string | null;
@@ -66,9 +68,26 @@ async function intentOfPr(ctx: OpContext, pr: number | null) {
 	return (await byPr())[0] ?? null;
 }
 
-/** The gates a run must measure (I-44), computed from what is active now. */
-async function freshPlan(ctx: OpContext, ci: CiClaims): Promise<Plan> {
+/**
+ * I-241: what a plan is made from besides the commit: the PR's intent and the gate versions it
+ * proposes. A re-run plans again only when this changed since the plan was pinned.
+ */
+async function basisOf(ctx: OpContext, ci: CiClaims) {
 	const intent = await intentOfPr(ctx, ci.pr);
+	const changes = ci.pr == null ? [] : await proposedChanges(ctx, ci);
+	return {
+		intent,
+		proposed: changes.map((c) => `${c.gate_id} ${c.def_hash ?? 'retired'}`).sort()
+	};
+}
+
+/** The gates a run must measure (I-44), computed from what is active now. */
+async function freshPlan(
+	ctx: OpContext,
+	ci: CiClaims,
+	basis?: Awaited<ReturnType<typeof basisOf>>
+): Promise<Plan> {
+	const { intent, proposed } = basis ?? (await basisOf(ctx, ci));
 	const active = (await plannedGates(ctx, intent?.id ?? null)) as Planned[];
 	const planned = await heldByCommit(ctx, ci, active, intent?.id ?? null);
 	const gates = await withChanges(ctx, ci, planned, RUNNABLE);
@@ -77,33 +96,52 @@ async function freshPlan(ctx: OpContext, ci: CiClaims): Promise<Plan> {
 		ref: ci.ref,
 		pr: ci.pr,
 		intent: intent ? `I-${intent.seq}` : null,
+		proposed,
 		gates,
 		base: await mergeBase(ci)
 	};
+}
+
+/** Whether a pinned plan was made from the same intent and proposed versions as now. */
+function sameBasis(plan: Plan, basis: Awaited<ReturnType<typeof basisOf>>) {
+	const intent = basis.intent ? `I-${basis.intent.seq}` : null;
+	return plan.intent === intent && plan.proposed?.join('\n') === basis.proposed.join('\n');
 }
 
 /**
  * I-76: the run's plan, pinned. The first call of a run fixes it; every later call of the same
  * run (the report job, reuse, finish) gets exactly that plan back, so a gate activated by a merge
  * while the run measured is not demanded from it. A new run plans afresh.
+ * I-241: a re-run (a new attempt, same run id) plans again when the PR's intent or its proposed
+ * gate versions changed since, and keeps the pinned plan otherwise; within an attempt it never moves.
  */
 async function planFor(ctx: OpContext, ci: CiClaims): Promise<Plan> {
 	const pinned = async () =>
 		(
-			await ctx.db.query<{ plan: Plan }>(
-				'SELECT plan FROM run_plan WHERE run_id = $1 AND commit_sha = $2 AND ref = $3',
+			await ctx.db.query<{ plan: Plan; attempt: number }>(
+				'SELECT plan, attempt FROM run_plan WHERE run_id = $1 AND commit_sha = $2 AND ref = $3',
 				[ci.runId, ci.sha, ci.ref]
 			)
-		)[0]?.plan;
+		)[0];
 	const found = await pinned();
-	if (found) return found;
+	if (found && (ci.attempt == null || ci.attempt <= found.attempt)) return found.plan;
+	if (found) {
+		const basis = await basisOf(ctx, ci);
+		const plan = sameBasis(found.plan, basis) ? found.plan : await freshPlan(ctx, ci, basis);
+		// Two jobs of the new attempt racing to plan get the one that was stored first.
+		await ctx.db.query(
+			'UPDATE run_plan SET plan = $3, attempt = $2, at = now() WHERE run_id = $1 AND attempt < $2',
+			[ci.runId, ci.attempt, JSON.stringify(plan)]
+		);
+		return (await pinned())?.plan ?? plan;
+	}
 	await ctx.db.query(
-		`INSERT INTO run_plan (run_id, commit_sha, ref, plan) VALUES ($1, $2, $3, $4)
+		`INSERT INTO run_plan (run_id, commit_sha, ref, plan, attempt) VALUES ($1, $2, $3, $4, $5)
 		 ON CONFLICT (run_id) DO NOTHING`,
-		[ci.runId, ci.sha, ci.ref, JSON.stringify(await freshPlan(ctx, ci))]
+		[ci.runId, ci.sha, ci.ref, JSON.stringify(await freshPlan(ctx, ci)), ci.attempt ?? 1]
 	);
 	// Two jobs racing to plan get the one that was stored first.
-	return (await pinned()) ?? freshPlan(ctx, ci);
+	return (await pinned())?.plan ?? freshPlan(ctx, ci);
 }
 
 /**
