@@ -2,7 +2,7 @@
 // instructions in the desktop app, so a session reads them here, as CLAUDE.md tells it (I-278): the
 // same text the MCP sends on connect (api/mcp-brief.ts): the rules, then the shared brain's wake (I-279).
 import * as z from 'zod';
-import { DEFAULT_PROJECT } from '../brain/briefing';
+import { DEFAULT_PROJECT } from '../brain';
 import { defineOp } from './registry';
 
 export const rulesOps = [

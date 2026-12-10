@@ -6,7 +6,7 @@
 import type { Adapters } from './adapters';
 import type { User } from './identity';
 import { buildInstructions } from './instructions';
-import { cueText, renderWake, type CueItem, type Wake } from './brain/briefing';
+import { cueText, renderWake, type CueItem, type Wake } from './brain';
 import { executeOps, type OpCall } from './agent-tools';
 
 /** As the wire carries a result: dates become ISO strings, as the renderer reads them. */
@@ -48,19 +48,19 @@ export async function wakeBlock(user: User, project: string): Promise<string | n
 	}
 }
 
-type Claimed = { op: string; ok: boolean; result?: unknown };
+type Ran = { ok: boolean; result?: unknown };
 
-/** A cue for each intent this execute call claimed; empty for every other call. */
-export async function claimCues(
-	user: User,
-	project: string,
-	calls: OpCall[],
-	results: Claimed[]
-): Promise<string[]> {
+/** The intent a result hands its session to work on: a claim's answer carries its brief. */
+function claimedIntent(r: Ran): string | null {
+	const brief = r.ok ? (r.result as { brief?: { id?: unknown } } | null)?.brief : undefined;
+	return typeof brief?.id === 'string' ? brief.id : null;
+}
+
+/** A cue for each intent this execute call claimed (a brief in its answer); empty otherwise. */
+export async function claimCues(user: User, project: string, results: Ran[]): Promise<string[]> {
 	const cues: string[] = [];
-	for (const [i, r] of results.entries()) {
-		const intent = calls[i]?.input?.intent;
-		if (r.op !== 'intent.claim' || !r.ok || intent == null) continue;
+	for (const intent of results.map(claimedIntent)) {
+		if (!intent) continue;
 		const about = await first<{ title?: string; description?: string }>(user, {
 			op: 'intent.get',
 			input: { intent },

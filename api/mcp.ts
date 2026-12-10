@@ -7,7 +7,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import * as z from 'zod';
 import { getAdapters } from './adapters';
 import { config } from './config';
-import { projectOf } from './brain/briefing';
+import { projectOf } from './brain';
 import { claimCues, connectText } from './mcp-brief';
 import type { User } from './identity';
 import { EACH_MAX, executeOps, searchOps } from './agent-tools';
@@ -72,7 +72,7 @@ function server(user: User, project: string, instructions?: string) {
 			const r = await executeOps(user, calls);
 			if ('stoppedAt' in r) return { ...text(r), isError: true };
 			// I-279: a claimed intent's cue rides after the JSON, which stays the first block.
-			const cues = await claimCues(user, project, calls, r.results).catch(() => []);
+			const cues = await claimCues(user, project, r.results).catch(() => []);
 			const answer = text(r);
 			return {
 				content: [...answer.content, ...cues.map((c) => ({ type: 'text' as const, text: c }))]
