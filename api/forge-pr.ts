@@ -5,6 +5,7 @@
 // I-223: a write with files has the App commit them first, on main's head, to the branch (made or
 // moved there): the rule evals propose their recording so, with no checkout and no workflow.
 import { gh } from './forge-http';
+import { revertPr, type RevertWrite } from './forge-revert';
 
 /** One call to GitHub's API as the App: a REST path, or '/graphql' with a query body. */
 export type PrCall = (method: string, path: string, body?: unknown) => Promise<unknown>;
@@ -88,7 +89,7 @@ export function noOpenPr(): never {
 	throw new Error('no_open_pr');
 }
 
-/** The forge's openPr on GitHub, with the App's installation token. */
+/** The forge's openPr and revert on GitHub, with the App's installation token. */
 export function prMethods(repo: string, token: () => Promise<string>) {
 	const call: PrCall = async (method, path, body) =>
 		gh(path, await token(), {
@@ -96,6 +97,8 @@ export function prMethods(repo: string, token: () => Promise<string>) {
 			...(body === undefined ? {} : { body: JSON.stringify(body) })
 		});
 	return {
-		openPr: (o: PrWrite) => openOrUpdatePr(call, repo, o)
+		openPr: (o: PrWrite) => openOrUpdatePr(call, repo, o),
+		/** I-321: the revert of a commit a red run blamed, opened as the App. */
+		revert: (r: RevertWrite) => revertPr(call, repo, r)
 	};
 }

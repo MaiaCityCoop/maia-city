@@ -2,7 +2,7 @@
 // Samuel was mailed for every merge because agents opened PRs under his account. Now:
 //   - an agent asks live with intent.pr (I-299), and live opens (or updates) the PR as the App
 //     through its outbox (api/forge-pr.ts); no workflow runner is taken for it;
-//   - the only code that opens a PR is that and scripts/gh.ts's openPr (promotions and reverts),
+//   - the only code that opens a PR is that and scripts/gh.ts's openPr (promotions; reverts are live's, I-321),
 //     and every workflow step that runs a script calling gh.ts's hands it the App's token;
 //   - the worker brief tells agents to use intent.pr, never `gh pr create`.
 // No App key ever leaves CI and live: nothing reads one outside a create-github-app-token step.
@@ -46,7 +46,7 @@ test('only live and gh.ts open PRs, and every script that uses gh.ts runs with t
 		/gh\s+pr\s+create|'pr',\s*'create'|POST[^\n]*\/pulls\b/.test(readFileSync(f, 'utf8'))
 	);
 	expect(creates).toEqual(['api/forge-pr.ts', 'scripts/gh.ts']);
-	// The scripts that hand gh.ts's openPr to the rest: promote-run and revert-pr.
+	// The scripts that hand gh.ts's openPr to the rest: promote-run.
 	const openers = files.filter(
 		(f) => f.startsWith('scripts/') && /\bgh\.openPr\b/.test(readFileSync(f, 'utf8'))
 	);
