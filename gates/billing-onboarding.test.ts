@@ -48,8 +48,7 @@ async function fakePolar(known: string[] = []) {
 		},
 		checkouts: {
 			create: async (body: object) => (
-				calls.push(['checkout', body]),
-				{ url: 'https://sandbox/co/1' }
+				calls.push(['checkout', body]), { url: 'https://sandbox/co/1' }
 			)
 		}
 	});

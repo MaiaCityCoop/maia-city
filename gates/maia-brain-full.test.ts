@@ -49,8 +49,7 @@ async function chat(message: string, turns: unknown[]) {
 	let i = 0;
 	setAiGateway({
 		chat: async (o: { messages: any[] }) => (
-			seen.push(structuredClone(o.messages)),
-			{ message: turns[i++], verified: true }
+			seen.push(structuredClone(o.messages)), { message: turns[i++], verified: true }
 		)
 	});
 	const out = await runOp('maia.chat', { message }, admin);

@@ -1,8 +1,8 @@
 {
 	"$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
-	// I-357 (slice 1 of I-315): Biome lints everything but Svelte and formats everything but
-	// TypeScript and Svelte; Prettier keeps those two until their slices. Every rule switched off
-	// carries its reason on its own line (gates/biome.test.ts holds that).
+	// I-315 slices 1 and 2 (I-357, I-358): Biome lints and formats everything but Svelte; Prettier
+	// keeps Svelte until its slices. Every rule switched off carries its reason on its own line
+	// (gates/biome.test.ts holds that).
 	"vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
 	"files": {
 		"includes": [
@@ -60,12 +60,5 @@
 				"noSvgWithoutTitle": "off"
 			}
 		}
-	},
-	"overrides": [
-		{
-			// Prettier formats TypeScript until slice 2 of I-315.
-			"includes": ["**/*.ts"],
-			"formatter": { "enabled": false }
-		}
-	]
+	}
 }

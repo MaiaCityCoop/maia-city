@@ -10,7 +10,8 @@ import type { Ruleset } from './rulesets';
 import { egress } from './services';
 
 type Context =
-	{ name: string; status?: string; conclusion: string | null } | { context: string; state: string };
+	| { name: string; status?: string; conclusion: string | null }
+	| { context: string; state: string };
 
 /** I-252: the open PRs as the healing pass reads them (one GraphQL call). */
 const OPEN_PRS = `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {
