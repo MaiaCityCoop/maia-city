@@ -35,17 +35,27 @@
 	const rows = $derived(b.rowsOf(screen, items, checks, jobs));
 </script>
 
-{#if error}<p class="error" role="alert">{error}</p>{/if}
+{#if error}
+	<p class="error" role="alert">{error}</p>
+{/if}
 <ul class="list">
 	{#each rows as r (r.id)}
 		<li class="row" class:head={r.head} class:waiting={r.waiting}>
-			{#if r.meta}<span class="meta">{r.meta}</span>{/if}
+			{#if r.meta}
+				<span class="meta">{r.meta}</span>
+			{/if}
 			{#if r.open}
-				<button class="link" onclick={() => onMemory(r.open!)}>{r.text}</button>
-			{:else}<span class="text">{r.text}</span>{/if}
+				<button type="button" class="link" onclick={() => onMemory(r.open!)}>{r.text}</button>
+			{:else}
+				<span class="text">{r.text}</span>
+			{/if}
 		</li>
-	{:else}<li class="row meta">Nothing here yet.</li>{/each}
-	{#if next}<li><button onclick={() => load(true).catch(fail)}>More</button></li>{/if}
+	{:else}
+		<li class="row meta">Nothing here yet.</li>
+	{/each}
+	{#if next}
+		<li><button type="button" onclick={() => load(true).catch(fail)}>More</button></li>
+	{/if}
 </ul>
 {#if screen === 'questions'}
 	<p class="note">Read only. Answer through your agent.</p>
