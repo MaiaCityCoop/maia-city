@@ -6,11 +6,9 @@ import type { OpContext } from './registry';
 
 /** Each scheduled path and its cron, as neon.ts's triggers say. */
 export const SCHEDULE: Record<string, string> = {
-	'/jobs/brain-upkeep': '7 */4 * * *',
 	'/jobs/actors': '* * * * *',
 	'/jobs/reconcile': '*/10 * * * *',
 	'/jobs/thumbnails': '*/10 * * * *',
-	'/jobs/billing-reconcile': '23 * * * *',
 	'/jobs/watch': '5-59/10 * * * *'
 };
 

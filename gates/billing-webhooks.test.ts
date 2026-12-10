@@ -4,7 +4,8 @@
 // webhook-id applies once; citizenship is recomputed from Polar's customer state (an active or
 // trialing subscription to the citizen product; one cancelled at period end until that end;
 // revoked or ended, none), never from the event's name; other events change nothing; the hourly
-// reconcile writes every customer from Polar's state, and a failed read takes nothing away.
+// reconcile (I-267: the billing actor's tick) writes every customer from Polar's state, and a
+// failed read takes nothing away.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
 import { citizenshipOf, verifyWebhook } from '../api/billing/polar-events';
@@ -199,13 +200,18 @@ test('the hourly reconcile heals missed events, and a failed read takes nothing 
 	states['u-5'] = { id: 'cus_u-5', external_id: 'u-5', active_subscriptions: [] };
 	// u-1 cannot be read right now: it stays as it was.
 	failing = new Set(['u-1']);
-	const job = () => app.request('/jobs/billing-reconcile', { method: 'POST' });
-	const r = await (await job()).json();
-	expect(r.failed).toBe(1);
+	// The engine's pass keeps the billing actor's tick; the next pass handles it.
+	const pass = () => app.request('/jobs/actors', { method: 'POST' });
+	await pass();
+	await pass();
 	expect(await isCitizen('u-4')).toBe(true);
 	expect(await isCitizen('u-5')).toBe(false);
 	expect(await isCitizen('u-1')).toBe(true);
-	// Once an hour, whoever calls the public route.
-	expect(await (await job()).json()).toMatchObject({ skipped: 'ran_this_hour' });
+	// Once an hour: the next tick waits, so a pass at once reconciles nothing again.
+	await pass();
+	const sent = await sql(
+		`SELECT count(*)::int AS n FROM forge_outbox WHERE key = 'polar:reconcile' AND sent_at IS NOT NULL`
+	);
+	expect(sent[0].n).toBe(1);
 	failing = new Set();
 });
