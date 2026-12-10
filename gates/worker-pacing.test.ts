@@ -16,7 +16,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
 import type { Fire } from '../api/cloud-worker';
 import type { User } from '../api/identity';
 import type { OpContext } from '../api/ops/registry';
-import type { PrCheck } from '../src/lib/waiting';
+import type { PrCheck } from '../api/shared';
 
 const admin: User = { id: 'u-pacing', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
 let run: (name: string, input: object) => Promise<any>;

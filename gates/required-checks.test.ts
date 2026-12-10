@@ -8,13 +8,15 @@
 // 'maia release', posted only when a person signs the release with their passkey. A promotion
 // that still cannot merge after 10 minutes turns the reconcile pass red, naming the check it
 // lacks; a ruleset on GitHub that differs from the files does too.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { afterAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import type { Check } from '../api/forge';
 import { CHECK, type CheckKey } from '../api/checks';
+import type { User } from '../api/identity';
 import { reconcile, type Facts } from '../api/reconcile';
 import { checksOf, drift, generated, type Ruleset } from '../api/rulesets';
 import { desired } from '../scripts/rulesets';
+import { recordingForge } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
 const read = (f: string) => readFileSync(f, 'utf8');
 const MAIA = CHECK.judge.app;
@@ -195,31 +197,12 @@ test('a promotion that cannot merge for 10 minutes is an alarm naming the check 
 
 // --- The signed release check, end to end on a local API -------------------------------------
 
-let run: (name: string, input: object, user: any) => Promise<any>;
-let sql: (q: string, p?: unknown[]) => Promise<unknown[]>;
-let stop = async () => {};
-const posted: Check[] = [];
-const person = { id: 'u-sam', name: 'Sam', role: 'admin', liveRole: 'admin', agent: false };
+const person: User = { id: 'u-sam', name: 'Sam', role: 'admin', liveRole: 'admin', agent: false };
+const { forge, posted } = recordingForge();
+const { run, sql } = useLocal('required-checks', { as: person, forge });
 
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-required-checks-${process.pid}`
-	});
-	stop = local.stop;
-	sql = (q, p = []) => local.adapters.db.query(q, p);
-	const ops = await import('../api/ops');
-	run = (name, input, user) => ops.runOp(name, input, user);
-	(await import('../api/forge')).setForge({
-		check: async (c) => void posted.push(c),
-		pulls: async () => ({})
-	});
-});
 afterAll(async () => {
 	(await import('../api/forge')).setForge(null);
-	await stop();
 });
 
 test("live's 'maia release' is posted on the signed next commit, and can be posted again", async () => {
@@ -227,7 +210,7 @@ test("live's 'maia release' is posted on the signed next commit, and can be post
 	const sha = 'a'.repeat(40);
 	// I-249: the check goes through live's outbox, so the context carries live's database.
 	const { contextFor } = await import('../api/ops');
-	await postReleaseCheck(contextFor(person as never), {
+	await postReleaseCheck(contextFor(person), {
 		seq: '7',
 		next_sha: sha,
 		digest: 'd1',

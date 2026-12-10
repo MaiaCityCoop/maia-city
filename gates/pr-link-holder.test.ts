@@ -7,18 +7,12 @@
 // unclaimed intent links by title as before.
 import { afterEach, expect, test } from 'bun:test';
 import type { CiClaims } from '../api/ci';
-import type { Forge } from '../api/forge';
 import { bob, useBrain } from '../test/helpers/brain';
+import { claims as ciClaims, recordingForge } from '../test/helpers/fixtures';
 
 const { run, sql } = useBrain('pr-link-holder');
 
-const claims = (pr: number): CiClaims => ({
-	sha: 'd'.repeat(40),
-	ref: `refs/pull/${pr}/merge`,
-	pr,
-	event: 'pull_request',
-	runId: `run-${pr}`
-});
+const claims = (pr: number): CiClaims => ciClaims.pr(pr, 'd'.repeat(40), { runId: `run-${pr}` });
 const plan = async (pr: number) =>
 	(await (await import('../api/ops')).runCiOp('gate.plan', {}, claims(pr))) as {
 		intent: string | null;
@@ -26,16 +20,14 @@ const plan = async (pr: number) =>
 
 /** A fake GitHub that knows each PR's title and the branch it comes from. */
 async function pulls(byPr: Record<number, { title: string; branch: string | null }>) {
-	const forge: Forge = {
-		check: async () => {},
-		pulls: async () => ({}),
+	const { forge } = recordingForge({
 		title: async (pr) => byPr[pr].title,
 		branch: async (pr) => {
 			const b = byPr[pr].branch;
 			if (b == null) throw new Error('github unreachable');
 			return b;
 		}
-	};
+	});
 	(await import('../api/forge')).setForge(forge);
 }
 afterEach(async () => (await import('../api/forge')).setForge(null));

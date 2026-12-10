@@ -56,7 +56,7 @@ test('the screen asks only the server, and the refused get the way to membership
 	expect(screen).not.toMatch(/<(input|textarea|select)\b|contenteditable/);
 	const membership = readFileSync('src/lib/Membership.svelte', 'utf8');
 	expect(membership).toMatch(
-		/\{#if m\.citizen\}<button[^>]*onclick=\{onGame\}>Open the game<\/button>\{\/if\}/
+		/\{#if m\.citizen\}\s*<button[^>]*onclick=\{onGame\}>Open the game<\/button>\s*\{\/if\}/
 	);
 });
 

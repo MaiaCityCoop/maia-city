@@ -102,6 +102,87 @@ export const intentActor = defineActor({
 		landed: z.object({})
 	},
 	effects: ['claudeTasks'],
+	story: {
+		summary:
+			'You delegate an intent; Live waits for what it needs and starts a cloud worker, which builds it and opens a PR; GitHub checks it and merges it into main; Live promotes it, you sign, and Live deploys it.',
+		lanes: ['You', 'Live', 'Cloud worker', 'GitHub'],
+		steps: [
+			{
+				id: 'delegate',
+				lane: 'You',
+				title: 'You delegate an intent',
+				detail: 'to Claude',
+				when: { person: 'delegate' },
+				states: ['idle']
+			},
+			{
+				id: 'wait',
+				lane: 'Live',
+				title: 'Live waits for its needs',
+				detail: 'until they merge',
+				when: { event: 'delegated' },
+				states: ['waiting']
+			},
+			{
+				id: 'start',
+				lane: 'Live',
+				title: 'Live starts a cloud worker',
+				detail: 'fires its task',
+				when: { event: 'needs merged' },
+				states: ['starting', 'started'],
+				via: 'claudeTasks'
+			},
+			{
+				id: 'build',
+				lane: 'Cloud worker',
+				title: 'The worker builds it',
+				detail: 'codes, tests, opens a PR',
+				when: { event: 'task fired' }
+			},
+			{
+				id: 'check',
+				lane: 'GitHub',
+				title: 'GitHub checks the PR',
+				detail: 'the gates and the judge',
+				when: { event: 'PR opened' },
+				states: ['working']
+			},
+			{
+				id: 'merge',
+				lane: 'GitHub',
+				title: 'It merges into main',
+				detail: 'auto-merge, once green',
+				when: { event: 'all green' },
+				states: ['done']
+			},
+			{
+				id: 'promote',
+				lane: 'Live',
+				title: 'Live promotes it to next',
+				detail: 'a release proposal',
+				when: { event: 'main green' }
+			},
+			{
+				id: 'sign',
+				lane: 'You',
+				title: 'You sign the release',
+				detail: 'with your passkey',
+				when: { person: 'sign' }
+			},
+			{
+				id: 'deploy',
+				lane: 'Live',
+				title: 'Live deploys it',
+				detail: 'now on live',
+				when: { event: 'signed' }
+			}
+		],
+		loops: [
+			{ from: 'check', to: 'build', label: 'red or conflict: a fix round' },
+			{ from: 'check', to: 'start', label: 'stalled: wake the worker' },
+			{ from: 'promote', to: 'start', label: 'red on next: handed back' }
+		]
+	},
 	handle: ({ key, state, data }, m): Result<Data> | void => {
 		const linked = state === 'working' || state === 'done';
 		switch (m.type) {

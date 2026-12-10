@@ -200,13 +200,8 @@ test('a red main blames the PR that broke it and hands its intent back (I-10)', 
 	expect(r.out).toContain(`Red on main: blamed ${shas[2].slice(0, 7)} "Change 202 (#202)"`);
 	expect(r.code).toBe(1);
 	const i = await run('intent.get', { intent: intent.id });
-	// I-22: the blamed commit goes to the job outputs, for the revert job.
-	const lines = readFileSync(outputs, 'utf8').split('\n');
-	expect(lines).toContain(`guilty_sha=${shas[2]}`);
-	expect(lines).toContain('guilty_subject=Change 202 (#202)');
-	expect(lines).toContain('guilty_pr=202');
-	expect(lines).toContain(`guilty_intent=${i.name}`);
-	expect(lines.some((l) => /^guilty_gates=G-\d+$/.test(l))).toBe(true);
+	// I-321: no job outputs for a revert job: live opens the revert itself (state.red's outbox write).
+	expect(readFileSync(outputs, 'utf8')).toBe('');
 	expect(i.state).toBe('working');
 	expect(i.trace.find((t: { kind: string }) => t.kind === 'blocked').summary).toContain(
 		`git revert ${shas[2]}`
