@@ -81,8 +81,6 @@ test('no server code takes a dream, and the server calls no model for it', () =>
 	expect(readFileSync('api/ops/brain-jobs.ts', 'utf8')).not.toMatch(/from '\.\.\/ai'/);
 });
 
-test('the cloud task dreams; the maia mod no longer asks for a dream (I-217)', () => {
-	for (const f of readdirSync('mods/maia/hooks'))
-		expect(readFileSync(join('mods/maia/hooks', f), 'utf8'), f).not.toMatch(/dream_claim/);
+test('the cloud task dreams (I-217; the maia mod is deleted, I-282)', () => {
 	expect(readFileSync('api/ops/brain-jobs.ts', 'utf8')).toMatch(/Maia dreaming cloud task/);
 });

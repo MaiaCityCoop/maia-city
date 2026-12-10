@@ -3,11 +3,13 @@
 // gate its own bunfig and JUnit report (I-92); a metric prints its number as its last line; a
 // proof gate (I-209) builds its Lean package, 1 with no sorry.
 // I-239: with `trace`, the run goes under strace and the answer says what it read (its manifest).
+// I-306: on CI every run goes through the sandbox (scripts/gate-sandbox.ts), as its lane's user.
 import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, normalize, resolve } from 'node:path';
 import { readTrace, tracedCommand } from './gate-inputs';
 import { GATE_TIMEOUT_MS, readReport, testCommand, testFiles, testValue } from './gate-results';
+import { laneIds, laneRun, own, runnerIds, sandboxCommand, sandboxOn } from './gate-sandbox';
 import { proofValue } from './lean';
 
 const MAX_LOG = 1024 * 1024;
@@ -17,27 +19,52 @@ export type Measurable = {
 	spec: { path: string; name?: string };
 };
 
-/** Runs a command in the workspace with nothing from CI in its environment; traced into `trace`. */
-export async function run(ws: string, cmd: string[], trace?: string) {
+/**
+ * Runs a command in the workspace with nothing from CI in its environment; traced into `trace`.
+ * In the sandbox it runs as `lane`'s user in its own view of the workspace, `give` (paths outside it
+ * the run must write) is that user's for the run only, and nothing it started outlives it.
+ */
+export async function run(
+	ws: string,
+	cmd: string[],
+	trace?: string,
+	lane = 0,
+	give: string[] = []
+) {
 	const started = performance.now();
-	const p = Bun.spawn(trace ? tracedCommand(cmd, trace) : cmd, {
-		cwd: ws,
-		timeout: GATE_TIMEOUT_MS,
-		stdout: 'pipe',
-		stderr: 'pipe',
-		env: {
-			PATH: process.env.PATH ?? '',
-			HOME: process.env.HOME ?? '/tmp',
-			TZ: 'UTC',
-			MAIA_SEED: '1',
-			CI: 'true'
+	const traced = (c: string[]) => (trace ? tracedCommand(c, trace) : c);
+	const ids = sandboxOn() ? laneIds(lane) : null;
+	const box = ids ? laneRun(ids, ws) : null;
+	if (ids) own(give, ids);
+	const p = Bun.spawn(
+		ids && box
+			? sandboxCommand(cmd, { lane: ids, env: box.env, view: box.view, wrap: traced })
+			: traced(cmd),
+		{
+			cwd: ws,
+			timeout: GATE_TIMEOUT_MS,
+			stdout: 'pipe',
+			stderr: 'pipe',
+			env: ids
+				? { PATH: process.env.PATH ?? '' }
+				: {
+						PATH: process.env.PATH ?? '',
+						HOME: process.env.HOME ?? '/tmp',
+						TZ: 'UTC',
+						MAIA_SEED: '1',
+						CI: 'true'
+					}
 		}
-	});
+	);
 	const [stdout, stderr] = await Promise.all([
 		new Response(p.stdout).text(),
 		new Response(p.stderr).text()
 	]);
 	const code = await p.exited;
+	if (box) {
+		box.done();
+		own(give, runnerIds());
+	}
 	return {
 		code,
 		signal: p.signalCode,
@@ -60,18 +87,18 @@ function recorded(ws: string, g: Measurable, trace: string | undefined) {
  * One gate's value in the workspace: a test gate 1 or 0, a metric its number (NaN when it printed
  * none). I-239: with `record`, also the manifest of what the run read.
  */
-export async function measure(ws: string, g: Measurable, record = false) {
+export async function measure(ws: string, g: Measurable, record = false, lane = 0) {
 	const trace = record ? join(tmpdir(), `maia-trace-${process.pid}-${++traces}`, 't') : undefined;
 	if (trace) mkdirSync(dirname(trace), { recursive: true });
 	if (g.runner === 'test') {
 		const files = testFiles();
-		const r = await run(ws, testCommand(g.spec, files), trace);
+		const r = await run(ws, testCommand(g.spec, files), trace, lane, [dirname(files.report)]);
 		const value = testValue(r.code, readReport(files), g.spec);
 		return { value, ms: r.ms, log: r.log, inputs: recorded(ws, g, trace) };
 	}
 	// I-209: a proof gate builds the Lean package at spec.path; 1 only with no sorry.
 	if (g.runner === 'proof') {
-		const r = await run(ws, ['lake', '--dir', g.spec.path, 'build'], trace);
+		const r = await run(ws, ['lake', '--dir', g.spec.path, 'build'], trace, lane);
 		return {
 			value: proofValue(r.code, r.log),
 			ms: r.ms,
@@ -79,7 +106,7 @@ export async function measure(ws: string, g: Measurable, record = false) {
 			inputs: recorded(ws, g, trace)
 		};
 	}
-	const r = await run(ws, ['bun', g.spec.path], trace);
+	const r = await run(ws, ['bun', g.spec.path], trace, lane);
 	const last = r.out.trim().split('\n').at(-1)?.trim() ?? '';
 	const value = r.code === 0 && /^-?\d+(\.\d+)?$/.test(last) ? Number(last) : Number.NaN;
 	return { value, ms: r.ms, log: r.log, inputs: recorded(ws, g, trace) };

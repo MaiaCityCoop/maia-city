@@ -1,8 +1,0 @@
-{
-	"name": "maia",
-	"version": "0.19.0",
-	"description": "Maia City in Claude Code, for what nothing else carries yet (I-217): the held claim's lease and inbox (I-26). Session files reach the intent through scripts/session-files.ts (I-281).",
-	"types": "./types/index.d.ts",
-	"homepage": "https://maia.city",
-	"privacyPolicyUrl": "https://maia.city/privacy-policy/"
-}
