@@ -19,6 +19,7 @@ import {
 } from '../actors';
 import './billing-actor';
 import './brain-actor';
+import './rule-evals-actor';
 import { log } from '../log';
 import { tx } from './brain-store';
 import { drainJob, enqueue, type Exec, keyOf } from './forge-outbox';

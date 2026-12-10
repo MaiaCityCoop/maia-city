@@ -31,10 +31,14 @@ export type PrFacts = {
 /** What live says of one PR's intent. */
 export type Linked = { name: string; held: boolean };
 
-/** The judge's title when only the intent's open todos hold it (api/ops/ci.ts writes it). */
-const OPEN_ONLY = /^0 failed, 0 not reported, [1-9]\d* open$/;
+/**
+ * The judge's title when only the intent's open todos hold it (api/ops/ci.ts writes it), or
+ * (I-298) gates activated since the run planned, which live re-runs by itself.
+ */
+const OPEN_ONLY =
+	/^0 failed, 0 not reported, (?:[1-9]\d* open(?:, \d+ activated since)?|0 open, [1-9]\d* activated since)$/;
 
-/** A judge red only because the intent's todos are open: every gate passed (I-225). */
+/** A judge red only because the intent's todos are open or a re-run is due: every gate passed (I-225). */
 const openWorkOnly = (c: PrFacts['checks'][number]) =>
 	c.name === CHECK.judge.name && OPEN_ONLY.test(c.output?.title ?? '');
 
