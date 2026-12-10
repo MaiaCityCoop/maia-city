@@ -5,7 +5,7 @@
 // where every setter of a need reads it:
 //   - cloud/worker.md, where a worker defines an intent and splits it into slices;
 //   - the intent.needs op's description, which every session reads before it sets a need.
-import { expect, test } from 'bun:test';
+import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 
 const worker = readFileSync('cloud/worker.md', 'utf8').replace(/\s+/g, ' ');
@@ -17,11 +17,24 @@ test('the worker sets a need only for code a slice builds on, never for a shared
 	expect(worker).toMatch(/run in parallel and merge origin\/main when they conflict/);
 });
 
-test("intent.needs's description says the same in one line", () => {
-	const claims = readFileSync('api/ops/claims.ts', 'utf8');
-	const at = claims.indexOf("name: 'intent.needs'");
-	const description = claims.slice(at, claims.indexOf('input:', at));
-	expect(at).toBeGreaterThan(-1);
+let stop = async () => {};
+let description = '';
+
+beforeAll(async () => {
+	const { startLocal } = await import('../api/local');
+	const local = await startLocal({
+		dataDir: 'memory://',
+		apiUrl: 'http://localhost:0',
+		filesDir: `/tmp/maia-gate-needs-build-on-${process.pid}`
+	});
+	stop = local.stop;
+	const { ops } = await import('../api/ops');
+	description = ops.find((o) => o.name === 'intent.needs')?.description ?? '';
+});
+
+afterAll(() => stop());
+
+test("intent.needs's description, as every session reads it, says the same in one line", () => {
 	expect(description).toMatch(
 		/calls, imports, extends or removes .*not on main yet.*same files is never a need/
 	);
