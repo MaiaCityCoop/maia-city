@@ -94,23 +94,25 @@
 	/** The button's centre, in the grid layer's coordinates. */
 	let origin = $state({ x: 720, y: 300 });
 	/*
-	 * The social links: a triangle of five grid cells pointing up, as wide as the button.
-	 * Each cell is [column, row] from the apex column's base cell; odd columns sit half a row
+	 * The social links: five grid cells, low-high-low-high-low, as wide as the button.
+	 * Each cell is [column, row] from the middle column's base cell; odd columns sit half a row
 	 * lower, so the anchor column must be even. Wide screens: right of the button, the base on
-	 * the button's row. Narrow screens: under the button.
+	 * the button's row. Narrow screens: above the button.
 	 */
-	const TRIANGLE = [
+	const SOCIAL_CELLS = [
 		[-2, 0],
 		[-1, -0.5],
-		[0, -1],
+		[0, 0],
 		[1, -0.5],
 		[2, 0]
 	];
-	const TRI_W = 4 * COL + 2 * R;
-	const TRI_H = 2 * ROW;
-	const socialLeft = (i: number) => (TRIANGLE[i][0] + 2) * COL;
-	const socialTop = (i: number) => (TRIANGLE[i][1] + 1) * ROW;
-	/** How far the triangle moves to sit on grid cells. */
+	const TOP_ROW = Math.min(...SOCIAL_CELLS.map((c) => c[1]));
+	const BASE_ROW = 0;
+	const SOCIAL_W = 4 * COL + 2 * R;
+	const SOCIAL_H = (BASE_ROW - TOP_ROW + 1) * ROW;
+	const socialLeft = (i: number) => (SOCIAL_CELLS[i][0] + 2) * COL;
+	const socialTop = (i: number) => (SOCIAL_CELLS[i][1] - TOP_ROW) * ROW;
+	/** How far the socials move to sit on grid cells. */
 	let snap = $state({ x: 0, y: 0 });
 
 	const hexes = $derived.by(() => {
@@ -136,11 +138,11 @@
 		origin = { x: cx - g.left, y: cy - g.top };
 		if (!socialEl) return;
 		const n = socialEl.getBoundingClientRect();
-		const left = n.left - snap.x; // where the triangle sits before snapping
+		const left = n.left - snap.x; // where the socials sit before snapping
 		const top = n.top - snap.y;
-		// The anchor: the base cell under the apex, 2 columns in and 1.5 rows down.
+		// The anchor: the middle column's base cell, 2 columns in, its centre on the base row.
 		const ax = left + 2 * COL + R;
-		const ay = top + 1.5 * ROW;
+		const ay = top + (BASE_ROW - TOP_ROW + 0.5) * ROW;
 		const wide = !matchMedia('(max-width: 1000px)').matches;
 		// Wide: snap towards the centre so it never pokes past the page margin, base on the
 		// button's row. Narrow: the nearest even column and row.
@@ -226,24 +228,12 @@
 					<button type="button" class="pill" onclick={onSignIn}>Sign in</button>
 				</nav>
 			</div>
-			<button
-				type="button"
-				class="cta"
-				style="width: {CTA_W}px; height: {ROW}px"
-				onclick={onJoin}
-				bind:this={ctaEl}
-			>
-				<svg class="cta-shape" viewBox="{-CTA_W / 2} {-ROW / 2} {CTA_W} {ROW}" aria-hidden="true">
-					<path class="ring" d={ctaPath} /><path class="fill" d={ctaPath} />
-				</svg>
-				<span>Join the waitlist</span>
-			</button>
 			{#if shown.length}
 				<nav
 					class="socials"
 					aria-label="Social media"
 					bind:this={socialEl}
-					style="width: {TRI_W}px; height: {TRI_H}px; transform: translate({snap.x}px, {snap.y}px)"
+					style="width: {SOCIAL_W}px; height: {SOCIAL_H}px; transform: translate({snap.x}px, {snap.y}px)"
 				>
 					{#each shown as s, i (s.name)}
 						<a
@@ -262,6 +252,18 @@
 					{/each}
 				</nav>
 			{/if}
+			<button
+				type="button"
+				class="cta"
+				style="width: {CTA_W}px; height: {ROW}px"
+				onclick={onJoin}
+				bind:this={ctaEl}
+			>
+				<svg class="cta-shape" viewBox="{-CTA_W / 2} {-ROW / 2} {CTA_W} {ROW}" aria-hidden="true">
+					<path class="ring" d={ctaPath} /><path class="fill" d={ctaPath} />
+				</svg>
+				<span>Join the waitlist</span>
+			</button>
 		</div>
 	</div>
 </main>
@@ -591,22 +593,21 @@
 			display: flex;
 			flex-direction: column;
 		}
-		/* The whole scene at full width, both worlds in view, cropped to the band between the
-		   captions (y 120) and the singularity's label (y 580) of the 1440 x 900 plan. */
+		/* The whole scene at full width, both worlds in view, cropped from the top of the sky
+		   (y 0) to under the singularity's label (y 580) of the 1440 x 900 plan. */
 		.sky {
 			position: relative;
 			inset: auto;
-			aspect-ratio: 1440 / 460;
+			aspect-ratio: 1440 / 580;
 			overflow: hidden;
 		}
 		.sky :global(.dawn-scene) {
 			height: auto;
 			aspect-ratio: 1440 / 900;
-			margin-top: calc(-120 / 1440 * 100%);
 		}
-		/* The horizon sits at y 450 of the plan, 330 below the crop's top edge. */
+		/* The horizon sits at y 450 of the plan, 450 below the crop's top edge. */
 		.hexgrid {
-			top: calc(100vw * 330 / 1440 + 2px);
+			top: calc(100vw * 450 / 1440 + 2px);
 			height: auto;
 			bottom: 0;
 		}
@@ -664,21 +665,33 @@
 		.sky :global(text[font-family^='Unbounded']) {
 			display: none;
 		}
+		/* The scene's two lines, in the free sky above the skyline (I-364): readable HTML text
+		   instead of the scaled-down SVG captions, in the scene's own colours. */
 		.worlds {
-			display: grid;
-			grid-template-columns: 1fr 1fr;
-			gap: 12px;
+			position: absolute;
+			top: 0;
+			left: 0;
+			right: 0;
+			display: flex;
+			justify-content: space-between;
+			gap: 16px;
 			margin: 0;
-			padding: 14px 20px 0;
+			padding: 10px 16px 0;
 			font-family: var(--display);
-			font-size: 10px;
-			line-height: 1.4;
+			font-size: 11px;
+			line-height: 1.35;
 			letter-spacing: 0.04em;
 			text-transform: uppercase;
+			pointer-events: none;
+		}
+		.worlds span {
+			max-width: 12em;
+			text-wrap: balance;
+			color: #fff4dc;
 		}
 		.worlds span:last-child {
 			text-align: right;
-			color: var(--gold);
+			color: #13294a;
 		}
 	}
 </style>
