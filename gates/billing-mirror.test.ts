@@ -508,7 +508,7 @@ test('the polar sync owns one webhook for every event and removes the rest, and 
 	const { polarWrite } = await import('../api/ops/billing-events');
 	const sync = () =>
 		polarWrite(contextFor(ada as never), { kind: 'polar', op: 'sync', commit: null });
-	const first = await sync();
+	const first = (await sync()) as { webhook: string; mirrored: unknown };
 	expect(first).toMatchObject({ webhook: 'created' });
 	expect(polar.state.deleted).toEqual(['wh_old']);
 	expect(polar.state.hooks).toHaveLength(1);
