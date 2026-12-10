@@ -1,0 +1,18 @@
+{
+	"members.list": {
+		"description": "Every account (on live, the account system",
+		"groups": ["admin"]
+	},
+	"members.role_challenge": {
+		"description": "A passkey challenge bound to one role change, for your own passkeys (I-305)",
+		"humanOnly": true,
+		"grantsAccess": true,
+		"groups": ["admin"]
+	},
+	"members.set_role": {
+		"description": "On live",
+		"humanOnly": true,
+		"grantsAccess": true,
+		"groups": ["admin"]
+	}
+}

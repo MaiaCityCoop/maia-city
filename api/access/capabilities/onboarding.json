@@ -1,0 +1,18 @@
+{
+	"onboarding.invite": {
+		"description": "Invite a person to level 3 (citizens and admins; yourself only as an admin)",
+		"groups": ["traveler"]
+	},
+	"onboarding.invite.self": {
+		"description": "Invite yourself to level 3, then the same checkout as anyone (I-177)",
+		"groups": ["admin"]
+	},
+	"onboarding.invite.without_citizenship": {
+		"description": "Invite a person without being a citizen yourself",
+		"groups": ["admin"]
+	},
+	"onboarding.status": {
+		"description": "Where you stand in Maia City (I-146)",
+		"groups": ["traveler"]
+	}
+}
