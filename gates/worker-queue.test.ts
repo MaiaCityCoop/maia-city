@@ -3,7 +3,8 @@
 // a tool result, so the maia mod's $.mcp.call got a "result exceeds maximum allowed tokens" note
 // (isError false) instead of JSON; refresh failed silently and no idle worker claimed I-160 or
 // I-161. The mod now reads intent.queue: the free intents, at most 20 of each kind, without
-// descriptions; and a read that answers no JSON is said on the status line.
+// descriptions; and a read that answers no JSON is said on the status line. I-260: each intent's
+// needs are what it still waits for, from its intent.needs links.
 import { expect, mock, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { useBrain } from '../test/helpers/brain';
@@ -29,13 +30,18 @@ test('with 500 intents the queue answer stays under the limit and keeps the free
 			(
 				await run('intent.create', {
 					title: long(n),
-					description: `Needs ${name}. ${'What this intent changes and why. '.repeat(7)}`.trim(),
+					description: 'What this intent changes and why. '.repeat(8).trim(),
 					state: n % 3 ? 'idea' : 'defined'
 				})
 			).id
 		);
 	await sql(`UPDATE intent SET delegate_to = 'claude' WHERE id = ANY($1::uuid[]) AND seq % 2 = 0`, [
 		ids
+	]);
+	// I-260: each needs the first one through a link (intent.needs), not a phrase in its description.
+	await sql(`INSERT INTO intent_need (intent_id, need_id) SELECT unnest($1::uuid[]), $2`, [
+		ids,
+		first
 	]);
 	const list = await answered([{ op: 'intent.list' }]);
 	expect(list.length).toBeGreaterThan(LIMIT * 10);

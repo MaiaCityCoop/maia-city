@@ -323,6 +323,13 @@
 			"description": "Each open intent's progress counts by id",
 			"offered": false
 		},
+		"intent.needs": {
+			"description": "Set what an intent needs before its work may start: other intents, each at level merged or live (I-260)"
+		},
+		"intent.waits": {
+			"description": "What each unlanded intent still waits for, by intent id (I-260)",
+			"offered": false
+		},
 		"intent.queue": {
 			"description": "The work queue a worker reads (I-162)"
 		},

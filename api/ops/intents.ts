@@ -4,11 +4,11 @@
 import { blake3 } from '@noble/hashes/blake3.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import * as z from 'zod';
-import { prerequisites } from '../../mods/maia/hooks/board';
 import { names, overlapping, touchesOf } from '../overlaps';
 import { tx } from './brain-store';
 import { intentTwins } from './duplicates';
 import { recheckTodo } from './judge-check';
+import { waitsOf } from './needs';
 import { DELIVERED, openWork } from './open-work';
 import { defineOp, OpError, type OpContext } from './registry';
 import { offsetOf, paged, PAGING } from './page';
@@ -356,12 +356,19 @@ export async function moveIntent(
 		[id, to]
 	);
 	await endClaim(ctx, id, from, to);
-	return appendTrace(ctx, {
+	const done = await appendTrace(ctx, {
 		about: [id],
 		kind: 'state',
 		title: `${from} -> ${to}`,
 		description: why
 	});
+	if (from !== to && (DELIVERED as readonly string[]).includes(to)) {
+		// I-260: it landed (or reached live); the delegations that waited for it may start.
+		// worker.ts imports this module, so it is loaded when an intent moves that far.
+		const { startFreed } = await import('./worker');
+		await startFreed(ctx, id, from, to);
+	}
+	return done;
 }
 
 /** Appends one trace record about the given entities, with its artifacts. */
@@ -552,12 +559,12 @@ export const intentOps = [
 		name: 'intent.queue',
 		kind: 'query',
 		description:
-			"The work queue a worker reads (I-162): the free intents, unlanded, unclaimed, with no PR and no open question, at most 20 delegated to Claude and 20 others, each with only id, name, title, state, delegate_to and the intents its description says come first (needs); pending, which of those still wait unlanded; and with intent, that one intent's state and pr_number (held). Small whatever the board's size: the maia mod's $.mcp.call refuses a result over the engine's tool-result limit, which intent.list passed at 149 intents.",
+			"The work queue a worker reads (I-162): the free intents, unlanded, unclaimed, with no PR and no open question, at most 20 delegated to Claude and 20 others, each with only id, name, title, state, delegate_to and the intents it still waits for (needs: its intent.needs not yet at their level, I-260); pending, all of those together; and with intent, that one intent's state and pr_number (held). Small whatever the board's size: the maia mod's $.mcp.call refuses a result over the engine's tool-result limit, which intent.list passed at 149 intents.",
 		input: z.object({ intent: uuid.optional() }),
 		run: async (ctx, { intent }) => {
-			const rows = await ctx.db.query<QueueRow & { description: string; rank: number }>(
+			const rows = await ctx.db.query<QueueRow & { rank: number }>(
 				`SELECT * FROM (
-				   SELECT i.id, 'I-' || i.seq AS name, i.title, i.state, i.delegate_to, i.description,
+				   SELECT i.id, 'I-' || i.seq AS name, i.title, i.state, i.delegate_to,
 				          row_number() OVER (PARTITION BY i.delegate_to IS NOT DISTINCT FROM 'claude'
 				                             ORDER BY i.position, i.seq) AS rank
 				   FROM intent i
@@ -568,20 +575,16 @@ export const intentOps = [
 				 ) q WHERE q.rank <= $1 ORDER BY q.rank, q.name`,
 				[QUEUE_EACH]
 			);
-			const intents = rows.map(({ description, rank: _rank, ...r }) => ({
+			// I-260: each with what it still waits for, from its needs (intent.needs).
+			const waits = await waitsOf(
+				ctx,
+				rows.map((r) => r.id)
+			);
+			const intents = rows.map(({ rank: _rank, ...r }) => ({
 				...r,
-				needs: prerequisites(description ?? '')
+				needs: (waits.get(r.id) ?? []).map((w) => w.name)
 			}));
-			const named = [...new Set(intents.flatMap((i) => i.needs))];
-			const pending = named.length
-				? (
-						await ctx.db.query<{ name: string }>(
-							`SELECT 'I-' || seq AS name FROM intent
-							 WHERE state IN ('idea', 'defined', 'working') AND 'I-' || seq = ANY($1::text[])`,
-							[named]
-						)
-					).map((r) => r.name)
-				: [];
+			const pending = [...new Set(intents.flatMap((i) => i.needs))];
 			const [held] = intent
 				? await ctx.db.query<{ id: string; name: string; state: string; pr_number: number | null }>(
 						`SELECT id, 'I-' || seq AS name, state, pr_number::int AS pr_number FROM intent WHERE id = $1`,

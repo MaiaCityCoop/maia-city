@@ -1,0 +1,45 @@
+// I-260: what an intent needs before its work may start, as links between intents (intent_need) with
+// a level: 'merged' (the code is on main, to build on) or 'live' (the behaviour runs on live). This is
+// the one answer to "what does it still wait for"; delegation, the landing hook, the sweep, the work
+// queue and the board all read it. It imports no other op module, so any of them may import it.
+import type { OpContext } from './registry';
+
+export const NEED_LEVELS = ['merged', 'live'] as const;
+export type NeedLevel = (typeof NEED_LEVELS)[number];
+
+/** One need not met yet: the intent named, the level it must reach, where it is now. */
+export type Wait = { id: string; name: string; level: NeedLevel; state: string };
+
+/** The SQL condition, over intent_need n and the needed intent x, that a need is not met yet. */
+export const UNMET = `NOT (x.state = 'live' OR (n.level = 'merged' AND x.state IN ('merged', 'proposal', 'shipping')))`;
+
+/**
+ * What each of the given intents still waits for, in one read: its needs whose intent has not
+ * reached the need's level ('merged' is met by merged, proposal, shipping or live; 'live' only by
+ * live). An archived need never lands: it stays in the answer with state 'archived', for a person.
+ */
+export async function waitsOf(ctx: OpContext, ids: string[]) {
+	const out = new Map<string, Wait[]>(ids.map((id) => [id, []]));
+	if (!ids.length) return out;
+	const rows = await ctx.db.query<Wait & { intent_id: string }>(
+		`SELECT n.intent_id, x.id, 'I-' || x.seq AS name, n.level, x.state
+		 FROM intent_need n JOIN intent x ON x.id = n.need_id
+		 WHERE n.intent_id = ANY($1::uuid[]) AND ${UNMET}
+		 ORDER BY n.intent_id, x.seq`,
+		[ids]
+	);
+	for (const { intent_id, ...w } of rows) out.get(intent_id)?.push(w);
+	return out;
+}
+
+/** How a list of waits reads on a trace or a card: "I-1, I-2 (live), I-3 (archived)". */
+export const waitText = (waits: Wait[]) =>
+	waits
+		.map((w) =>
+			w.state === 'archived'
+				? `${w.name} (archived)`
+				: w.level === 'live'
+					? `${w.name} (live)`
+					: w.name
+		)
+		.join(', ');
