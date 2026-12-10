@@ -4,65 +4,39 @@
 // nothing main would not, and every Security gate is in every plan. A gate that is active but has
 // no verdict on either of main's last two judged commits is named in harness.metrics'
 // quality.unmeasured_on_main and rises as a signal: active but unmeasured for more than one merge.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { beforeAll, expect, test } from 'bun:test';
 import type { CiClaims } from '../api/ci';
+import type { User } from '../api/identity';
 import { activeGate } from '../test/helpers/active-gate';
+import { claims, gateDef } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let run: (name: string, input?: object) => Promise<any>;
-let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
-let stop = async () => {};
-const person = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const person: User = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const { run, ci } = useLocal('gate-main-all', { as: person });
 
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-main-all-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, person as never);
-	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
 	const { setForge } = await import('../api/forge');
 	setForge(null);
 });
-afterAll(() => stop());
 
 let n = 0;
 const sha = () => `a11${(++n).toString(16)}`.padStart(40, '0');
-const push = (s: string, branch: 'main' | 'next'): CiClaims => ({
-	sha: s,
-	ref: `refs/heads/${branch}`,
-	pr: null,
-	event: 'push',
-	branch,
-	runId: `p${s}`
-});
-const pr = (s: string, number = 61): CiClaims => ({
-	sha: s,
-	ref: `refs/pull/${number}/merge`,
-	pr: number,
-	event: 'pull_request',
-	runId: `r${s}`
-});
+const push = (s: string, branch: 'main' | 'next'): CiClaims =>
+	claims.main(s, { branch, runId: `p${s}` });
+const pr = (s: string, number = 61): CiClaims => claims.pr(number, s, { runId: `r${s}` });
 
 async function gate(title: string, skill?: string) {
-	return (await activeGate(person, {
-		title,
-		runner: 'test',
-		spec: { path: `gates/${title}.test.ts` },
-		rule: '== 1',
-		strength: 'tested',
-		scope: 'global',
-		...(skill ? { skill } : {}),
-		source: { base64: Buffer.from(`// ${title}`).toString('base64') }
-	})) as { id: string; def_hash: string };
+	return (await activeGate(
+		person,
+		gateDef(`gates/${title}.test.ts`, {
+			title,
+			scope: 'global',
+			...(skill ? { skill } : {})
+		})
+	)) as { id: string; def_hash: string };
 }
-const planIds = async (claims: CiClaims) =>
-	new Set(
-		((await ci('gate.plan', {}, claims)).gates as { gate_id: string }[]).map((g) => g.gate_id)
-	);
+const planIds = async (c: CiClaims) =>
+	new Set(((await ci('gate.plan', {}, c)).gates as { gate_id: string }[]).map((g) => g.gate_id));
 
 let a: { id: string; def_hash: string };
 let b: { id: string; def_hash: string };
@@ -88,8 +62,8 @@ test('every push to main and to next plans every active gate; a PR plans nothing
 	expect(head.has(a.id)).toBe(true);
 });
 
-const report = (claims: CiClaims, g: { id: string; def_hash: string }) =>
-	ci('gate.report', { gate_id: g.id, def_hash: g.def_hash, value: 1 }, claims);
+const report = (c: CiClaims, g: { id: string; def_hash: string }) =>
+	ci('gate.report', { gate_id: g.id, def_hash: g.def_hash, value: 1 }, c);
 const quality = async () => (await run('harness.metrics')).quality;
 
 test('a gate active but unmeasured on main for more than one merge is named and rises', async () => {
