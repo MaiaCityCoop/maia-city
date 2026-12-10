@@ -303,7 +303,13 @@ async function measureAll(gates: Gate[]): Promise<Result[]> {
 	if (sandboxOn()) process.env.LEAN_CACHE ??= join(tmpdir(), 'maia-lean');
 	await forProofs(gates);
 	if (sandboxOn() && gates.some((g) => g.runner === 'proof')) sandboxPath(await toolchain());
-	const together = await passedTogether(gates.filter((g) => placed.has(g.gate_id)));
+	// Whatever goes wrong with the shared runs, every gate is still measured alone, as before.
+	const together = await passedTogether(gates.filter((g) => placed.has(g.gate_id))).catch(
+		(e: unknown) => {
+			console.log(`::warning::test gates not measured together: ${why(e)}`);
+			return new Map<string, Result>();
+		}
+	);
 	return inParallel(gates, PARALLEL, (g, lane) =>
 		together.has(g.gate_id)
 			? Promise.resolve(together.get(g.gate_id) as Result)
