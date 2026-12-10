@@ -1,7 +1,9 @@
 {
 	"admin": [
+		"actor.flows",
 		"actor.get",
 		"actor.kinds",
+		"actor.route",
 		"actor.send",
 		"app.boot",
 		"artifact.add",
@@ -66,6 +68,7 @@
 		"gate.get",
 		"gate.library",
 		"gate.list",
+		"gate.preview",
 		"gate.retire",
 		"gate.skill",
 		"gate.withdraw",
