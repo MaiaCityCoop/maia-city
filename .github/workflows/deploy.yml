@@ -30,6 +30,8 @@ env:
   # I-220: the secret GitHub signs this repository's webhook deliveries with: live only, where the
   # webhook points. Its own random value, never derived from or shared with another key.
   MAIA_GITHUB_WEBHOOK_SECRET: ${{ github.ref_name == 'live' && secrets.MAIA_GITHUB_WEBHOOK_SECRET || '' }}
+  # I-250: the cloud worker task's API trigger token; live fires the task itself. Live only.
+  MAIA_CLOUD_WORKER_FIRE_TOKEN: ${{ github.ref_name == 'live' && secrets.MAIA_CLOUD_WORKER_FIRE_TOKEN || '' }}
   # I-169: transcripts of other people's YouTube videos (Supadata's free plan): live only.
   SUPADATA_API_KEY: ${{ github.ref_name == 'live' && secrets.SUPADATA_API_KEY || '' }}
   # I-150: Polar on both environments; the org and the server follow the branch. The key is an

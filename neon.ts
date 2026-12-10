@@ -45,6 +45,11 @@ export default defineConfig({
 					value: process.env.MAIA_GITHUB_WEBHOOK_SECRET,
 					required: 'default-branch'
 				},
+				// I-250: fires the cloud worker's task; unset, a delegation is dispatched to GitHub instead.
+				MAIA_CLOUD_WORKER_FIRE_TOKEN: {
+					value: process.env.MAIA_CLOUD_WORKER_FIRE_TOKEN,
+					required: false
+				},
 				// I-169: Supadata transcripts for videos not on our channel; unset, they are kept partial.
 				SUPADATA_API_KEY: { value: process.env.SUPADATA_API_KEY, required: false },
 				// I-147: the environment's Postmark server token (next sandbox, live production).

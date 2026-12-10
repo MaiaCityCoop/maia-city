@@ -5,6 +5,7 @@
 // App key is set (next, tests, a laptop) nothing is asked. The intent says what happened; a
 // dispatch GitHub refuses waits in the outbox and is sent again (I-249).
 import * as z from 'zod';
+import { fireText, getFire } from '../cloud-worker';
 import { getForge } from '../forge';
 import { send } from './forge-outbox';
 import { appendTrace } from './intents';
@@ -14,30 +15,38 @@ import { defineOp, type OpContext } from './registry';
 /** How long a delegation may go without its draft PR before the sweep opens it. */
 export const PENDING_MIN = 20;
 
-/** Asks for the intent's draft PR, and traces the answer on the intent. */
+/**
+ * Starts the intent's cloud worker, and traces it on the intent. I-250: with the task's token, live
+ * fires the task itself with a text naming the intent; without it, it asks GitHub for the draft PR
+ * that fires the task (I-215). Either goes through the outbox (I-249).
+ */
 export async function startWorker(
 	ctx: OpContext,
 	intent: { id: string; name: string; title: string }
 ) {
-	if (!getForge()?.dispatch) return;
-	// I-249: through the outbox: a dispatch GitHub refuses now waits there and is sent again.
-	const sent = await send(ctx, {
-		kind: 'dispatch',
-		event: 'intent-delegated',
-		payload: { intent: intent.id, name: intent.name, title: intent.title },
-		subject: intent.id
-	});
+	const fire = !!getFire();
+	if (!fire && !getForge()?.dispatch) return;
+	const sent = fire
+		? await send(ctx, { kind: 'fire', intent: intent.id, text: fireText(intent) })
+		: await send(ctx, {
+				kind: 'dispatch',
+				event: 'intent-delegated',
+				payload: { intent: intent.id, name: intent.name, title: intent.title },
+				subject: intent.id
+			});
 	const said =
 		sent === 'sent'
 			? {
 					kind: 'note',
-					title: `Cloud worker asked for ${intent.name}: its draft PR opens on GitHub`,
+					title: fire
+						? `Cloud worker started for ${intent.name}: live fired its task`
+						: `Cloud worker asked for ${intent.name}: its draft PR opens on GitHub`,
 					outcome: 'ok'
 				}
 			: {
 					kind: 'note',
 					title: `Cloud worker for ${intent.name} waits in the outbox`,
-					description: 'GitHub refused the dispatch for now; live sends it again by itself.',
+					description: `${fire ? 'The task' : 'GitHub'} refused it for now; live sends it again by itself.`,
 					outcome: 'open'
 				};
 	await appendTrace(ctx, { about: [intent.id], ...said });
