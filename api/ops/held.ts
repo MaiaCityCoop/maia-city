@@ -3,18 +3,19 @@
 // an intent in work has its lease renewed (a lapsed one too, while nobody took it over: the token
 // proves nothing happened), and the answer carries that intent's unread messages, each once. This
 // is what the maia mod's heartbeat and inbox hook did for a local session only.
-import { getAdapters } from './adapters';
-import type { User } from './identity';
-import { log } from './log';
-import { HOLDABLE, LEASE_S } from './ops/intents';
+import { getAdapters } from '../adapters';
+import type { User } from '../identity';
+import { log } from '../log';
+import { HOLDABLE, LEASE_S } from './intents';
 
 export type BoardMessage = { body: string; sender: string; at: string };
 export type Board = { intent: string; messages: BoardMessage[] }[];
 
 /** Renews the session's claims and answers their unread messages; null when there are none. */
 export async function keepHeld(user: User): Promise<Board | null> {
-	// Only an agent's MCP session is a holder here; a person's claim is kept by their own edits.
-	if (!user.agent || !user.session) return null;
+	// Only an MCP session (an agent's, Mcp-Session-Id) is a holder here; a person's claim is kept
+	// by their own edits.
+	if (!user.session) return null;
 	try {
 		const { db } = getAdapters();
 		const held = await db.query<{ id: string; name: string }>(

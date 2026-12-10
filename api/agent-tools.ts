@@ -5,7 +5,7 @@
 import { config } from './config';
 import type { User } from './identity';
 import { catalog, kindFor, OpError, runOp } from './ops';
-import { keepHeld } from './held';
+import { keepHeld } from './ops/held';
 import { log } from './log';
 
 /** The most items one call's each may run. */
