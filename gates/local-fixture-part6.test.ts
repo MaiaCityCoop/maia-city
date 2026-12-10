@@ -1,6 +1,6 @@
 // G (I-347, slice 9 of I-311) Part 6 of the tests use the one local fixture and the shared
 // fixtures. 2026-12-10, main 8469725: each of these 23 files started the local database itself and
-// 14 of them wrote gate definitions, CI identities or recording forges by hand (43 copies).
+// 14 of them wrote gate definitions, CI identities or recording forges by hand (42 copies).
 // test/helpers/local.ts useLocal and test/helpers/fixtures.ts replace them; gates/local-fixture
 // proves the fixtures themselves work.
 import { expect, test } from 'bun:test';
