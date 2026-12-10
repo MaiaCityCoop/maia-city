@@ -43,10 +43,8 @@ export type Write =
 	| { kind: 'automerge'; pr: AutoMerge }
 	/** I-252: one action of the healing pass (re-run, cancel, start, reopen, land, drop). */
 	| { kind: 'heal'; action: Exclude<Action, { do: 'alarm' }> }
-	/** I-250: a fire of the cloud worker's task, naming the intent it starts. */
-	| { kind: 'fire'; intent: string; text: string }
-	/** I-259: a label put on a PR anew (needs-fixing wakes its worker). */
-	| { kind: 'label'; pr: number; label: string };
+	/** I-250, I-285: a fire of the cloud worker's task, naming the intent it starts or wakes. */
+	| { kind: 'fire'; intent: string; text: string };
 
 /** sent: the service has it; queued: it waits in the outbox; none: no forge here (tests, next). */
 export type Sent = 'sent' | 'queued' | 'none';
@@ -65,7 +63,6 @@ export function keyOf(w: Write): string {
 	if (w.kind === 'fire') return `fire:${w.intent}`;
 	if (w.kind === 'automerge') return `automerge:${w.pr.number}`;
 	if (w.kind === 'heal') return `heal:${healSubject(w.action)}`;
-	if (w.kind === 'label') return `label:${w.pr}:${w.label}`;
 	return `dispatch:${w.event}:${w.subject ?? canonical(w.payload)}`;
 }
 
@@ -186,10 +183,6 @@ async function deliver(w: Write) {
 	if (w.kind === 'heal') {
 		if (!forge.heal) throw new Error('no_heal');
 		return forge.heal(w.action);
-	}
-	if (w.kind === 'label') {
-		if (!forge.label) throw new Error('no_label');
-		return forge.label(w.pr, w.label);
 	}
 	if (!forge.dispatch) throw new Error('no_dispatch');
 	return forge.dispatch(w.event, w.payload);

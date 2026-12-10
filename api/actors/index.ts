@@ -8,7 +8,7 @@ import type { Write } from '../ops/forge-outbox';
 
 /** The ports an effect may go through: each sends one kind of outbox write under its own budget. */
 export const ADAPTERS = {
-	github: ['check', 'dispatch', 'automerge', 'heal', 'label'],
+	github: ['check', 'dispatch', 'automerge', 'heal'],
 	claudeTasks: ['fire']
 } as const satisfies Record<string, readonly Write['kind'][]>;
 export type Adapter = keyof typeof ADAPTERS;
