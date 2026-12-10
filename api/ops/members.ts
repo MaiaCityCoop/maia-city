@@ -26,6 +26,8 @@ const SEAM = {
 		role: `SELECT r.role AS role, r.role AS live_role FROM account_role r WHERE r.user_id = $1`,
 		admins: `SELECT count(*)::int AS n FROM account_role WHERE role = 'admin' AND user_id <> $1`,
 		inherit: false,
+		/** I-305: a role change here is proved with the person's passkey (the account system). */
+		proved: (...a: Parameters<typeof stepUp>) => stepUp(...a),
 		async write(ctx: OpContext, id: string, role: Role | null) {
 			await ctx.db.query('UPDATE account_role SET role = $2 WHERE user_id = $1', [id, role]);
 			await ctx.db.query('UPDATE member SET live_role = $2, role = NULL WHERE user_id = $1', [
@@ -40,6 +42,8 @@ const SEAM = {
 		admins: `SELECT count(*)::int AS n FROM member
 		          WHERE coalesce(role, live_role) = 'admin' AND user_id <> $1`,
 		inherit: true,
+		/** No passkeys here: agents are refused by the capability, people need no step-up. */
+		proved: async (..._: Parameters<typeof stepUp>) => {},
 		async write(ctx: OpContext, id: string, role: Role | null) {
 			await ctx.db.query('UPDATE member SET role = $2 WHERE user_id = $1', [id, role]);
 		}
@@ -226,7 +230,7 @@ export const memberOps = [
 			// The last admin is the last person in the admin group, whatever the role is called.
 			const admin = (r?: Role | null) => roleGroups(r).includes('admin');
 			if (admin(now?.role) && !admin(after) && !others?.n) throw new OpError(400, 'last_admin');
-			if (ctx.isAccountSystem) await stepUp(ctx, id, role, response);
+			await here.proved(ctx, id, role, response);
 			await here.write(ctx, id, role);
 			await audit(ctx, 'role', id, { from: now?.role ?? null, to: after, set: role });
 			return { ok: true };
