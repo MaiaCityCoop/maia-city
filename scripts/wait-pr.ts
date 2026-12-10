@@ -46,7 +46,7 @@ export function fromSnapshot(s: Snapshot): PrChecks {
 }
 
 async function readPr(pr: number): Promise<Snapshot> {
-	const res = await fetch(`${process.env.MAIA_API ?? API.live}/pr/${pr}`, {
+	const res = await fetch(`${API.live}/pr/${pr}`, {
 		signal: AbortSignal.timeout(10_000)
 	});
 	if (res.status === 404) return null;

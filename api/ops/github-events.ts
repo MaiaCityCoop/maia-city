@@ -8,12 +8,11 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import * as z from 'zod';
 import { config } from '../config';
-import { getForge, type OpenPr } from '../forge';
+import { getForge, type OpenPr, type PrFacts } from '../forge';
 import { log } from '../log';
 import { send } from './forge-outbox';
 import { linkPrByTitle } from './intents';
 import { defineOp, type OpContext } from './registry';
-import type { PrFacts } from '../../src/lib/waiting';
 import { mainMoved, sweepStalled } from './stall-sweep';
 
 /** GitHub's X-Hub-Signature-256: "sha256=" and the hex HMAC of the raw body. */

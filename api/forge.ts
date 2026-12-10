@@ -4,6 +4,8 @@
 import { createPrivateKey } from 'node:crypto';
 import { SignJWT } from 'jose';
 import type { PrCheck, PrFacts } from '../src/lib/waiting';
+/** I-319: what pr_facts stores of a PR, for api code that must not reach into src (G-249). */
+export type { PrFacts };
 import { CHECK, checkState, type CheckContext } from './checks';
 import { config } from './config';
 import { API, gh } from './forge-http';
