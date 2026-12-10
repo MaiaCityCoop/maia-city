@@ -133,8 +133,9 @@
 	}
 </script>
 
-<div class="backdrop" role="presentation" onclick={onClose}></div>
-<div class="chat" role="dialog" aria-label="avenMAIA" aria-modal="true" tabindex="-1">
+<!-- A click on the backdrop closes the chat; out of the tab order, as Escape and the close tab are the keyboard's. -->
+<button type="button" class="backdrop" aria-label="Close" tabindex="-1" onclick={onClose}></button>
+<div class="chat card" role="dialog" aria-label="avenMAIA" aria-modal="true" tabindex="-1">
 	<div class="log" bind:this={log}>
 		{#if loading}
 			<p class="hint">Loading your conversation with avenMAIA.</p>
@@ -144,34 +145,44 @@
 			</p>
 		{/if}
 		{#each messages as m, i (i)}
-			<p class="msg {m.role}">{tidy(m.content)}</p>
-			{#if m.images?.length}<ChatImages images={m.images} />{/if}
+			<p class="msg radius-sm {m.role}">{tidy(m.content)}</p>
+			{#if m.images?.length}
+				<ChatImages images={m.images} />
+			{/if}
 			{#if m.steps?.length}
 				<ChatSteps steps={m.steps} {onIntent} />
 			{/if}
 			<!-- I-55: what changed is read from the ops that ran, not from her words. -->
 			{@const changed = m.role === 'assistant' ? changeLine(m.steps) : null}
-			{#if changed}<p class="changed" class:none={changed.startsWith('Nothing')}>{changed}</p>{/if}
+			{#if changed}
+				<p class="changed text-xs" class:none={changed.startsWith('Nothing')}>
+					{changed}
+				</p>
+			{/if}
 		{/each}
 		{#if busy && liveSteps.length}
 			<ChatSteps steps={liveSteps} {onIntent} />
 		{/if}
 		{#if busy && liveText}
-			<!-- One line on purpose: the bubble keeps white-space, so a line break would show as a gap. -->
-			<!-- prettier-ignore -->
-			<p class="msg assistant streaming" class:unverified>{liveText}{#if unverified}<small class="badge">unverified, checking the receipt</small>{/if}</p>
+			<!-- pre-wrap: the bubble holds the text alone; its note goes under it (I-360). -->
+			<p class="msg assistant streaming radius-sm" class:unverified>{liveText}</p>
+			{#if unverified}
+				<p class="pending text-xs">unverified, checking the receipt</p>
+			{/if}
 		{/if}
 		{#if busy}
-			<div class="msg assistant thinking" role="status" aria-live="polite">
+			<div class="msg assistant thinking radius-sm" role="status" aria-live="polite">
 				<Logo size={22} class="spark" /><ChatThinking />
 			</div>
 		{/if}
-		{#if error}<p class="error" role="alert">{error}</p>{/if}
+		{#if error}
+			<p class="error" role="alert">{error}</p>
+		{/if}
 	</div>
 	<!-- I-283: one composer, after the Claude app's (Samuel, 2026-12-10): idle, one pill row of
 	     attach, the field and voice and send; with text or images it grows into a card, the images
 	     at its top, the field across it, the buttons in a row below. The log scrolls above it. -->
-	<form class="composer" class:open onsubmit={(e) => (e.preventDefault(), send())}>
+	<form class="composer radius-lg" class:open onsubmit={(e) => (e.preventDefault(), send())}>
 		<ChatImages bind:images={attached} removable />
 		<textarea
 			bind:this={field}
@@ -180,7 +191,8 @@
 			onpaste={(e) => e.clipboardData?.files.length && attach(e.clipboardData.files)}
 			rows="1"
 			placeholder="Message avenMAIA"
-			aria-label="Message avenMAIA"></textarea>
+			aria-label="Message avenMAIA"
+		></textarea>
 		<!-- I-232: images go with the message (pasted ones too), stored first with blob.put. -->
 		<input
 			bind:this={picker}
@@ -208,13 +220,14 @@
 	</form>
 	<!-- I-235: no header; the chat is closed by the one close tab, a half circle at its bottom centre.
 	     I-283: the card's own, a bulge of its outline in its colour, not a dark control. -->
-	<button class="close-tab down" aria-label="Close" onclick={onClose}>
+	<button type="button" class="close-tab down" aria-label="Close" onclick={onClose}>
 		<Icon name="x" size={16} />
 	</button>
 </div>
 
 <style>
 	.backdrop {
+		all: unset;
 		position: fixed;
 		inset: 0;
 		background: color-mix(in srgb, var(--ink) 25%, transparent);
@@ -232,8 +245,8 @@
 		max-height: min(76vh, 44rem);
 		display: flex;
 		flex-direction: column;
+		/* the global .card gives its corners; its colour and shadow are named here for the tab */
 		background: var(--card);
-		border-radius: var(--radius);
 		box-shadow: var(--shadow);
 		z-index: var(--z-modal-top);
 	}
@@ -271,7 +284,6 @@
 		white-space: pre-wrap;
 		margin: 0.5rem 0;
 		padding: 0.55rem 0.8rem;
-		border-radius: var(--radius-sm);
 	}
 	.msg.user {
 		background: var(--card-2);
@@ -307,22 +319,17 @@
 			animation: none;
 		}
 	}
-	.changed {
+	.changed,
+	.pending {
 		margin: -0.2rem 3rem 0.6rem 0;
-		font-size: 0.75rem;
 		color: var(--green);
 	}
-	.changed.none {
+	.changed.none,
+	.pending {
 		color: var(--muted);
 	}
 	.streaming.unverified {
 		opacity: 0.7;
-	}
-	.badge {
-		display: block;
-		margin-top: 0.3rem;
-		color: var(--muted);
-		font-size: 0.75rem;
 	}
 	/* I-283: one rounded container on the card's raised surface; the log above it may shrink, it may not. */
 	.composer {
@@ -335,7 +342,6 @@
 		margin: 0.6rem 0.75rem 0.75rem;
 		padding: 0.2rem;
 		border: 1px solid var(--line);
-		border-radius: 1.5rem;
 		background: var(--card-2);
 	}
 	.composer:focus-within {
@@ -389,8 +395,5 @@
 	}
 	.send {
 		grid-area: send;
-	}
-	.error {
-		color: var(--red);
 	}
 </style>

@@ -38,12 +38,30 @@ function apiUrl(): string {
 	return `https://${required('NEON_BRANCH_ID')}-api${required('NEON_FUNCTION_HOST_SUFFIX')}`;
 }
 
+/** Local runs (PGlite) only: a deployed process must name its branch (api/boot.ts, I-382). */
 const env = process.env.NEON_BRANCH ?? 'localhost';
 const self = apiUrl();
 const isAccountSystem = process.env.AUTH_MODE === 'provider' || env === 'live';
 /** PGlite: local dev, cloud sessions, CI. Set by api/dev.ts. */
 export const isPglite = process.env.MAIA_DB === 'pglite';
 const isLocal = env === 'localhost';
+
+/**
+ * I-382: settings that exist for local tests (a local account system, its page and passkey RP, a
+ * PGlite database). A deployed process refuses to start with any of them set.
+ */
+const TEST_SETTINGS = ['APP_ORIGIN', 'RP_ID', 'AUTH_URL', 'AUTH_MODE', 'MAIA_DB'] as const;
+
+/** Why this process may not run as a deployed environment (api/boot.ts); empty when it may. */
+export function deployedProblems(): string[] {
+	const problems: string[] = [];
+	const branch = process.env.NEON_BRANCH;
+	if (!branch) problems.push('NEON_BRANCH is not set');
+	else if (branch === 'localhost') problems.push('NEON_BRANCH is localhost');
+	for (const name of TEST_SETTINGS)
+		if (process.env[name] !== undefined) problems.push(`${name} is a local test setting`);
+	return problems;
+}
 
 export const config = {
 	/** Environment name: the Neon branch (live, next), or localhost for PGlite runs. */
@@ -188,11 +206,12 @@ export const config = {
 		 */
 		firesPerHour: 90,
 		/**
-		 * I-362: cloud workers at work at once. Each worker's push starts two workflow runs on its PR
-		 * (ci, gates) and main's own pipeline needs four (ci, gates, promote, deploy), so
-		 * (actionsAtOnce 20 - 4) / 2 = 8 keep every run within GitHub's plan even if all push at once.
+		 * I-366: an intent's start waits while more than this many PR check runs wait for a runner
+		 * (pr_facts). GitHub queues runs over actionsAtOnce rather than failing them, and a worker holds
+		 * runners only while its PR's checks run, so the bound is the real queue, not workers at work.
+		 * 4: main's own pipeline (ci, gates, promote, deploy) may queue behind a burst for a moment.
 		 */
-		atOnce: 8
+		queuedChecks: 4
 	},
 	/**
 	 * I-128: publishing through Zernio. The key and the webhook secret are set on live only; without

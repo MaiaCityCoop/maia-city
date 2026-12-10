@@ -1,6 +1,7 @@
 <script lang="ts">
 	import '@fontsource/dm-serif-display/400.css';
 	import '@fontsource-variable/dm-sans/index.css';
+	import '#lib/steps.css';
 	import favicon from '#lib/assets/singularity.svg';
 	import { resolve } from '$app/paths';
 	import { chrome } from '#lib/chrome.svelte.ts';
@@ -50,6 +51,8 @@
 		--radius-xs: 8px;
 		--radius-field: 14px;
 		--radius-pill: 999px;
+		/* I-329: the large round corner of a sheet or the chat's composer. */
+		--radius-lg: 28px;
 		/* I-326: the type scale, picked from the sizes the views use (0.72, 0.8, 0.9, 1.1 and
 		   1.5rem cover most of them), and the space scale. A component names a step, never a size. */
 		--text-xs: 0.72rem;
@@ -57,10 +60,12 @@
 		--text-md: 0.9rem;
 		--text-lg: 1.1rem;
 		--text-xl: 1.5rem;
-		/* I-328: below the scale, a badge's or a tiny tag's letters; above it, a view's one big
-		   number or title. */
+		/* I-329: the night views' steps: the smallest caption, and the display sizes of the
+		   landing and sign-in headlines, fluid so a phone needs no size of its own. */
 		--text-2xs: 0.6rem;
-		--text-display: clamp(2.2rem, 5vw, 3.3rem);
+		--text-2xl: clamp(1.25rem, 5vw, 1.875rem);
+		--text-3xl: clamp(1.75rem, 7vw, 2.25rem);
+		--text-display: clamp(2rem, 9vw, 2.875rem);
 		--space-1: 0.25rem;
 		--space-2: 0.5rem;
 		--space-3: 0.75rem;
@@ -69,6 +74,10 @@
 		--space-6: 2rem;
 		/* the uppercase label's tracking (the eyebrow, a field's label) */
 		--tracking-label: 0.14em;
+		/* I-329: a button's caps, the wide kicker over a headline, a tight display headline */
+		--tracking-button: 0.08em;
+		--tracking-wide: 0.24em;
+		--tracking-tight: -0.035em;
 		--shadow: 0 1px 2px rgb(22 41 74 / 4%), 0 8px 24px rgb(22 41 74 / 6%);
 		/* I-293: a shadow that reaches 11 px, for a box clipped close below (the board's columns on
 		   a phone, in 0.75rem of padding). */

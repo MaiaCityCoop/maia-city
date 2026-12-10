@@ -25,7 +25,7 @@
 		<p class="line">
 			The game is open to citizens. If you have just paid, it can take a moment to arrive.
 		</p>
-		<button class="primary" onclick={onMembership}>Become a citizen</button>
+		<button type="button" class="primary" onclick={onMembership}>Become a citizen</button>
 	{:else if hello.error}
 		<p class="error" role="alert">{hello.error}</p>
 	{:else}

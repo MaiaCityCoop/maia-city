@@ -1,21 +1,28 @@
 <script lang="ts">
 	// While avenMAIA works (I-283: out of MaiaChat, beside her spark): what she is doing, by the
 	// seconds since the question was sent. Shown only while busy, so the count starts when it appears.
-	let waited = $state(0);
+	// I-329: the count is a clock (stopwatch.svelte.ts), not a refetch loop.
+	// no error state: it fetches nothing, the clock cannot fail.
+	// no loading state: it is itself the waiting state of the chat.
+	import { stopwatch } from './stopwatch.svelte';
+
+	const clock = stopwatch();
 	$effect(() => {
-		const tick = setInterval(() => (waited += 1), 1000);
-		return () => clearInterval(tick);
+		clock.start();
+		return clock.stop;
 	});
+	const waited = $derived(clock.seconds);
 </script>
 
 <span class="thinking">
 	avenMAIA is thinking<span class="dots"><i>.</i><i>.</i><i>.</i></span>
-	<small>
+	<small class="text-xs">
 		{waited < 4
 			? 'asking the attested model'
 			: waited < 15
 				? 'working on the board and verifying the answer'
-				: 'still working, longer requests take up to a minute'} · {waited} s
+				: 'still working, longer requests take up to a minute'}
+		· {waited} s
 	</small>
 </span>
 
@@ -26,7 +33,6 @@
 	.thinking small {
 		display: block;
 		color: var(--muted);
-		font-size: 0.78rem;
 	}
 	.dots i {
 		font-style: normal;

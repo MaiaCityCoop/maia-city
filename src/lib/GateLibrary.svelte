@@ -119,13 +119,16 @@
 	);
 </script>
 
-{#if library.error}<p class="error" role="alert">{library.error}</p>{/if}
+{#if library.error}
+	<p class="error" role="alert">{library.error}</p>
+{/if}
 
 {#if !skill}
 	<div class="grid">
 		{#each groups as group (group.skill)}
 			{@const guidelines = group.gates.filter(isGuideline).length}
 			<button
+				type="button"
 				class="tile"
 				data-state={stateOf(group.gates)}
 				aria-label={`Open ${group.skill}`}
@@ -139,7 +142,9 @@
 				</span>
 			</button>
 		{:else}
-			{#if loaded}<p class="empty note">No gates yet.</p>{/if}
+			{#if loaded}
+				<p class="empty note">No gates yet.</p>
+			{/if}
 		{/each}
 	</div>
 {:else}
@@ -159,7 +164,9 @@
 				/>
 			</li>
 		{:else}
-			{#if loaded}<li class="empty note">No gates in {skill}.</li>{/if}
+			{#if loaded}
+				<li class="empty note">No gates in {skill}.</li>
+			{/if}
 		{/each}
 	</ul>
 {/if}

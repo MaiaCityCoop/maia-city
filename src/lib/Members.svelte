@@ -1,8 +1,7 @@
 <script lang="ts">
 	// I-165: the admin Members page. Its two controls, the Invite button and the role select, are
 	// Samuel's explicit exception to the agent-driven UI (G-5); both only call ops.
-	import { errorText, op } from './data.svelte';
-	import { onMount } from 'svelte';
+	import { action, op, query } from './data.svelte';
 	import type { Me, Role } from './api';
 	import { startAuthentication } from '@simplewebauthn/browser';
 
@@ -25,32 +24,27 @@
 		/** I-177: the server says whether you may invite them now, and why not. */
 		invite: 'ready' | 'no_email' | null;
 	};
-	let data = $state<{ env: string; isAccountSystem: boolean; members: Member[] } | null>(null);
-	let error = $state<string | null>(null);
+	type List = { env: string; isAccountSystem: boolean; members: Member[] };
+	// I-329: the list is a query and each change an action (data.svelte.ts); the list reloads
+	// after every change, failed or not.
+	const list = query(() => op<List>('members.list'));
+	const data = $derived(list.value ?? null);
+	const change = action(async (run: () => Promise<unknown>) => {
+		try {
+			await run();
+		} finally {
+			await list.reload();
+		}
+	});
+	const error = $derived(change.error ?? list.error);
 	let busy = $state<string | null>(null);
 
 	const adminCount = $derived(data?.members.filter((m) => m.role === 'admin').length ?? 0);
 
-	async function load() {
-		try {
-			data = await op('members.list');
-		} catch (e) {
-			error = errorText(e);
-		}
-	}
-
 	async function act(id: string, run: () => Promise<unknown>) {
-		error = null;
 		busy = id;
-		try {
-			await run();
-			await load();
-		} catch (e) {
-			error = errorText(e);
-			await load();
-		} finally {
-			busy = null;
-		}
+		await change.run(run);
+		busy = null;
 	}
 
 	/** I-305: on live a role change is signed with your passkey, bound to this id and role. */
@@ -89,8 +83,6 @@
 			return 'The last admin: make someone else admin first.';
 		return null;
 	}
-
-	onMount(load);
 </script>
 
 {#if data}
@@ -101,7 +93,9 @@
 			Roles in <strong>{data.env}</strong> only. "inherit" uses the account's live role.
 		{/if}
 	</p>
-	{#if error}<p class="error" role="alert">{error}</p>{/if}
+	{#if error}
+		<p class="error" role="alert">{error}</p>
+	{/if}
 	<!-- I-177: one row per person that wraps on a phone, not a five-column table. -->
 	<ul class="members">
 		{#each data.members as m (m.id)}
@@ -109,8 +103,12 @@
 			<li class="member">
 				<div class="who">
 					<strong class="name">{m.name}</strong>
-					{#if m.id === me.id}<span class="tag">you</span>{/if}
-					{#if m.paid_incomplete}<span class="tag warn">paid, onboarding incomplete</span>{/if}
+					{#if m.id === me.id}
+						<span class="tag text-xs radius-pill">you</span>
+					{/if}
+					{#if m.paid_incomplete}
+						<span class="tag warn text-xs radius-pill"> paid, onboarding incomplete </span>
+					{/if}
 				</div>
 				<dl class="facts">
 					<div>
@@ -126,21 +124,23 @@
 					<label class="role">
 						<span>{data.isAccountSystem ? 'Role' : 'Role here'}</span>
 						<select
+							class="radius-xs"
 							aria-label="Role for {m.name}"
 							disabled={!!why || busy === m.id}
 							value={data.isAccountSystem ? m.live_role : (m.override ?? 'inherit')}
 							onchange={(e) => setRole(m.id, e.currentTarget.value)}
 						>
-							{#if !data.isAccountSystem}<option value="inherit">
-									inherit ({m.live_role})
-								</option>{/if}
+							{#if !data.isAccountSystem}
+								<option value="inherit">inherit ({m.live_role})</option>
+							{/if}
 							<option value="admin">admin</option>
 							<option value="traveler">traveler</option>
 						</select>
 					</label>
 					{#if m.invite === 'ready'}
 						<button
-							class="invite"
+							type="button"
+							class="invite radius-xs"
 							disabled={busy === m.id}
 							title="Invite {m.id === me.id ? 'yourself' : m.name} to level 3 (24 hours)"
 							onclick={() => invite(m.id)}
@@ -149,9 +149,11 @@
 						</button>
 					{/if}
 				</div>
-				{#if why && m.id !== me.id}<p class="note">{why}</p>{/if}
+				{#if why && m.id !== me.id}
+					<p class="note text-sm">{why}</p>
+				{/if}
 				{#if m.invite === 'no_email'}
-					<p class="note">Can be invited once they add and verify an email.</p>
+					<p class="note text-sm">Can be invited once they add and verify an email.</p>
 				{/if}
 			</li>
 		{/each}
@@ -159,15 +161,13 @@
 {:else if error}
 	<p class="error" role="alert">{error}</p>
 {:else}
-	<p>Loading…</p>
+	<p class="empty" role="status">Loading…</p>
 {/if}
 
 <style>
 	.tag {
-		font-size: 0.75rem;
 		color: var(--muted);
 		border: 1px solid var(--line);
-		border-radius: 999px;
 		padding: 0.05rem 0.5rem;
 	}
 	.tag.warn {
@@ -179,10 +179,6 @@
 	}
 	.note {
 		margin: 0.4rem 0 0;
-		font-size: 0.85rem;
-	}
-	.error {
-		color: var(--red);
 	}
 	.members {
 		list-style: none;
@@ -233,7 +229,6 @@
 		background: var(--card-2);
 		color: inherit;
 		border: 1px solid var(--line);
-		border-radius: 6px;
 		padding: 0.4rem 0.6rem;
 		max-width: 100%;
 	}

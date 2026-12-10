@@ -18,7 +18,13 @@
 		<Icon name={icon} size={13} /><span>{label}</span>
 	</a>
 {:else if r.blob_hash}
-	<button class="chip" onclick={open} title={r.note || r.title} aria-label={`Open ${r.title}`}>
+	<button
+		type="button"
+		class="chip"
+		onclick={open}
+		title={r.note || r.title}
+		aria-label={`Open ${r.title}`}
+	>
 		<Icon name={icon} size={13} /><span>{label}</span>
 	</button>
 {/if}

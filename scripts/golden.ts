@@ -1,21 +1,21 @@
-// I-27: golden files. The API surface (every op's name, kind, capability and input schema, and every
-// route) and the hash of every migration are frozen in the repository; the gates compare the
-// code against them, so a change to either shows up in the PR's diff. After an intended change:
+// I-27: golden files. The hash of every migration and who holds which capability are frozen in the
+// repository; the gates compare the code against them, so a change to either shows up in the PR's
+// diff. After an intended change:
 //   bun scripts/golden.ts --write
 //
-// I-65: one file per op, per route and per migration lock, and new migrations named by their UTC
-// time, so two PRs that each add an op and a migration touch no file in common and merge cleanly.
-//   test/golden/surface/ops/<op>.json         db/migrations/lock/<scope>/<migration>.blake3
-//   test/golden/surface/routes/<route>.json   bun scripts/golden.ts --new <scope> <slug>
-// I-173: and who holds which capability: test/golden/access/<capability>.json, the groups that hold
-// it, includes followed (I-355: one file per capability, so adding one touches no shared file).
+// I-65: one file per migration lock, and new migrations named by their UTC time, so two PRs that
+// each add a migration touch no file in common and merge cleanly.
+//   db/migrations/lock/<scope>/<migration>.blake3   bun scripts/golden.ts --new <scope> <slug>
+// I-173: test/golden/access/<capability>.json, the groups that hold it, includes followed (I-355:
+// one file per capability, so adding one touches no shared file).
+// I-332: the API surface (every op's name, kind, capability and input schema, and every route) is
+// not mirrored in the repository: surface() reads it from the code, and every test calls it.
 import { blake3 } from '@noble/hashes/blake3.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as z from 'zod';
 
-export const SURFACE_DIR = 'test/golden/surface';
 export const LOCK_DIR = 'db/migrations/lock';
 export const ACCESS_DIR = 'test/golden/access';
 /** The locks of the numbered migrations (0001..), frozen: no new entry is ever added here. */
@@ -54,39 +54,9 @@ export async function surface(): Promise<Surface> {
 	}
 }
 
-/** A route's file name: readable, and unique through a short hash of the exact route. */
-export const routeFile = (route: string) =>
-	`${route.replace(/[^A-Za-z0-9.-]+/g, '_').replace(/^_+|_+$/g, '')}-${bytesToHex(blake3(new TextEncoder().encode(route))).slice(0, 8)}.json`;
-
 const json = (v: unknown) => `${JSON.stringify(v, null, '\t')}\n`;
 const files = (dir: string) =>
 	existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.json')) : [];
-
-/** The surface as the golden files hold it. */
-export function readSurface(root = '.'): Surface {
-	const dir = join(root, SURFACE_DIR);
-	const ops = files(join(dir, 'ops')).map(
-		(f) => JSON.parse(readFileSync(join(dir, 'ops', f), 'utf8')) as Op
-	);
-	const routes = files(join(dir, 'routes')).map(
-		(f) => JSON.parse(readFileSync(join(dir, 'routes', f), 'utf8')) as string
-	);
-	return { ops: ops.sort((a, b) => a.name.localeCompare(b.name)), routes: routes.sort() };
-}
-
-/** Writes one file per op and per route, and removes the files of ops and routes that are gone. */
-export function writeSurface(s: Surface, root = '.') {
-	const dir = join(root, SURFACE_DIR);
-	const want = {
-		ops: new Map(s.ops.map((o) => [`${o.name}.json`, o])),
-		routes: new Map(s.routes.map((r) => [routeFile(r), r]))
-	};
-	for (const kind of ['ops', 'routes'] as const) {
-		mkdirSync(join(dir, kind), { recursive: true });
-		for (const f of files(join(dir, kind))) if (!want[kind].has(f)) rmSync(join(dir, kind, f));
-		for (const [f, v] of want[kind]) writeFileSync(join(dir, kind, f), json(v));
-	}
-}
 
 /** Every migration file and the BLAKE3 hash of its bytes. */
 export function migrationHashes(root = '.') {
@@ -196,8 +166,7 @@ export function writeAccess(h: Record<string, string[]>, root = '.') {
 }
 
 if (import.meta.main && process.argv.includes('--write')) {
-	writeSurface(await surface());
 	writeLocks();
 	writeAccess(await holders());
-	console.log(`wrote ${SURFACE_DIR}, ${LOCK_DIR} and ${ACCESS_DIR}`);
+	console.log(`wrote ${LOCK_DIR} and ${ACCESS_DIR}`);
 }

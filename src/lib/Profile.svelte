@@ -9,7 +9,8 @@
 	import { onMount } from 'svelte';
 	import { authClient, confirmWithPasskey, refreshToken } from './api';
 	import EmailLevel from './EmailLevel.svelte';
-	import { errorText } from './data.svelte';
+	import { action } from './data.svelte';
+	import { day, plural } from './format';
 	import {
 		loadProfile,
 		loadSessions,
@@ -28,8 +29,12 @@
 	let keys = $state<Part<Key[]>>({ ok: true, data: [] });
 	let sessions = $state<Part<number>>({ ok: true, data: 0 });
 	let loading = $state(true);
-	let busy = $state(false);
-	let error = $state<string | null>(null);
+	let loadError = $state<string | null>(null);
+	// I-329: every change on the page is one action (data.svelte.ts), one at a time: busy while it
+	// runs, its failure shown.
+	const change = action((step: () => Promise<unknown>) => step());
+	const busy = $derived(change.busy);
+	const error = $derived(change.error ?? loadError);
 	let editing = $state<'name' | string | null>(null);
 	let addingEmail = $state(false);
 	let confirmDelete = $state(false);
@@ -37,7 +42,7 @@
 
 	/** A placeholder address (a passkey-only account) is no email at all. */
 	const realEmail = (a: Account) => (/@passkey\.invalid$/.test(a.email) ? null : a.email);
-	const day = (d: Date | string) => new Date(d).toLocaleDateString();
+	const added = (d: Date | string) => day(new Date(d).toISOString());
 	const keyList = $derived(keys.ok ? keys.data : []);
 
 	async function must<T>(call: Promise<Result<T>>): Promise<T> {
@@ -54,11 +59,11 @@
 
 	async function load() {
 		loading = true;
-		error = null;
+		loadError = null;
 		const p = await loadProfile(calls);
 		loading = false;
 		if (p.accountError) {
-			error = p.accountError;
+			loadError = p.accountError;
 			return;
 		}
 		if (!p.account) return onSignOut();
@@ -68,35 +73,21 @@
 	}
 
 	/** The one step-up: a passkey sign-in renews the session, then only the asking part retries. */
-	async function confirmThen(retry: () => Promise<unknown>) {
-		if (!account) return;
-		busy = true;
-		error = null;
-		try {
+	const confirmThen = (retry: () => Promise<unknown>) =>
+		change.run(async () => {
+			if (!account) return;
 			await confirmWithPasskey(account.id);
 			await retry();
-		} catch (e) {
-			error = errorText(e);
-		} finally {
-			busy = false;
-		}
-	}
+		});
 
 	const confirmSessions = () => confirmThen(async () => (sessions = await loadSessions(calls)));
 
 	/** One action at a time; its failure is shown, the page reloads what it shows after. */
-	async function act(step: () => Promise<unknown>) {
-		busy = true;
-		error = null;
-		try {
+	const act = (step: () => Promise<unknown>) =>
+		change.run(async () => {
 			await step();
 			await load();
-		} catch (e) {
-			error = errorText(e);
-		} finally {
-			busy = false;
-		}
-	}
+		});
 
 	async function rename(name: string) {
 		await must(authClient.updateUser({ name }));
@@ -117,40 +108,34 @@
 		act(() => must(authClient.passkey.addPasskey({ name: account?.name ?? undefined })));
 	const removeKey = (id: string) => act(() => must(authClient.passkey.deletePasskey({ id })));
 
-	async function signOutEverywhere() {
-		busy = true;
-		try {
+	const signOutEverywhere = () =>
+		change.run(async () => {
 			await must(authClient.revokeSessions());
-		} catch (e) {
-			error = errorText(e);
-			busy = false;
-			return;
-		}
-		onSignOut();
-	}
+			onSignOut();
+		});
 
-	async function deleteAccount() {
-		busy = true;
-		error = null;
+	async function remove() {
 		deleteStepUp = false;
 		const res = await authClient.deleteUser({});
-		busy = false;
 		if (!res.error) return onSignOut();
 		// Better Auth deletes only with a fresh session: ask for the passkey, then delete.
 		if (needsStepUp(res.error)) deleteStepUp = true;
-		else error = res.error.message ?? 'That did not work. Try again.';
+		else throw new Error(res.error.message ?? 'That did not work. Try again.');
 	}
+	const deleteAccount = () => change.run(remove);
 
 	onMount(load);
 </script>
 
 <section class="profile" aria-busy={loading}>
-	{#if error}<p class="error" role="alert">{error}</p>{/if}
+	{#if error}
+		<p class="error" role="alert">{error}</p>
+	{/if}
 	{#if loading && !account}
 		<p role="status">Loading your account…</p>
 	{:else if account}
 		<article class="card" aria-labelledby="profile-name">
-			<h2 id="profile-name">Name</h2>
+			<h2 class="text-lg" id="profile-name">Name</h2>
 			{#if editing === 'name'}
 				<RenameField
 					id="profile-rename"
@@ -161,19 +146,23 @@
 				/>
 			{:else}
 				<p class="value">{account.name}</p>
-				<button onclick={() => (editing = 'name')} disabled={busy}>Change name</button>
+				<button type="button" onclick={() => (editing = 'name')} disabled={busy}>
+					Change name
+				</button>
 			{/if}
 		</article>
 
 		<article class="card" aria-labelledby="profile-email">
-			<h2 id="profile-email">Email</h2>
+			<h2 class="text-lg" id="profile-email">Email</h2>
 			{#if realEmail(account)}
 				<p class="value">
 					{realEmail(account)}
-					<span class="tag">{account.emailVerified ? 'verified' : 'not verified'}</span>
+					<span class="tag text-xs">{account.emailVerified ? 'verified' : 'not verified'}</span>
 				</p>
 			{:else}
-				<p class="hint">No email yet. Your passkey is your key; an email lets us reach you.</p>
+				<p class="hint text-sm">
+					No email yet. Your passkey is your key; an email lets us reach you.
+				</p>
 			{/if}
 			{#if addingEmail}
 				<EmailLevel
@@ -183,17 +172,19 @@
 						load();
 					}}
 				/>
-				<button onclick={() => (addingEmail = false)}>Cancel</button>
+				<button type="button" onclick={() => (addingEmail = false)}>Cancel</button>
 			{:else}
-				<button onclick={() => (addingEmail = true)} disabled={busy}>
+				<button type="button" onclick={() => (addingEmail = true)} disabled={busy}>
 					{realEmail(account) ? 'Change email' : 'Add email'}
 				</button>
 			{/if}
 		</article>
 
 		<article class="card" aria-labelledby="profile-keys">
-			<h2 id="profile-keys">Passkeys</h2>
-			{#if !keys.ok}<p class="error" role="alert">{keys.error}</p>{/if}
+			<h2 class="text-lg" id="profile-keys">Passkeys</h2>
+			{#if !keys.ok}
+				<p class="error" role="alert">{keys.error}</p>
+			{/if}
 			<ul class="keys">
 				{#each keyList as key (key.id)}
 					<li>
@@ -208,12 +199,15 @@
 						{:else}
 							<span class="key">
 								<strong>{key.name || 'Passkey'}</strong>
-								<span class="hint">added {day(key.createdAt)}</span>
+								<span class="hint text-sm">added {added(key.createdAt)}</span>
 							</span>
 							<span class="actions">
-								<button onclick={() => (editing = key.id)} disabled={busy}>Rename</button>
+								<button type="button" onclick={() => (editing = key.id)} disabled={busy}>
+									Rename
+								</button>
 								<!-- The last passkey stays: without it nobody could sign in to this account. -->
 								<button
+									type="button"
 									onclick={() => removeKey(key.id)}
 									disabled={busy || keyList.length < 2}
 									title={keyList.length < 2 ? 'Your only passkey: add another first' : undefined}
@@ -225,44 +219,49 @@
 					</li>
 				{/each}
 			</ul>
-			<button class="primary" onclick={addKey} disabled={busy}>Add a passkey</button>
+			<button type="button" class="primary" onclick={addKey} disabled={busy}>Add a passkey</button>
 		</article>
 
 		<article class="card" aria-labelledby="profile-sessions">
-			<h2 id="profile-sessions">Sessions</h2>
+			<h2 class="text-lg" id="profile-sessions">Sessions</h2>
 			{#if sessions.ok}
-				<p class="value">
-					Signed in on {sessions.data}
-					{sessions.data === 1 ? 'device' : 'devices'}.
-				</p>
+				<p class="value">Signed in on {plural(sessions.data, 'device')}.</p>
 			{:else if sessions.stepUp}
-				<p class="hint">{sessions.error}</p>
-				<button class="primary" onclick={confirmSessions} disabled={busy}>Confirm it's you</button>
+				<p class="hint text-sm">{sessions.error}</p>
+				<button type="button" class="primary" onclick={confirmSessions} disabled={busy}>
+					Confirm it's you
+				</button>
 			{:else}
 				<p class="error" role="alert">{sessions.error}</p>
 			{/if}
-			<button onclick={signOutEverywhere} disabled={busy}>Sign out everywhere</button>
+			<button type="button" onclick={signOutEverywhere} disabled={busy}>Sign out everywhere</button>
 		</article>
 
 		<article class="card danger" aria-labelledby="profile-delete">
-			<h2 id="profile-delete">Delete account</h2>
+			<h2 class="text-lg" id="profile-delete">Delete account</h2>
 			{#if confirmDelete}
 				<p>
 					This deletes your account, its passkeys and its sessions on Maia City for good. It cannot
 					be undone.
 				</p>
 				{#if deleteStepUp}
-					<p class="hint">{STEP_UP_TEXT.delete}</p>
-					<button class="primary" onclick={() => confirmThen(deleteAccount)} disabled={busy}>
+					<p class="hint text-sm">{STEP_UP_TEXT.delete}</p>
+					<button type="button" class="primary" onclick={() => confirmThen(remove)} disabled={busy}>
 						Confirm it's you
 					</button>
 				{/if}
 				<span class="actions">
-					<button class="delete" onclick={deleteAccount} disabled={busy}>Delete my account</button>
-					<button onclick={() => (confirmDelete = false)} disabled={busy}>Keep it</button>
+					<button type="button" class="delete" onclick={deleteAccount} disabled={busy}>
+						Delete my account
+					</button>
+					<button type="button" onclick={() => (confirmDelete = false)} disabled={busy}>
+						Keep it
+					</button>
 				</span>
 			{:else}
-				<button onclick={() => (confirmDelete = true)} disabled={busy}>Delete account</button>
+				<button type="button" onclick={() => (confirmDelete = true)} disabled={busy}>
+					Delete account
+				</button>
 			{/if}
 		</article>
 	{/if}
@@ -281,25 +280,20 @@
 		gap: 0.6rem;
 		justify-items: start;
 		padding: 1.1rem 1.2rem;
-		border-radius: var(--radius);
-		background: var(--card);
-		box-shadow: var(--shadow);
 	}
 	h2 {
 		margin: 0;
-		font-size: 1.2rem;
 	}
 	.value,
-	.hint {
+	.hint,
+	.profile [role='alert'] {
 		margin: 0;
 	}
 	.hint {
-		font-size: 0.85rem;
 		color: var(--muted);
 	}
 	.tag {
 		margin-left: 0.4rem;
-		font-size: 0.75rem;
 		color: var(--muted);
 	}
 	.keys {
@@ -332,10 +326,6 @@
 	}
 	.delete {
 		border-color: var(--red);
-		color: var(--red);
-	}
-	.error {
-		margin: 0;
 		color: var(--red);
 	}
 </style>

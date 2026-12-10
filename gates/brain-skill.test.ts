@@ -3,47 +3,17 @@
 // or required by a Brain intent ("Brain <n>: ...") is in Brain and in no other Skill, the brain's
 // security gates included (one Skill per gate): gate.define puts it there when no Skill is given
 // and refuses another, gate.skill refuses to move it out, and the migration moved the ones before.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { SKILLS } from '../src/lib/skills';
+import { gateDef } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let run: (name: string, input?: object) => Promise<any>;
-let sql: (q: string, p?: unknown[]) => Promise<any[]>;
-let stop = async () => {};
-const person = {
-	id: 'u-ada',
-	name: 'Ada',
-	role: 'admin',
-	liveRole: 'admin',
-	agent: false
-} as const;
 const BRAIN = '5b0e6a1e-3c7d-4f2a-9e01-000000000007';
+const { run, sql } = useLocal('gate-brainskill');
 
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-brainskill-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, person);
-	const db = (await import('../api/adapters')).getAdapters().db;
-	sql = (q, p = []) => db.query(q, p);
-});
-afterAll(() => stop());
-
-const define = (path: string, extra: object = {}) =>
-	run('gate.define', {
-		title: path,
-		runner: 'test',
-		spec: { path },
-		rule: '== 1',
-		strength: 'tested',
-		source: { base64: Buffer.from(`// ${path}`).toString('base64') },
-		...extra
-	});
+const define = (path: string, extra: Record<string, unknown> = {}) =>
+	run('gate.define', gateDef(path, extra));
 const skillOf = async (id: string) =>
 	(await run('gate.library')).find((g: { id: string }) => g.id === id)?.skill;
 

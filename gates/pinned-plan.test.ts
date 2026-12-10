@@ -6,53 +6,29 @@
 // the new gates. I-298: on a PR the gate activated meanwhile is not 'not reported' but still
 // counts: the check is red, names it as not measured here, and the run goes again (main keeps
 // measuring it on its next run).
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import type { CiClaims } from '../api/ci';
 import { activeGate } from '../test/helpers/active-gate';
+import type { User } from '../api/identity';
+import { b64, claims, gateDef, recordingForge } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let run: (name: string, input?: object) => Promise<any>;
-let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
-let stop = async () => {};
-const admin = { id: 'u-pin', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
-const summaries: string[] = [];
+const admin: User = { id: 'u-pin', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const { forge, posted } = recordingForge();
+const { run, ci } = useLocal('gate-pinned', { as: admin, forge });
 
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-pinned-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, admin);
-	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
-	const { setForge } = await import('../api/forge');
-	setForge({
-		check: async (c) => void summaries.push(c.summary),
-		pulls: async () => ({})
-	});
-});
-afterAll(() => stop());
-
-const pr = (runId: string, n = 41): CiClaims => ({
-	sha: runId.padEnd(40, '0').replace(/[^0-9a-f]/g, 'a'),
-	ref: `refs/pull/${n}/merge`,
-	pr: n,
-	event: 'pull_request',
-	runId
-});
+const pr = (runId: string, n = 41): CiClaims =>
+	claims.pr(n, runId.padEnd(40, '0').replace(/[^0-9a-f]/g, 'a'), { runId });
 
 async function gate(title: string) {
-	const g = await activeGate(admin, {
-		title,
-		runner: 'test',
-		spec: { path: `gates/${title}.test.ts` },
-		rule: '== 1',
-		strength: 'tested',
-		scope: 'global',
-		source: { base64: Buffer.from(`// ${title}`).toString('base64') }
-	});
+	const g = await activeGate(
+		admin,
+		gateDef(`gates/${title}.test.ts`, {
+			title,
+			scope: 'global',
+			source: { base64: b64(`// ${title}`) }
+		})
+	);
 	return g as { id: string; def_hash: string };
 }
 type Planned = { gate_id: string; def_hash: string; name: string };
@@ -78,8 +54,8 @@ test('a gate activated mid-run is not reported missing; the PR check names it an
 	const f = await finish(r1);
 	expect([f.conclusion, f.missing]).toEqual(['failure', []]);
 	const name = (await run('gate.get', { id: b.id })).name;
-	expect(summaries.at(-1)).toContain(name);
-	expect(summaries.at(-1)).toMatch(/not measured here/i);
+	expect(posted.at(-1)?.summary).toContain(name);
+	expect(posted.at(-1)?.summary).toMatch(/not measured here/i);
 });
 
 test('a run that leaves out a gate of its own plan still fails', async () => {

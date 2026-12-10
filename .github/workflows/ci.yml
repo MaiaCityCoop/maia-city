@@ -11,10 +11,9 @@ on:
   # I-59: GitHub's merge queue tests each PR on top of main before it lands.
   merge_group:
   # I-60, I-252: a lost push is made good by starting the run again (live's healing pass dispatches
-  # it), and a daily run keeps main checked even when no event arrives.
+  # it). I-320: the nightly run that keeps main checked when no event arrives is dispatched by live's
+  # nightly actor, on the one clock.
   workflow_dispatch:
-  schedule:
-    - cron: '23 4 * * *'
 
 permissions:
   contents: read
@@ -139,7 +138,7 @@ jobs:
   # next promotion PR's head. Runs no tests, only main's merged code, and alone holds id-token.
   report:
     needs: ci
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:

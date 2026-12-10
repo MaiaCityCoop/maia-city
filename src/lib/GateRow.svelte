@@ -59,9 +59,11 @@
 		{/if}
 	</summary>
 	<div class="more">
-		{#if description}<p class="desc">{description}</p>{/if}
+		{#if description}
+			<p class="desc">{description}</p>
+		{/if}
 		<p class="meta">{name}{meta ? ` · ${meta}` : ''}</p>
-		<button class="open" aria-label={`Open ${title}`} onclick={() => onOpen(name)}>
+		<button type="button" class="open" aria-label={`Open ${title}`} onclick={() => onOpen(name)}>
 			Open {name}
 		</button>
 	</div>
