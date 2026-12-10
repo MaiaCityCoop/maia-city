@@ -9,7 +9,7 @@
 // intent says so; nothing asks GitHub.
 import { getFire } from '../cloud-worker';
 import { run, sendMany } from './actors';
-import { HOLDABLE } from './intents';
+import { HOLDABLE, meets } from '../intent-lifecycle';
 import './intent-actor';
 import { NEED_LEVELS, waitsOf, waitText } from './needs';
 import type { OpContext } from './registry';
@@ -124,10 +124,6 @@ const FREE_DELEGATIONS = `i.delegate_to = 'claude' AND i.pr_number IS NULL AND i
 
 /** At most this many delegations are read at once: the ones a landing frees, or the sweep's. */
 const DELEGATIONS_MAX = 200;
-
-/** Whether an intent in this state meets a need of this level. */
-const meets = (level: string, state: string) =>
-	state === 'live' || (level === 'merged' && ['merged', 'proposal', 'shipping'].includes(state));
 
 /**
  * I-260: an intent moved from one state to another (moved: its id); start the worker of every free delegation whose

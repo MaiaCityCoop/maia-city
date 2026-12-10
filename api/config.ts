@@ -1,6 +1,7 @@
 import { audienceFor, isLocalOrigin, passkeyOriginsFor, signOriginsFor } from './audience';
 import {
 	LIVE_API_URL,
+	REPOSITORY,
 	LIVE_ORIGIN,
 	NEXT_API_URL,
 	STAGING_ORIGIN,
@@ -137,10 +138,16 @@ export const config = {
 		budgets: {
 			maiaTurn: { steps: 8, tokens: 600_000 },
 			artifactWrite: { steps: 1, tokens: 30_000 },
-			/** I-212: one play of a rule-eval task (test/evals/rule-set.ts). */
+			/** I-212: one play of a rule-eval task (api/evals/rule-set.ts). */
 			ruleEval: { steps: 6, tokens: 60_000 }
 		}
 	},
+	/**
+	 * I-223: live's rule evals (api/ops/rule-evals-actor.ts). A run plays the set (60 plays, each
+	 * under ai.budgets.ruleEval) once a week, and on a deploy of a set or model never recorded; it
+	 * stops once it has spent tokensPerRun (about 0.2 USD at the model's price).
+	 */
+	evals: { every_s: 7 * 86_400, tokensPerRun: 1_500_000 },
 	/**
 	 * The brain's embedding model (I-98): Qwen3 Embedding 8B in RedPill's TEE, on the same key as
 	 * avenMAIA (Samuel, 2026-12-08: the best quality RedPill offers), through its own attested
@@ -156,7 +163,7 @@ export const config = {
 	},
 	/** The GitHub App the judge posts its check with (I-53). Set on live only. */
 	github: {
-		repository: 'MaiaCityCoop/maia.city',
+		repository: REPOSITORY,
 		/** I-274: Actions jobs that may run at once on the organisation's plan (GitHub Free: 20). */
 		actionsAtOnce: 20
 	},
@@ -179,7 +186,13 @@ export const config = {
 		 * I-287: all fires together, an hour: under the account's 100, leaving room for a person's own
 		 * runs. Each task also keeps its own taskPerHour; a fire a task refuses (429) goes to the next.
 		 */
-		firesPerHour: 90
+		firesPerHour: 90,
+		/**
+		 * I-362: cloud workers at work at once. Each worker's push starts two workflow runs on its PR
+		 * (ci, gates) and main's own pipeline needs four (ci, gates, promote, deploy), so
+		 * (actionsAtOnce 20 - 4) / 2 = 8 keep every run within GitHub's plan even if all push at once.
+		 */
+		atOnce: 8
 	},
 	/**
 	 * I-128: publishing through Zernio. The key and the webhook secret are set on live only; without

@@ -13,7 +13,8 @@ import { readFileSync } from 'node:fs';
 import type { Check } from '../api/forge';
 import { CHECK, type CheckKey } from '../api/checks';
 import { reconcile, type Facts } from '../scripts/reconcile';
-import { checksOf, desired, drift, generated, type Ruleset } from '../scripts/rulesets';
+import { checksOf, drift, generated, type Ruleset } from '../api/rulesets';
+import { desired } from '../scripts/rulesets';
 
 const read = (f: string) => readFileSync(f, 'utf8');
 const MAIA = CHECK.judge.app;

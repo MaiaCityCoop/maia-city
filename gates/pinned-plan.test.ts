@@ -2,8 +2,10 @@
 // and #187 went red only because intents merged between the plan job and the report job: the
 // judge recomputed the plan at report time and demanded gates nobody had measured. Now the judge
 // pins the plan it hands out to the run: every later call of that run (gate.plan again, reuse,
-// finish) is held to exactly that plan. Leaving out a planned gate still fails, a new run plans
-// the new gates, and the check says which gates main measures in addition after the merge.
+// finish) is held to exactly that plan. Leaving out a planned gate still fails and a new run plans
+// the new gates. I-298: on a PR the gate activated meanwhile is not 'not reported' but still
+// counts: the check is red, names it as not measured here, and the run goes again (main keeps
+// measuring it on its next run).
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { CiClaims } from '../api/ci';
 import { activeGate } from '../test/helpers/active-gate';
@@ -61,7 +63,7 @@ const report = (c: CiClaims, gates: Planned[]) =>
 	);
 const finish = (c: CiClaims) => ci('gate.finish', { head_sha: 'f'.repeat(40) }, c);
 
-test('a gate activated mid-run is not demanded from that run; main measures it after', async () => {
+test('a gate activated mid-run is not reported missing; the PR check names it and is red', async () => {
 	const a = await gate('pin-alpha');
 	const r1 = pr('a1');
 	const planned = await plan(r1);
@@ -74,10 +76,10 @@ test('a gate activated mid-run is not demanded from that run; main measures it a
 	expect((await ci('gate.reuse', {}, r1)).missing).not.toContain('pin-beta');
 	await report(r1, planned);
 	const f = await finish(r1);
-	expect([f.conclusion, f.missing]).toEqual(['success', []]);
+	expect([f.conclusion, f.missing]).toEqual(['failure', []]);
 	const name = (await run('gate.get', { id: b.id })).name;
 	expect(summaries.at(-1)).toContain(name);
-	expect(summaries.at(-1)).toMatch(/after (the )?merge/i);
+	expect(summaries.at(-1)).toMatch(/not measured here/i);
 });
 
 test('a run that leaves out a gate of its own plan still fails', async () => {
