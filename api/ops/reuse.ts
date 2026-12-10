@@ -1,6 +1,7 @@
 // The judge's reuse path (I-66, I-95, I-239): a planned gate whose verdict is already known for
 // the same tree, or for the same inputs, is judged again for this run instead of measured.
 import type { CiClaims } from '../ci';
+import { getForge } from '../forge';
 import { judgeValue } from '../gates';
 import { judgeReport } from '../judge';
 import { judgeSealed } from '../judge-seal';
@@ -11,8 +12,8 @@ type Planned = { gate_id: string; name: string; def_hash: string };
 
 /** Commits with the same tree as the run's: itself (other refs), its parents (a promotion's merge) and the PR's last judged commit. */
 async function sameTree(ctx: OpContext, ci: CiClaims): Promise<string[]> {
-	const forge = ctx.forge;
-	if (!forge) return [];
+	const forge = getForge();
+	if (!forge?.commit) return [];
 	// An unreadable commit has no known twin: it is measured on its own.
 	const me = await forge.commit(ci.sha).catch(() => null);
 	if (!me) return [];

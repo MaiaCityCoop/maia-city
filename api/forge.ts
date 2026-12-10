@@ -10,12 +10,13 @@ import { CHECK, checkState as classify, type CheckContext } from './checks';
 import { config } from './config';
 import { API, gh, githubError, mergePr } from './forge-http';
 import { branchesAndRuns, pipelineMethods } from './forge-pipeline';
-import { prMethods, type PrWrite } from './forge-pr';
-import { fakeForge, type Forge, type OpenPr } from './forge-port';
-import { revertMethods } from './forge-revert';
-export { fakeForge, type PrWrite };
-export type { AutoMerge, Check, Forge, OpenPr, RunTime } from './forge-port';
+import { noOpenPr, prMethods, type PrWrite } from './forge-pr';
+import { revertMethods, type RevertResult, type RevertWrite } from './forge-revert';
+export { noOpenPr, type PrWrite };
+import type { Statement } from './provenance';
+import type { Action, Facts } from './reconcile';
 import type { TreeEntry } from './gates';
+import type { Ruleset } from './rulesets';
 import { credential, egress } from './services';
 
 /** The required checks the judge posts; their names live in api/checks.ts (I-213). */
@@ -25,20 +26,77 @@ export const CI_CHECK_NAME = CHECK.carried.name;
 /** I-213: a person signed the release this next commit is; live requires it to merge. */
 export const RELEASE_CHECK_NAME = CHECK.release.name;
 
+export type Check = {
+	sha: string;
+	name: string;
+	conclusion: 'success' | 'failure';
+	title: string;
+	summary: string;
+};
+export type Forge = {
+	check(c: Check): Promise<void>;
+	/** I-61: what these PRs wait on, by number. */
+	pulls(numbers: number[]): Promise<Record<number, PrFacts>>;
+	/** I-66: a commit's tree and parents, so the judge can tell when a tree was already judged. */
+	commit?(sha: string): Promise<{ tree: string; parents: string[] }>;
+	/** I-239: a commit's whole git tree (paths, types, modes, object ids); throws when truncated. */
+	tree?(sha: string): Promise<TreeEntry[]>;
+	/** I-94: the commits a branch or commit holds, newest first, up to pages of 100. */
+	history?(ref: string, pages: number): Promise<string[]>;
+	/** I-81: starts a workflow by repository_dispatch (release-signed starts the promotion). */
+	dispatch?(event: string, payload: Record<string, unknown>): Promise<void>;
+	/** I-161: a PR's title, which names its intent ("... (I-123)"). */
+	title?(pr: number): Promise<string>;
+	/** I-204: the branch a PR comes from, to tell the claim holder's PR from another session's. */
+	branch?(pr: number): Promise<string>;
+	/** I-228: the files a commit changes against a base (GitHub's three-dot compare). */
+	compare?(base: string, head: string): Promise<{ path: string; status: string }[]>;
+	/** I-228: one file's bytes at a commit. */
+	raw?(path: string, sha: string): Promise<Uint8Array>;
+	/**
+	 * I-251: switches GitHub's squash auto-merge on for a PR; one GitHub refuses because it is
+	 * already clean to merge is merged at the head live saw.
+	 */
+	autoMerge?(pr: AutoMerge): Promise<'enabled' | 'merged'>;
+	/** I-299: opens (or updates, and marks ready) the PR of an intent's branch as the App. */
+	openPr?(o: PrWrite): Promise<number>;
+	/** I-321: reverts the commit a red run blamed on revert/pr-<n> and opens its PR as the App. */
+	revert?(r: RevertWrite): Promise<RevertResult>;
+	/** I-252: what the healing pass reads: branch heads, open PRs, recent workflow runs. */
+	pipelineFacts?(): Promise<Pick<Facts, 'branches' | 'runs'> & { prs: OpenPr[] }>;
+	/** I-319: every open PR with its snapshot, in one call: the fallback refresh of pr_facts. */
+	openPulls?(): Promise<OpenPr[]>;
+	/** I-252: carries out one healing action (an alarm is live's to raise, not GitHub's). */
+	heal?(a: Exclude<Action, { do: 'alarm' }>): Promise<void>;
+	/** I-274: when each workflow run created since then started and ended (read-only). */
+	runTimes?(since: number): Promise<RunTime[]>;
+	/** I-255: the repository's rulesets on GitHub, each read whole. */
+	rulesets?(): Promise<Ruleset[]>;
+	/** I-255: the attestation statements GitHub holds for a sha256 digest; none is []. */
+	attestations?(digest: string): Promise<Statement[]>;
+};
+
+/** I-319: an open PR as the pass plans from it; facts is its snapshot, absent on a planted PR. */
+export type OpenPr = Facts['prs'][number] & { facts?: PrFacts };
+
+/** I-274: one workflow run's timing, in ms since the epoch; ended is null while it runs. I-273: queued
+ * holds each of its jobs' runner wait in ms, read only for the newest completed runs (JOB_SAMPLE). */
+export type RunTime = { id: number; started: number; ended: number | null; queued?: number[] };
+
+/** I-251: a PR live switches auto-merge on for: its number, GraphQL node id and head. */
+export type AutoMerge = { number: number; node: string; head: string };
+
 const AUTO_MERGE = `mutation($id: ID!) { enablePullRequestAutoMerge(input: { pullRequestId: $id,
 	mergeMethod: SQUASH }) { clientMutationId } }`;
 
 let installed: Forge | null = null;
 
-/**
- * Tests (and only tests) swap the forge; a partial one is filled by fakeForge, until the tests pass
- * a fakeForge on the context themselves (I-337, I-338).
- */
-export function setForge(f: Partial<Forge> | null) {
-	installed = f ? fakeForge(f) : null;
+/** Tests (and only tests) swap the forge. */
+export function setForge(f: Forge | null) {
+	installed = f;
 }
 
-/** The forge, or null where no App key is set (everywhere but live); contextFor reads it (I-336). */
+/** The forge, or null where no App key is set (everywhere but live). */
 export function getForge(): Forge | null {
 	if (installed) return installed;
 	const appId = credential('githubAppId');

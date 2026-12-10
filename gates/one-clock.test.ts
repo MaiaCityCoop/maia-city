@@ -16,7 +16,7 @@ let app: any;
 let sql: (q: string, p?: unknown[]) => Promise<any[]>;
 let stop = async () => {};
 const healed: Action[] = [];
-const forge: Partial<Forge> = {
+const forge: Forge = {
 	check: async () => {},
 	pulls: async () => ({}),
 	heal: async (a) => {

@@ -23,7 +23,7 @@ export type Kind<W> = {
 export type Common = {
 	budget: Budget | (() => Promise<Budget>);
 	/** Whether this environment can send to the service at all; always when left out. */
-	reachable?: (ctx: Pick<OpContext, 'forge'>) => Promise<boolean>;
+	reachable?: () => Promise<boolean>;
 	/**
 	 * I-287: the room left per target (a worker task) within the budget, counted together; a
 	 * drain passes it to deliver as left.

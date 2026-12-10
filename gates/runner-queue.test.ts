@@ -9,7 +9,7 @@ import type { Forge } from '../api/forge';
 import type { User } from '../api/identity';
 
 let run: (name: string, input?: object) => Promise<any>;
-let setForge: (f: Partial<Forge> | null) => void = () => {};
+let setForge: (f: Forge | null) => void = () => {};
 let stop = async () => {};
 let pipeline: typeof import('../api/forge-pipeline');
 const person: User = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };

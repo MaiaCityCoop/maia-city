@@ -54,7 +54,7 @@ export async function gatesCarried<T extends Planned>(
 	held: T[]
 ): Promise<T[]> {
 	if (!recordsInputs(ci) || !active.length) return held;
-	const tree = await treeOf(ctx, ci.sha);
+	const tree = await treeOf(ci.sha);
 	if (!tree) return held;
 	const rows = await ctx.db.query<Version>(
 		`SELECT gate_id, def_hash, runner, spec, rule, source_hash, source_oid FROM gate_def
