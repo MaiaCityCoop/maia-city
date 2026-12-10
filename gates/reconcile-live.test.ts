@@ -110,7 +110,6 @@ const { forge } = recordingForge({
 });
 
 // No network in a gate: next's /health answers 503, so its served commit is unknown.
-
 beforeAll(() => {
 	useNetwork(async (url) => {
 		if (url.pathname.endsWith('/health')) return new Response('', { status: 503 });
