@@ -141,3 +141,11 @@ test('the next push job reads the count after the smoke run and reports it befor
 	const smokeSrc = readFileSync(new URL('../scripts/smoke.ts', import.meta.url), 'utf8');
 	expect(smokeSrc).toMatch(/export async function invariantCount\(/);
 });
+
+// I-229: live serves runtime.report and the runtime gate is active, so a report that does not
+// arrive is an error, not a warning: the train never moves on with the runtime gate unjudged.
+test('the next push job reports the runtime count without tolerating a missing runtime.report', () => {
+	const runner = readFileSync(new URL('../scripts/gate-runner.ts', import.meta.url), 'utf8');
+	expect(runner).not.toMatch(/tolerant\(\s*'runtime\.report'/);
+	expect(runner).toMatch(/callLive<\{ verdicts: Verdict\[\] \}>\('runtime\.report'/);
+});
