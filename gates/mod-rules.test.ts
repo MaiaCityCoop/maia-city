@@ -3,8 +3,9 @@
 // model (no mcp_instructions_delta for any claude.ai connector), and the mod asked for its wake
 // once, at 13:43:43, before the connector's tools were listed (13:43:50): it found no live server,
 // and the session went without rules and brief. So: rules.get answers the text the MCP sends on
-// connect; the real mod hands it over as a context block beside the wake; and when the live server
-// joins after the first request, the mod has the engine read the context again, once.
+// connect; the real mod hands it over as a context block; and when the live server joins after the
+// first request, the mod has the engine read the context again, once. I-279: that text is the
+// rules and then the shared brain's wake, so the one block carries both.
 import { afterAll, beforeAll, expect, mock, test } from 'bun:test';
 import type { User } from '../api/identity';
 import { activeGate } from '../test/helpers/active-gate';
@@ -88,8 +89,8 @@ beforeAll(async () => {
 	const ops = await import('../api/ops');
 	run = (name, input) => ops.runOp(name, input, agent);
 	const { getAdapters } = await import('../api/adapters');
-	const { buildInstructions } = await import('../api/instructions');
-	build = () => buildInstructions(getAdapters(), agent);
+	const { connectText } = await import('../api/mcp-brief');
+	build = () => connectText(getAdapters(), agent, 'maia.city');
 	// A fresh copy of the mod: its live server and what it owes are its own module's state.
 	const mod = '../mods/maia/hooks/register?rules';
 	(await import(mod)).register((event: string, a: object | Hook, b?: Hook) => {
@@ -141,9 +142,9 @@ test('a session whose live server joins late is given the rules and the wake, on
 	expect(invalidated).toEqual(['prompt.context']);
 
 	const { blocks } = await context();
-	expect(blocks.map((b) => b.name)).toEqual(['maiaRules', 'maiaBrain']);
+	expect(blocks.map((b) => b.name)).toEqual(['maiaRules']);
 	expect(blocks[0].text).toBe(await build());
-	expect(blocks[1].text).toContain('Seeded handoff: next, the rules gate.');
+	expect(blocks[0].text).toContain('Seeded handoff: next, the rules gate.');
 
 	// Owed once: later looks do not ask again.
 	every[60_000]();

@@ -1,0 +1,70 @@
+// I-279: live's MCP briefs every session from the shared brain itself, so no client needs the maia
+// mod: the wake packet goes into the instructions at initialize, and a cue onto the answer of an
+// intent.claim (the start of every piece of work), keyed on the claimed intent's own words. No
+// prompt leaves the machine. Both run as the signed-in account through its own ops, and both are
+// silent when the brain cannot be read: a briefing never fails a session.
+import type { Adapters } from './adapters';
+import type { User } from './identity';
+import { buildInstructions } from './instructions';
+import { cueText, renderWake, type CueItem, type Wake } from './brain/briefing';
+import { executeOps, type OpCall } from './agent-tools';
+
+async function first<T>(user: User, call: OpCall): Promise<T | null> {
+	const r = await executeOps(user, [call]).catch(() => null);
+	const one = r?.results[0];
+	// As the wire carries it: dates become strings, as the renderer reads them.
+	return one?.ok ? (JSON.parse(JSON.stringify(one.result ?? null)) as T) : null;
+}
+
+/**
+ * What a session is told on connect, and what rules.get answers for a client that drops it
+ * (I-214): live's rules, then the wake packet for the project.
+ */
+export async function connectText(
+	adapters: Adapters,
+	user: User,
+	project: string
+): Promise<string> {
+	const parts = [await buildInstructions(adapters, user), await wakeBlock(user, project)];
+	return parts.filter(Boolean).join('\n\n');
+}
+
+/** The wake packet for a new MCP session; null when the brain holds or allows nothing. */
+export async function wakeBlock(user: User, project: string): Promise<string | null> {
+	const w = await first<Wake>(user, { op: 'brain.wake', input: { project } });
+	try {
+		return renderWake(w, project);
+	} catch {
+		return null; // a packet that cannot be rendered leaves the session unbriefed, never broken
+	}
+}
+
+type Claimed = { op: string; ok: boolean; result?: unknown };
+
+/** A cue for each intent this execute call claimed; empty for every other call. */
+export async function claimCues(
+	user: User,
+	project: string,
+	calls: OpCall[],
+	results: Claimed[]
+): Promise<string[]> {
+	const cues: string[] = [];
+	for (const [i, r] of results.entries()) {
+		const intent = calls[i]?.input?.intent;
+		if (r.op !== 'intent.claim' || !r.ok || intent == null) continue;
+		const about = await first<{ title?: string; description?: string }>(user, {
+			op: 'intent.get',
+			input: { intent },
+			fields: ['title', 'description']
+		});
+		const prompt = [about?.title, about?.description].filter(Boolean).join('. ').slice(0, 4096);
+		if (!prompt) continue;
+		const got = await first<{ items?: CueItem[] }>(user, {
+			op: 'brain.cue',
+			input: { project, prompt }
+		});
+		const text = cueText(got?.items ?? [], project);
+		if (text) cues.push(text);
+	}
+	return cues;
+}

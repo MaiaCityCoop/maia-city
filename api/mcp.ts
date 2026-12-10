@@ -7,7 +7,8 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import * as z from 'zod';
 import { getAdapters } from './adapters';
 import { config } from './config';
-import { buildInstructions } from './instructions';
+import { projectOf } from './brain/briefing';
+import { claimCues, connectText } from './mcp-brief';
 import type { User } from './identity';
 import { EACH_MAX, executeOps, searchOps } from './agent-tools';
 import { EXECUTE_DESCRIPTION, SEARCH_DESCRIPTION } from './tool-descriptions';
@@ -17,7 +18,7 @@ const text = (value: unknown) => ({
 	content: [{ type: 'text' as const, text: JSON.stringify(value) }]
 });
 
-function server(user: User, instructions?: string) {
+function server(user: User, project: string, instructions?: string) {
 	const mcp = new McpServer(
 		{ name: `maia-city-${config.env}`, version: '1.0.0' },
 		instructions ? { instructions } : undefined
@@ -69,7 +70,13 @@ function server(user: User, instructions?: string) {
 		},
 		async ({ calls }) => {
 			const r = await executeOps(user, calls);
-			return 'stoppedAt' in r ? { ...text(r), isError: true } : text(r);
+			if ('stoppedAt' in r) return { ...text(r), isError: true };
+			// I-279: a claimed intent's cue rides after the JSON, which stays the first block.
+			const cues = await claimCues(user, project, calls, r.results).catch(() => []);
+			const answer = text(r);
+			return {
+				content: [...answer.content, ...cues.map((c) => ({ type: 'text' as const, text: c }))]
+			};
 		}
 	);
 	return mcp;
@@ -86,13 +93,16 @@ export async function handleMcp(req: Request, user: User): Promise<Response> {
 	const session = sent && /^[\w.:-]{1,200}$/.test(sent) ? sent : null;
 	const initialize = await isInitialize(req.clone());
 	const issued = initialize && !session ? crypto.randomUUID() : null;
-	// Instructions are built from live's global gates, only when a session starts.
-	const instructions = initialize ? await buildInstructions(getAdapters(), user) : undefined;
+	const project = projectOf(req.url);
+	const who = { ...user, session: session ?? issued };
+	// Instructions are built from live's global gates, only when a session starts; the shared
+	// brain's wake follows them (I-279, api/mcp-brief.ts).
+	const instructions = initialize ? await connectText(getAdapters(), who, project) : undefined;
 	const transport = new WebStandardStreamableHTTPServerTransport({
 		sessionIdGenerator: undefined,
 		enableJsonResponse: true
 	});
-	await server({ ...user, session: session ?? issued }, instructions).connect(transport);
+	await server(who, project, instructions).connect(transport);
 	const res = await transport.handleRequest(req);
 	if (!issued) return res;
 	const headers = new Headers(res.headers);

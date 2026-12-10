@@ -1,15 +1,15 @@
-// Maia City inside Claude Code (I-31), for what nothing else carries yet (I-217): live's rules and
-// the brain's wake as context (I-214, I-100), a cue on each prompt (I-109), the held claim kept
+// Maia City inside Claude Code (I-31), for what nothing else carries yet (I-217): live's rules as
+// context (I-214), the held claim kept
 // alive with board messages delivered mid-turn (I-26), and the session's images, sent files and
 // published artifacts put on the held intent (I-54). Cloud workers (cloud/worker.md) take, build and
-// own delegated intents; the board is on the web; live links PRs by branch; a cloud task dreams.
+// own delegated intents; the board is on the web; live links PRs by branch; a cloud task dreams;
+// live's MCP briefs every session from the shared brain itself (I-279).
 // Everything goes through the live Maia City MCP the session already has (I-200, live.ts), so it
 // needs no token or connection of its own, and no bytes pass through the model.
 import { atom, read, update } from 'claude-code';
 import type { Register } from 'claude-code';
 
 import type { HeldClaim, MediaState } from '../types';
-import { compacted, cue, newBrainSession, projectOf, wake } from './brain';
 import { deliverInbox, type InboxStep } from './inbox';
 import { executeTool, findLive, NO_LIVE } from './live';
 import { rules, RULES_BLOCK } from './rules';
@@ -26,11 +26,9 @@ import {
 let SERVER: string | null = null;
 /** I-214: the context went out before the live server was found; it is read again once it is. */
 let OWED = false;
-/** The session's folder, from session.start. */
-let CWD = '';
 const PANE = 'maia-board';
 const HEARTBEAT_MS = 4 * 60_000;
-/** I-214: while the rules and the wake are owed, how often to look for a connector that joined late. */
+/** I-214: while the rules are owed, how often to look for a connector that joined late. */
 const FIND_MS = 60_000;
 
 const claim = atom({ plugin: 'maia', key: 'claim' } as const, null as HeldClaim | null, {
@@ -40,15 +38,6 @@ const claim = atom({ plugin: 'maia', key: 'claim' } as const, null as HeldClaim 
 const media = atom({ plugin: 'maia', key: 'media' } as const, { on: true } as MediaState, {
 	shape: 'media-1'
 });
-/** I-100: what this conversation was shown from the shared brain, kept across compactions. */
-const brain = newBrainSession();
-
-/** This session's project, for the brain: its folder, a worktree counting as its repository. */
-async function brainProject($: Api): Promise<string> {
-	// no folder known: the brain falls back to no project
-	return projectOf(CWD || (await $.session.cwd().catch(() => '')));
-}
-
 /** Bytes and links this session already put on an intent: each goes up once. */
 const sent = new Set<string>();
 
@@ -63,7 +52,7 @@ async function live($: Api): Promise<string | null> {
 	if (SERVER) return SERVER;
 	SERVER = await findLive($);
 	// I-214: the engine asks for the context once per conversation; when the connector joined after
-	// that, the rules and the wake were owed, and the engine reads the context again now.
+	// that, the rules were owed, and the engine reads the context again now.
 	if (SERVER && OWED) {
 		OWED = false;
 		$.ui.invalidate('prompt.context');
@@ -262,7 +251,6 @@ function keepShown($: Api, tool: string, ran: unknown) {
 
 export const register: Register = (on) => {
 	on('session.start', async ($, e, next) => {
-		CWD = (e as unknown as { cwd?: string }).cwd ?? '';
 		await $.command.register({
 			name: 'maia',
 			description: 'Show the intent this session holds and the session-files switch'
@@ -272,35 +260,18 @@ export const register: Register = (on) => {
 		return next(e);
 	});
 
-	// I-100, I-214: live's rules and the wake packet ride as context blocks on the first request and
-	// again after each compaction (the engine asks again then), so a client that drops the MCP's
-	// instructions still has the rules. Each is silent while missing. With no live server yet both
-	// are owed, and live() has the engine read the context again once the server is found.
+	// I-214: live's rules ride as a context block on the first request and again after each
+	// compaction (the engine asks again then), so a client that drops the MCP's instructions still
+	// has them. Silent while missing; with no live server yet they are owed, and live() has the
+	// engine read the context again once the server is found.
 	on('prompt.context', async ($, e, next) => {
 		const r = await next(e);
 		if (!(await live($))) {
 			OWED = true;
 			return r;
 		}
-		const exec = (calls: Call[]) => execute($, calls);
-		const project = await brainProject($);
-		const [law, text] = await Promise.all([
-			rules(exec),
-			// no wake: the session starts without the brain, never blocked by it
-			wake(exec, brain, project).catch(() => null)
-		]);
-		const blocks = [
-			...(law ? [{ name: RULES_BLOCK, text: law }] : []),
-			...(text ? [{ name: 'maiaBrain', text }] : [])
-		];
-		return blocks.length ? { ...r, blocks: [...r.blocks, ...blocks] } : r;
-	});
-
-	// I-100: after a compaction the model no longer holds what it was cued.
-	on('session.compact', async ($, e, next) => {
-		const r = await next(e);
-		if (!e.agentId && !('skip' in r && r.skip)) compacted(brain);
-		return r;
+		const law = await rules((calls: Call[]) => execute($, calls));
+		return law ? { ...r, blocks: [...r.blocks, { name: RULES_BLOCK, text: law }] } : r;
 	});
 
 	// I-217: the board is on the web; the pane keeps the held claim and the session-files switch (I-54).
@@ -312,12 +283,7 @@ export const register: Register = (on) => {
 	// One hook per event and matcher: Claude Code refuses the whole module otherwise (I-152).
 	on('prompt.submit', async ($, e, next) => {
 		await keepPasted($, e.attachments ?? []);
-		if (e.command || e.isMeta) return next(e);
-		// I-100: a person's prompt may carry up to three lines from memory; usually nothing.
-		const project = await brainProject($);
-		// a cue is optional; without one the prompt goes as typed
-		const line = await cue((calls) => execute($, calls), brain, project, e.text).catch(() => null);
-		return next(line ? { ...e, context: [...(e.context ?? []), line] } : e);
+		return next(e);
 	});
 
 	on('turn.complete', async ($, e, next) => {

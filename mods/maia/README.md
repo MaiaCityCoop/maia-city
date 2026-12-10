@@ -3,16 +3,16 @@
 A Claude Code mod (I-31). It carries what nothing else carries yet for a local session (I-217):
 
 - live's rules as a context block, for clients that drop the MCP's instructions (I-214);
-- the shared brain's wake on the first request and after each compaction, and a cue on each prompt
-  (I-100, I-109);
 - the claim the agent takes with `intent.claim`: its lease kept alive, and messages from the board
   handed to the agent on the next tool result (I-26) and between turns;
 - the session's files put on the claimed intent (I-54, below).
 
 Type `/maia` to see the intent this session holds and to switch session files on or off. The
 board itself is on the web, delegated intents are built by cloud workers (cloud/worker.md), live
-links a PR to its intent by branch, and the Maia dreaming cloud task dreams. Each part left here
-has its own intent to move it out (I-278 to I-281); I-282 then deletes the mod.
+links a PR to its intent by branch, the Maia dreaming cloud task dreams, and live's MCP briefs
+every session from the shared brain itself: the wake in its instructions, a cue on `intent.claim`
+(I-279; add `?project=<repository>` to the MCP URL for another repository's memory). Each part
+left here has its own intent to move it out (I-278, I-280, I-281); I-282 then deletes the mod.
 
 It uses the live Maia City MCP the session already has and opens no connection of its own
 (I-200): the Maia City connector on your claude.ai account (Settings, Connectors; authorize it

@@ -50,7 +50,8 @@ test('a mod that differs from main carries a higher version than main', () => {
 	).toBe(true);
 });
 
-test('the shipped mod holds the brain hooks', () => {
+test('the shipped mod holds the rules hook; live briefs from the brain itself (I-279)', () => {
 	const files = git('ls-tree', '-r', '--name-only', 'HEAD', `${MOD}/hooks`).out.split('\n');
-	expect(files).toContain(`${MOD}/hooks/brain.ts`);
+	expect(files).toContain(`${MOD}/hooks/rules.ts`);
+	expect(files).not.toContain(`${MOD}/hooks/brain.ts`);
 });
