@@ -4,7 +4,8 @@
 	// Pick a subject from a lane and its route lights up (actor.route): its steps across actors and
 	// what still waits, with why. Read-only: flows change in code, never here. On a phone the lanes
 	// and their nodes stack.
-	import { errorText, op } from './data.svelte';
+	import { op, query } from './data.svelte';
+	import { stamp } from './format';
 	import FlowLane, { type Lane, type Lit } from './FlowLane.svelte';
 	import MailLane, { type MailFlow } from './MailLane.svelte';
 
@@ -29,42 +30,25 @@
 	};
 	type Route = { subject: string; state: string; steps: Step[]; waiting: Waiting[] };
 
-	let lanes = $state<Lane[] | null>(null);
-	let mail = $state<MailFlow[] | null>(null);
-	let error = $state<string | null>(null);
-	let picked = $state<string | null>(null);
-	let route = $state<Route | null>(null);
-	let routeError = $state<string | null>(null);
-
-	$effect(() => {
-		Promise.all([
+	const all = query(async () => {
+		const [a, m] = await Promise.all([
 			op<{ flows: Lane[] }>('actor.flows'),
 			op<{ flows: MailFlow[] }>('mail.flows')
-		]).then(
-			([a, m]) => {
-				lanes = a.flows;
-				mail = m.flows;
-			},
-			(e) => (error = errorText(e))
-		);
+		]);
+		return { lanes: a.flows, mail: m.flows };
 	});
+	const lanes = $derived(all.value?.lanes ?? null);
+	const mail = $derived(all.value?.mail ?? null);
+	const error = $derived(all.error);
+	let picked = $state<string | null>(null);
+	/** The picked subject's route; asked again whenever another subject is picked. */
+	const routed = query(() =>
+		picked ? op<Route>('actor.route', { subject: picked }) : Promise.resolve(null)
+	);
+	const route = $derived(routed.value && routed.value.subject === picked ? routed.value : null);
+	const routeError = $derived(picked ? routed.error : null);
 
-	function pick(subject: string) {
-		if (picked === subject) {
-			picked = null;
-			route = null;
-			return;
-		}
-		picked = subject;
-		route = null;
-		routeError = null;
-		op<Route>('actor.route', { subject }).then(
-			(r) => {
-				if (picked === subject) route = r;
-			},
-			(e) => (routeError = errorText(e))
-		);
-	}
+	const pick = (subject: string) => (picked = picked === subject ? null : subject);
 
 	/** The states and edges a route went through in one lane, and where its subject stands. */
 	function litIn(kind: string): Lit | null {
@@ -79,7 +63,7 @@
 		};
 	}
 
-	const when = (at: string) => at.slice(0, 16).replace('T', ' ');
+	const when = stamp;
 	const WHY = {
 		timer: 'a timer, due',
 		retry: 'a retry after an error, at',
@@ -92,7 +76,7 @@
 		Every flow as it runs, drawn from its code and its recorded steps; this view only shows them.
 	</p>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
-	{#if lanes === null && !error}<p role="status">Loading…</p>{/if}
+	{#if lanes === null && !error}<p class="empty" role="status">Loading…</p>{/if}
 
 	{#if picked}
 		<div
@@ -160,7 +144,7 @@
 	}
 	.flows :global(h3) {
 		margin: 0 0 0.5rem;
-		font-size: 1rem;
+		font-size: var(--text-md);
 		overflow-wrap: anywhere;
 	}
 	.flows :global(.node) {
@@ -171,18 +155,17 @@
 		padding: 0.6rem 0.7rem;
 		border: 1px solid var(--line);
 		border-radius: var(--radius);
-		font-size: 0.85rem;
+		font-size: var(--text-md);
 		overflow-wrap: anywhere;
 	}
 	.flows :global(.kind) {
 		color: var(--muted);
-		font-size: 0.75rem;
+		font-size: var(--text-xs);
 		text-transform: uppercase;
-		letter-spacing: 0.04em;
 	}
 	.flows :global(.tag) {
 		color: var(--muted);
-		font-size: 0.75rem;
+		font-size: var(--text-xs);
 		font-weight: normal;
 	}
 	.flows :global(.numbers) {
@@ -190,13 +173,12 @@
 		flex-wrap: wrap;
 		gap: 0.3rem 0.9rem;
 		margin: 0.6rem 0 0;
-		font-size: 0.85rem;
+		font-size: var(--text-md);
 	}
 	.flows :global(.meta) {
 		color: var(--muted);
-		font-size: 0.8rem;
+		font-size: var(--text-sm);
 	}
-	.error,
 	.bad {
 		color: var(--red);
 	}
@@ -208,12 +190,12 @@
 	}
 	h4 {
 		margin: 0.6rem 0 0.2rem;
-		font-size: 0.9rem;
+		font-size: var(--text-md);
 	}
 	.steps {
 		margin: 0.3rem 0 0;
 		padding-left: 1.2rem;
-		font-size: 0.85rem;
+		font-size: var(--text-md);
 		overflow-wrap: anywhere;
 	}
 </style>

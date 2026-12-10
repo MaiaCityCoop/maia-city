@@ -29,6 +29,7 @@
 	// I-263: one actor kind drawn from its declaration: its messages (the triggers) in, its states as
 	// nodes with their numbers from the one trace, its transitions as edges with how often each was
 	// taken, its adapters out. A picked subject's route lights the states and edges it went through.
+	import { stamp } from './format';
 	let {
 		lane,
 		lit,
@@ -40,7 +41,7 @@
 	const numbers = $derived(new Map(lane.numbers.states.map((n) => [n.state, n])));
 	const taken = (from: string, to: string) =>
 		lane.numbers.edges.find((e) => e.from === from && e.to === to)?.taken ?? 0;
-	const when = (at: string | null) => (at ? at.slice(0, 16).replace('T', ' ') : 'never');
+	const when = (at: string | null) => (at ? stamp(at) : 'never');
 </script>
 
 <article class="lane" aria-label={`Flow ${lane.kind}`}>
@@ -122,7 +123,7 @@
 		box-shadow: 0 0 0 2px var(--amber);
 	}
 	.numbers {
-		font-size: 0.8rem;
+		font-size: var(--text-sm);
 	}
 	.bad {
 		color: var(--red);
@@ -134,7 +135,7 @@
 		margin: 0.4rem 0;
 		padding: 0;
 		list-style: none;
-		font-size: 0.85rem;
+		font-size: var(--text-md);
 	}
 	.edge {
 		padding: 0.15rem 0.5rem;
@@ -153,7 +154,7 @@
 		border-radius: var(--radius-sm);
 		background: color-mix(in srgb, var(--muted) 15%, transparent);
 		font-family: var(--mono);
-		font-size: 0.8rem;
+		font-size: var(--text-sm);
 		overflow-wrap: anywhere;
 	}
 	.subjects {
@@ -170,7 +171,7 @@
 		border: 1px solid var(--line);
 		border-radius: var(--radius-sm);
 		background: none;
-		font-size: 0.8rem;
+		font-size: var(--text-sm);
 		overflow-wrap: anywhere;
 	}
 	.pick[aria-pressed='true'] {

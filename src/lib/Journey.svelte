@@ -4,7 +4,8 @@
 	// level 3 by invitation (24 h to pay through the Polar checkout), citizen, villager. The server
 	// decides every level (onboarding.status); buttons only here, the email and code fields live in
 	// EmailLevel.svelte (G-5). Levels and game are mocks.
-	import { errorText, op } from './data.svelte';
+	import { action, op, query } from './data.svelte';
+	import { stamp } from './format';
 	import EmailLevel from './EmailLevel.svelte';
 
 	type Status = {
@@ -18,49 +19,30 @@
 
 	let { onGame }: { onGame: () => void } = $props();
 
-	let s = $state<Status | null>(null);
-	let error = $state<string | null>(null);
-	let busy = $state(false);
+	const q = query(() => op<Status>('onboarding.status'));
+	const s = $derived(q.value ?? null);
 	let addingEmail = $state(false);
 
 	const STEPS = ['Traveler', 'Email', 'Invited', 'Citizen', 'Village'];
 	const ORDER = ['traveler', 'verified', 'invited', 'citizen', 'villager'];
 	const at = $derived(s ? ORDER.indexOf(s.stage) : -1);
-	const until = (t: string) => `${t.slice(0, 16).replace('T', ' ')} UTC`;
+	const until = (t: string) => `${stamp(t)} UTC`;
 
-	const load = () =>
-		op<Status>('onboarding.status').then(
-			(r) => (s = r),
-			(e) => (error = errorText(e))
-		);
-	$effect(() => {
-		load();
+	const checkout = action(async () => {
+		const { url } = await op<{ url: string }>('billing.checkout', {
+			product: 'maia-citizen',
+			origin: location.origin
+		});
+		location.assign(url);
 	});
-
-	async function act(run: () => Promise<void>) {
-		busy = true;
-		error = null;
-		try {
-			await run();
-		} catch (e) {
-			error = errorText(e);
-		} finally {
-			busy = false;
-		}
-	}
-
-	const pay = () =>
-		act(async () => {
-			const { url } = await op<{ url: string }>('billing.checkout', {
-				product: 'maia-citizen',
-				origin: location.origin
-			});
-			location.assign(url);
-		});
-	const join = (village: string) =>
-		act(async () => {
-			s = await op<Status>('village.join', { village });
-		});
+	const joining = action(async (village: string) => {
+		await op<Status>('village.join', { village });
+		await q.reload();
+	});
+	const pay = () => checkout.run();
+	const join = (village: string) => joining.run(village);
+	const busy = $derived(checkout.busy || joining.busy);
+	const error = $derived(checkout.error ?? joining.error ?? q.error);
 </script>
 
 <section class="journey" aria-label="Your journey">
@@ -79,7 +61,7 @@
 				<EmailLevel
 					onVerified={() => {
 						addingEmail = false;
-						load();
+						q.reload();
 					}}
 				/>
 			{:else}
@@ -121,7 +103,7 @@
 			<button class="primary" onclick={onGame}>Open the game</button>
 		{/if}
 	{:else if !error}
-		<p>Loading…</p>
+		<p class="empty" role="status">Loading…</p>
 	{/if}
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 </section>
@@ -144,11 +126,11 @@
 		margin: 1rem 0 1.4rem;
 		padding: 0;
 		list-style: none;
-		font-size: 0.8rem;
+		font-size: var(--text-sm);
 	}
 	.steps li {
 		padding: 0.2rem 0.7rem;
-		border-radius: 999px;
+		border-radius: var(--radius-pill);
 		border: 1px solid var(--line, rgba(0, 0, 0, 0.12));
 		color: var(--muted);
 	}
@@ -162,7 +144,7 @@
 	}
 	h2 {
 		margin: 0.3rem 0 0.7rem;
-		font-size: clamp(1.8rem, 5vw, 2.6rem);
+		font-size: var(--text-xl);
 		line-height: 1.1;
 		overflow-wrap: anywhere;
 	}
@@ -193,8 +175,5 @@
 		color: var(--ink);
 		background: var(--amber);
 		border-color: var(--amber);
-	}
-	p.error {
-		color: var(--red);
 	}
 </style>

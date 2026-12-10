@@ -2,7 +2,8 @@
 	// I-127: one story and its posts: what each would say, where, its state and planned time, its
 	// link once posted and its failure. The only thing a person does here is approve, one post or
 	// all that wait, with buttons (G-5); agents draft and edit through MCP.
-	import { errorText, op } from './data.svelte';
+	import { action, op, query } from './data.svelte';
+	import { stamp } from './format';
 	import Markdown from './Markdown.svelte';
 	import ProgressBar from './ProgressBar.svelte';
 	import * as v from './stories-view';
@@ -12,20 +13,10 @@
 	let { id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void } =
 		$props();
 
-	let story = $state<v.StoryCard | null>(null);
-	let error = $state<string | null>(null);
-	let busy = $state(false);
+	const q = query(() => op<v.StoryCard>('stories.story', { story: id }));
+	const story = $derived(q.value ?? null);
 	const waiting = $derived(story ? v.waiting(story.posts) : []);
-	const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : 'No time set');
-
-	const load = () =>
-		op<v.StoryCard>('stories.story', { story: id }).then(
-			(s) => ((story = s), (error = null)),
-			(e) => (error = errorText(e))
-		);
-	$effect(() => {
-		load();
-	});
+	const when = (iso: string | null) => (iso ? stamp(iso) : 'No time set');
 
 	// I-196: the story's title is the top bar; where it stands the right aside.
 	useShell(() => ({
@@ -34,22 +25,19 @@
 		right: story ? facts : undefined
 	}));
 
-	async function approve(what: { post: string } | { story: string }) {
-		busy = true;
-		try {
-			await op<{ approved: number }>('stories.approve', what);
-			await load();
-			onChanged();
-		} catch (e) {
-			error = errorText(e);
-		} finally {
-			busy = false;
-		}
-	}
+	const approving = action(async (what: { post: string } | { story: string }) => {
+		await op<{ approved: number }>('stories.approve', what);
+		await q.reload();
+		onChanged();
+	});
+	const approve = (what: { post: string } | { story: string }) => approving.run(what);
+	const busy = $derived(approving.busy);
 </script>
 
 <article class="story">
-	{#if error}<p class="error" role="alert">{error}</p>{/if}
+	{#if q.error ?? approving.error}<p class="error" role="alert">
+			{q.error ?? approving.error}
+		</p>{/if}
 	{#if story}
 		<div class="intro">
 			<ProgressBar
@@ -79,7 +67,7 @@
 					{#if p.url}
 						<a class="link" href={p.url} target="_blank" rel="noopener noreferrer">Open the post</a>
 					{/if}
-					{#if p.error}<p class="error">{p.error}</p>{/if}
+					{#if p.error}<p class="error failed">{p.error}</p>{/if}
 					{#if p.state === 'review'}
 						<button disabled={busy} onclick={() => approve({ post: p.id })}>Approve</button>
 					{/if}
@@ -88,8 +76,8 @@
 				<li class="meta">No posts derived yet.</li>
 			{/each}
 		</ul>
-	{:else if !error}
-		<p>Loading…</p>
+	{:else if !q.error}
+		<p class="empty" role="status">Loading…</p>
 	{/if}
 </article>
 
@@ -138,19 +126,18 @@
 	}
 	.meta {
 		margin: 0.2rem 0;
-		font-size: 0.8rem;
+		font-size: var(--text-sm);
 		color: var(--muted);
 	}
 	.link {
 		display: inline-block;
 		margin: 0.2rem 0;
-		font-size: 0.85rem;
+		font-size: var(--text-md);
 	}
 	.all {
 		margin-bottom: 0.6rem;
 	}
-	.error {
-		color: var(--red);
+	.failed {
 		overflow-wrap: anywhere;
 	}
 </style>

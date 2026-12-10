@@ -1,6 +1,6 @@
 <script lang="ts">
 	// One trace record, the same shape for every kind: a row that opens to its summary and artifacts.
-	import { ago } from './format';
+	import { ago, stamp } from './format';
 	import Icon, { type IconName } from './Icon.svelte';
 	import Markdown from './Markdown.svelte';
 	import ArtifactChip from './ArtifactChip.svelte';
@@ -21,9 +21,7 @@
 		note: 'note'
 	};
 	const hasMore = $derived(!!t.summary || t.artifacts.length > 0);
-	const when = $derived(
-		new Date(t.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-	);
+	const when = $derived(stamp(t.at));
 </script>
 
 <li class="item" data-kind={t.kind} data-outcome={t.outcome}>
@@ -90,7 +88,7 @@
 	}
 	.row:focus-visible {
 		outline: 2px solid var(--amber);
-		border-radius: 8px;
+		border-radius: var(--radius-xs);
 	}
 	.kind {
 		width: 1.6rem;
@@ -126,12 +124,12 @@
 	.title {
 		color: var(--ink);
 		font-weight: 500;
-		font-size: 0.92rem;
+		font-size: var(--text-md);
 		line-height: 1.3;
 	}
 	.desc {
 		color: var(--muted);
-		font-size: 0.84rem;
+		font-size: var(--text-sm);
 		line-height: 1.35;
 	}
 	.side {
@@ -144,11 +142,11 @@
 		gap: 0.3rem;
 	}
 	.badge {
-		font-size: 0.6rem;
-		letter-spacing: 0.12em;
+		font-size: var(--text-xs);
+		letter-spacing: var(--tracking-label);
 		text-transform: uppercase;
 		padding: 0.12rem 0.5rem;
-		border-radius: 999px;
+		border-radius: var(--radius-pill);
 		border: 1px solid var(--line);
 		background: var(--card-2);
 		color: var(--muted);
@@ -173,7 +171,7 @@
 		display: flex;
 		align-items: center;
 		gap: 0.5rem;
-		font-size: 0.7rem;
+		font-size: var(--text-xs);
 		color: var(--muted);
 		white-space: nowrap;
 	}
@@ -210,7 +208,7 @@
 	}
 	.by {
 		margin: 0.5rem 0 0;
-		font-size: 0.72rem;
+		font-size: var(--text-xs);
 		color: var(--muted);
 	}
 	@media (max-width: 700px) {

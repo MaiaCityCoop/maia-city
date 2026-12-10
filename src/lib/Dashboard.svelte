@@ -3,8 +3,7 @@
 	// cards span two columns and rows, wide ones two columns, small ones one, as the app registry
 	// (apps.ts) says; the order there packs without holes at every width. Each card: the group as
 	// eyebrow, a serif title, one short line, a live figure and the amber arrow; one card is navy.
-	import { errorText, op } from './data.svelte';
-	import { onMount } from 'svelte';
+	import { op, query } from './data.svelte';
 	import { appsFor, type AppView } from './apps';
 	import Icon from './Icon.svelte';
 	import { STATE_LABEL, STATES } from './intents.svelte';
@@ -25,12 +24,23 @@
 		/** I-139: stories by the column they sit in, and the posts that are live. */
 		stories: { columns: Record<Column, number>; posted: number };
 	};
-	let s = $state<Summary | null>(null);
-	let error = $state<string | null>(null);
+	/** Admins see live figures; everyone else sees the apps alone, with nothing asked. */
+	const q = query(async () => {
+		if (role !== 'admin') return null;
+		const [s, t, h] = await Promise.all([
+			op<Summary>('dashboard.summary'),
+			// The card is extra: without it the Dashboard still shows its apps.
+			op<Throughput>('harness.metrics').catch(() => null),
+			// So is the pipeline health card (I-271).
+			op<PipelineHealth>('pipeline.health').catch(() => null)
+		]);
+		return { s, t, h };
+	});
+	const s = $derived(q.value?.s ?? null);
 	/** I-274: throughput over the last 7 days, from harness.metrics; the last line is the nearest ceiling. */
-	let t = $state<Throughput | null>(null);
+	const t = $derived(q.value?.t ?? null);
 	/** I-271: the pipeline watcher's last reading of each signal, from pipeline.health. */
-	let h = $state<PipelineHealth | null>(null);
+	const h = $derived(q.value?.h ?? null);
 	const lines = $derived(t ? throughputLines(t) : []);
 
 	const sum = (o: Record<string, number> | undefined, keys?: string[]) =>
@@ -49,24 +59,9 @@
 			return { n: sum(s.stories.columns), unit: `stories · ${s.stories.posted} live` };
 		return null;
 	}
-
-	onMount(async () => {
-		if (role !== 'admin') return;
-		try {
-			[s, t, h] = await Promise.all([
-				op<Summary>('dashboard.summary'),
-				// The card is extra: without it the Dashboard still shows its apps.
-				op<Throughput>('harness.metrics').catch(() => null),
-				// So is the pipeline health card (I-271).
-				op<PipelineHealth>('pipeline.health').catch(() => null)
-			]);
-		} catch (e) {
-			error = errorText(e);
-		}
-	});
 </script>
 
-{#if error}<p class="error" role="alert">{error}</p>{/if}
+{#if q.error}<p class="error" role="alert">{q.error}</p>{/if}
 
 <div class="grid">
 	{#each apps as app (app.view)}
@@ -142,15 +137,12 @@
 		padding-left: 1.1rem;
 		display: grid;
 		gap: 0.2rem;
-		font-size: 0.92rem;
+		font-size: var(--text-md);
 		color: var(--text);
 	}
 	.throughput .near {
 		color: var(--ink);
 		font-weight: 600;
-	}
-	.error {
-		color: var(--red);
 	}
 	/* Mobile first: one column; the breakpoints are apps.ts's BENTO (tablet 2, desktop 4). Rows
 	   are half a game-home card; on the desktop grid a feature card takes two of them. */
@@ -208,16 +200,13 @@
 	}
 	.title {
 		font-family: var(--serif);
-		font-size: clamp(1.5rem, 2.2vw, 1.9rem);
+		font-size: var(--text-xl);
 		line-height: 1.05;
 		color: var(--ink);
 		overflow-wrap: anywhere;
 	}
-	.feature .title {
-		font-size: clamp(1.9rem, 3vw, 2.6rem);
-	}
 	.line {
-		font-size: 0.92rem;
+		font-size: var(--text-md);
 		line-height: 1.4;
 		color: var(--text);
 		overflow-wrap: anywhere;
@@ -239,13 +228,13 @@
 	}
 	.cell .n {
 		font-family: var(--serif);
-		font-size: 1.25rem;
+		font-size: var(--text-lg);
 		line-height: 1;
 		color: var(--ink);
 	}
 	.lbl {
-		font-size: 0.58rem;
-		letter-spacing: 0.08em;
+		font-size: var(--text-xs);
+		letter-spacing: var(--tracking-label);
 		text-transform: uppercase;
 		color: var(--muted);
 		overflow: hidden;
@@ -261,12 +250,12 @@
 	}
 	.big {
 		font-family: var(--serif);
-		font-size: 2rem;
+		font-size: var(--text-xl);
 		line-height: 1;
 		color: var(--green);
 	}
 	.unit {
-		font-size: 0.85rem;
+		font-size: var(--text-md);
 		color: var(--text);
 		overflow-wrap: anywhere;
 	}

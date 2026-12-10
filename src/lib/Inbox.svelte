@@ -1,7 +1,8 @@
 <script lang="ts">
 	// I-148: every mail this environment sent or received, for admins only. Read-only: no compose,
 	// no reply, no input fields; a mail's HTML is never rendered, only its text is shown.
-	import { errorText, op } from './data.svelte';
+	import { op, query } from './data.svelte';
+	import { stamp } from './format';
 	import AsideNav from './shell/AsideNav.svelte';
 	import { useShell } from './shell/slots.svelte';
 
@@ -22,32 +23,23 @@
 		events: { type: string; at: string | null }[];
 	};
 
-	let mails = $state<Mail[] | null>(null);
 	let shown = $state<'all' | 'out' | 'in'>('all');
-	let open = $state<Full | null>(null);
-	let error = $state<string | null>(null);
+	let openId = $state<string | null>(null);
+	const list = query(() =>
+		op<{ mails: Mail[] }>('mail.list', { direction: shown === 'all' ? undefined : shown })
+	);
+	const mails = $derived(list.value?.mails ?? null);
+	/** The opened mail, asked again whenever another one is opened. */
+	const full = query(() => (openId ? op<Full>('mail.get', { id: openId }) : Promise.resolve(null)));
+	const open = $derived(full.value && full.value.id === openId ? full.value : null);
+	const error = $derived(list.error ?? (openId ? full.error : null));
 
-	$effect(() => {
-		const direction = shown === 'all' ? undefined : shown;
-		op<{ mails: Mail[] }>('mail.list', { direction }).then(
-			(r) => (mails = r.mails),
-			(e) => (error = errorText(e))
-		);
-	});
-
-	async function show(id: string) {
-		if (open?.id === id) return (open = null);
-		try {
-			open = await op<Full>('mail.get', { id });
-		} catch (e) {
-			error = errorText(e);
-		}
-	}
+	const show = (id: string) => (openId = openId === id ? null : id);
 
 	// I-196: which mail is the left aside.
 	useShell(() => ({ left: filters }));
 
-	const when = (t: string) => t.slice(0, 16).replace('T', ' ');
+	const when = stamp;
 	const FILTERS = [
 		['all', 'All'],
 		['out', 'Sent'],
@@ -58,14 +50,14 @@
 <section class="inbox" aria-label="Inbox">
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if mails === null && !error}
-		<p>Loading…</p>
+		<p class="empty" role="status">Loading…</p>
 	{:else if mails?.length === 0}
 		<p class="meta">No mail yet.</p>
 	{:else if mails}
 		<ul>
 			{#each mails as m (m.id)}
 				<li>
-					<button class="row" aria-expanded={open?.id === m.id} onclick={() => show(m.id)}>
+					<button class="row" aria-expanded={openId === m.id} onclick={() => show(m.id)}>
 						<span class="dir">{m.direction === 'out' ? 'To' : 'From'}</span>
 						<span class="who">{m.direction === 'out' ? m.to : m.from}</span>
 						<span class="subject">{m.subject || '(no subject)'}</span>
@@ -101,7 +93,7 @@
 			key,
 			label,
 			on: shown === key,
-			pick: () => ((shown = key), (open = null))
+			pick: () => ((shown = key), (openId = null))
 		}))}
 	/>
 {/snippet}
@@ -136,7 +128,7 @@
 	}
 	.dir {
 		color: var(--muted);
-		font-size: 0.8rem;
+		font-size: var(--text-sm);
 	}
 	.subject,
 	.row .meta {
@@ -147,7 +139,7 @@
 	}
 	.meta {
 		color: var(--muted);
-		font-size: 0.8rem;
+		font-size: var(--text-sm);
 		overflow-wrap: anywhere;
 	}
 	.mail {
@@ -158,8 +150,5 @@
 		overflow-wrap: anywhere;
 		font-family: inherit;
 		margin: 0.4rem 0;
-	}
-	.error {
-		color: var(--red);
 	}
 </style>
