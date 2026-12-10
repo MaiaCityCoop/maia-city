@@ -51,7 +51,7 @@ export async function unmeasuredOnMain(ctx: OpContext): Promise<string[]> {
 		 GROUP BY commit_sha ORDER BY max(at) DESC LIMIT 2`
 	);
 	if (last.length < 2) return [];
-	const gates = (await plannedGates(ctx, null)) as unknown as { gate_id: string; name: string }[];
+	const gates = (await plannedGates(ctx, null)) as { gate_id: string; name: string }[];
 	if (!gates.length) return [];
 	const rows = await ctx.db.query<{ id: string }>(
 		`SELECT g.id FROM gate g
