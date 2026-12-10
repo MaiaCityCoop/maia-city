@@ -9,18 +9,11 @@
 //   --report <out>               with the token, main's checkout only: reports, then gate.finish
 import { blake3 } from '@noble/hashes/blake3.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
-import {
-	appendFileSync,
-	existsSync,
-	mkdirSync,
-	readFileSync,
-	readdirSync,
-	writeFileSync
-} from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join, normalize } from 'node:path';
 import { judgeValue } from '../api/gates';
-import { findGuilty, type Guilty } from './bisect';
+import { findGuilty } from './bisect';
 import { acceptResults, type Result } from './gate-results';
 import { measure as measureIn } from './gate-measure';
 import {
@@ -622,23 +615,6 @@ if (REF === 'refs/heads/main') {
 	else await syncStates();
 }
 
-/** Hands the blamed commit to the revert job (I-22), on main and on next. */
-function writeGuilty(guilty: Guilty, intent: string | undefined, names: string[]) {
-	const out = process.env.GITHUB_OUTPUT;
-	if (!out) return;
-	appendFileSync(
-		out,
-		[
-			`guilty_sha=${guilty.sha}`,
-			`guilty_subject=${guilty.subject.replace(/[\r\n]/g, ' ')}`,
-			`guilty_pr=${guilty.pr}`,
-			`guilty_intent=${intent ?? ''}`,
-			`guilty_gates=${names.join(',')}`,
-			''
-		].join('\n')
-	);
-}
-
 /** Starts this workspace's API on PGlite, as `sha`, and runs the failed smoke checks on it. */
 async function smokeLocally(sha: string, failed: string[]) {
 	const port = 8790;
@@ -722,9 +698,9 @@ async function blameTrain(failed: string[]): Promise<boolean> {
 			checks: failed
 		})
 	);
+	// I-321: live opens the revert PR itself.
 	if (r)
 		console.log(`PR #${guilty.pr}: ${r.moved.join(', ') || 'no intent in the train'} -> working`);
-	writeGuilty(guilty, r?.moved[0], failed);
 	return true;
 }
 
@@ -763,9 +739,8 @@ async function blame(red: { gate: Gate; limit: number }[]) {
 	const r = await tolerant('state.red', () =>
 		callLive<{ moved: string[] }>('state.red', { pr: guilty.pr, sha: guilty.sha, gates: names })
 	);
+	// I-321: live opens the revert PR itself, through its outbox.
 	if (r) console.log(`PR #${guilty.pr}: ${r.moved.join(', ') || 'no delivered intent'} -> working`);
-	// I-22: the revert job (a later job, with the App token) opens the revert PR.
-	writeGuilty(guilty, r?.moved[0], names);
 }
 
 await finishRun();

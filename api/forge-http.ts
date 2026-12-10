@@ -37,6 +37,22 @@ export async function ghWrite(path: string, token: string, method: string, body?
 	if (!res.ok) throw await githubError(path, res);
 }
 
+/**
+ * I-321: merges a PR now, as the App: the one place live merges. squash at the head live saw (the
+ * auto-merge fallback, I-96), or a merge commit (a promotion that missed its auto-merge, I-163).
+ */
+export function mergePr(
+	repo: string,
+	token: string,
+	pr: number,
+	how: { method: 'squash'; sha: string } | { method: 'merge' }
+) {
+	return ghWrite(`/repos/${repo}/pulls/${pr}/merge`, token, 'PUT', {
+		merge_method: how.method,
+		...('sha' in how ? { sha: how.sha } : {})
+	});
+}
+
 export async function gh<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
 	const res = await egress('github', `${API}${path}`, {
 		...init,

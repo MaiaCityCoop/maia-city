@@ -8,9 +8,10 @@ import type { PrCheck, PrFacts } from '../src/lib/waiting';
 export type { PrFacts };
 import { CHECK, checkState as classify, type CheckContext } from './checks';
 import { config } from './config';
-import { API, gh, githubError } from './forge-http';
+import { API, gh, githubError, mergePr } from './forge-http';
 import { branchesAndRuns, pipelineMethods } from './forge-pipeline';
 import { noOpenPr, prMethods, type PrWrite } from './forge-pr';
+import { revertMethods, type RevertResult, type RevertWrite } from './forge-revert';
 export { noOpenPr, type PrWrite };
 import type { Statement } from './provenance';
 import type { Action, Facts } from './reconcile';
@@ -59,6 +60,8 @@ export type Forge = {
 	autoMerge?(pr: AutoMerge): Promise<'enabled' | 'merged'>;
 	/** I-299: opens (or updates, and marks ready) the PR of an intent's branch as the App. */
 	openPr?(o: PrWrite): Promise<number>;
+	/** I-321: reverts the commit a red run blamed on revert/pr-<n> and opens its PR as the App. */
+	revert?(r: RevertWrite): Promise<RevertResult>;
 	/** I-252: what the healing pass reads: branch heads, open PRs, recent workflow runs. */
 	pipelineFacts?(): Promise<Pick<Facts, 'branches' | 'runs'> & { prs: OpenPr[] }>;
 	/** I-319: every open PR with its snapshot, in one call: the fallback refresh of pr_facts. */
@@ -343,6 +346,7 @@ function appForge(appId: string, pem: string, repo: string): Forge {
 			return { ...read, prs };
 		},
 		...prMethods(repo, installationToken),
+		...revertMethods(repo, installationToken),
 		async autoMerge(pr) {
 			const token = await installationToken();
 			const res = await gh<{ errors?: { message: string }[] }>('/graphql', token, {
@@ -355,10 +359,7 @@ function appForge(appId: string, pem: string, repo: string): Forge {
 			// still reporting, I-96): merge now, at the head seen.
 			if (!/(clean|unstable) status/i.test(why))
 				throw new Error(`github auto-merge #${pr.number}: ${why}`);
-			await gh(`/repos/${repo}/pulls/${pr.number}/merge`, token, {
-				method: 'PUT',
-				body: JSON.stringify({ merge_method: 'squash', sha: pr.head })
-			});
+			await mergePr(repo, token, pr.number, { method: 'squash', sha: pr.head });
 			return 'merged';
 		},
 		async check(c) {
