@@ -23,34 +23,33 @@
 		fallback?: Snippet;
 	} = $props();
 
-	let src = $state<string | null>(null);
+	/** A link asked of live after the handed one failed, or when none was handed. */
+	let fresh = $state<string | null>(null);
 	let failures = $state(0);
 	let failed = $state(false);
+	// The handed link draws at once (also when rendered on the server); a fresh one replaces it.
+	const src = $derived(failed ? null : (fresh ?? (failures === 0 ? url : null)));
 
 	const next = async () => {
 		const got = await nextSrc(hash, failures, blobUrl);
-		if (got) src = got;
+		if (got) fresh = got;
 		else failed = true;
 	};
 
 	$effect(() => {
-		failures = 0;
-		failed = false;
-		src = url;
-		if (!url) {
-			failures = 1;
-			void next();
-		}
+		if (url || failures) return;
+		failures = 1;
+		void next();
 	});
 
 	const broke = () => {
 		failures++;
-		src = null;
+		fresh = null;
 		void next();
 	};
 </script>
 
-{#if src && !failed}
+{#if src}
 	<img {src} {alt} class={cls} {loading} onerror={broke} />
 {:else if fallback}
 	{@render fallback()}
