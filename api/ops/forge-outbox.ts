@@ -13,10 +13,12 @@
 // word on the post, and a post's link to its live URL, a write to our own store.
 // I-267: Polar's writes (billing's sync, reconcile, a customer's state, invoices) and the brain's
 // upkeep cycle go through here too, each adapter under its own budget, sent with the context.
+// I-299: so does opening an intent's PR, which a workflow runner did before.
 import { type Adapter, adapterOf } from '../actors';
 import { getFire } from '../cloud-worker';
 import { config } from '../config';
 import { type AutoMerge, type Check, getForge } from '../forge';
+import type { PrWrite } from '../forge-pr';
 import type { Action } from '../reconcile';
 import { canonical } from '../gates';
 import { log } from '../log';
@@ -60,6 +62,8 @@ export type Write =
 	| { kind: 'automerge'; pr: AutoMerge }
 	/** I-252: one action of the healing pass (re-run, cancel, start, reopen, land, drop). */
 	| { kind: 'heal'; action: Exclude<Action, { do: 'alarm' }> }
+	/** I-299: open or update an intent's PR (intent.pr); one unsent write per branch. */
+	| ({ kind: 'pr' } & PrWrite)
 	/** I-250, I-285: a fire naming the intent it starts or wakes; I-287: did is its trace title. */
 	| { kind: 'fire'; intent: string; text: string; did?: string }
 	/** I-262: one mail of a flow, sent once (its id is its mail actor's key). */
@@ -103,6 +107,7 @@ export function keyOf(w: Write): string {
 		return `polar:${w.op}${'user' in w ? `:${w.user}` : 'order' in w ? `:${w.order}` : ''}`;
 	if (w.kind === 'upkeep') return 'upkeep:brain';
 	if (w.kind === 'automerge') return `automerge:${w.pr.number}`;
+	if (w.kind === 'pr') return `pr:${w.branch}`;
 	if (w.kind === 'heal') return `heal:${healSubject(w.action)}`;
 	return `dispatch:${w.event}:${w.subject ?? canonical(w.payload)}`;
 }
@@ -257,6 +262,11 @@ async function deliver(ctx: OpContext, w: Write, left: Map<string, number>): Pro
 	if (w.kind === 'heal') {
 		if (!forge.heal) throw new Error('no_heal');
 		return forge.heal(w.action);
+	}
+	if (w.kind === 'pr') {
+		if (!forge.openPr) throw new Error('no_open_pr');
+		const o = { branch: w.branch, title: w.title, body: w.body, draft: w.draft };
+		return { number: await forge.openPr(o) };
 	}
 	if (!forge.dispatch) throw new Error('no_dispatch');
 	return forge.dispatch(w.event, w.payload);

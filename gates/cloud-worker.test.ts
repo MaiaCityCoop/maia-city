@@ -14,7 +14,7 @@
 //     op to one, and the outbox has no label write;
 //   - a PR that needs its worker (a failed check, a conflict, a review asking for changes, a worker
 //     gone quiet) wakes it with a fire naming the intent, the PR and why; a person's question
-//     (needs-person) holds it; pr.ts marks a draft ready when the worker is done;
+//     (needs-person) holds it; intent.pr marks a draft ready when the worker is done (I-299);
 //   - an intent handed back after a red main or next starts its worker again, so it is fixed forward;
 //   - the worker's instructions read a start and a wake, and no GitHub event or label.
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
@@ -23,7 +23,6 @@ import type { Fire } from '../api/cloud-worker';
 import type { Forge } from '../api/forge';
 import type { User } from '../api/identity';
 import { needs, QUIET_MS, type PrFacts } from '../api/stall';
-import { openFor } from '../scripts/open-pr';
 
 const admin: User = { id: 'u-fire', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
 let run: (name: string, input: object) => Promise<any>;
@@ -180,30 +179,6 @@ test('no GitHub path starts a worker: the draft and label workflows, their scrip
 	expect(readFileSync('api/ci.ts', 'utf8')).not.toContain('needs-fixing.yml');
 	await expect(run('cloud.pending', {})).rejects.toThrow();
 	await expect(run('cloud.prs', { prs: [1] })).rejects.toThrow();
-});
-
-/** A gh stand-in: answers by command, records every command. */
-function fakeGh(answers: { openPr?: string; draft?: boolean } = {}) {
-	const ran: string[][] = [];
-	const sh = (cmd: string[]) => {
-		ran.push(cmd);
-		const c = cmd.join(' ');
-		if (c.startsWith('gh pr list')) return { code: 0, out: answers.openPr ?? '', err: '' };
-		if (c.startsWith('gh pr view')) return { code: 0, out: String(!!answers.draft), err: '' };
-		return { code: 0, out: '', err: '' };
-	};
-	const must = (cmd: string[]) => sh(cmd).out;
-	const openPr = async () => 77;
-	return { gh: { sh, must, openPr }, ran };
-}
-
-test('pr.ts marks a draft ready when the worker is done, and leaves a ready PR as it is', async () => {
-	const draft = fakeGh({ openPr: '77', draft: true });
-	await openFor(draft.gh as never, { branch: 'avenMAIA/i-216', title: 'T (I-216)', body: 'b' });
-	expect(draft.ran.map((c) => c.join(' '))).toContain('gh pr ready 77');
-	const ready = fakeGh({ openPr: '78', draft: false });
-	await openFor(ready.gh as never, { branch: 'feat/x', title: 'T (I-1)', body: 'b' });
-	expect(ready.ran.some((c) => c.join(' ') === 'gh pr ready 78')).toBe(false);
 });
 
 const facts = (more: Partial<PrFacts>): PrFacts => ({
