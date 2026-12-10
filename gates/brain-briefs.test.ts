@@ -2,25 +2,13 @@
 // was briefed: the installed mod was 0.7.0 without the brain, agent beliefs and journal lines and
 // captures without a project were dropped, the wake asked for the transcript's id while handoffs
 // are kept under the MCP session's, and the footer named an operation that cannot read by id.
-// This runs the real mod (mods/maia/hooks/register.tsx) in a fresh module, its hooks driven the
-// way Claude Code drives them, against the real ops on a local server, through one MCP session:
-// what an agent keeps there is what the next briefing shows, and a prompt from another
-// repository is never sent for a cue.
-import { afterAll, beforeAll, expect, mock, test } from 'bun:test';
+// I-279: live's MCP briefs every session itself, so this drives the real MCP (api/mcp.ts) the way
+// a client connects, against the real ops on a local server: what an agent keeps in one MCP
+// session is what the next session's instructions show, and no prompt is ever sent for a cue.
+import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { User } from '../api/identity';
 
-mock.module('claude-code', () => ({
-	atom: (_key: unknown, value: unknown) => ({ value }),
-	read: async (_$: unknown, a: { value: unknown }) => a.value,
-	update: async () => {}
-}));
-mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: () => null, Fragment: 'fragment' }));
-
-type Hook = (...a: any[]) => Promise<any>;
-const hooks: { event: string; matcher: object | null; fn: Hook }[] = [];
-const sent: string[] = [];
 let stop = async () => {};
-let cwd = '/Users/ada/dev/maia.city/.claude/worktrees/fresh-one';
 const agent: User = {
 	id: 'u-brief',
 	name: 'Ada',
@@ -30,48 +18,35 @@ const agent: User = {
 	session: 'mcp-session-1'
 };
 let run: (name: string, input: object, user?: User) => Promise<any>;
+let handleMcp: (req: Request, user: User) => Promise<Response>;
 
-/** What Claude Code hands the mod: the session's live MCP (I-200), the session, inert UI and clock. */
-const $ = new Proxy(
-	{
-		tool: { list: async () => [{ name: 'mcp__live__search' }, { name: 'mcp__live__execute' }] },
-		mcp: {
-			call: async (
-				_server: string,
-				tool: string,
-				args: { calls: { op: string; input?: object }[] }
-			) => {
-				if (tool === 'search')
-					return {
-						content: [{ type: 'text', text: JSON.stringify({ env: 'live', operations: [] }) }]
-					};
-				const results = [];
-				for (const c of args.calls) {
-					sent.push(c.op);
-					try {
-						results.push({ op: c.op, ok: true, result: await run(c.op, c.input ?? {}) });
-					} catch (e) {
-						results.push({ op: c.op, ok: false, error: (e as Error).message });
-						break;
-					}
+/** A client connecting: the initialize answer's instructions, for the repository the URL names. */
+async function connect(project?: string): Promise<string> {
+	const url = `http://localhost/mcp${project ? `?project=${project}` : ''}`;
+	const res = await handleMcp(
+		new Request(url, {
+			method: 'POST',
+			headers: {
+				'content-type': 'application/json',
+				accept: 'application/json, text/event-stream',
+				'mcp-session-id': agent.session!
+			},
+			body: JSON.stringify({
+				jsonrpc: '2.0',
+				id: 1,
+				method: 'initialize',
+				params: {
+					protocolVersion: '2025-06-18',
+					capabilities: {},
+					clientInfo: { name: 't', version: '1' }
 				}
-				return { content: [{ type: 'text', text: JSON.stringify({ results }) }], isError: false };
-			}
-		},
-		session: {
-			cwd: async () => cwd,
-			info: async () => ({ transcriptPath: '/t/transcript-9.jsonl' })
-		}
-	} as Record<string, unknown>,
-	{ get: (t, k: string) => t[k] ?? new Proxy({}, { get: () => async () => {} }) }
-);
-
-/** Runs every unmatched hook of an event the way the engine chains them, outermost first. */
-function raise(event: string, e: object, bottom: (e: object) => Promise<unknown>) {
-	const chain = hooks.filter((h) => h.event === event && !h.matcher);
-	const step = (i: number) => (ev: object) =>
-		i < chain.length ? chain[i].fn($, ev, step(i + 1)) : bottom(ev);
-	return step(0)(e);
+			})
+		}),
+		agent
+	);
+	const body = (await res.json()) as { result: { instructions?: string } };
+	const text = body.result.instructions ?? '';
+	return text.slice(Math.max(0, text.indexOf('<maia-brain')));
 }
 
 beforeAll(async () => {
@@ -84,13 +59,7 @@ beforeAll(async () => {
 	stop = local.stop;
 	const ops = await import('../api/ops');
 	run = (name, input, user = agent) => ops.runOp(name, input, user);
-	// By a path in a variable: the mod's TSX is the engine's to check, not this workspace's tsc.
-	const mod = '../mods/maia/hooks/register';
-	const { register } = (await import(mod)) as { register: (on: never) => void };
-	register(((event: string, a: object | Hook, b?: Hook) => {
-		hooks.push({ event, matcher: b ? (a as object) : null, fn: (b ?? a) as Hook });
-		return { catch: () => ({}) };
-	}) as never);
+	({ handleMcp } = await import('../api/mcp'));
 });
 afterAll(() => stop());
 
@@ -114,11 +83,7 @@ test('what an agent kept in this MCP session is in the next briefing, own handof
 		project: 'client-x'
 	});
 
-	await raise('session.start', { cwd, surface: null, isInteractive: true }, async (e) => e);
-	const out = (await raise('prompt.context', { blocks: [] }, async (e) => e)) as {
-		blocks: { name: string; text: string }[];
-	};
-	const wake = out.blocks.find((b) => b.name === 'maiaBrain')?.text ?? '';
+	const wake = await connect();
 	expect(wake).toContain('<maia-brain');
 	expect(wake).toContain('Seeded impact: reuse per gate');
 	expect(wake).toContain('still forming, ');
@@ -136,38 +101,14 @@ test('what an agent kept in this MCP session is in the next briefing, own handof
 	for (const id of ids) expect(await run('brain.get', { id })).toBeTruthy();
 });
 
-test('a prompt in this repository may carry a cue; from another repository nothing is sent', async () => {
-	// Not in the briefing (no impact), so the cue may bring it up once.
-	await run('brain.capture', { text: 'Gate plans are pinned per run since I-76.' });
-	const prompt = 'Why are gate plans pinned per run in the judge?';
-	const bottom = async (e: object) => e;
-	const here = (await raise(
-		'prompt.submit',
-		{ text: prompt, origin: { kind: 'composer' }, wait: false },
-		bottom
-	)) as {
-		context?: string[];
-	};
-	expect((here.context ?? []).join('\n')).toContain('Gate plans are pinned per run since I-76.');
-	cwd = '/Users/ada/dev/client-x';
-	await raise('session.start', { cwd, surface: null, isInteractive: true }, async (e) => e);
-	const before = sent.filter((op) => op === 'brain.cue').length;
-	const there = (await raise(
-		'prompt.submit',
-		{
-			text: 'How does the judge reuse verdicts in this other repository?',
-			origin: { kind: 'composer' },
-			wait: false
-		},
-		bottom
-	)) as { context?: string[] };
-	expect(sent.filter((op) => op === 'brain.cue').length).toBe(before);
-	expect(there.context ?? []).toEqual([]);
-});
-
-test('the version that carries this ships: the mod is above 0.7.0', async () => {
-	const { version } = await Bun.file('mods/maia/.claude-plugin/plugin.json').json();
-	expect(version).not.toBe('0.7.0');
+test('no prompt leaves for a cue: the cue comes from the claimed intent, through the MCP', async () => {
+	const src = await Bun.file('api/mcp-brief.ts').text();
+	expect(src).toContain("op: 'brain.cue'");
+	expect(src).toMatch(/input: \{ project, prompt \}/);
+	expect(src).toMatch(/\[about\?\.title, about\?\.description\]/);
+	const { readdirSync } = await import('node:fs');
+	for (const f of readdirSync('mods/maia/hooks'))
+		expect(await Bun.file(`mods/maia/hooks/${f}`).text(), f).not.toContain('brain.cue');
 });
 
 test('what agents search says what the operations do; optional inputs are optional', async () => {
@@ -209,12 +150,7 @@ test('an old handoff still briefs a new session; a person rule is never pushed o
 	for (let i = 0; i < 6; i++)
 		await run('brain.capture', { text: `Agent rule ${i}.`, standing: true, project: 'quiet.repo' });
 
-	cwd = '/Users/ada/dev/quiet.repo';
-	await raise('session.start', { cwd, surface: null, isInteractive: true }, async (e) => e);
-	const out = (await raise('prompt.context', { blocks: [] }, async (e) => e)) as {
-		blocks: { name: string; text: string }[];
-	};
-	const wake = out.blocks.find((b) => b.name === 'maiaBrain')?.text ?? '';
+	const wake = await connect('quiet.repo');
 	expect(wake).toContain('> Weekend handoff: pick up the migration.');
 	const rules = wake.slice(wake.indexOf('### how we work, every session'));
 	expect(rules).toContain('Ask before spending money.');

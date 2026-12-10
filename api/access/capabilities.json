@@ -509,7 +509,7 @@
 			"description": "Send an approved post to Zernio, which publishes it at its scheduled_at (or now when it has none)"
 		},
 		"stories.reconcile": {
-			"description": "Read every scheduled or publishing post back from Zernio and set its state, url and error; the schedule runs it too, in case a webhook was missed"
+			"description": "Read every scheduled or publishing post back from Zernio now (each post's own tick does this every 10 minutes, in case a webhook was missed)"
 		},
 		"stories.reschedule": {
 			"description": "Move a scheduled post to another time at Zernio and here"
