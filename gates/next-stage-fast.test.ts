@@ -6,39 +6,24 @@
 // measures only those and polls next every 2 s; the deploy waits until /health serves its commit.
 // Stage durations and the smoke check depend on the environment and are never reused: they are not
 // planned gates.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { CiClaims } from '../api/ci';
 import type { User } from '../api/identity';
 import { activeGate } from '../test/helpers/active-gate';
+import { claims, gateDef, recordingForge } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
-let stop = async () => {};
 const admin: User = { id: 'u-fast', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
 const commits = new Map<string, { tree: string; parents: string[] }>();
-
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-fast-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
-	const { setForge } = await import('../api/forge');
-	setForge({
-		check: async () => {},
-		pulls: async () => ({}),
-		commit: async (sha: string) => {
-			const c = commits.get(sha);
-			if (!c) throw new Error('unknown commit');
-			return c;
-		}
-	});
+const { forge } = recordingForge({
+	commit: async (sha: string) => {
+		const c = commits.get(sha);
+		if (!c) throw new Error('unknown commit');
+		return c;
+	}
 });
-afterAll(() => stop());
+const { ci } = useLocal('gate-fast', { forge });
 
 let n = 0;
 function commit(tree: string, parents: string[] = []) {
@@ -46,24 +31,18 @@ function commit(tree: string, parents: string[] = []) {
 	commits.set(sha, { tree: tree.padEnd(40, '0'), parents });
 	return sha;
 }
-const push = (sha: string, branch: 'main' | 'next'): CiClaims => ({
-	sha,
-	ref: `refs/heads/${branch}`,
-	pr: null,
-	event: 'push',
-	branch,
-	runId: `run-${branch}-${sha}`
-});
+const push = (sha: string, branch: 'main' | 'next'): CiClaims =>
+	claims.main(sha, { branch, runId: `run-${branch}-${sha}` });
 const gate = (title: string, runner = 'test', path = `gates/${title}.test.ts`) =>
-	activeGate(admin, {
-		title,
-		runner,
-		strength: runner === 'test' ? 'tested' : 'measured',
-		scope: 'global',
-		spec: { path },
-		rule: runner === 'duration' ? '<= 300' : '== 1',
-		source: { base64: Buffer.from(`// ${title}`).toString('base64') }
-	});
+	activeGate(
+		admin,
+		gateDef(path, {
+			title,
+			runner,
+			scope: 'global',
+			rule: runner === 'duration' ? '<= 300' : '== 1'
+		})
+	);
 type Planned = { gate_id: string; def_hash: string; name: string; runner: string };
 const plan = async (c: CiClaims) => (await ci('gate.plan', {}, c)).gates as Planned[];
 const report = (c: CiClaims, gates: Planned[]) =>
