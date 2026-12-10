@@ -107,6 +107,12 @@
 	:global(button, input, select, textarea) {
 		font: inherit;
 	}
+	/* I-316: iOS Safari zooms into a focused field under 16px and stays zoomed, which pushed the
+	   bottom bar off screen. Every field is 16px or more; the body's size stays 15px. A component
+	   never sets a field's font (G: fields-no-zoom), so this one rule holds. Pinch-zoom stays. */
+	:global(input, select, textarea) {
+		font-size: max(16px, 1em);
+	}
 	:global(a) {
 		color: var(--navy);
 	}

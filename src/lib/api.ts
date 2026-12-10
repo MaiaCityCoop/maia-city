@@ -97,6 +97,21 @@ export function refreshToken() {
 	pending = null;
 }
 
+/**
+ * I-314: the one step-up for Better Auth's sensitive endpoints (the session list, deleting the
+ * account), which want a session younger than freshAge. A passkey sign-in makes a new, fresh
+ * session for the same person; the caller then retries only what was refused. Freshness itself
+ * stays required on the account system.
+ */
+export async function confirmWithPasskey(userId: string): Promise<void> {
+	const res = await authClient.signIn.passkey();
+	if (res.error) throw new Error(res.error.message ?? 'Your passkey did not confirm. Try again.');
+	refreshToken();
+	const now = await authClient.getSession();
+	if (now.data?.user.id !== userId)
+		throw new Error('That passkey belongs to another account. Use the one for this account.');
+}
+
 export function clearSession() {
 	cached = null;
 	pending = null;

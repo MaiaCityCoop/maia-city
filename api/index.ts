@@ -1,14 +1,16 @@
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { secureHeaders } from 'hono/secure-headers';
 import { getAdapters } from './adapters';
 import { verifyCiToken } from './ci';
 import { config } from './config';
 import { relayRequest, relayResponse } from './cookie-relay';
-import { requireUser, resolveAgent, type AppEnv, type User } from './identity';
+import { requireUser, resolveAgent, type AppEnv } from './identity';
+import { systemPrincipal } from './principal';
 import { contextFor, OpError, runCiOp } from './ops';
 import { releaseStatus } from './ops/release';
-import { voiceRoutes } from './routes/voice';
+import { MAX_AUDIO_BYTES, voiceRoutes } from './routes/voice';
 import { jobs } from './routes/jobs';
 import { polarWebhook } from './routes/polar';
 import { postmarkWebhook } from './routes/postmark';
@@ -23,6 +25,15 @@ import { log } from './log';
 const app = new Hono<AppEnv>();
 
 app.use('*', secureHeaders());
+/**
+ * I-308: one limit on every request body, before any route (a webhook's verifier among them) reads
+ * it: the largest body we take is a voice recording; a 5 MB blob in base64 is well under it.
+ */
+export const BODY_LIMIT = MAX_AUDIO_BYTES + 1024 * 1024;
+app.use(
+	'*',
+	bodyLimit({ maxSize: BODY_LIMIT, onError: (c) => c.json({ error: 'too_large' }, 413) })
+);
 app.use(
 	'*',
 	cors({
@@ -98,13 +109,7 @@ if (accounts) {
 
 // PGlite only: live-query streams and signed file downloads (capability URLs, no JWT).
 // I-11: whether a signed release covers a next commit; public, the deploy and the promotion read it.
-const releaseReader = (): User => ({
-	id: 'release',
-	name: 'release',
-	role: 'traveler',
-	liveRole: 'traveler',
-	agent: true
-});
+const releaseReader = () => systemPrincipal('release', 'release', true);
 app.get('/release/signed', async (c) =>
 	c.json(await releaseStatus(contextFor(releaseReader()), null))
 );

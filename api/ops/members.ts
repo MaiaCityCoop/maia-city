@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import * as z from 'zod';
 import { inviteValid, levelOf } from '../onboarding/levels';
 import { CITIZEN_SQL, PAID_SQL } from './citizen';
@@ -5,6 +6,9 @@ import { defineOp, OpError, type OpContext } from './registry';
 import { may, roleGroups } from '../access';
 import { offsetOf, paged, PAGING } from './page';
 import { getAdapters } from '../adapters';
+import { config } from '../config';
+import { tx } from './brain-store';
+import { CHALLENGE_MS, passkeyOptions, verifyPasskey } from './passkey';
 
 type Role = 'admin' | 'traveler';
 
@@ -23,6 +27,8 @@ const SEAM = {
 		role: `SELECT r.role AS role, r.role AS live_role FROM account_role r WHERE r.user_id = $1`,
 		admins: `SELECT count(*)::int AS n FROM account_role WHERE role = 'admin' AND user_id <> $1`,
 		inherit: false,
+		/** I-305: a role change here is proved with the person's passkey (the account system). */
+		proved: (...a: Parameters<typeof stepUp>) => stepUp(...a),
 		async write(ctx: OpContext, id: string, role: Role | null) {
 			await ctx.db.query('UPDATE account_role SET role = $2 WHERE user_id = $1', [id, role]);
 			await ctx.db.query('UPDATE member SET live_role = $2, role = NULL WHERE user_id = $1', [
@@ -37,6 +43,8 @@ const SEAM = {
 		admins: `SELECT count(*)::int AS n FROM member
 		          WHERE coalesce(role, live_role) = 'admin' AND user_id <> $1`,
 		inherit: true,
+		/** No passkeys here: agents are refused by the capability, people need no step-up. */
+		proved: async (..._: Parameters<typeof stepUp>) => {},
 		async write(ctx: OpContext, id: string, role: Role | null) {
 			await ctx.db.query('UPDATE member SET role = $2 WHERE user_id = $1', [id, role]);
 		}
@@ -111,6 +119,53 @@ export async function isLastAdmin(userId: string): Promise<boolean> {
 	return !others?.n;
 }
 
+const roleInput = { id: z.string().min(1), role: z.enum(['admin', 'traveler']).nullable() };
+
+/** The challenge a browser's assertion answers (its clientDataJSON), or null. */
+function challengeIn(response: Record<string, unknown>) {
+	try {
+		const data = (response.response as { clientDataJSON?: string })?.clientDataJSON ?? '';
+		const c = JSON.parse(Buffer.from(data, 'base64url').toString('utf8')).challenge;
+		return typeof c === 'string' ? c : null;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * I-305: granting access is a person's act, proved now. On the account system (where passkeys
+ * live) a role change spends one challenge from members.role_challenge, bound to who asks, whose
+ * role and to what, with the asker's own passkey, user verified. Agents never reach this: the
+ * capability grants access, so authorize refuses them first.
+ */
+async function stepUp(
+	ctx: OpContext,
+	id: string,
+	role: Role | null,
+	response: Record<string, unknown> | undefined
+) {
+	if (!response) throw new OpError(401, 'step_up_required: sign with your passkey');
+	const challenge = challengeIn(response);
+	const [c] = challenge
+		? await ctx.db.query<{ n: number }>(
+				`SELECT 1 AS n FROM role_step_up WHERE challenge = $1 AND user_id = $2 AND target_id = $3
+				   AND role IS NOT DISTINCT FROM $4 AND expires_at > now()`,
+				[challenge, ctx.user.id, id, role]
+			)
+		: [];
+	if (!c || !challenge) throw new OpError(400, 'no_challenge: ask for a new one');
+	// Granting access is signed from live's own page only, as a release is (I-304).
+	const v = await verifyPasskey(ctx, challenge, response, { expectedOrigin: config.signOrigins });
+	// The challenge is spent once, with the passkey's counter.
+	await tx(ctx, async (q) => {
+		const spent = await q('DELETE FROM role_step_up WHERE challenge = $1 RETURNING challenge', [
+			challenge
+		]);
+		if (!spent.length) throw new OpError(400, 'no_challenge: ask for a new one');
+		await q('UPDATE passkey SET counter = $2 WHERE id = $1', [v.key.id, v.newCounter]);
+	});
+}
+
 export const memberOps = [
 	defineOp({
 		name: 'members.list',
@@ -163,9 +218,9 @@ export const memberOps = [
 		name: 'members.set_role',
 		kind: 'mutation',
 		description:
-			"On live: set an account's live role (the default everywhere). Elsewhere: override it in this environment; null = inherit. Refused (last_admin) when it would leave no admin, whoever asks; every change is kept in member_audit (I-165).",
-		input: z.object({ id: z.string().min(1), role: z.enum(['admin', 'traveler']).nullable() }),
-		run: async (ctx, { id, role }) => {
+			"On live: set an account's live role (the default everywhere). Elsewhere: override it in this environment; null = inherit. Refused (last_admin) when it would leave no admin, whoever asks; every change is kept in member_audit (I-165). People only (I-305): on live it needs response, the person's passkey assertion over a members.role_challenge for this id and role.",
+		input: z.object({ ...roleInput, response: z.record(z.string(), z.unknown()).optional() }),
+		run: async (ctx, { id, role, response }) => {
 			if (id === ctx.user.id) throw new OpError(400, 'cannot_change_own_role');
 			const here = seam(ctx);
 			if (!here.inherit && !role) throw new OpError(400, 'live_role_required');
@@ -177,9 +232,30 @@ export const memberOps = [
 			// The last admin is the last person in the admin group, whatever the role is called.
 			const admin = (r?: Role | null) => roleGroups(r).includes('admin');
 			if (admin(now?.role) && !admin(after) && !others?.n) throw new OpError(400, 'last_admin');
+			await here.proved(ctx, id, role, response);
 			await here.write(ctx, id, role);
 			await audit(ctx, 'role', id, { from: now?.role ?? null, to: after, set: role });
 			return { ok: true };
+		}
+	}),
+	defineOp({
+		name: 'members.role_challenge',
+		kind: 'mutation',
+		description:
+			'I-305: a passkey challenge bound to one role change (this id, this role), for your own passkeys, good for five minutes and once; members.set_role takes the assertion as response. People only.',
+		input: z.object(roleInput),
+		run: async (ctx, { id, role }) => {
+			if (id === ctx.user.id) throw new OpError(400, 'cannot_change_own_role');
+			const challenge = randomBytes(32).toString('base64url');
+			const options = await passkeyOptions(ctx, challenge);
+			// One statement: lapsed challenges go as the new one is kept.
+			await ctx.db.query(
+				`WITH lapsed AS (DELETE FROM role_step_up WHERE expires_at <= now())
+				 INSERT INTO role_step_up (challenge, user_id, target_id, role, expires_at)
+				 VALUES ($1, $2, $3, $4, now() + make_interval(secs => $5))`,
+				[challenge, ctx.user.id, id, role, CHALLENGE_MS / 1000]
+			);
+			return options;
 		}
 	})
 ];

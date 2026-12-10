@@ -105,6 +105,11 @@ afterAll(async () => {
 	(await import('../api/cloud-worker')).setFire(null);
 	await stop();
 });
+/** I-308: one pass of the schedule, a slot later: the job's interval guard is cleared first. */
+async function reconcile() {
+	await sql('DELETE FROM job_slot');
+	return app.request('/jobs/reconcile', { method: 'POST' });
+}
 beforeEach(() => {
 	fired.length = 0;
 	refuse = false;
@@ -197,7 +202,7 @@ test("Neon's schedule sweeps what no event woke: a quiet draft, and a delegation
 		`UPDATE forge_outbox SET sent_at = now() - interval '30 minutes' WHERE key = 'fire:' || $1`,
 		[id]
 	);
-	const r = await (await app.request('/jobs/reconcile', { method: 'POST' })).json();
+	const r = await (await reconcile()).json();
 	expect(woken()).toEqual([931]);
 	expect(fired.filter((t) => t.startsWith('Start intent'))).toHaveLength(1);
 	expect(fired.find((t) => t.startsWith('Start intent'))).toContain(id);
@@ -205,7 +210,7 @@ test("Neon's schedule sweeps what no event woke: a quiet draft, and a delegation
 	expect(r.swept.refired).toHaveLength(1);
 	// The next pass, ten minutes on: fired within 20 minutes, nothing is fired again.
 	fired.length = 0;
-	await app.request('/jobs/reconcile', { method: 'POST' });
+	await reconcile();
 	expect(fired).toEqual([]);
 	expect(read('neon.ts')).toContain("functionPath: '/jobs/reconcile'");
 });
@@ -214,8 +219,8 @@ test('while the task refuses, the wake waits in the outbox and a second sweep ad
 	const id = await intentWithPr(941);
 	github.set(941, clean({ conflict: true }));
 	refuse = true;
-	await app.request('/jobs/reconcile', { method: 'POST' });
-	await app.request('/jobs/reconcile', { method: 'POST' });
+	await reconcile();
+	await reconcile();
 	const rows = await sql(`SELECT sent_at FROM forge_outbox WHERE key = 'fire:' || $1`, [id]);
 	expect(rows).toEqual([{ sent_at: null }]);
 });
@@ -226,7 +231,7 @@ test('without the task token nothing is fired, and nothing asks GitHub', async (
 	try {
 		const id = await intentWithPr(951);
 		github.set(951, clean({ conflict: true }));
-		const r = await (await app.request('/jobs/reconcile', { method: 'POST' })).json();
+		const r = await (await reconcile()).json();
 		expect(r.swept).toEqual({ woken: [], refired: [] });
 		expect(await sql(`SELECT 1 FROM forge_outbox WHERE key = 'fire:' || $1`, [id])).toEqual([]);
 		expect(fired).toEqual([]);
