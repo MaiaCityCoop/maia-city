@@ -21,7 +21,8 @@ const start = z.object({
 });
 const pr = z.number().int().positive();
 
-type Data = { name?: string; title?: string; pr?: number };
+/** Its name and title for the fire's words; the PR number stays on the intent alone (I-294). */
+type Data = { name?: string; title?: string };
 
 /** The fire through the claudeTasks adapter, did its trace once sent; its answer comes back as 'started'. */
 const fire = (key: string, text: string, did: string): Effect => ({
@@ -117,10 +118,7 @@ export const intentActor = defineActor({
 				// The outbox traced the fire it sent (its did); a wake's answer changes nothing here.
 				return state === 'starting' ? { state: 'started' } : undefined;
 			case 'linked':
-				return {
-					state: state === 'done' ? 'done' : 'working',
-					data: { ...data, pr: m.payload.pr }
-				};
+				return { state: state === 'done' ? 'done' : 'working' };
 			case 'stalled': {
 				const { name, pr, why } = m.payload;
 				if (!m.payload.fire || m.payload.busy) return;
