@@ -8,10 +8,10 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { User } from '../api/identity';
 import type { AiGateway } from '../api/ai';
 import type { Fetched } from '../api/extract/net';
+import { useLocal } from '../test/helpers/local';
 
-let run: (name: string, input?: object) => Promise<any>;
-let stop = async () => {};
 const admin: User = { id: 'u-ingest', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
+const { run } = useLocal('ingest', { as: admin });
 
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
 const VIDEO = 'dQw4w9WgXcQ';
@@ -50,16 +50,6 @@ const gateway: AiGateway = {
 };
 
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-ingest-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, admin);
-
 	for (const [id, title] of [
 		[VIDEO, 'Our talk'],
 		[OTHER, 'Their talk'],
@@ -116,7 +106,6 @@ afterAll(async () => {
 	(await import('../api/extract/net')).setGet(null);
 	(await import('../api/extract/supadata')).setTranscriber(undefined);
 	(await import('../api/zernio')).setPublisher(null);
-	await stop();
 });
 
 const text = async (hash: string) => (await run('blob.text', { hash })).text as string;

@@ -9,11 +9,12 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { CiClaims } from '../api/ci';
 import { activeGate } from '../test/helpers/active-gate';
+import type { User } from '../api/identity';
 
 let run: (name: string, input?: object) => Promise<any>;
 let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
 let stop = async () => {};
-const admin = { id: 'u-pin', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const admin: User = { id: 'u-pin', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
 const summaries: string[] = [];
 
 beforeAll(async () => {

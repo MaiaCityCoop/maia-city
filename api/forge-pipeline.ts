@@ -106,7 +106,42 @@ async function readRunTimes(repo: string, token: string, since: number): Promise
 			});
 		if (workflow_runs.length < 100) break;
 	}
-	return out.filter((r) => r.started >= since);
+	const runs = out.filter((r) => r.started >= since);
+	// I-273: the runner queue, from the jobs of the newest completed runs only (one request each).
+	const sample = new Set(sampleRuns(runs));
+	await Promise.all(
+		runs
+			.filter((r) => sample.has(r.id))
+			.map(async (r) => {
+				const { jobs } = await gh<{ jobs: Job[] }>(
+					`/repos/${repo}/actions/runs/${r.id}/jobs?per_page=100`,
+					token
+				);
+				r.queued = jobQueues(jobs);
+			})
+	);
+	return runs;
+}
+
+/** I-273: how many of the newest completed runs have their jobs read for the runner queue. */
+export const JOB_SAMPLE = 20;
+
+/** I-273: the ids of the newest completed runs, newest first, at most JOB_SAMPLE. */
+export function sampleRuns(runs: RunTime[]): number[] {
+	return runs
+		.filter((r) => r.ended !== null)
+		.sort((a, b) => b.ended! - a.ended!)
+		.slice(0, JOB_SAMPLE)
+		.map((r) => r.id);
+}
+
+type Job = { created_at: string; started_at: string | null; conclusion: string | null };
+
+/** I-273: each job's wait for a runner in ms, created to started; a skipped or unstarted job has none. */
+export function jobQueues(jobs: Job[]): number[] {
+	return jobs
+		.filter((j) => j.started_at && j.conclusion !== 'skipped')
+		.map((j) => Math.max(0, Date.parse(j.started_at!) - Date.parse(j.created_at)));
 }
 
 /** I-255: GitHub's rulesets on the repository, each read whole (the list leaves out the rules). */

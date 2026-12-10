@@ -1,6 +1,7 @@
 // I-97: a local brain for the brain gates. Boots PGlite with every migration, runs ops as two
 // different agents of the one shared brain, and reaches the tables for setting up time.
-import { afterAll, beforeAll } from 'bun:test';
+import type { User } from '../../api/identity';
+import { useLocal } from './local';
 
 export const ada = {
 	id: 'u-ada',
@@ -10,7 +11,7 @@ export const ada = {
 	agent: true,
 	client: 'Claude Code',
 	session: 's-ada'
-};
+} satisfies User;
 export const bob = { ...ada, id: 'u-bob', name: 'Bob', client: 'Codex', session: 's-bob' };
 
 export type Brain = {
@@ -18,28 +19,10 @@ export type Brain = {
 	sql: (q: string, p?: unknown[]) => Promise<any[]>;
 };
 
-/** Starts a fresh local environment for this file and returns its op runner and SQL. */
+/** Starts a fresh local environment for this file (the one fixture, I-311) acting as Ada's agent. */
 export function useBrain(tag: string): Brain {
-	let ops: any;
-	let db: any;
-	let stop = async () => {};
-	beforeAll(async () => {
-		const { startLocal } = await import('../../api/local');
-		stop = (
-			await startLocal({
-				dataDir: 'memory://',
-				apiUrl: 'http://localhost:0',
-				filesDir: `/tmp/maia-brain-${tag}-${process.pid}`
-			})
-		).stop;
-		ops = await import('../../api/ops');
-		db = (await import('../../api/adapters')).getAdapters().db;
-	});
-	afterAll(() => stop());
-	return {
-		run: (name, input = {}, user = ada) => ops.runOp(name, input, user),
-		sql: (q, p = []) => db.query(q, p)
-	};
+	const local = useLocal(`brain-${tag}`, { as: ada });
+	return { run: (name, input, user) => local.run(name, input, user as User), sql: local.sql };
 }
 
 /** Today and the n days before it, as YYYY-MM-DD, oldest first. */

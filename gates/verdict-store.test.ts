@@ -181,7 +181,7 @@ test('every verdict is sealed by the judge; an unsealed or altered row is never 
 test("the reporter keeps a sandboxed run's manifest, and drops one it cannot read", async () => {
 	const { acceptResults } = await import('../scripts/gate-results');
 	const plan = [{ gate_id: 'g1', def_hash: 'd1' }];
-	const base = { gate_id: 'g1', def_hash: 'd1', value: 1, ms: 5, log: '' };
+	const base = { gate_id: 'g1', def_hash: 'd1', value: 1, ms: 5, log: '', sandboxed: true };
 	expect(acceptResults(plan, [{ ...base, inputs: { files: READS } }])[0]?.inputs).toEqual({
 		files: READS
 	});

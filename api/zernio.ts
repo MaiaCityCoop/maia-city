@@ -5,9 +5,10 @@
 // planned time. Pure apart from fetch, so the mapping and the signature check are tested directly.
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import * as z from 'zod';
-import { config } from './config';
+import { config, isPglite } from './config';
 import { retry } from './retry';
-import { credential, egress } from './services';
+import { fakePublisher } from './zernio-memory';
+import { credential, egress, SECRETS } from './services';
 
 /** Zernio's status of a post, and of one platform target in it (openapi-v2.json Post, *PostLeg). */
 export type ZernioStatus =
@@ -323,60 +324,7 @@ export function zernioPublisher(
 	};
 }
 
-/** The fake: posts live in memory, nothing leaves the process. One X account is connected. */
-export function fakePublisher(): Publisher & {
-	posts: Map<string, Publication & PublishInput>;
-	tracks: Map<string, Captions>;
-} {
-	const posts = new Map<string, Publication & PublishInput>();
-	/** Caption tracks by video id, as tests set them. */
-	const tracks = new Map<string, Captions>();
-	const byKey = new Map<string, string>();
-	const get = (id: string) => {
-		const p = posts.get(id);
-		if (!p) throw new Error(`zernio GET /posts/${id}: 404`);
-		return p;
-	};
-	const view = ({ externalId, status, url, error }: Publication): Publication => ({
-		externalId,
-		status,
-		url,
-		error
-	});
-	return {
-		real: false,
-		posts,
-		tracks,
-		captions: async (_accountId, videoId) => tracks.get(videoId) ?? null,
-		accounts: async () => [{ id: 'fake-x-account', platform: 'twitter', active: true }],
-		publish: async (p) => {
-			// Same key, same post: a retry never makes a second one (Zernio's Idempotency-Key).
-			const known = byKey.get(p.key);
-			if (known) return view(get(known));
-			const externalId = `fake-${crypto.randomUUID()}`;
-			const now = !p.scheduledFor;
-			const post = {
-				...p,
-				externalId,
-				status: (now ? 'published' : 'scheduled') as ZernioStatus,
-				url: now ? `https://example.invalid/${p.platform}/${externalId}` : null,
-				error: null
-			};
-			posts.set(externalId, post);
-			byKey.set(p.key, externalId);
-			return view(post);
-		},
-		reschedule: async (id, scheduledFor, timezone) => {
-			const p = get(id);
-			Object.assign(p, { scheduledFor, timezone, status: 'scheduled' });
-			return view(p);
-		},
-		cancel: async (id) => {
-			get(id).status = 'cancelled';
-		},
-		read: async (id) => view(get(id))
-	};
-}
+export { fakePublisher };
 
 let installed: Publisher | null = null;
 
@@ -385,10 +333,26 @@ export function setPublisher(p: Publisher | null) {
 	installed = p;
 }
 
-/** The real client where the live key is set; everywhere else the fake. */
+/** I-382: without the key off PGlite (next) every call is an error naming it, never a fake. */
+function unconfigured(): Publisher {
+	const no = async (): Promise<never> => {
+		throw new Error(`${SECRETS.zernio.env} is not set: Zernio is not configured here`);
+	};
+	return {
+		real: false,
+		captions: no,
+		accounts: no,
+		publish: no,
+		reschedule: no,
+		cancel: no,
+		read: no
+	};
+}
+
+/** The real client where the key is set; on PGlite (dev, tests) the fake; elsewhere none. */
 export function getPublisher(): Publisher {
 	if (installed) return installed;
 	const key = credential('zernio');
-	installed = key ? zernioPublisher(key) : fakePublisher();
+	installed = key ? zernioPublisher(key) : isPglite ? fakePublisher() : unconfigured();
 	return installed;
 }

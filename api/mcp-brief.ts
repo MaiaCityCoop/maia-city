@@ -9,20 +9,11 @@ import { buildInstructions } from './instructions';
 import { cueText, renderWake, type CueItem, type Wake } from './brain';
 import { executeOps, type OpCall } from './agent-tools';
 
-/** As the wire carries a result: dates become ISO strings, as the renderer reads them. */
-function wire(value: unknown): unknown {
-	if (value instanceof Date) return value.toISOString();
-	if (Array.isArray(value)) return value.map(wire);
-	if (value && typeof value === 'object')
-		return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, wire(v)]));
-	return value;
-}
-
 async function first<T>(user: User, call: OpCall): Promise<T | null> {
 	// A brain that cannot be read leaves the session unbriefed: a briefing never fails a session.
 	const r = await executeOps(user, [call]).catch(() => null);
 	const one = r?.results[0];
-	return one?.ok ? (wire(one.result ?? null) as T) : null;
+	return one?.ok ? ((one.result ?? null) as T) : null;
 }
 
 /**
