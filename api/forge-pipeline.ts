@@ -1,10 +1,13 @@
 // I-252: the healing pass's GitHub side. pipelineFacts reads what the pass decides from (branch
 // heads, open PRs with merge state and passed checks, the last 200 workflow runs); heal carries out
-// one action as the App. Live sends every heal through the outbox (api/ops/forge-outbox.ts).
+// one action as the App. I-255: it also reads the rulesets and attestations live checks itself. Live sends every heal through the outbox (api/ops/forge-outbox.ts).
 import { HEALED_WORKFLOWS } from './checks';
 import type { Forge, RunTime } from './forge';
-import { gh, ghWrite } from './forge-http';
+import { API, gh, ghWrite } from './forge-http';
+import { StatementSchema, type Statement } from './provenance';
 import { dropNote, type Action, type Run, WORKFLOW_FILE } from './reconcile';
+import type { Ruleset } from './rulesets';
+import { egress } from './services';
 
 type Context =
 	{ name: string; status?: string; conclusion: string | null } | { context: string; state: string };
@@ -146,14 +149,45 @@ async function readRunTimes(repo: string, token: string, since: number): Promise
 	return out.filter((r) => r.started >= since);
 }
 
+/** I-255: GitHub's rulesets on the repository, each read whole (the list leaves out the rules). */
+async function readRulesets(repo: string, token: string): Promise<Ruleset[]> {
+	const ids = await gh<{ id: number }[]>(`/repos/${repo}/rulesets`, token);
+	return Promise.all(ids.map((r) => gh<Ruleset>(`/repos/${repo}/rulesets/${r.id}`, token)));
+}
+
+/** I-255: the statements GitHub holds for a digest, decoded from their DSSE envelopes. */
+async function readAttestations(repo: string, token: string, digest: string) {
+	const res = await egress('github', `${API}/repos/${repo}/attestations/sha256:${digest}`, {
+		headers: {
+			accept: 'application/vnd.github+json',
+			authorization: `Bearer ${token}`,
+			'x-github-api-version': '2022-11-28'
+		}
+	});
+	// GitHub answers 404 when it holds none: no attestation, which verify names.
+	if (res.status === 404) return [];
+	if (!res.ok) throw new Error(`github attestations: ${res.status}`);
+	const body = (await res.json()) as {
+		attestations: { bundle: { dsseEnvelope: { payload: string } } }[];
+	};
+	// A payload that is not a statement this reads attests nothing; verify names what is missing.
+	return body.attestations.flatMap((a) => {
+		const decoded = Buffer.from(a.bundle.dsseEnvelope.payload, 'base64').toString();
+		const parsed = StatementSchema.safeParse(JSON.parse(decoded));
+		return parsed.success ? [parsed.data] : [];
+	});
+}
+
 /** The forge's healing methods, for the repository, with the App's installation token. */
 export function pipelineMethods(
 	repo: string,
 	installationToken: () => Promise<string>
-): Pick<Required<Forge>, 'pipelineFacts' | 'heal' | 'runTimes'> {
+): Pick<Required<Forge>, 'pipelineFacts' | 'heal' | 'rulesets' | 'attestations' | 'runTimes'> {
 	return {
 		pipelineFacts: async () => readFacts(repo, await installationToken()),
 		heal: async (a) => healOne(repo, await installationToken(), a),
+		rulesets: async () => readRulesets(repo, await installationToken()),
+		attestations: async (digest) => readAttestations(repo, await installationToken(), digest),
 		runTimes: async (since) => readRunTimes(repo, await installationToken(), since)
 	};
 }

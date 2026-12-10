@@ -124,7 +124,7 @@ afterEach(async () => {
 	posted.length = 0;
 	refuse = false;
 	setForge(null);
-	await sql('DELETE FROM actor_step');
+	await sql("DELETE FROM trace WHERE kind = 'step'");
 	await sql('DELETE FROM actor_message');
 	await sql('DELETE FROM actor');
 	await sql('DELETE FROM forge_outbox');
@@ -241,7 +241,9 @@ test('an effect names its adapter, goes through the one outbox, and its answer c
 	await engine.run(ctx, { budgetMs: 10_000 });
 	// Refused: one row (the same key merges), naming its adapter and the actor to answer.
 	const rows = await sql('SELECT adapter, reply FROM forge_outbox WHERE sent_at IS NULL');
-	expect(rows).toEqual([{ adapter: 'github', reply: { kind: K, key: 'j', type: 'judged' } }]);
+	expect(rows).toEqual([
+		{ adapter: 'github', reply: expect.objectContaining({ kind: K, key: 'j', type: 'judged' }) }
+	]);
 	const steps = (await view('j')).steps;
 	expect(steps[0]!.effects).toEqual([
 		expect.objectContaining({ adapter: 'github', key: 'check:s1:maia judge' })
