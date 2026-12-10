@@ -5,9 +5,9 @@
 // Re-run after adding to test/brain/recall-set.json or changing the model, then
 // bun scripts/brain-calibrate.ts.
 import { writeFileSync } from 'node:fs';
-import { hosted } from '../api/brain/embed';
+import { hosted } from '../api/brain';
 import { config } from '../api/config';
-import { textHash } from '../api/brain/passages';
+import { textHash } from '../api/brain';
 import { encode, loadSet, RECORDING_FILE, textsOf } from '../test/brain/recall-set';
 
 const env = process.env;

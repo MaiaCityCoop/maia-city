@@ -5,7 +5,7 @@
 	import { allPages, query } from './data.svelte';
 	import { ago, plural, short } from './format';
 	import GateRow from './GateRow.svelte';
-	import { SKILLS } from './skills';
+	import { SKILLS } from '../../api/shared';
 	import AsideMeta from './shell/AsideMeta.svelte';
 	import AsideNav from './shell/AsideNav.svelte';
 	import { useShell } from './shell/slots.svelte';

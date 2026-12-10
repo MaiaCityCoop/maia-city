@@ -5,7 +5,7 @@
 // window, in one table (inbound_delivery). Routes call verifyInbound and once, nothing else.
 import { createHash } from 'node:crypto';
 import * as z from 'zod';
-import { TOLERANCE_S, verifyWebhook } from './billing/polar-events';
+import { TOLERANCE_S, verifyWebhook } from './billing';
 import { isPostmark } from './mail';
 import { webhookSecret } from './ops/billing';
 import { claimDelivery, forgetDelivery, KEEP_DAYS } from './ops/inbound-delivery';

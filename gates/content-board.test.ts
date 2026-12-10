@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ada, useBrain } from '../test/helpers/brain';
 import * as v from '../src/lib/stories-view';
-import { COLUMNS } from '../src/lib/content';
+import { COLUMNS } from '../api/shared';
 
 const root = new URL('../', import.meta.url).pathname;
 const read = (path: string) => readFileSync(join(root, path), 'utf8');

@@ -18,6 +18,7 @@ const LIB = join(ROOT, 'gates/arch/lib.ts');
 
 const MOVED = [
 	'access-outside-caps',
+	'boundaries',
 	'chrome-outside-shell',
 	'dead-code',
 	'dynamic-code',
@@ -27,12 +28,10 @@ const MOVED = [
 	'import-cycles',
 	'job-timeout-max',
 	'job-timeouts',
-	'layer-imports',
 	'llm-outside-gateway',
 	'long-files',
 	'long-functions',
 	'model-names',
-	'module-internals',
 	'module-names',
 	'neon-contract-gaps',
 	'no-runtime-installs',
