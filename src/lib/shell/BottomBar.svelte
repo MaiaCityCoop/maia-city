@@ -34,12 +34,8 @@
 			</button>
 		{/if}
 		{#if s.back}
-			<button
-				type="button"
-				class="round control"
-				aria-label={BACK[s.back.to]}
-				onclick={s.back.onclick}
-			>
+			{@const go = s.back.onclick}
+			<button type="button" class="round control" aria-label={BACK[s.back.to]} onclick={go}>
 				<Icon name="back" size={20} />
 			</button>
 		{/if}
