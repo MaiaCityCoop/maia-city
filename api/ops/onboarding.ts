@@ -13,9 +13,7 @@ import { ensureMemberIdentity } from './identities';
 import { defineOp, OpError, type OpContext, one } from './registry';
 import { may } from '../access';
 
-type Invite = { id: string; inviter_id: string; inviter: string | null; expires_at: string | Date };
-
-const iso = (t: string | Date) => (t instanceof Date ? t.toISOString() : t);
+type Invite = { id: string; inviter_id: string; inviter: string | null; expires_at: string };
 
 /** The caller's newest invite, valid or not: by their user id or their verified email. */
 export async function latestInvite(ctx: OpContext): Promise<Invite | null> {
@@ -99,7 +97,7 @@ async function status(ctx: OpContext) {
 		citizen,
 		invite: invite && {
 			by: invite.inviter ?? 'a citizen',
-			expires_at: iso(invite.expires_at),
+			expires_at: invite.expires_at,
 			valid: inviteValid(invite, new Date())
 		},
 		village,
@@ -142,12 +140,12 @@ export const onboardingOps = [
 				if (!email) throw new OpError(400, 'no_email');
 				to = email;
 			}
-			const [row] = await ctx.db.query<{ id: string; expires_at: string | Date }>(
+			const [row] = await ctx.db.query<{ id: string; expires_at: string }>(
 				`INSERT INTO onboarding_invite (inviter_id, invitee_user_id, invitee_email)
 				 VALUES ($1, $2, $3) RETURNING id, expires_at`,
 				[ctx.user.id, i.user ?? null, to]
 			);
-			const expiresAt = iso(row.expires_at);
+			const expiresAt = row.expires_at;
 			await startMail(
 				ctx,
 				'invite',

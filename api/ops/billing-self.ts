@@ -19,7 +19,7 @@ type Citizen = {
 	subscription_id: string | null;
 	product_key: string | null;
 	status: string;
-	current_period_end: string | Date | null;
+	current_period_end: string | null;
 	cancel_at_period_end: boolean;
 };
 type Product = {
@@ -68,9 +68,6 @@ async function productOf(ctx: OpContext, key: string) {
 	return found;
 }
 
-/** The database hands timestamps back as dates; the view reads ISO strings. */
-const iso = (t: string | Date | null) => (t instanceof Date ? t.toISOString() : t);
-
 /** The person's membership: whether they are a citizen, their subscription, what they can buy. */
 async function membership(ctx: OpContext, fresh?: Sub) {
 	const [row, list] = await Promise.all([citizenRow(ctx), products(ctx)]);
@@ -97,7 +94,7 @@ async function membership(ctx: OpContext, fresh?: Sub) {
 			amount: product?.amount ?? null,
 			currency: product?.currency ?? null,
 			interval: product?.interval ?? null,
-			current_period_end: iso(sub.current_period_end),
+			current_period_end: sub.current_period_end,
 			cancel_at_period_end: sub.cancel_at_period_end
 		},
 		products: list.map((p) => ({
@@ -145,22 +142,20 @@ export const billingSelfOps = [
 		input: z.object(paged(100, 100)),
 		// I-150: from our mirror of Polar's orders, never from Polar itself.
 		run: async (ctx, i) => ({
-			orders: (
-				await ctx.db.query<{
-					id: string;
-					created_at: string | Date;
-					product: string | null;
-					amount: number;
-					currency: string;
-					status: string;
-					invoice: boolean;
-				}>(
-					`SELECT polar_id AS id, created_at, product_name AS product, total_amount AS amount,
+			orders: await ctx.db.query<{
+				id: string;
+				created_at: string;
+				product: string | null;
+				amount: number;
+				currency: string;
+				status: string;
+				invoice: boolean;
+			}>(
+				`SELECT polar_id AS id, created_at, product_name AS product, total_amount AS amount,
 					   currency, status, invoice_blob IS NOT NULL AS invoice
 					 FROM billing_order WHERE user_id = $1 ORDER BY created_at DESC, polar_id DESC LIMIT $2 OFFSET $3`,
-					[ctx.user.id, i.limit, offsetOf(i.cursor)]
-				)
-			).map((o) => ({ ...o, created_at: iso(o.created_at) }))
+				[ctx.user.id, i.limit, offsetOf(i.cursor)]
+			)
 		})
 	}),
 	defineOp({

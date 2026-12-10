@@ -40,7 +40,7 @@ export async function askPass(q: Q, now: Date, lived: Set<string>) {
 	);
 	let asked = 0;
 	// Faded memories nobody wrote about, faintest first, each asked once ever.
-	const fading = await q<{ id: string; kind: string; created_at: Date }>(
+	const fading = await q<{ id: string; kind: string; created_at: string }>(
 		`SELECT m.id, m.kind, m.created_at FROM brain_memory m
 		 WHERE m.state = 'active' AND NOT m.standing AND NOT m.lesson AND m.agent <> ''
 		   AND btrim(m.impact) = '' AND m.accessibility < $1
@@ -72,7 +72,7 @@ export async function askPass(q: Q, now: Date, lived: Set<string>) {
 	);
 	for (const m of fresh) await open(q, 'impact', m.id);
 	// Beliefs not held again for 30 lived days, least recently first, one at a time.
-	const beliefs = await q<{ id: string; last_challenged: Date }>(
+	const beliefs = await q<{ id: string; last_challenged: string }>(
 		`SELECT b.id, b.last_challenged FROM brain_belief b WHERE b.status = 'active'
 		   AND NOT EXISTS (SELECT 1 FROM brain_question s WHERE s.target_id = b.id
 		     AND s.answered_at IS NULL)
