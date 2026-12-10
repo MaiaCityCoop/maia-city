@@ -3,7 +3,7 @@
 import * as z from 'zod';
 import type { CiClaims } from '../ci';
 import { BUILDING, LANDING, STATE_IS, UNSIGNED } from '../intent-lifecycle';
-import { CHECK_NAME, getForge } from '../forge';
+import { CHECK_NAME } from '../forge';
 import { applyGateChanges, judgeReport, restoreGateChanges } from '../judge';
 import { reuseVerdicts } from './reuse';
 import { carryCiPass, recordCiPass } from './ci-pass';
@@ -40,11 +40,11 @@ type Plan = {
  * The main commit a change sits on, asked of GitHub once per run: a PR's merge commit's first parent
  * (I-240), or a main commit's own first parent (I-353). Other pushes have none.
  */
-async function mergeBase(ci: CiClaims): Promise<string | null> {
+async function mergeBase(ctx: OpContext, ci: CiClaims): Promise<string | null> {
 	const onMain = ci.event === 'push' && ci.ref === 'refs/heads/main';
 	if (ci.event !== 'pull_request' && !onMain) return null;
-	const c = await getForge()
-		?.commit?.(ci.sha)
+	const c = await ctx.forge
+		?.commit(ci.sha)
 		// Unreadable: no base, so the baseline judges the change as before.
 		.catch(() => null);
 	return c?.parents[0] ?? null;
@@ -64,15 +64,15 @@ async function intentOfPr(ctx: OpContext, pr: number | null) {
 	const [found] = await byPr();
 	if (found) return found;
 	// GitHub unreachable: plan as before, without the link, rather than fail the run.
-	const forge = getForge();
+	const forge = ctx.forge;
 	const title = await forge
-		?.title?.(pr)
+		?.title(pr)
 		// No title: plan without the link (see above).
 		.catch(() => null);
 	if (!title) return null;
 	// I-204: no branch known means it cannot be the claim holder's; an unclaimed intent links anyway.
 	const branch = await forge
-		?.branch?.(pr)
+		?.branch(pr)
 		// Branch unknown: only an unclaimed intent links (linkPrByTitle).
 		.catch(() => null);
 	if (!(await linkPrByTitle(ctx, pr, title, branch ?? null))) return null;
@@ -111,7 +111,7 @@ async function freshPlan(
 		intent: intent ? `I-${intent.seq}` : null,
 		proposed,
 		gates,
-		base: await mergeBase(ci)
+		base: await mergeBase(ctx, ci)
 	};
 }
 

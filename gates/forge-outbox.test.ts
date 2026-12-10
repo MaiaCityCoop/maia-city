@@ -18,12 +18,12 @@ const admin: User = { id: 'u-outbox', name: 'Ada', role: 'admin', liveRole: 'adm
 let ctx: OpContext;
 let sql: (q: string, p?: unknown[]) => Promise<any[]>;
 let stop = async () => {};
-let setForge: (f: Forge | null) => void = () => {};
+let setForge: (f: Partial<Forge> | null) => void = () => {};
 let outbox: typeof import('../api/ops/forge-outbox');
 
 const posted: Check[] = [];
 let refuse = false;
-const recorder: Forge = {
+const recorder: Partial<Forge> = {
 	check: async (c) => {
 		posted.push(c);
 		if (refuse) throw new Error('github /repos/o/r/check-runs: 403');

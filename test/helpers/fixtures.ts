@@ -2,6 +2,7 @@
 // identity, and a forge that records what live posts and dispatches.
 import type { CiClaims } from '../../api/ci';
 import type { Check, Forge } from '../../api/forge';
+import { fakeForge } from '../../api/forge-port';
 
 export const b64 = (s: string) => Buffer.from(s).toString('base64');
 
@@ -53,7 +54,7 @@ export function recordingForge(overrides: Partial<Forge> = {}) {
 	const posted: Check[] = [];
 	const dispatched: { event: string; payload: Record<string, unknown> }[] = [];
 	let refused: string | null = null;
-	const forge: Forge = {
+	const forge: Forge = fakeForge({
 		check: async (c) => {
 			if (refused) throw new Error(refused);
 			posted.push(c);
@@ -61,7 +62,7 @@ export function recordingForge(overrides: Partial<Forge> = {}) {
 		pulls: async () => ({}),
 		dispatch: async (event, payload) => void dispatched.push({ event, payload }),
 		...overrides
-	};
+	});
 	return {
 		forge,
 		posted,

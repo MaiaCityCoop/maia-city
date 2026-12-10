@@ -4,6 +4,7 @@ import { CAPACITY } from '../capacity';
 import type { AutoMerge, Check, PrWrite } from '../forge';
 import type { RevertWrite } from '../forge-revert';
 import { canonical } from '../gates';
+import type { OpContext } from '../ops/registry';
 import type { Action } from '../reconcile';
 import { adapter } from './adapter';
 
@@ -37,61 +38,43 @@ const healSubject = (a: Heal) =>
 			? `dispatch:${a.workflow}@${a.ref}`
 			: `${a.do}:${a.pr}`;
 
-const forge = async () => {
-	const f = (await import('../forge')).getForge();
-	if (!f) throw new Error('no_forge');
-	return f;
+/** I-336: the context's forge; none where live cannot reach GitHub. */
+const forge = (ctx: Pick<OpContext, 'forge'>) => {
+	if (!ctx.forge) throw new Error('no_forge');
+	return ctx.forge;
 };
 
 export const github = adapter<GithubWrite>({
 	budget: BUDGET,
-	reachable: async () => !!(await import('../forge')).getForge(),
+	reachable: async (ctx) => !!ctx.forge,
 	kinds: {
 		check: {
 			first: true,
 			key: (w) => `check:${w.check.sha}:${w.check.name}`,
-			deliver: async (_ctx, w) => (await forge()).check(w.check)
+			deliver: async (ctx, w) => forge(ctx).check(w.check)
 		},
 		dispatch: {
 			key: (w) => `dispatch:${w.event}:${w.subject ?? canonical(w.payload)}`,
-			deliver: async (_ctx, w) => {
-				const f = await forge();
-				if (!f.dispatch) throw new Error('no_dispatch');
-				return f.dispatch(w.event, w.payload);
-			}
+			deliver: async (ctx, w) => forge(ctx).dispatch(w.event, w.payload)
 		},
 		automerge: {
 			first: true,
 			key: (w) => `automerge:${w.pr.number}`,
-			deliver: async (_ctx, w) => {
-				const f = await forge();
-				if (!f.autoMerge) throw new Error('no_auto_merge');
-				return f.autoMerge(w.pr);
-			}
+			deliver: async (ctx, w) => forge(ctx).autoMerge(w.pr)
 		},
 		heal: {
 			key: (w) => `heal:${healSubject(w.action)}`,
-			deliver: async (_ctx, w) => {
-				const f = await forge();
-				if (!f.heal) throw new Error('no_heal');
-				return f.heal(w.action);
-			}
+			deliver: async (ctx, w) => forge(ctx).heal(w.action)
 		},
 		pr: {
 			first: true,
 			key: (w) => `pr:${w.branch}`,
-			deliver: async (_ctx, w) => {
-				const f = await forge();
-				return { number: await (f.openPr ?? (await import('../forge')).noOpenPr)(w) };
-			}
+			deliver: async (ctx, w) => ({ number: await forge(ctx).openPr(w) })
 		},
 		revert: {
 			key: (w) => `revert:${w.sha}`,
-			deliver: async (_ctx, w) => {
-				const f = await forge();
-				if (!f.revert) throw new Error('no_revert');
-				return f.revert({ sha: w.sha, pr: w.pr, intent: w.intent, gates: w.gates });
-			}
+			deliver: async (ctx, w) =>
+				forge(ctx).revert({ sha: w.sha, pr: w.pr, intent: w.intent, gates: w.gates })
 		}
 	}
 });

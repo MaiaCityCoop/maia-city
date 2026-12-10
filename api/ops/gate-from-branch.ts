@@ -2,7 +2,7 @@
 // source passes through a session. I-206's worker carried 81 sources (~430 KB) through the model as
 // base64; here live reads the bytes itself, at a commit the claim holder names, through the forge.
 import * as z from 'zod';
-import { getForge, type Forge } from '../forge';
+import type { Forge } from '../forge';
 import { defHash, type GateDef } from '../gates';
 import { D_DEF_ROW } from './gate-columns';
 import { proposeOn, storeVersion } from './gate-changes';
@@ -47,7 +47,7 @@ type FromBranch = {
 async function fromBranch(
 	ctx: OpContext,
 	intent: string,
-	forge: Required<Pick<Forge, 'compare' | 'raw'>>,
+	forge: Pick<Forge, 'compare' | 'raw'>,
 	commit: string
 ) {
 	const out: FromBranch = { proposed: [], skipped: [] };
@@ -108,9 +108,8 @@ export const gateFromBranchOps = [
 			// I-289: fenced, the transaction spans the forge's reads: no claim lands meanwhile.
 			editing(ctx, i.intent, async (ctx, id) => {
 				const branch = await heldBranch(ctx, id);
-				const forge = getForge();
-				if (!forge?.history || !forge.compare || !forge.raw)
-					throw new OpError(400, 'no_forge: live cannot read GitHub here');
+				const forge = ctx.forge;
+				if (!forge) throw new OpError(400, 'no_forge: live cannot read GitHub here');
 				if (!(await forge.history(branch, 5)).includes(i.commit))
 					throw new OpError(400, `bad_input: ${i.commit} is not on the intent's branch ${branch}`);
 				const out = await fromBranch(ctx, id, { compare: forge.compare, raw: forge.raw }, i.commit);

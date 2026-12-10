@@ -54,7 +54,8 @@ type Row = { id: string; kind: Write['kind']; body: Write; attempts: number; seq
 
 const serviceOf = adapterOf;
 /** Whether this environment can send to the service at all. */
-const reachable = async (s: Service) => (await outboxAdapter(s).reachable?.()) ?? true;
+const reachable = async (ctx: Pick<OpContext, 'forge'>, s: Service) =>
+	(await outboxAdapter(s).reachable?.(ctx)) ?? true;
 /** A service's sends per window. */
 const budgetOf = async (s: Service) => {
 	const b = outboxAdapter(s).budget;
@@ -81,10 +82,14 @@ export type Exec = (sql: string, params?: unknown[]) => Promise<unknown>;
  * Records writes in one statement, without sending: unsent duplicates merge (the newest body wins, a
  * reply is kept). Writes to a service this environment cannot reach are left out; says which were kept.
  */
-export async function enqueue(q: Exec, writes: { write: Write; reply?: Reply }[]) {
+export async function enqueue(
+	ctx: Pick<OpContext, 'forge'>,
+	q: Exec,
+	writes: { write: Write; reply?: Reply }[]
+) {
 	const can = new Map<Service, boolean>();
 	for (const s of new Set(writes.map((w) => serviceOf(w.write.kind))))
-		can.set(s, await reachable(s));
+		can.set(s, await reachable(ctx, s));
 	const ws = writes.filter((w) => can.get(serviceOf(w.write.kind)));
 	if (!ws.length) return ws;
 	await q(
@@ -107,7 +112,7 @@ export async function enqueue(q: Exec, writes: { write: Write; reply?: Reply }[]
 
 /** Records the write and sends what the budget allows now. */
 export async function send(ctx: OpContext, w: Write): Promise<Sent> {
-	if (!(await reachable(serviceOf(w.kind)))) return 'none';
+	if (!(await reachable(ctx, serviceOf(w.kind)))) return 'none';
 	const [row] = await ctx.db.query<{ id: string }>(
 		`INSERT INTO forge_outbox (key, kind, adapter, body) VALUES ($1, $2, $3, $4::jsonb)
 		 ON CONFLICT (key) WHERE sent_at IS NULL DO UPDATE SET body = excluded.body
@@ -128,6 +133,7 @@ export async function send(ctx: OpContext, w: Write): Promise<Sent> {
  */
 export async function sendAll(ctx: OpContext, writes: Write[]): Promise<number> {
 	const ws = await enqueue(
+		ctx,
 		(sql, params) => ctx.db.query(sql, params),
 		writes.map((write) => ({ write }))
 	);
@@ -300,7 +306,7 @@ async function drainService(ctx: OpContext, s: Service, max: number) {
 export async function drain(ctx: OpContext, max = 20) {
 	const done = { sent: 0, failed: 0 };
 	for (const s of Object.keys(OUTBOX) as Service[]) {
-		if (!(await reachable(s))) continue;
+		if (!(await reachable(ctx, s))) continue;
 		const a = outboxAdapter(s);
 		const go = (c: OpContext) => drainService(c, s, max);
 		// I-350: an adapter drained alone is skipped while another drain holds it.

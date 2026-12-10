@@ -3,7 +3,6 @@
 // with the version before, or not at all when the gate is new. What a commit holds is asked of
 // GitHub, never of the run.
 import type { CiClaims } from '../ci';
-import { getForge } from '../forge';
 import { IS_DELIVERED } from '../intent-lifecycle';
 import type { OpContext } from './registry';
 import { log } from '../log';
@@ -19,8 +18,8 @@ type Change = {
 type Lacks = (sha: string | null) => boolean;
 
 /** True for a merge that is on main's recent history and not in the commit's. */
-async function lacking(ci: CiClaims): Promise<Lacks | null> {
-	const history = getForge()?.history;
+async function lacking(ctx: OpContext, ci: CiClaims): Promise<Lacks | null> {
+	const history = ctx.forge?.history;
 	if (!history) return null;
 	try {
 		const [main, mine] = await Promise.all([history('main', 1), history(ci.sha, 3)]);
@@ -66,7 +65,7 @@ export async function heldByCommit<T extends Planned>(
 	planned: T[],
 	own: string | null
 ): Promise<T[]> {
-	const lacks = await lacking(ci);
+	const lacks = await lacking(ctx, ci);
 	if (!lacks) return planned;
 	const changes = await ctx.db.query<Change>(
 		`SELECT c.gate_id, c.def_hash, c.prev_def_hash, c.prev_state,
