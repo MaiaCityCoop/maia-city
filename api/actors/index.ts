@@ -4,30 +4,20 @@
 // checks a handler's answer against them; api/ops/actors.ts commits it (the engine's only database
 // code, G-34), and the outbox (api/ops/forge-outbox.ts) is its only way out.
 import * as z from 'zod';
-import type { Write } from '../ops/forge-outbox';
+import { type AdapterName, adapterOf, OUTBOX, type Write } from '../outbox';
 
-/** The ports an effect may go through: each sends one kind of outbox write under its own budget. */
-export const ADAPTERS = {
-	github: ['check', 'dispatch', 'automerge', 'heal'],
-	claudeTasks: ['fire'],
-	/** I-262: a mail of a flow, sent by Postmark (or kept in the process where no token is set). */
-	postmark: ['mail'],
-	/** I-264: Zernio, which publishes our posts. */
-	zernio: ['publish', 'read', 'reschedule', 'cancel'],
-	/** I-264: our own Stories store, for what a pure handler may not write itself (a post's link). */
-	stories: ['link'],
-	/** I-267: Polar, billing's only way out (sync, reconcile, a customer's state, invoices). */
-	polar: ['polar'],
-	/** I-267: the brain's upkeep cycle, under its own budget. */
-	brain: ['upkeep']
-} as const satisfies Record<string, readonly Write['kind'][]>;
-export type Adapter = keyof typeof ADAPTERS;
+/**
+ * The ports an effect may go through: each sends its kinds of outbox write under its own budget.
+ * I-325: each is declared in its own file under api/outbox/; this is derived from them.
+ */
+const adapters = {} as Record<AdapterName, readonly Write['kind'][]>;
+for (const a of Object.keys(OUTBOX) as AdapterName[])
+	adapters[a] = Object.keys(OUTBOX[a].kinds) as Write['kind'][];
+export const ADAPTERS = adapters;
+export type Adapter = AdapterName;
 
 /** The adapter a write goes through. */
-export const adapterOf = (kind: Write['kind']): Adapter =>
-	(Object.keys(ADAPTERS) as Adapter[]).find((a) =>
-		(ADAPTERS[a] as readonly string[]).includes(kind)
-	)!;
+export { adapterOf };
 
 /** An effect: one outbox write through its adapter; reply names the message its answer comes back as. */
 export type Effect = { adapter: Adapter; write: Write; reply?: string };

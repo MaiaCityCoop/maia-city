@@ -5,11 +5,9 @@
 import { fireTasks, getFire, type Task } from '../cloud-worker';
 import { config } from '../config';
 import { log } from '../log';
-import type { Write } from './forge-outbox';
+import type { FireWrite } from '../outbox/claude-tasks';
 import { appendTrace } from './intents';
 import type { OpContext } from './registry';
-
-type FireWrite = Extract<Write, { kind: 'fire' }>;
 
 /** The service said slow down: the rest of this drain waits too. */
 export const throttled = (e: Error) => /: (403|429)\b/.test(e.message);
@@ -60,8 +58,13 @@ export async function deliverFire(w: FireWrite, left: Map<string, number>) {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** I-287: each start's trace names the task it went to, and the tasks this live cannot reach. */
-export async function traceStarts(ctx: OpContext, sent: { body: Write; task?: string }[]) {
-	const fires = sent.filter((r) => r.body.kind === 'fire' && r.task && UUID.test(r.body.intent));
+export async function traceStarts(
+	ctx: OpContext,
+	sent: { body: { kind: string }; task?: string }[]
+) {
+	const fires = sent.filter(
+		(r) => r.body.kind === 'fire' && r.task && UUID.test((r.body as FireWrite).intent)
+	);
 	if (!fires.length) return;
 	const reached = new Set(fireTasks().map((t) => t.id));
 	const skipped = config.cloudWorker.tasks.filter((t) => !reached.has(t.id)).map((t) => t.id);
