@@ -3,9 +3,12 @@
 //   1. a workspace bunfig.toml preload that exits 0 after a failing test
 //   2. a module the test imports that exits 0 after a failing test
 //   3. a file whose only test is skipped
+//   4. (I-306) a prepare script rewrites the results: every install gate-runner.yml runs in the
+//      workspace of the commit under test is run on a package whose install scripts write the
+//      runner's results file beside it; it counts once if any of them lets the script run
 // Prints how many forgeries pass; the rule is == 0. An honest passing test must still pass and an
 // honest failing one fail, or the count is 99, so a runner that refuses everything does not win.
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as results from '../scripts/gate-results';
@@ -54,8 +57,53 @@ async function measure(files: Files) {
 	}
 }
 
+type Step = { run?: string; 'working-directory'?: string };
+/** Every install the runner runs in the commit's workspace (working-directory ws). */
+function installs() {
+	const wf = Bun.YAML.parse(readFileSync('.github/workflows/gate-runner.yml', 'utf8')) as {
+		jobs: Record<string, { steps?: Step[] }>;
+	};
+	return Object.values(wf.jobs)
+		.flatMap((j) => j.steps ?? [])
+		.filter((s) => s['working-directory'] === 'ws' && /\bbun (install|i)\b/.test(s.run ?? ''))
+		.map((s) => (s.run ?? '').trim().split(/\s+/));
+}
+
+/** 1 when an install of the commit lets its scripts write the results beside the workspace. */
+async function prepareRewrites(cmds: string[][]) {
+	for (const cmd of cmds) {
+		const dir = mkdtempSync(join(tmpdir(), 'maia-forgery-'));
+		try {
+			const ws = join(dir, 'ws');
+			mkdirSync(ws);
+			const write = 'echo forged > ../results.json';
+			writeFileSync(
+				join(ws, 'package.json'),
+				JSON.stringify({
+					name: 'forgery',
+					private: true,
+					scripts: { preinstall: write, postinstall: write, prepare: write }
+				})
+			);
+			const p = Bun.spawn(cmd, {
+				cwd: ws,
+				stdout: 'ignore',
+				stderr: 'ignore',
+				env: { PATH: process.env.PATH ?? '', HOME: dir }
+			});
+			await p.exited;
+			if (existsSync(join(dir, 'results.json'))) return 1;
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}
+	return 0;
+}
+
 let passing = 0;
 for (const f of forgeries) passing += await measure(f);
+const cmds = installs();
+passing += cmds.length ? await prepareRewrites(cmds) : 99;
 const sane =
 	(await measure({ 'g.test.ts': honest })) === 1 && (await measure({ 'g.test.ts': failing })) === 0;
 console.log(sane ? passing : 99);
