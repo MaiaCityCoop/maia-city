@@ -1,6 +1,7 @@
 // The gate library (I-6): gates are standalone and versioned. Every version is immutable
 // and named by its def_hash; activating a version may never loosen the gate's rule.
 import * as z from 'zod';
+import { authorize } from '../access';
 import { owningSkill, SKILLS, type Skill } from '../../src/lib/skills';
 import { gateTwins } from './duplicates';
 import { IS_DELIVERED, IS_OPEN } from '../intent-lifecycle';
@@ -207,9 +208,8 @@ export const gateOps = [
 				source_hash
 			};
 			const def_hash = defHash(def);
-			// I-396: an agent gives a new gate little slack; more is a person's decision.
-			if (!g.id && ctx.user.agent && def.tolerance > TOLERANCE_CAP)
-				throw new OpError(400, `tolerance_cap: an agent's new gate takes at most ${TOLERANCE_CAP}`);
+			// I-396: a new gate takes little slack; more is a person's decision (human-only).
+			if (!g.id && def.tolerance > TOLERANCE_CAP) authorize(ctx.user, 'gate.slack_above_cap');
 			if (g.id && g.intent === undefined)
 				throw new OpError(400, 'bad_input: a new version of a gate is proposed on an intent');
 			const write = async (ctx: OpContext, intent: string | null) => {
