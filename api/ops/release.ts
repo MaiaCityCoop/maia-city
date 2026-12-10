@@ -118,7 +118,8 @@ const REVIEW_COLUMNS = `i.id, i.goal, i.merge_paths, i.created_at,
 	(SELECT coalesce(json_agg(json_build_object('name', 'G-' || g.seq, 'rule', d.rule,
 	        'tolerance', d.tolerance, 'prev_rule', p.rule, 'prev_tolerance', p.tolerance) ORDER BY g.seq), '[]')
 	   FROM gate_change c JOIN gate g ON g.id = c.gate_id
-	   LEFT JOIN gate_def d ON d.def_hash = c.def_hash LEFT JOIN gate_def p ON p.def_hash = c.prev_def_hash
+	   LEFT JOIN gate_def d ON d.gate_id = c.gate_id AND d.def_hash = c.def_hash
+	   LEFT JOIN gate_def p ON p.gate_id = c.gate_id AND p.def_hash = c.prev_def_hash
 	  WHERE c.intent_id = i.id AND c.applied_at IS NOT NULL) AS rules,
 	(SELECT count(*)::int FROM ref r JOIN trace t ON t.id = r.from_id
 	  WHERE r.to_id = i.id AND r.rel = 'about' AND t.title LIKE 'Fix round%') AS fix_rounds,
