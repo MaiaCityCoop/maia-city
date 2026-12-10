@@ -369,6 +369,22 @@ export const ciOps = [
 		}
 	}),
 	defineOp({
+		name: 'gate.revert',
+		kind: 'mutation',
+		description:
+			"I-379: a push to main landed the revert of these main commits, so the judge puts back the gate versions each one's merge applied, before main's plan is made. Code and gate versions so leave main together; a commit no merge applied changes nothing.",
+		input: z.object({
+			shas: z
+				.array(z.string().regex(/^[0-9a-f]{40}$/))
+				.min(1)
+				.max(50)
+		}),
+		run: async (ctx, { shas }) => {
+			if (pushedBranch(ctx.ci) !== 'main') throw new OpError(400, 'main_only');
+			return { restored: await restoreReverted(ctx, shas) };
+		}
+	}),
+	defineOp({
 		name: 'gate.plan',
 		kind: 'mutation',
 		description:
@@ -441,7 +457,8 @@ const ADVANCE: Record<'next' | 'live', { from: string[]; to: string }> = {
  * with one) and it is delegated to claude again (opening the PR had ended the delegation, I-43).
  */
 async function handBack(ctx: OpContext, i: { id: string; state: string }, pr: number, why: string) {
-	await restoreGateChanges(ctx, i.id);
+	// I-379: its gate versions stay while its code is on main; gate.revert puts them back when the
+	// revert lands, so main never runs one without the other.
 	await ctx.db.query(
 		`UPDATE intent SET merge_sha = NULL, pr_number = NULL, next_at = NULL,
 		   delegate_to = 'claude', delegated_at = now() WHERE id = $1`,
@@ -461,6 +478,38 @@ async function handBack(ctx: OpContext, i: { id: string; state: string }, pr: nu
 	if (it) await startWorker(ctx, { id: i.id, ...it }, 'hand_back');
 	// The state record stays the newest, as before (G-21).
 	await moveIntent(ctx, i.id, i.state, 'working', why);
+}
+
+/**
+ * I-379: the revert of these main commits landed. Each merge's applied gate changes go back,
+ * traced on its intent; the names of the gates put back.
+ */
+async function restoreReverted(ctx: OpContext, shas: string[]) {
+	const rows = await ctx.db.query<{ intent_id: string; applied_sha: string }>(
+		`SELECT DISTINCT intent_id, applied_sha FROM gate_change
+		 WHERE applied_sha = ANY($1::text[]) AND applied_at IS NOT NULL`,
+		[shas]
+	);
+	const put: { intent_id: string; sha: string; ids: string[] }[] = [];
+	for (const r of rows) {
+		const ids = await restoreGateChanges(ctx, r.intent_id, r.applied_sha);
+		if (ids.length) put.push({ intent_id: r.intent_id, sha: r.applied_sha, ids });
+	}
+	const names = new Map(
+		(
+			await ctx.db.query<{ id: string; name: string }>(
+				`SELECT id, 'G-' || seq AS name FROM gate WHERE id = ANY($1::uuid[]) ORDER BY seq`,
+				[put.flatMap((p) => p.ids)]
+			)
+		).map((g) => [g.id, g.name])
+	);
+	for (const p of put)
+		await appendTrace(ctx, {
+			about: [p.intent_id, ...p.ids],
+			kind: 'decided',
+			title: `${p.ids.map((id) => names.get(id)).join(', ')} put back: the revert of ${p.sha.slice(0, 7)} landed at main ${ctx.ci!.sha.slice(0, 7)}`
+		});
+	return put.flatMap((p) => p.ids.map((id) => names.get(id)!));
 }
 
 /** I-67, I-222: judges a value a push job reports against every active gate of that runner and path. */
@@ -528,6 +577,26 @@ export const stateOps = [
 				'runtime/invariants',
 				invariants,
 				'broken invariants'
+			);
+			return { verdicts };
+		}
+	}),
+	// I-379: the planned gates whose locked source is not main's committed file.
+	defineOp({
+		name: 'gate.divergence',
+		kind: 'mutation',
+		description:
+			"The planned gates whose locked source differs from main's committed file at their spec.path, as main's push job reads them from git (a gate with no file there is not counted). Each active divergence gate (spec.path divergence/gate-sources) judges how many there are; the log names them.",
+		input: z.object({ gates: z.array(z.string().regex(/^G-\d+$/)).max(1000) }),
+		run: async (ctx, { gates }) => {
+			if (pushedBranch(ctx.ci) !== 'main') throw new OpError(400, 'main_only');
+			const unit = gates.length ? `not main's file (${gates.join(', ')})` : "not main's file";
+			const verdicts = await judgeReported(
+				ctx,
+				'divergence',
+				'divergence/gate-sources',
+				gates.length,
+				unit
 			);
 			return { verdicts };
 		}

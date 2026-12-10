@@ -3,13 +3,15 @@
 // run failed, and #204 sat open while next waited for its content. Now a PR that is already green
 // is merged at once, a PR an earlier run left open is landed by the next run, and a signed release
 // starts its promotion from the signature itself (release-signed), with the schedule as fallback.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { beforeAll, expect, test } from 'bun:test';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 import type { CiClaims } from '../api/ci';
 import type { User } from '../api/identity';
 import { landOpen, landPr } from '../scripts/promote';
+import { claims, recordingForge } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
 type Call = string[];
 /** A stand-in for gh: answers each command from a list of rules, and records the calls. */
@@ -78,47 +80,28 @@ test('the promote job uses both', () => {
 });
 
 // The signature starts the promotion: release.sign sends 'release-signed' with the signed commit.
-let run: (name: string, input: object, user: User) => Promise<any>;
-let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
-let sql: (q: string, p?: unknown[]) => Promise<any[]>;
 let origin = '';
 let rpID = '';
-let stop = async () => {};
 const dispatched: { event: string; payload: Record<string, unknown> }[] = [];
 let dispatchFails = false;
 const person: User = { id: 'u-sig', name: 'Sam', role: 'admin', liveRole: 'admin', agent: false };
+const { forge } = recordingForge({
+	dispatch: async (event: string, payload: Record<string, unknown>) => {
+		if (dispatchFails) throw new Error('github /dispatches: 403');
+		dispatched.push({ event, payload });
+	}
+});
+const { run, ci, sql } = useLocal('lands', { as: person, forge });
 
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-lands-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input, user) => ops.runOp(name, input, user);
-	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
-	const { getAdapters } = await import('../api/adapters');
-	sql = (q, p = []) => getAdapters().db.query(q, p);
 	const { config } = await import('../api/config');
 	origin = config.passkeyOrigins[0]!;
 	rpID = config.rpID;
-	const { setForge } = await import('../api/forge');
-	setForge({
-		check: async () => {},
-		pulls: async () => ({}),
-		dispatch: async (event: string, payload: Record<string, unknown>) => {
-			if (dispatchFails) throw new Error('github /dispatches: 403');
-			dispatched.push({ event, payload });
-		}
-	});
 	await sql(`CREATE TABLE IF NOT EXISTS passkey (
 		id text PRIMARY KEY, name text, "publicKey" text NOT NULL, "userId" text NOT NULL,
 		"credentialID" text NOT NULL, counter integer NOT NULL, "deviceType" text, "backedUp" boolean,
 		transports text, "createdAt" timestamptz, aaguid text)`);
 });
-afterAll(() => stop());
 
 const b64u = (b: Buffer | Uint8Array) => Buffer.from(b).toString('base64url');
 
@@ -161,14 +144,7 @@ async function passkey(user: User, credential: string) {
 	};
 }
 
-const next = (sha: string): CiClaims => ({
-	sha,
-	ref: 'refs/heads/next',
-	pr: null,
-	event: 'push',
-	branch: 'next',
-	runId: `r-${sha[0]}`
-});
+const next = (sha: string): CiClaims => claims.main(sha, { branch: 'next', runId: `r-${sha[0]}` });
 
 /** A release for this next commit, opened the way the pipeline opens one. */
 async function release(title: string, merge: string, nextSha: string) {

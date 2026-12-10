@@ -3,20 +3,13 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { SKILLS } from '../src/lib/skills';
 import { ada, useBrain } from '../test/helpers/brain';
+import { gateDef } from '../test/helpers/fixtures';
 
 const app = useBrain('owned');
 const sam = { ...ada, agent: false, client: null };
 const run = (name: string, input: object = {}) => app.run(name, input, sam);
-const define = (path: string, extra: object = {}) =>
-	run('gate.define', {
-		title: path,
-		runner: 'test',
-		spec: { path },
-		rule: '== 1',
-		strength: 'tested',
-		source: { base64: Buffer.from(`// ${path}`).toString('base64') },
-		...extra
-	});
+const define = (path: string, extra: Record<string, unknown> = {}) =>
+	run('gate.define', gateDef(path, extra));
 const skillOf = async (id: string) =>
 	(await run('gate.library')).find((g: { id: string }) => g.id === id)?.skill;
 
