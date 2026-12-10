@@ -1,34 +1,26 @@
-// I-289: one transaction for an op's reads and writes. Inside one, ctx.db runs on the transaction's
-// own client, and a nested call reuses it: on PGlite a second connection waits until the
-// transaction ends (pglite-socket runs only the open transaction's queries), so it would never come.
+// I-289: one transaction for an op's reads and writes. Inside one, ctx.db runs on the transaction,
+// and a nested call joins it: a second transaction would wait for this one to end (PGlite runs one
+// at a time), so it would never come.
 import type { Database } from '../adapters';
 import type { OpContext } from './registry';
 
 const open = new WeakSet<Database>();
 
-/** Whether ctx.db is a transaction's client. */
+/** Whether ctx.db is a transaction's. */
 export const inTransaction = (ctx: OpContext) => open.has(ctx.db);
 
-/** Runs fn with a ctx whose db is one transaction: a failed write leaves nothing. */
-export async function transaction<T>(ctx: OpContext, fn: (ctx: OpContext) => Promise<T>) {
+/** Runs fn with a ctx whose db is one transaction (the adapter's): a failed write leaves nothing. */
+export function transaction<T>(ctx: OpContext, fn: (ctx: OpContext) => Promise<T>) {
 	if (inTransaction(ctx)) return fn(ctx);
-	const client = await ctx.db.pool.connect();
-	const db: Database = {
-		pool: ctx.db.pool,
-		query: async (sql, params) => (await client.query(sql, params)).rows
-	};
-	open.add(db);
-	try {
-		await client.query('BEGIN');
-		const out = await fn({ ...ctx, db });
-		await client.query('COMMIT');
-		return out;
-	} catch (e) {
-		await client.query('ROLLBACK');
-		throw e;
-	} finally {
-		client.release();
-	}
+	return ctx.db.transaction((t) => {
+		const db: Database = {
+			pool: ctx.db.pool,
+			query: t.query,
+			transaction: (inner) => inner(t)
+		};
+		open.add(db);
+		return fn({ ...ctx, db });
+	});
 }
 
 /**

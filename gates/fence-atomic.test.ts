@@ -33,34 +33,17 @@ async function race<T>(between: () => Promise<unknown>, fn: () => Promise<T>) {
 		// Long enough for a claim that is not held back to commit.
 		await Promise.race([racer, new Promise((r) => setTimeout(r, 400))]);
 	};
-	const pool = new Proxy(real.pool, {
-		get(target, key) {
-			if (key !== 'connect') return Reflect.get(target, key, target);
-			return async () => {
-				const client = await target.connect();
-				return new Proxy(client, {
-					get(c, k) {
-						if (k !== 'query') {
-							const v = Reflect.get(c, k, c);
-							return typeof v === 'function' ? v.bind(c) : v;
-						}
-						return async (text: unknown, params?: unknown[]) => {
-							const r = await c.query(text as string, params);
-							await hook(text);
-							return r;
-						};
-					}
-				});
-			};
-		}
-	});
-	const db: Database = {
-		pool,
-		query: async (text, params) => {
-			const rows = await real.query(text, params);
+	const hooked =
+		(query: Database['query']): Database['query'] =>
+		async (text, params) => {
+			const rows = await query(text, params);
 			await hook(text);
 			return rows as never;
-		}
+		};
+	const db: Database = {
+		pool: real.pool,
+		query: hooked(real.query),
+		transaction: (f) => real.transaction((t) => f({ query: hooked(t.query) }))
 	};
 	adapters.setAdapters({ ...adapters.getAdapters(), db });
 	try {
