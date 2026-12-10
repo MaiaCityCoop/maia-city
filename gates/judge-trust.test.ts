@@ -2,6 +2,7 @@
 import { beforeAll, expect, test } from 'bun:test';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose';
 import { CI_AUDIENCE, CI_ISSUER, CI_RUNNER_WORKFLOW, useCiKeys, verifyCiToken } from '../api/ci';
+import { claims as ciClaims } from '../test/helpers/fixtures';
 
 let sign: (
 	claims: Record<string, unknown>,
@@ -35,13 +36,7 @@ const verify = async (claims: Record<string, unknown>, opts?: { iss?: string; au
 	verifyCiToken(`Bearer ${await sign(claims, opts)}`);
 
 test('a run of the pinned runner on a PR or on main is trusted, with commit and PR from the token', async () => {
-	expect(await verify(good)).toEqual({
-		sha,
-		ref: 'refs/pull/61/merge',
-		pr: 61,
-		event: 'pull_request',
-		runId: '1'
-	});
+	expect(await verify(good)).toEqual(ciClaims.pr(61, sha, { runId: '1' }));
 	expect((await verify({ ...good, event_name: 'push', ref: 'refs/heads/main' })).pr).toBeNull();
 });
 

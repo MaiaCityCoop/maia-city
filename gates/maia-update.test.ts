@@ -3,13 +3,13 @@
 // of her account with full intent management ("avenMAIA shouldn't have some exception/position").
 // Now intent.update is decided by authorize alone: any field, on an intent in any state, for an
 // admin's avenMAIA; never for a traveler's, whose person may not update intents.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import type { User } from '../api/identity';
+import { useLocal } from '../test/helpers/local';
 
-let runOp: (name: string, input: unknown, user: any) => Promise<any>;
-let stop = async () => {};
-const admin = { id: 'u-upd', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
-const her = (role: string) => ({
+const admin: User = { id: 'u-upd', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const her = (role: User['role']): User => ({
 	...admin,
 	role,
 	liveRole: role,
@@ -17,18 +17,7 @@ const her = (role: string) => ({
 	client: 'avenMAIA',
 	session: 's-upd'
 });
-
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-update-${process.pid}`
-	});
-	stop = local.stop;
-	({ runOp } = await import('../api/ops'));
-});
-afterAll(() => stop());
+const { run: runOp } = useLocal('gate-update', { as: admin });
 
 test('she may change any field of an intent past idea', async () => {
 	const w = await runOp('intent.create', { title: 'Working one', state: 'working' }, admin);

@@ -6,9 +6,11 @@
 // (gates/rules-carrier). I-279: rules.get answers what the MCP sends on connect, the rules and then
 // the shared brain's wake, so a session that reads it has its brief too, whenever its connector
 // joined. I-282: the maia mod is deleted; nothing waits on it.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { beforeAll, expect, test } from 'bun:test';
 import type { User } from '../api/identity';
 import { activeGate } from '../test/helpers/active-gate';
+import { b64, gateDef } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
 const agent: User = {
 	id: 'u-rules',
@@ -18,39 +20,26 @@ const agent: User = {
 	agent: true,
 	session: 'mcp-rules-1'
 };
-let run: (name: string, input: object) => Promise<any>;
+const { run } = useLocal('gate-rules', { as: agent });
 let build: () => Promise<string>;
-let stop = async () => {};
 
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-rules-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input) => ops.runOp(name, input, agent);
 	const { getAdapters } = await import('../api/adapters');
 	const { connectText } = await import('../api/mcp-brief');
 	build = () => connectText(getAdapters(), agent, 'maia.city');
 });
-afterAll(() => stop());
 
 test('rules.get answers the text the MCP sends on connect, guidelines in full', async () => {
-	await activeGate(agent, {
-		title: 'Seeded guideline',
-		description: 'A guideline every session works by.',
-		runner: 'review',
-		strength: 'guideline',
-		scope: 'global',
-		spec: { path: 'gates/seeded-guideline.md' },
-		rule: '== 1',
-		source: {
-			base64: Buffer.from('# Seeded guideline\n\n- Ask before merging.\n').toString('base64')
-		}
-	});
+	await activeGate(
+		agent,
+		gateDef('gates/seeded-guideline.md', {
+			title: 'Seeded guideline',
+			description: 'A guideline every session works by.',
+			runner: 'review',
+			scope: 'global',
+			source: { base64: b64('# Seeded guideline\n\n- Ask before merging.\n') }
+		})
+	);
 	const { text: rules } = (await run('rules.get', {})) as { text: string };
 	expect(rules).toBe(await build());
 	expect(rules.startsWith('# Maia City (')).toBe(true);

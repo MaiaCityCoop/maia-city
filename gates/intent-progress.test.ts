@@ -3,15 +3,13 @@
 // circle counted gates only, and the card showed a description line and an 'N gates' footer
 // instead. Skill groups start collapsed, and an intent's gate section shows either its skill rows
 // or 'No gates referenced yet', never both.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import type { CiClaims } from '../api/ci';
 import type { User } from '../api/identity';
 import { activeGate } from '../test/helpers/active-gate';
+import { claims, gateDef } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let run: (name: string, input?: object) => Promise<any>;
-let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
-let stop = async () => {};
 const admin: User = {
 	id: 'u-progress',
 	name: 'Ada',
@@ -19,20 +17,7 @@ const admin: User = {
 	liveRole: 'admin',
 	agent: false
 };
-
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-progress-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, admin);
-	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
-});
-afterAll(() => stop());
+const { run, ci } = useLocal('gate-progress', { as: admin });
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const markup = (file: string) => {
@@ -51,14 +36,7 @@ test('the board and the detail page get the same counts for an intent', async ()
 	const { id } = await run('intent.create', { title: 'Progress' });
 	// I-73: a gate is active only through its intent's merge; the fixture helper does that.
 	const gate = async (title: string) => {
-		const g = await activeGate(admin, {
-			title,
-			runner: 'test',
-			spec: { path: `gates/${title}.test.ts` },
-			rule: '== 1',
-			strength: 'tested',
-			source: { base64: Buffer.from(`// ${title}`).toString('base64') }
-		});
+		const g = await activeGate(admin, gateDef(`gates/${title}.test.ts`, { title }));
 		await run('intent.require', { intent: id, gate: g.id });
 		return g;
 	};
@@ -67,7 +45,7 @@ test('the board and the detail page get the same counts for an intent', async ()
 	await ci(
 		'gate.report',
 		{ gate_id: green.id, def_hash: green.def_hash, value: 1 },
-		{ sha: 'e'.repeat(40), ref: 'refs/heads/main', pr: null, event: 'push', runId: 'p1' }
+		claims.main('e'.repeat(40), { runId: 'p1' })
 	);
 	const t1 = await run('todo.add', { intent: id, title: 'one' });
 	await run('todo.add', { intent: id, title: 'two' });
