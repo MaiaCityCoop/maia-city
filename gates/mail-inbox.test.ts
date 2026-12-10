@@ -67,11 +67,11 @@ test('every mail op is a person admin’s: travelers, citizens and agent tokens 
 	const names = mailOps.map((o) => o.name).sort();
 	expect(names).toEqual(['mail.get', 'mail.list']);
 	// I-173: each needs a human-only capability that only the admin group grants.
-	const { capabilities } = JSON.parse(readFileSync(`${root}api/access/capabilities.json`, 'utf8'));
-	const { matrix } = await import('../api/access');
+	const { declared, matrix } = await import('../api/access');
+	const capabilities = declared();
 	for (const o of mailOps) {
 		const cap = o.capability ?? o.name;
-		expect(capabilities[cap].humanOnly).toBe(true);
+		expect(capabilities[cap]!.humanOnly).toBe(true);
 		const holders = Object.entries(matrix()).filter(([, cs]) => cs.includes(cap));
 		expect(holders.map(([g]) => g)).toEqual(['admin']);
 	}

@@ -22,7 +22,7 @@ export type Op<I extends z.ZodType = z.ZodType, O = unknown> = {
 	description: string;
 	/**
 	 * The capability it needs (I-173): its own name unless it names another. It must be declared in
-	 * api/access/capabilities.json, and a group in groups.json must grant it, or nobody may run it.
+	 * api/access/capabilities/<area>.json with the groups that hold it, or nobody may run it.
 	 */
 	capability?: string;
 	/**
@@ -43,4 +43,11 @@ export class OpError extends Error {
 	) {
 		super(code);
 	}
+}
+
+/** I-333: the one row a query answers, or a 404 with code when it answers none. */
+export async function one<Row>(rows: Promise<Row[]>, code = 'not_found'): Promise<Row> {
+	const [row] = await rows;
+	if (row === undefined) throw new OpError(404, code);
+	return row;
 }
