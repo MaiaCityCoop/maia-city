@@ -1,0 +1,71 @@
+// How one gate is measured (I-268): the one copy, shared by CI's gate runner and the local
+// `bun run gates:changed`. A run gets a clean environment, the gate's 60 s limit and a test
+// gate its own bunfig and JUnit report (I-92); a metric prints its number as its last line.
+// I-239: with `trace`, the run goes under strace and the answer says what it read (its manifest).
+import { mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, normalize, resolve } from 'node:path';
+import { readTrace, tracedCommand } from './gate-inputs';
+import { GATE_TIMEOUT_MS, readReport, testCommand, testFiles, testValue } from './gate-results';
+
+const MAX_LOG = 1024 * 1024;
+
+export type Measurable = { runner: 'test' | 'metric'; spec: { path: string; name?: string } };
+
+/** Runs a command in the workspace with nothing from CI in its environment; traced into `trace`. */
+export async function run(ws: string, cmd: string[], trace?: string) {
+	const started = performance.now();
+	const p = Bun.spawn(trace ? tracedCommand(cmd, trace) : cmd, {
+		cwd: ws,
+		timeout: GATE_TIMEOUT_MS,
+		stdout: 'pipe',
+		stderr: 'pipe',
+		env: {
+			PATH: process.env.PATH ?? '',
+			HOME: process.env.HOME ?? '/tmp',
+			TZ: 'UTC',
+			MAIA_SEED: '1',
+			CI: 'true'
+		}
+	});
+	const [stdout, stderr] = await Promise.all([
+		new Response(p.stdout).text(),
+		new Response(p.stderr).text()
+	]);
+	const code = await p.exited;
+	return {
+		code,
+		signal: p.signalCode,
+		out: stdout,
+		log: `${stdout}\n${stderr}`.slice(-MAX_LOG),
+		ms: Math.round(performance.now() - started)
+	};
+}
+
+let traces = 0;
+
+/** What a traced run read, or undefined when it cannot be known exactly. */
+function recorded(ws: string, g: Measurable, trace: string | undefined) {
+	if (!trace) return undefined;
+	const files = readTrace(trace, resolve(ws), normalize(g.spec.path));
+	return files ? { files } : undefined;
+}
+
+/**
+ * One gate's value in the workspace: a test gate 1 or 0, a metric its number (NaN when it printed
+ * none). I-239: with `record`, also the manifest of what the run read.
+ */
+export async function measure(ws: string, g: Measurable, record = false) {
+	const trace = record ? join(tmpdir(), `maia-trace-${process.pid}-${++traces}`, 't') : undefined;
+	if (trace) mkdirSync(dirname(trace), { recursive: true });
+	if (g.runner === 'test') {
+		const files = testFiles();
+		const r = await run(ws, testCommand(g.spec, files), trace);
+		const value = testValue(r.code, readReport(files), g.spec);
+		return { value, ms: r.ms, log: r.log, inputs: recorded(ws, g, trace) };
+	}
+	const r = await run(ws, ['bun', g.spec.path], trace);
+	const last = r.out.trim().split('\n').at(-1)?.trim() ?? '';
+	const value = r.code === 0 && /^-?\d+(\.\d+)?$/.test(last) ? Number(last) : Number.NaN;
+	return { value, ms: r.ms, log: r.log, inputs: recorded(ws, g, trace) };
+}

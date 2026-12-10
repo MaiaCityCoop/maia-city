@@ -1,4 +1,6 @@
 // G (I-214) Every session reads live's rules and its brief, even through a claude.ai connector.
+// I-278: the rules now reach a local session through CLAUDE.md and rules.get (gates/rules-carrier),
+// so the mod hands over the brief only; rules.get still answers what the MCP sends on connect.
 // 2026-12-09, desktop app: the Maia City connector's MCP instructions (the rules) never reached the
 // model (no mcp_instructions_delta for any claude.ai connector), and the mod asked for its wake
 // once, at 13:43:43, before the connector's tools were listed (13:43:50): it found no live server,
@@ -118,7 +120,7 @@ test('rules.get answers the text the MCP sends on connect, guidelines in full', 
 	expect(rules).toContain('- Ask before merging.');
 });
 
-test('a session whose live server joins late is given the rules and the wake, once it joins', async () => {
+test('a session whose live server joins late is given the wake, once it joins', async () => {
 	await run('brain.handoff', {
 		project: 'maia.city',
 		text: 'Seeded handoff: next, the rules gate.'
@@ -130,7 +132,7 @@ test('a session whose live server joins late is given the rules and the wake, on
 	expect((await context()).blocks).toEqual([]);
 	expect(invalidated).toEqual([]);
 
-	// The connector joins; the next board read finds it, and the engine reads the context again.
+	// The connector joins; the next look finds it, and the engine reads the context again.
 	tools = [
 		...tools,
 		{ name: `mcp__${LIVE}__search`, mcp: true },
@@ -141,11 +143,10 @@ test('a session whose live server joins late is given the rules and the wake, on
 	expect(invalidated).toEqual(['prompt.context']);
 
 	const { blocks } = await context();
-	expect(blocks.map((b) => b.name)).toEqual(['maiaRules', 'maiaBrain']);
-	expect(blocks[0].text).toBe(await build());
-	expect(blocks[1].text).toContain('Seeded handoff: next, the rules gate.');
+	expect(blocks.map((b) => b.name)).toEqual(['maiaBrain']);
+	expect(blocks[0].text).toContain('Seeded handoff: next, the rules gate.');
 
-	// Owed once: later board reads do not ask again.
+	// Owed once: later looks do not ask again.
 	every[60_000]();
 	await settle();
 	expect(invalidated).toEqual(['prompt.context']);

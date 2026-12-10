@@ -1,11 +1,19 @@
-# maia: the Maia City board inside Claude Code
+# maia: Maia City inside Claude Code
 
-A Claude Code mod (I-31). Type `/maia` to open the Maia City pane: it lists the intents that
-are defined and not yet claimed. **Take** claims one for this session (`intent.claim`, a lease
-with a fencing token) and hands its brief to Claude as the first prompt. While you work, the mod
-keeps the lease alive after every turn, hands messages from the board (`intent.inbox`) to
-Claude on the next tool result while it works (I-26) and as prompts between turns, and when Claude opens a PR with `bun scripts/pr.ts` (as avenMAIA, the GitHub App, I-124) it records the PR number and a trace record on the
-intent. **Release** frees the claim.
+A Claude Code mod (I-31). It carries what nothing else carries yet for a local session (I-217):
+
+- the shared brain's wake on the first request and after each compaction, and a cue on each prompt
+  (I-100, I-109);
+- the claim the agent takes with `intent.claim`: its lease kept alive, and messages from the board
+  handed to the agent on the next tool result (I-26) and between turns;
+- the session's files put on the claimed intent (I-54, below).
+
+Type `/maia` to see the intent this session holds and to switch session files on or off. The
+board itself is on the web, delegated intents are built by cloud workers (cloud/worker.md), live
+links a PR to its intent by branch, and the Maia dreaming cloud task dreams. Each part left here
+has its own intent to move it out (I-279 to I-281); I-282 then deletes the mod. Live's rules
+already moved out (I-278): CLAUDE.md has every session read them with `rules.get` when its client
+drops the MCP's instructions.
 
 It uses the live Maia City MCP the session already has and opens no connection of its own
 (I-200): the Maia City connector on your claude.ai account (Settings, Connectors; authorize it
@@ -29,13 +37,5 @@ as artifacts (I-54): images pasted into the prompt, screenshots in a tool's resu
 pane, the simulator, an image file Claude reads), files Claude sends you with SendUserFile, and
 artifacts it publishes (as links). The mod uploads them itself with `blob.put` and `artifact.add`,
 so no bytes pass through the model. Each upload shows a toast naming the intent. The
-**Session files** button in the pane turns this off. A session with no claim sends nothing, and
+**Session files** button in the `/maia` pane turns this off. A session with no claim sends nothing, and
 items over 5 MB are skipped and named. To take an artifact off an intent, use `ref.remove`.
-
-## Workers
-
-A session becomes a worker when its folder holds a `.maia-worker` file (or its first message is
-`maia worker`). A worker takes the next intent delegated to Claude by itself, defines it if it
-is an idea, builds it, opens the PR, writes progress to the intent's trace, and takes the next
-one. Claim leases keep two workers off the same intent, and an intent that already has a PR
-(`pr_number` set) is never taken again: the PR is its work now (I-36).

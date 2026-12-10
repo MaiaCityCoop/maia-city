@@ -17,19 +17,12 @@ import {
 	readdirSync,
 	writeFileSync
 } from 'node:fs';
-import { availableParallelism, tmpdir } from 'node:os';
-import { dirname, join, normalize, resolve } from 'node:path';
+import { availableParallelism } from 'node:os';
+import { dirname, join, normalize } from 'node:path';
 import { judgeValue } from '../api/gates';
 import { findGuilty, type Guilty } from './bisect';
-import {
-	acceptResults,
-	GATE_TIMEOUT_MS,
-	readReport,
-	testCommand,
-	testFiles,
-	testValue,
-	type Result
-} from './gate-results';
+import { acceptResults, type Result } from './gate-results';
+import { measure as measureIn, run as runIn } from './gate-measure';
 import { callLive, LIVE } from './live-call';
 import { inParallel } from './pool';
 import { retry } from '../api/retry';
@@ -39,15 +32,12 @@ import { OpCallError, tolerant } from './state-sync';
 import { branchReport, holds } from './branch-intents';
 import { githubLookup, landedPr } from './landed-pr';
 import { commitStatuses, deployedAt, neonSwitch } from './neon-switch';
-import { readTrace, tracedCommand } from './gate-inputs';
 
 const MODE = /^--(plan|measure|report)$/.exec(process.argv[2] ?? '')?.[1] ?? null;
 const ARGS = MODE ? process.argv.slice(3) : process.argv.slice(2);
 const WS = MODE === 'measure' ? ARGS[0] : MODE ? '.' : (ARGS[0] ?? '.');
-const TIMEOUT_MS = GATE_TIMEOUT_MS;
 /** I-66: gates run side by side, one per core; each still has its own 60 s limit. */
 const PARALLEL = Math.max(2, availableParallelism());
-const MAX_LOG = 1024 * 1024;
 
 type Gate = {
 	gate_id: string;
@@ -61,68 +51,16 @@ type Gate = {
 };
 type Verdict = { gate: string; value: number; limit: number; pass: boolean; tightened: boolean };
 
-/** Runs a command in the workspace with nothing from CI in its environment; traced into `trace`. */
-async function run(cmd: string[], trace?: string) {
-	const started = performance.now();
-	const p = Bun.spawn(trace ? tracedCommand(cmd, trace) : cmd, {
-		cwd: WS,
-		timeout: TIMEOUT_MS,
-		stdout: 'pipe',
-		stderr: 'pipe',
-		env: {
-			PATH: process.env.PATH ?? '',
-			HOME: process.env.HOME ?? '/tmp',
-			TZ: 'UTC',
-			MAIA_SEED: '1',
-			CI: 'true'
-		}
-	});
-	const [stdout, stderr] = await Promise.all([
-		new Response(p.stdout).text(),
-		new Response(p.stderr).text()
-	]);
-	const code = await p.exited;
-	return {
-		code,
-		signal: p.signalCode,
-		out: stdout,
-		log: `${stdout}\n${stderr}`.slice(-MAX_LOG),
-		ms: Math.round(performance.now() - started)
-	};
-}
-
+const run = (cmd: string[]) => runIn(WS, cmd);
 /**
  * I-239: only a push run records what a gate read: it runs merged code under main's runner, so
- * the judge may reuse its verdict elsewhere. Needs strace; without it nothing is recorded.
+ * the judge may reuse its verdict elsewhere. Needs the image's strace (nothing is installed at run
+ * time, I-79); without it nothing is recorded.
  */
 const RECORDS = MODE === null && !!Bun.which('strace');
-// No system package is installed at run time (I-79): without the image's strace nothing is recorded.
 if (MODE === null && !RECORDS)
 	console.log('::warning::no strace on this runner: gate inputs are not recorded (I-239)');
-const ABS_WS = resolve(WS);
-let traces = 0;
-
-/** What a traced run read, as the judge stores it, or undefined when it cannot be known. */
-function recorded(g: Gate, trace: string | undefined) {
-	if (!trace) return undefined;
-	const files = readTrace(trace, ABS_WS, normalize(g.spec.path));
-	return files ? { files } : undefined;
-}
-
-async function measure(g: Gate, record = false) {
-	const trace = record ? join(tmpdir(), `maia-trace-${process.pid}-${++traces}`, 't') : undefined;
-	if (trace) mkdirSync(dirname(trace), { recursive: true });
-	if (g.runner === 'test') {
-		const files = testFiles();
-		const r = await run(testCommand(g.spec, files), trace);
-		const value = testValue(r.code, readReport(files), g.spec);
-		return { value, ms: r.ms, log: r.log, inputs: recorded(g, trace) };
-	}
-	const r = await run(['bun', g.spec.path], trace);
-	const last = r.out.trim().split('\n').at(-1)?.trim() ?? '';
-	const value = r.code === 0 && /^-?\d+(\.\d+)?$/.test(last) ? Number(last) : Number.NaN;
-	return { value, ms: r.ms, log: r.log, inputs: recorded(g, trace) };
-}
+const measure = (g: Gate, record = false) => measureIn(WS, g, record);
 
 // The measuring job has no token, and must not need one. I-246: the others hold none either: each
 // call to live asks live-call.ts for one, fetched again before it expires.

@@ -108,6 +108,42 @@ export async function startFreed(ctx: OpContext, moved: string, from: string, to
 	for (const r of free) await launch(ctx, r);
 }
 
+/**
+ * Delegations more than PENDING_MIN minutes old that are still free and wait for no intent they need
+ * (I-260): a draft that never opened, oldest first.
+ */
+async function pending(ctx: OpContext): Promise<Delegated[]> {
+	const due = await ctx.db.query<Delegated>(
+		`SELECT i.id, 'I-' || i.seq AS name, i.title FROM intent i
+		 WHERE ${FREE_DELEGATIONS} AND i.delegated_at < now() - make_interval(mins => $2)
+		 ORDER BY i.delegated_at, i.id LIMIT $3`,
+		[HOLDABLE, PENDING_MIN, DELEGATIONS_MAX]
+	);
+	const free = (await withWaits(ctx, due)).filter((r) => !r.waits.length);
+	return free.map(({ id, name, title }) => ({ id, name, title }));
+}
+
+/**
+ * I-259: live's schedule starts the worker again for a delegation whose draft never opened (a fire
+ * the task dropped, a session that stopped before its PR), at most once per PENDING_MIN minutes: a
+ * fire or dispatch for it still in the outbox, or sent since, counts. Says whom it started.
+ */
+export async function relaunchPending(ctx: OpContext) {
+	const due = await pending(ctx);
+	if (!due.length) return [];
+	const asked = await ctx.db.query<{ id: string }>(
+		`SELECT d.id FROM unnest($1::text[]) AS d(id)
+		 WHERE EXISTS (SELECT 1 FROM forge_outbox o
+		               WHERE o.key IN ('fire:' || d.id, 'dispatch:intent-delegated:' || d.id)
+		                 AND (o.sent_at IS NULL OR o.sent_at > now() - make_interval(mins => $2)))`,
+		[due.map((d) => d.id), PENDING_MIN]
+	);
+	const skip = new Set(asked.map((a) => a.id));
+	const again = due.filter((d) => !skip.has(d.id));
+	for (const d of again) await launch(ctx, d);
+	return again.map((d) => d.name);
+}
+
 export const workerOps = [
 	// I-215: a draft that never opened (live's dispatch refused, the cloud-draft run failed for good)
 	// leaves nothing on GitHub to see; the needs-fixing sweep asks live here and opens it.
@@ -118,19 +154,9 @@ export const workerOps = [
 			`For the needs-fixing sweep: intents delegated to Claude more than ${PENDING_MIN} minutes ago that still have no PR and no live claim and wait for no intent they need (I-260), oldest first, with id, name and title; the sweep opens their draft PRs.` +
 			PAGING(10),
 		input: z.object({ ...paged(10, 50) }),
-		run: async (ctx, { limit, cursor }) => {
-			// I-260: one still waiting for the intents it needs has no draft to open yet.
-			const due = await ctx.db.query<Delegated>(
-				`SELECT i.id, 'I-' || i.seq AS name, i.title FROM intent i
-				 WHERE ${FREE_DELEGATIONS} AND i.delegated_at < now() - make_interval(mins => $2)
-				 ORDER BY i.delegated_at, i.id LIMIT $3`,
-				[HOLDABLE, PENDING_MIN, DELEGATIONS_MAX]
-			);
-			const free = (await withWaits(ctx, due)).filter((r) => !r.waits.length);
-			return {
-				intents: pageOf(free, limit, cursor).map(({ id, name, title }) => ({ id, name, title }))
-			};
-		}
+		run: async (ctx, { limit, cursor }) => ({
+			intents: pageOf(await pending(ctx), limit, cursor)
+		})
 	}),
 	// I-237: live's link of an intent to its PR, not the branch name, says which PRs the sweep wakes a
 	// worker for; a held lease says someone is already at work on it.

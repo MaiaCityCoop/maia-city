@@ -1,22 +1,17 @@
-// Maia City inside Claude Code (I-31). The board is the source of work: this mod lists the
-// intents ready to build, takes one for this session (intent.claim: a lease with a fencing
-// token), keeps the lease alive every turn, delivers board messages (intent.inbox) after
-// every tool call as context (I-26) and between turns as prompts, records the PR on the intent
-// its title or branch names when an agent opens it (scripts/pr.ts, I-124), keeps a worker on it until merged (I-64), and puts the session's images, sent files and published artifacts on
-// the held intent as artifacts (I-54). Everything goes through the live Maia City MCP the session
-// already has (I-200, live.ts), so it needs no token or connection of its own, and no bytes pass
-// through the model.
+// Maia City inside Claude Code (I-31), for what nothing else carries yet (I-217): the brain's wake
+// as context (I-100; live's rules reach a session through CLAUDE.md and rules.get, I-278), a cue on each prompt (I-109), the held claim kept
+// alive with board messages delivered mid-turn (I-26), and the session's images, sent files and
+// published artifacts put on the held intent (I-54). Cloud workers (cloud/worker.md) take, build and
+// own delegated intents; the board is on the web; live links PRs by branch; a cloud task dreams.
+// Everything goes through the live Maia City MCP the session already has (I-200, live.ts), so it
+// needs no token or connection of its own, and no bytes pass through the model.
 import { atom, read, update } from 'claude-code';
 import type { Register } from 'claude-code';
 
-import type { BoardState, HeldClaim, MediaState, ReadyIntent, WorkerState } from '../types';
-import { boardOf, type Queue } from './board';
+import type { HeldClaim, MediaState } from '../types';
 import { compacted, cue, newBrainSession, projectOf, wake } from './brain';
-import { DREAM_EVERY_MS, dreamBrief, type DreamClaim } from './dream';
 import { deliverInbox, type InboxStep } from './inbox';
 import { executeTool, findLive, NO_LIVE } from './live';
-import { rules, RULES_BLOCK } from './rules';
-import { namesIntent, opensPr, ownerStep, type PrFacts } from './own';
 import {
 	MAX_MEDIA,
 	artifactLinks,
@@ -28,23 +23,15 @@ import {
 
 /** I-200: the live Maia City MCP as this session connects it (live.ts); null until found. */
 let SERVER: string | null = null;
-/** I-214: the context went out before the live server was found; it is read again once it is. */
+/** I-214: the wake went out before the live server was found; the context is read again once it is. */
 let OWED = false;
 /** The session's folder, from session.start. */
 let CWD = '';
 const PANE = 'maia-board';
-const POLL_MS = 60_000;
 const HEARTBEAT_MS = 4 * 60_000;
+/** I-214: while the wake is owed, how often to look for a connector that joined late. */
+const FIND_MS = 60_000;
 
-const board = atom(
-	{ plugin: 'maia', key: 'board' } as const,
-	{ ready: [], delegated: [], error: null, checkedAt: null } as BoardState,
-	{ shape: 'board-2' }
-);
-/** I-12: a worker session takes delegated intents by itself, one at a time. */
-const worker = atom({ plugin: 'maia', key: 'worker' } as const, { on: false } as WorkerState, {
-	shape: 'worker-1'
-});
 const claim = atom({ plugin: 'maia', key: 'claim' } as const, null as HeldClaim | null, {
 	shape: 'claim-1'
 });
@@ -75,7 +62,7 @@ async function live($: Api): Promise<string | null> {
 	if (SERVER) return SERVER;
 	SERVER = await findLive($);
 	// I-214: the engine asks for the context once per conversation; when the connector joined after
-	// that, the rules and the wake were owed, and the engine reads the context again now.
+	// that, the wake was owed, and the engine reads the context again now.
 	if (SERVER && OWED) {
 		OWED = false;
 		$.ui.invalidate('prompt.context');
@@ -110,210 +97,6 @@ async function execute($: Api, calls: Call[]): Promise<unknown[]> {
 	return (body.results ?? []).map((r) => r.result);
 }
 
-/** I-162: the board comes from intent.queue, never 'intent.list', which outgrew the engine's tool-result limit. */
-async function refresh($: Api) {
-	try {
-		const [q] = (await execute($, [{ op: 'intent.queue' }])) as [Queue];
-		const was = (await read($, board)).error;
-		await update($, board, () => ({
-			...boardOf(q.intents, q.pending),
-			error: null,
-			checkedAt: new Date().toISOString()
-		}));
-		if (was) {
-			const held = await read($, claim);
-			$.ui.status(held ? `maia: ${held.name} claimed` : undefined);
-		}
-	} catch (e) {
-		// I-162: a board that cannot be read is said where the person looks, not kept in the pane.
-		const error = e instanceof Error ? e.message : String(e);
-		await update($, board, (b) => ({ ...b, error }));
-		$.ui.status(`maia: board unreadable: ${error.slice(0, 80)}`);
-	}
-}
-
-/** The brief as the first prompt of the work: what to build and the rules it is judged by. */
-function briefPrompt(name: string, brief: Record<string, unknown>) {
-	const todos = (brief.todos as { title: string; done: boolean }[]) ?? [];
-	const gates = (
-		(brief.gates as { name: string; title: string; scope: string; required: boolean }[]) ?? []
-	).filter((g) => g.required);
-	return [
-		`You have claimed ${name}: ${brief.title}. Build it now.`,
-		`## Goal\n${brief.goal || '(none written)'}`,
-		gates.length
-			? `## Its gates (CI measures them; they decide)\n${gates.map((g) => `- ${g.name} ${g.title}`).join('\n')}`
-			: '',
-		todos.length
-			? `## Todos\n${todos.map((t) => `- [${t.done ? 'x' : ' '}] ${t.title}`).join('\n')}`
-			: '',
-		`Read the full brief with intent.get ${name} through the maia MCP. Work on a branch from main, one PR into main; write trace records at checkpoints and tick todos as you go. The claim is kept alive for you.`
-	]
-		.filter(Boolean)
-		.join('\n\n');
-}
-
-async function take($: Api, intent: ReadyIntent) {
-	try {
-		const [r] = (await execute($, [{ op: 'intent.claim', input: { intent: intent.id } }])) as [
-			{ claim: { token: number; expires_at: string }; brief: Record<string, unknown> }
-		];
-		await update($, claim, () => ({
-			intent: intent.id,
-			name: intent.name,
-			title: intent.title,
-			token: r.claim.token,
-			expiresAt: r.claim.expires_at
-		}));
-		$.ui.status(`maia: ${intent.name} claimed`);
-		await refresh($);
-		await $.prompt.submit({ text: briefPrompt(intent.name, r.brief) });
-	} catch (e) {
-		$.ui.toast(`Could not claim ${intent.name}: ${e instanceof Error ? e.message : e}`);
-	}
-}
-
-async function release($: Api, why: string) {
-	const held = await read($, claim);
-	if (!held) return;
-	await execute($, [
-		{ op: 'intent.release', input: { intent: held.intent, token: held.token, why } }
-		// the lease lapses on its own when live cannot be told
-	]).catch(() => {});
-	await update($, claim, () => null);
-	$.ui.status(undefined);
-	await refresh($);
-}
-
-/** The brief a worker gives itself for the intent it just claimed. */
-function workBrief(name: string, brief: Record<string, unknown>) {
-	return [
-		`You are a Maia City worker and have claimed ${name}: ${brief.title}. Do it now, without asking.`,
-		brief.state === 'idea'
-			? `It is still an idea: define it first through the maia MCP. Read it with intent.get ${name}, write the research and the goal (intent.update; the goal needs a non-empty ## First principles section: what it cuts, unifies and rebuilds from verified ground, and a ## Touches section listing the files it will touch; read intent.overlaps and name any intent it overlaps), write its gates as real tests or metrics that fail on main today (gate.define with the intent: the judge activates them when its PR merges), add todos (todo.add), and move it to defined (intent.move).`
-			: `It is defined: read it with intent.get ${name} (goal, gates, todos).`,
-		`Then build it: a branch from origin/main in this worktree, the code until its gates pass locally, lint, typecheck and tests, set the intent's branch (intent.update branch: only a PR from that branch is linked to a claimed intent, I-204), push the branch, and open one PR into main with \`bun scripts/pr.ts --title "... (${name})" --body-file <file>\`: it opens the PR as avenMAIA, the GitHub App (I-124). Never create the PR with gh yourself: that makes the person the author. Write trace records at checkpoints and tick todos as you go.`,
-		`Name ${name} in the PR title, e.g. "... (${name})": the maia mod records the PR on the intent it names. You own ${name} until its PR is merged: the mod hands a merge conflict or a red check back to you as work, and once it is merged it releases the claim and gives you the next intent. Never merge it yourself.`
-	].join('\n\n');
-}
-
-/** One tick at a time: the clock and a finished turn may ask together, and one claim is wanted. */
-let ticking = false;
-
-async function workerTick($: Api) {
-	if (ticking) return;
-	ticking = true;
-	try {
-		await tick($);
-	} finally {
-		ticking = false;
-	}
-}
-
-/** True while the intent's ## Touches overlap work that is being built (I-62, I-152). */
-async function touchesWorkInFlight($: Api, id: string) {
-	const [r] = (await execute($, [{ op: 'intent.overlaps', input: { intent: id } }]).catch(() => [
-		null
-	])) as [{ overlaps?: { state: string }[] } | null];
-	return !!r?.overlaps?.some((o) => o.state === 'working');
-}
-
-/** A free worker claims the next intent delegated to Claude and starts on it. */
-async function tick($: Api): Promise<void> {
-	// A '.maia-worker' file in the session's folder makes it a worker, however it was started.
-	if (!(await read($, worker)).on) {
-		// a folder that cannot be read is not a worker
-		const marked = CWD ? await $.fs.exists(`${CWD}/.maia-worker`).catch(() => false) : false;
-		if (marked) await update($, worker, () => ({ on: true }));
-	}
-	const w = await read($, worker);
-	if (!w.on) return;
-	const held = await read($, claim);
-	if (held) return ownTick($, held);
-	await refresh($);
-	for (const i of (await read($, board)).delegated) {
-		if (await touchesWorkInFlight($, i.id)) continue;
-		try {
-			const [r] = (await execute($, [{ op: 'intent.claim', input: { intent: i.id } }])) as [
-				{ claim: { token: number; expires_at: string }; brief: Record<string, unknown> }
-			];
-			await update($, claim, () => ({
-				intent: i.id,
-				name: i.name,
-				title: i.title,
-				token: r.claim.token,
-				expiresAt: r.claim.expires_at
-			}));
-			$.ui.status(`maia worker: ${i.name}`);
-			await $.prompt.submit({ text: workBrief(i.name, r.brief) });
-			return;
-		} catch {
-			// Another worker took it first: try the next one.
-		}
-	}
-}
-
-/** When this session last asked for a dream: the brain decides, this only keeps it from asking often. */
-let askedDream = 0;
-
-/** I-123: after a turn, a session holding no intent asks for a due dream and, if one is, dreams. */
-async function dreamTick($: Api) {
-	if (Date.now() - askedDream < DREAM_EVERY_MS / 4 || (await read($, claim))) return;
-	askedDream = Date.now();
-	const [r] = (await execute($, [{ op: 'brain.dream_claim', input: {} }]).catch(() => [null])) as [
-		(DreamClaim & { due: boolean }) | null
-	];
-	if (r?.due) await $.prompt.submit({ text: dreamBrief(r) });
-}
-
-/** The reason the held intent's PR was last handed back, so each new reason is sent once. */
-let handedBack: string | null = null;
-
-/** I-64: the worker owns its intent until the PR is merged; conflicts and red checks come back as work. */
-async function ownTick($: Api, held: HeldClaim): Promise<void> {
-	const [q, status] = (await execute($, [
-		{ op: 'intent.queue', input: { intent: held.intent } },
-		{ op: 'intent.pr_status' }
-	]).catch(() => [null, null])) as [Queue | null, Record<string, PrFacts> | null];
-	if (!q) return;
-	const intent = q.held;
-	const step = intent
-		? ownerStep(
-				held,
-				{ state: intent.state, pr_number: intent.pr_number ?? null },
-				status?.[held.intent],
-				handedBack
-			)
-		: ({ do: 'release', why: `${held.name} is gone` } as const);
-	if (step.do === 'wait') return;
-	if (step.do === 'release') {
-		handedBack = null;
-		await release($, step.why);
-		return tick($);
-	}
-	handedBack = step.reason;
-	await $.prompt.submit({ text: step.prompt });
-}
-
-/** Progress for the board (and avenMAIA): one trace record per finished turn on the claimed intent. */
-async function reportTurn($: Api, answer: string) {
-	const held = await read($, claim);
-	if (!held || !answer.trim()) return;
-	const line = answer.replace(/\s+/g, ' ').trim();
-	await execute($, [
-		{
-			op: 'trace.append',
-			input: {
-				intent: held.intent,
-				kind: 'note',
-				title: `Worker: ${line.slice(0, 180)}`,
-				summary: answer.slice(0, 7000)
-			}
-		}
-		// a progress note that does not reach live never blocks the session
-	]).catch(() => {});
-}
-
 /** The `{ results }` body of an execute call, wherever the tool result carries its text block. */
 function findResults(value: unknown, depth = 0): Result[] | null {
 	if (depth > 6 || value == null) return null;
@@ -334,7 +117,7 @@ function findResults(value: unknown, depth = 0): Result[] | null {
 	return null;
 }
 
-/** The agent's own claim or release through the live server (a dispatched session) is kept like Take's. */
+/** The agent's own claim or release through the live server (a dispatched session) is kept, so its lease and inbox are too. */
 async function keepClaims($: Api, calls: Call[], ran: unknown) {
 	if (!calls.some((c) => c.op === 'intent.claim' || c.op === 'intent.release')) return;
 	await noteClaims($, calls, ran).catch((err: Error) =>
@@ -342,7 +125,7 @@ async function keepClaims($: Api, calls: Call[], ran: unknown) {
 	);
 }
 
-/** A claim the agent made itself through the MCP (a dispatched session) is kept like one from Take. */
+/** A claim the agent made itself through the MCP is kept for the heartbeat, the inbox and session files. */
 async function noteClaims($: Api, calls: Call[], ran: unknown) {
 	const results = findResults(ran);
 	if (!results) return;
@@ -476,33 +259,22 @@ function keepShown($: Api, tool: string, ran: unknown) {
 		.catch((err: Error) => $.ui.toast(`maia: upload failed: ${err.message}`));
 }
 
-/** The first message 'maia worker' makes this session a worker; Claude never sees it. */
-async function becomeWorker($: Api) {
-	await update($, worker, () => ({ on: true }));
-	$.ui.status('maia worker: waiting for delegated intents');
-	void workerTick($);
-	return {
-		drop: 'This session is now a Maia City worker: it takes intents delegated to Claude by itself.'
-	};
-}
-
 export const register: Register = (on) => {
 	on('session.start', async ($, e, next) => {
 		CWD = (e as unknown as { cwd?: string }).cwd ?? '';
 		await $.command.register({
 			name: 'maia',
-			description: 'Show the Maia City board: intents ready to build'
+			description: 'Show the intent this session holds and the session-files switch'
 		});
-		void refresh($).then(() => workerTick($));
-		$.clock.every(POLL_MS, () => void refresh($).then(() => workerTick($)));
 		$.clock.every(HEARTBEAT_MS, () => void keepAlive($));
+		$.clock.every(FIND_MS, () => void (OWED && live($)));
 		return next(e);
 	});
 
-	// I-100, I-214: live's rules and the wake packet ride as context blocks on the first request and
-	// again after each compaction (the engine asks again then), so a client that drops the MCP's
-	// instructions still has the rules. Each is silent while missing. With no live server yet both
-	// are owed, and live() has the engine read the context again once the server is found.
+	// I-100, I-214: the wake packet rides as a context block on the first request and again after
+	// each compaction (the engine asks again then). It is silent while missing. With no live server
+	// yet it is owed, and live() has the engine read the context again once the server is found.
+	// Live's rules are not carried here: CLAUDE.md has the session read them with rules.get (I-278).
 	on('prompt.context', async ($, e, next) => {
 		const r = await next(e);
 		if (!(await live($))) {
@@ -510,17 +282,9 @@ export const register: Register = (on) => {
 			return r;
 		}
 		const exec = (calls: Call[]) => execute($, calls);
-		const project = await brainProject($);
-		const [law, text] = await Promise.all([
-			rules(exec),
-			// no wake: the session starts without the brain, never blocked by it
-			wake(exec, brain, project).catch(() => null)
-		]);
-		const blocks = [
-			...(law ? [{ name: RULES_BLOCK, text: law }] : []),
-			...(text ? [{ name: 'maiaBrain', text }] : [])
-		];
-		return blocks.length ? { ...r, blocks: [...r.blocks, ...blocks] } : r;
+		// no wake: the session starts without the brain, never blocked by it
+		const text = await wake(exec, brain, await brainProject($)).catch(() => null);
+		return text ? { ...r, blocks: [...r.blocks, { name: 'maiaBrain', text }] } : r;
 	});
 
 	// I-100: after a compaction the model no longer holds what it was cued.
@@ -530,15 +294,14 @@ export const register: Register = (on) => {
 		return r;
 	});
 
+	// I-217: the board is on the web; the pane keeps the held claim and the session-files switch (I-54).
 	on('command.run', { command: 'maia' }, async ($) => {
-		await refresh($);
 		await $.ui.open({ id: PANE, title: 'Maia City' });
-		return { text: 'Maia City board opened.' };
+		return { text: 'Maia City pane opened.' };
 	});
 
 	// One hook per event and matcher: Claude Code refuses the whole module otherwise (I-152).
 	on('prompt.submit', async ($, e, next) => {
-		if (/^\s*maia worker\s*$/i.test(e.text)) return becomeWorker($);
 		await keepPasted($, e.attachments ?? []);
 		if (e.command || e.isMeta) return next(e);
 		// I-100: a person's prompt may carry up to three lines from memory; usually nothing.
@@ -550,10 +313,7 @@ export const register: Register = (on) => {
 
 	on('turn.complete', async ($, e, next) => {
 		const done = await next(e);
-		const answer = (e as unknown as { answer?: string }).answer ?? '';
-		await reportTurn($, answer);
 		await keepAlive($);
-		void workerTick($).then(() => dreamTick($));
 		return done;
 	});
 
@@ -592,82 +352,27 @@ export const register: Register = (on) => {
 		return ran;
 	}).catch(($, e, next) => next(e));
 
-	// The PR an agent opens for the claimed intent goes onto the intent.
-	on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
-		const ran = await next(e);
-		if (!opensPr(e.command)) return ran;
-		const held = await read($, claim);
-		const pr = /github\.com\/[\w.-]+\/[\w.-]+\/pull\/(\d+)/.exec(JSON.stringify(ran))?.[1];
-		if (!held || !pr || !namesIntent(e.command, held.name)) return ran;
-		await execute($, [
-			{ op: 'intent.update', input: { intent: held.intent, pr_number: Number(pr) } },
-			{
-				op: 'trace.append',
-				input: {
-					intent: held.intent,
-					kind: 'tried',
-					title: `PR #${pr} opened`
-				}
-			}
-		]).catch((err: Error) => $.ui.toast(`maia: could not record PR #${pr}: ${err.message}`));
-		// I-64: the claim stays until the PR is merged (ownTick); a new PR starts with a clean slate.
-		handedBack = null;
-		return ran;
-	});
-
 	on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
 		const { Box, Text, Button } = $.ui.resolve(e);
-		const b = await read($, board);
 		const held = await read($, claim);
-		const w = await read($, worker);
 		const m = await read($, media);
 		return (
 			<Box flexDirection="column" gap={1}>
-				{w.on && <Text color="green">Worker: takes intents delegated to Claude by itself.</Text>}
 				{held ? (
 					<Box flexDirection="column">
 						<Text bold>Working on {held.name}</Text>
 						<Text>{held.title}</Text>
 						<Text dimColor>lease until {new Date(held.expiresAt).toLocaleTimeString()}</Text>
-						<Button key="release" onPress={() => release($, 'Released from Claude Code')}>
-							Release
-						</Button>
 					</Box>
 				) : (
 					<Text dimColor>No intent claimed in this session.</Text>
 				)}
-				<Text bold>Delegated to Claude</Text>
-				{b.delegated.length === 0 && <Text dimColor>Nothing delegated.</Text>}
-				{b.delegated.map((i) => (
-					<Text>
-						{i.name} {i.title}
-					</Text>
-				))}
-				<Text bold>Ready to build</Text>
-				{b.error && <Text color="red">{b.error}</Text>}
-				{!b.error && b.ready.length === 0 && <Text dimColor>Nothing defined and unclaimed.</Text>}
-				{b.ready.map((i) => (
-					<Box flexDirection="column">
-						<Text>
-							{i.name} {i.title}
-						</Text>
-						{i.description && <Text dimColor>{i.description}</Text>}
-						{!held && (
-							<Button key={`take-${i.name}`} onPress={() => take($, i)}>
-								{`Take ${i.name}`}
-							</Button>
-						)}
-					</Box>
-				))}
 				<Text dimColor>
 					Session files: pasted images, screenshots, sent files and artifacts go on the claimed
 					intent.
 				</Text>
 				<Button key="media" onPress={() => update($, media, (x) => ({ on: !x.on }))}>
 					{m.on ? 'Session files: on' : 'Session files: off'}
-				</Button>
-				<Button key="refresh" onPress={() => refresh($)}>
-					Refresh
 				</Button>
 			</Box>
 		);
