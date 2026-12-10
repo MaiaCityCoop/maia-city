@@ -2,28 +2,18 @@
 	// I-169, I-174: what artifact.ingest wrote for a link: its description (three sentences at most)
 	// and its summary (an overview, then the key points), and the original it was read from (a
 	// transcript or the page's text), loaded from its blob.
-	import { errorText, op } from './data.svelte';
-	import { onMount } from 'svelte';
+	import { op, query } from './data.svelte';
 	import Markdown from './Markdown.svelte';
 	import type { LibraryArtifact } from './intents.svelte';
 
 	let { r }: { r: LibraryArtifact } = $props();
 
-	let original = $state<string | null>(null);
-	let loading = $state(false);
-	let failed = $state<string | null>(null);
-
-	onMount(async () => {
-		if (!r.source_hash) return;
-		loading = true;
-		original = await op<{ text: string }>('blob.text', { hash: r.source_hash })
-			.then((t) => t.text)
-			.catch((e) => {
-				failed = errorText(e);
-				return null;
-			});
-		loading = false;
-	});
+	const q = query(async () =>
+		r.source_hash ? (await op<{ text: string }>('blob.text', { hash: r.source_hash })).text : null
+	);
+	const original = $derived(q.value ?? null);
+	const loading = $derived(!!r.source_hash && q.loading);
+	const failed = $derived(q.error);
 </script>
 
 {#if r.description || r.summary}
@@ -68,13 +58,12 @@
 		margin: 0 0 0.6rem;
 	}
 	.lede {
-		font-size: 1.05rem;
+		font-size: var(--text-lg);
 	}
 	summary {
 		cursor: pointer;
 	}
-	.empty {
-		color: var(--muted);
+	section > p {
 		margin: 0;
 	}
 </style>

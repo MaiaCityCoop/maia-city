@@ -17,8 +17,9 @@
 	// I-192: every artifact is a file we store or a link elsewhere; intents and PRs are not here.
 	let { onOpen }: { onOpen: (id: string) => void } = $props();
 
-	const lib = query(() => op<LibraryArtifact[]>('artifact.library'));
-	const all = $derived(lib.value ?? []);
+	const q = query(() => op<LibraryArtifact[]>('artifact.library'));
+	const all = $derived(q.value ?? []);
+	const loaded = $derived(!q.loading);
 	let group = $state<ArtifactGroup | 'all'>('all');
 	/** I-169: the source a link was read from (YouTube, Web), or every source. */
 	let subtype = $state<string | null>(null);
@@ -51,11 +52,11 @@
 	useShell(() => ({ left: filters }));
 </script>
 
-{#if lib.error}
-	<p class="error" role="alert">{lib.error}</p>
+{#if q.error}
+	<p class="error" role="alert">{q.error}</p>
 {/if}
 
-<div class="grid" aria-busy={lib.loading}>
+<div class="grid" aria-busy={q.loading}>
 	{#each shown as r (r.id)}
 		<button type="button" class="card" data-group={artifactGroup(r)} onclick={() => onOpen(r.id)}>
 			<!-- I-284: an image or a link with a picture shows its thumbnail; else the file tile. -->
@@ -96,7 +97,7 @@
 			<span class="refs" title="referenced by">{r.refs}</span>
 		</button>
 	{:else}
-		{#if !lib.loading}
+		{#if !q.loading}
 			<p class="empty">No artifacts yet.</p>
 		{/if}
 	{/each}
@@ -128,12 +129,6 @@
 {/snippet}
 
 <style>
-	.error {
-		color: var(--red);
-	}
-	.empty {
-		color: var(--muted);
-	}
 	.grid {
 		display: grid;
 		grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
@@ -161,7 +156,7 @@
 	}
 	.grid :global(.tile) {
 		height: 3.4rem;
-		border-radius: 10px;
+		border-radius: var(--radius-xs);
 		display: grid;
 		place-items: center;
 		align-content: center;
@@ -176,7 +171,7 @@
 		padding: 0;
 	}
 	.partial {
-		font-size: 0.66rem;
+		font-size: var(--text-2xs);
 		color: var(--muted);
 	}
 	.card[data-group='file'] .tile {
@@ -189,8 +184,8 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		font-size: 0.5rem;
-		letter-spacing: 0.06em;
+		font-size: var(--text-2xs);
+		letter-spacing: var(--tracking-label);
 		text-transform: uppercase;
 		opacity: 0.8;
 	}
@@ -200,24 +195,24 @@
 		min-width: 0;
 	}
 	.body .eyebrow {
-		font-size: 0.6rem;
+		font-size: var(--text-2xs);
 	}
 	.title {
 		color: var(--ink);
 		font-weight: 500;
-		font-size: 0.92rem;
+		font-size: var(--text-md);
 		line-height: 1.3;
 		overflow-wrap: anywhere;
 	}
 	.source {
-		font-size: 0.74rem;
+		font-size: var(--text-xs);
 		color: var(--muted);
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 	.note {
-		font-size: 0.76rem;
+		font-size: var(--text-xs);
 		color: var(--text);
 		display: -webkit-box;
 		-webkit-line-clamp: 2;
@@ -228,9 +223,9 @@
 	.refs {
 		min-width: 1.4rem;
 		padding: 0.1rem 0.4rem;
-		border-radius: 999px;
+		border-radius: var(--radius-pill);
 		background: var(--bg);
-		font-size: 0.7rem;
+		font-size: var(--text-xs);
 		text-align: center;
 		color: var(--muted);
 	}

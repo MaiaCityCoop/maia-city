@@ -30,8 +30,9 @@ test('the view is a grid of Skill tiles; opening one shows its gates with a way 
 	expect(grid).toMatch(/data-state=\{stateOf\(group\.gates\)\}/);
 	expect(grid).toMatch(/onclick=\{\(\) => onSkill\(group\.skill\)\}/);
 	expect(grid).toMatch(/group\.line/);
-	expect(grid).toMatch(/gate'? : 'gates'/);
-	expect(grid).toMatch(/guideline'? : 'guidelines'/);
+	// I-328: the counts are written by format.ts's plural.
+	expect(grid).toMatch(/plural\([^)]*'gate'\)/);
+	expect(grid).toMatch(/plural\([^)]*'guideline'\)/);
 	expect(grid).not.toMatch(/class="row"/);
 	// v2 (I-119): the way back is the round button at the bottom left. v3 (I-196): it is the shell's
 	// bottom bar's, handed over with useShell; the open Skill is its gate list.

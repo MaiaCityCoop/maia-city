@@ -105,5 +105,6 @@ test('the screens read only, take no input, and the view shows mood and refreshe
 	// I-196: the rooms are the shell's left aside, one AsideNav row each.
 	expect(view).toMatch(/items=\{b\.ROOMS\.map\(/);
 	expect(view).toMatch(/x\.mood/);
-	expect(view).toMatch(/setInterval\([\s\S]*document\.hidden[\s\S]*20_000\)/);
+	// I-328: through the data layer's query, which polls only while the tab is visible.
+	expect(view).toMatch(/query\(\(\) => op<b\.Summary>\('brain\.summary'\), \{ every: 20_000 \}\)/);
 });

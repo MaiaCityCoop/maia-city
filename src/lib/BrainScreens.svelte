@@ -2,7 +2,7 @@
 	// I-114: the Brain view's other screens, all read only: the log day by day, an agent's
 	// questions with the answers given, the quiet hours (upkeep) and their state, and the settings
 	// (the opt-in jobs and checks). I-123: dreaming is always on and no setting, so it is not here.
-	import { errorText, op } from './data.svelte';
+	import { action, op } from './data.svelte';
 	import * as b from './brain';
 
 	let {
@@ -15,8 +15,6 @@
 	let next = $state<string | null>(null);
 	let jobs = $state<b.Job[]>([]);
 	let checks = $state<b.Checks | null>(null);
-	let error = $state<string | null>(null);
-	const fail = (e: unknown) => (error = errorText(e));
 
 	async function load(more = false) {
 		if (screen === 'hours' || screen === 'settings') checks = await op<b.Checks>('brain.checks');
@@ -28,15 +26,16 @@
 		items = more ? [...items, ...page.items] : page.items;
 		next = page.next;
 	}
+	const loader = action(load);
 	$effect(() => {
 		void tick;
-		load().catch(fail);
+		void loader.run();
 	});
 	const rows = $derived(b.rowsOf(screen, items, checks, jobs));
 </script>
 
-{#if error}
-	<p class="error" role="alert">{error}</p>
+{#if loader.error}
+	<p class="error" role="alert">{loader.error}</p>
 {/if}
 <ul class="list">
 	{#each rows as r (r.id)}
@@ -54,7 +53,7 @@
 		<li class="row meta">Nothing here yet.</li>
 	{/each}
 	{#if next}
-		<li><button type="button" onclick={() => load(true).catch(fail)}>More</button></li>
+		<li><button type="button" onclick={() => loader.run(true)}>More</button></li>
 	{/if}
 </ul>
 {#if screen === 'questions'}
@@ -89,7 +88,7 @@
 		box-shadow: inset 3px 0 var(--amber);
 	}
 	.meta {
-		font-size: 0.75rem;
+		font-size: var(--text-xs);
 		color: var(--muted);
 		text-transform: capitalize;
 	}
@@ -102,10 +101,7 @@
 		color: var(--navy);
 	}
 	.note {
-		font-size: 0.75rem;
+		font-size: var(--text-xs);
 		color: var(--muted);
-	}
-	.error {
-		color: var(--red);
 	}
 </style>

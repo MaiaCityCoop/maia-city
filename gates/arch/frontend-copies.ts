@@ -23,8 +23,10 @@ const styles = (t: string) =>
 	[...t.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join('\n');
 const FORMAT =
 	/toLocale(?:Date|Time)?String\(|\.slice\((?:0, 16|11, 16|0, 10|0, 7|0, 12)\)|=== 1 \? '[a-z]+' : '[a-z]+s'|\/ (?:60|3600|86400)\)/g;
+// I-328: the value starts after all the space (\s*(?!\s)), so the lookahead cannot backtrack into
+// it and count a token (font-size: var(--text-sm)) as a literal.
 const LITERAL =
-	/\b(?:font-size|letter-spacing|border-radius)\s*:\s*(?!var\(|0\s*[;}]|inherit|50%)[^;}\n]+/g;
+	/\b(?:font-size|letter-spacing|border-radius)\s*:\s*(?!\s|var\(|0\s*[;}]|inherit|50%)[^;}\n]+/g;
 let total = 0;
 const counts = { errorText: 0, stateRules: 0, loops: 0, format: 0, literals: 0 };
 for (const f of files) {

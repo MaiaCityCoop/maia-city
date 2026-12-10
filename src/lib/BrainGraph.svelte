@@ -3,15 +3,16 @@
 	// a recall), fibres are links. Drag to turn, wheel or pinch to zoom (wheel only while the map has
 	// focus), arrows and + - 0 from the keyboard, hover to light a memory and its ties, click to open
 	// it. Loaded only when opened; it reads brain.graph and writes nothing.
-	import { errorText, op } from './data.svelte';
+	import { op, query } from './data.svelte';
 	import { onMount } from 'svelte';
 	import * as g from './brain-graph';
 
 	let { memory, onMemory }: { memory: string | null; onMemory: (id: string) => void } = $props();
 
 	let canvas = $state<HTMLCanvasElement>();
-	let data = $state.raw<{ nodes: g.GNode[]; links: g.GLink[] } | null>(null);
-	let error = $state<string | null>(null);
+	const graph = query(() => op<{ nodes: g.GNode[]; links: g.GLink[] }>('brain.graph'));
+	// a plain copy: the draw loop reads every node each frame, not through a proxy
+	const data = $derived(graph.value ? $state.snapshot(graph.value) : null);
 	let cam = $state.raw<g.Camera>(g.HOME);
 	let hover = $state(-1);
 	let size = $state({ w: 0, h: 0 });
@@ -30,10 +31,6 @@
 	});
 
 	onMount(() => {
-		op<{ nodes: g.GNode[]; links: g.GLink[] }>('brain.graph').then(
-			(r) => (data = r),
-			(e) => (error = errorText(e))
-		);
 		const ro = new ResizeObserver(([e]) => {
 			size = { w: e.contentRect.width, h: e.contentRect.height };
 		});
@@ -131,8 +128,8 @@
 </script>
 
 <div class="stage">
-	{#if error}
-		<p class="error" role="alert">{error}</p>
+	{#if graph.error}
+		<p class="error fault" role="alert">{graph.error}</p>
 	{/if}
 	<canvas
 		bind:this={canvas}
@@ -183,7 +180,7 @@
 		bottom: 0.6rem;
 		right: 7rem;
 		margin: 0;
-		font-size: 0.8rem;
+		font-size: var(--text-sm);
 		color: rgb(244 238 226 / 75%);
 		white-space: nowrap;
 		overflow: hidden;
@@ -193,10 +190,9 @@
 		position: absolute;
 		right: 0.8rem;
 		bottom: 0.5rem;
-		font-size: 0.8rem;
+		font-size: var(--text-sm);
 	}
-	.error {
-		color: var(--red);
+	.fault {
 		padding: 1rem;
 	}
 </style>

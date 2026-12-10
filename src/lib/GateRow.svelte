@@ -84,7 +84,7 @@
 	}
 	.gate-row summary:focus-visible {
 		outline: 2px solid var(--amber);
-		border-radius: 8px;
+		border-radius: var(--radius-xs);
 	}
 	.dot {
 		width: 0.7rem;
@@ -110,11 +110,11 @@
 		min-width: 0;
 	}
 	.badge {
-		font-size: 0.6rem;
-		letter-spacing: 0.12em;
+		font-size: var(--text-2xs);
+		letter-spacing: var(--tracking-label);
 		text-transform: uppercase;
 		padding: 0.12rem 0.5rem;
-		border-radius: 999px;
+		border-radius: var(--radius-pill);
 		border: 1px solid var(--line);
 		background: var(--card-2);
 		color: var(--muted);
@@ -135,13 +135,13 @@
 		white-space: nowrap;
 	}
 	.big {
-		font-size: 1.15rem;
+		font-size: var(--text-lg);
 		font-weight: 600;
 		line-height: 1;
 		color: var(--ink);
 	}
 	.limit {
-		font-size: 0.72rem;
+		font-size: var(--text-xs);
 		color: var(--muted);
 	}
 	/* The trend's own box: fixed size, nothing drawn outside it, never over the text. */
@@ -170,17 +170,17 @@
 	}
 	.desc {
 		margin: 0;
-		font-size: 0.86rem;
+		font-size: var(--text-md);
 		color: var(--text);
 		line-height: 1.45;
 	}
 	.meta {
 		margin: 0;
-		font-size: 0.72rem;
+		font-size: var(--text-xs);
 		color: var(--muted);
 	}
 	.open {
-		font-size: 0.8rem;
+		font-size: var(--text-sm);
 	}
 	@media (max-width: 560px) {
 		.gate-row summary {
