@@ -30,6 +30,11 @@ export async function taskRoom(ctx: OpContext): Promise<Map<string, number>> {
 	return new Map(fireTasks().map((t) => [t.id, Math.max(0, taskPerHour - (by.get(t.id) ?? 0))]));
 }
 
+/** I-287: the starts every reachable task has left this hour, together. */
+export async function allTasksRoom(ctx: OpContext) {
+	return [...(await taskRoom(ctx)).values()].reduce((a, b) => a + b, 0);
+}
+
 /**
  * I-362: workers at work, each one's push a few GitHub workflow runs: intents with a held lease
  * (any session's: each pushes and runs CI) and intents whose start went out in the last five
