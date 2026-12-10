@@ -1,0 +1,62 @@
+// I-312, I-326: the one formatter of the frontend. Dates, times, durations, hashes, plurals and
+// sizes are written here and nowhere else (G-353 counts the copies). Times read in UTC, so a line
+// says the same on every screen.
+
+/** "30s", "3h", "2d": how long ago, compact. */
+export function ago(iso: string, now = Date.now()) {
+	const s = Math.max(0, (now - new Date(iso).getTime()) / 1000);
+	if (s < 60) return `${Math.floor(s)}s`;
+	if (s < 3600) return `${Math.floor(s / 60)}m`;
+	if (s < 86400) return `${Math.floor(s / 3600)}h`;
+	return `${Math.floor(s / 86400)}d`;
+}
+
+/** "2026-12-10 09:05": a moment to the minute, from an ISO string. */
+export const stamp = (iso: string) => iso.slice(0, 16).replace('T', ' ');
+
+/** "2026-12-10": the day of an ISO string. */
+export const day = (iso: string) => iso.slice(0, 10);
+
+/** "09:05": the time of day of an ISO string. */
+export const clock = (iso: string) => iso.slice(11, 16);
+
+/** "Oct 30": a day in the short form of a list. */
+export const monthDay = (iso: string) =>
+	new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+
+/** "Friday, October 30, 9:20 AM UTC": a moment written out in full. */
+export const longStamp = (iso: string) =>
+	new Date(iso).toLocaleString('en-US', {
+		weekday: 'long',
+		month: 'long',
+		day: 'numeric',
+		hour: 'numeric',
+		minute: '2-digit',
+		timeZone: 'UTC',
+		timeZoneName: 'short'
+	});
+
+const MINUTE = 60;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+/** "2 min", "5 h", "3 d": a length of time in seconds, rounded to its largest unit. */
+export function duration(seconds: number) {
+	if (seconds < HOUR) return `${Math.round(seconds / MINUTE)} min`;
+	if (seconds < DAY) return `${Math.round(seconds / HOUR)} h`;
+	return `${Math.round(seconds / DAY)} d`;
+}
+
+/** The first n characters of a hash or a commit. */
+export const short = (hash: string, n = 7) => hash.slice(0, n);
+
+/** "1 memory", "2 memories": a count with its word. */
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** "512 B", "2.0 KB", "3.4 MB": a size in bytes; nothing for none. */
+export function bytes(n: number | null | undefined) {
+	if (n == null) return '';
+	if (n < 1024) return `${n} B`;
+	if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`;
+	return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}

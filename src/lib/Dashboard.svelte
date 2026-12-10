@@ -1,13 +1,13 @@
 <script lang="ts">
-	import { errorText } from './error-text';
 	// The home and the only way into an app (I-154), as a composed bento grid (I-158): feature
 	// cards span two columns and rows, wide ones two columns, small ones one, as the app registry
 	// (apps.ts) says; the order there packs without holes at every width. Each card: the group as
 	// eyebrow, a serif title, one short line, a live figure and the amber arrow; one card is navy.
+	import { errorText, op } from './data.svelte';
 	import { onMount } from 'svelte';
 	import { appsFor, type AppView } from './apps';
 	import Icon from './Icon.svelte';
-	import { op, STATE_LABEL, STATES } from './intents.svelte';
+	import { STATE_LABEL, STATES } from './intents.svelte';
 	import { COLUMNS, type Column } from './content';
 	import { COLUMN_LABEL } from './stories-view';
 	import { throughputLines, type Throughput } from './throughput';

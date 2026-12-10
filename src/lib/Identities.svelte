@@ -2,12 +2,13 @@
 	// I-189: every identity (human, agent, coop) with the accounts it speaks from, and what it
 	// authored. Read-only like every view (G-5): linking an account, merging two identities or
 	// splitting one off is asked of avenMAIA, who runs identity.link, identity.merge, identity.move.
+	import { errorText, op } from './data.svelte';
+	import { ago } from './format';
 	import { onMount } from 'svelte';
 	import AsideMeta from './shell/AsideMeta.svelte';
 	import AsideNav from './shell/AsideNav.svelte';
 	import { useShell } from './shell/slots.svelte';
-	import { errorText } from './error-text';
-	import { op, since, subtypeLabel } from './intents.svelte';
+	import { subtypeLabel } from './intents.svelte';
 	import { KIND_LABEL, KINDS, PLATFORM_LABEL, type IdentityKind, type Platform } from './accounts';
 
 	let {
@@ -182,7 +183,7 @@
 			rows={[
 				{ label: 'Kind', value: kindOf(one) },
 				{ label: 'Member', value: one.member_id ? 'yes' : '' },
-				{ label: 'Since', value: `${since(one.created_at)} ago` },
+				{ label: 'Since', value: `${ago(one.created_at)} ago` },
 				{ label: 'Note', value: one.note }
 			]}
 		/>

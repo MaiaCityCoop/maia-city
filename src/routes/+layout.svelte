@@ -46,6 +46,25 @@
 		--sans: 'DM Sans Variable', system-ui, sans-serif;
 		--radius: 20px;
 		--radius-sm: 12px;
+		/* I-326: the radii beyond the card's: a chip or a small tile, a field, a pill. */
+		--radius-xs: 8px;
+		--radius-field: 14px;
+		--radius-pill: 999px;
+		/* I-326: the type scale, picked from the sizes the views use (0.72, 0.8, 0.9, 1.1 and
+		   1.5rem cover most of them), and the space scale. A component names a step, never a size. */
+		--text-xs: 0.72rem;
+		--text-sm: 0.8rem;
+		--text-md: 0.9rem;
+		--text-lg: 1.1rem;
+		--text-xl: 1.5rem;
+		--space-1: 0.25rem;
+		--space-2: 0.5rem;
+		--space-3: 0.75rem;
+		--space-4: 1rem;
+		--space-5: 1.5rem;
+		--space-6: 2rem;
+		/* the uppercase label's tracking (the eyebrow, a field's label) */
+		--tracking-label: 0.14em;
 		--shadow: 0 1px 2px rgb(22 41 74 / 4%), 0 8px 24px rgb(22 41 74 / 6%);
 		/* I-293: a shadow that reaches 11 px, for a box clipped close below (the board's columns on
 		   a phone, in 0.75rem of padding). */
@@ -251,5 +270,99 @@
 	:global(input:focus, select:focus, textarea:focus, button:focus-visible) {
 		outline: 2px solid var(--amber);
 		outline-offset: 1px;
+	}
+	/* I-312, I-326: the global primitives. A component uses these classes and the tokens above; it
+	   writes no font-size, letter-spacing or border-radius of its own, and no .error or .empty rule
+	   (G-353). The state and box primitives have no weight (:where), so a view's own rule still
+	   places them; the type steps and button variants win over the bare button above. */
+	:global(:where(.error)) {
+		color: var(--red);
+	}
+	:global(:where(.empty)) {
+		color: var(--muted);
+	}
+	/* A card: the paper box of a view. --card-radius squares it where it meets a screen's edge. */
+	:global(:where(.card)) {
+		background: var(--card);
+		border-radius: var(--card-radius, var(--radius));
+		box-shadow: var(--shadow);
+	}
+	/* A card inside a card. */
+	:global(:where(.card.inset)) {
+		background: var(--card-2);
+		border-radius: var(--radius-sm);
+		box-shadow: none;
+	}
+	:global(:where(.list)) {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+	/* The small uppercase label over a value. */
+	:global(:where(.label)) {
+		font-size: var(--text-xs);
+		letter-spacing: var(--tracking-label);
+		text-transform: uppercase;
+		color: var(--muted);
+	}
+	:global(:where(.pill)) {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-1);
+		border-radius: var(--radius-pill);
+	}
+	:global(.text-xs) {
+		font-size: var(--text-xs);
+	}
+	:global(.text-sm) {
+		font-size: var(--text-sm);
+	}
+	:global(.text-md) {
+		font-size: var(--text-md);
+	}
+	:global(.text-lg) {
+		font-size: var(--text-lg);
+	}
+	:global(.text-xl) {
+		font-size: var(--text-xl);
+	}
+	/* A link drawn as a button. */
+	:global(.btn) {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-1);
+		border: 1px solid var(--line);
+		background: var(--card-2);
+		color: var(--ink);
+		border-radius: var(--radius-pill);
+		padding: 0.3rem 0.8rem;
+		font-weight: 500;
+		text-decoration: none;
+	}
+	:global(.btn.primary) {
+		background: var(--amber);
+		border-color: var(--amber);
+		color: var(--amber-ink);
+	}
+	/* A row of a list or a sub-nav: no border, shaded when hovered or chosen. */
+	:global(button.ghost, .btn.ghost) {
+		border: 0;
+		border-radius: var(--radius-sm);
+		background: none;
+		color: var(--text);
+		text-align: left;
+		font-weight: 400;
+	}
+	:global(button.ghost:hover:not(:disabled), .btn.ghost:hover) {
+		background: var(--card-2);
+	}
+	/* A button that draws nothing of its own: a scrim, a whole card that is clickable. */
+	:global(button.plain, .plain) {
+		border: 0;
+		border-radius: 0;
+		padding: 0;
+		background: none;
+		color: inherit;
+		font-weight: inherit;
 	}
 </style>

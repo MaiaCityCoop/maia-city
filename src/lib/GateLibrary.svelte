@@ -1,11 +1,11 @@
 <script lang="ts">
-	import { errorText } from './error-text';
 	// Every gate, grouped by its Skill (I-69): the law of the system, read-only (I-17). Measured
 	// gates lead with their numbers: the latest value large beside its limit, and its trend on
 	// main (I-52).
+	import { allPages, errorText } from './data.svelte';
+	import { ago } from './format';
 	import { onMount } from 'svelte';
 	import GateRow from './GateRow.svelte';
-	import { allPages, since } from './intents.svelte';
 	import { SKILLS } from './skills';
 	import AsideMeta from './shell/AsideMeta.svelte';
 	import AsideNav from './shell/AsideNav.svelte';
@@ -98,7 +98,7 @@
 			g.runner,
 			g.scope === 'global' ? 'global' : '',
 			measured(g)
-				? `${g.rule}${g.latest ? ` · ${g.latest.pr_number ? `PR #${g.latest.pr_number}` : 'main'} ${g.latest.commit_sha.slice(0, 7)} · ${since(g.latest.at)}` : ''}`
+				? `${g.rule}${g.latest ? ` · ${g.latest.pr_number ? `PR #${g.latest.pr_number}` : 'main'} ${g.latest.commit_sha.slice(0, 7)} · ${ago(g.latest.at)}` : ''}`
 				: g.strength,
 			g.required_by ? `${g.required_by} ${g.required_by === 1 ? 'intent' : 'intents'}` : ''
 		]

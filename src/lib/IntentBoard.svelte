@@ -1,11 +1,12 @@
 <script lang="ts">
-	import { errorText } from './error-text';
 	// Read-only but for one button: agents write through the MCP; people read, and sign the
 	// Proposal column for live (I-11).
+	import { errorText, op } from './data.svelte';
+	import { ago } from './format';
 	import { onDestroy, onMount } from 'svelte';
 	import Icon from './Icon.svelte';
 	import SignRelease from './SignRelease.svelte';
-	import { Board, op, since } from './intents.svelte';
+	import { Board } from './intents.svelte';
 	import ProgressBar from './ProgressBar.svelte';
 	import { progress, type Counts } from './progress';
 	import { COLUMN_HINT, COLUMN_LABEL, COLUMNS, columnOf, type Column } from './stages';
@@ -140,16 +141,16 @@
 							aria-label={`Open I-${i.seq} ${i.title}`}
 							onclick={() => onOpen(`I-${i.seq}`)}
 						>
-							<span class="eyebrow">I-{i.seq} · {since(i.state_since, now)}</span>
+							<span class="eyebrow">I-{i.seq} · {ago(i.state_since, now)}</span>
 							<span class="title">{i.title}</span>
 							{#if i.state === 'merged' && i.next_at}
 								<span class="claim" title="On next; it moves to Proposal once next's checks pass">
-									being checked on next · {since(i.next_at, now)}
+									being checked on next · {ago(i.next_at, now)}
 								</span>
 							{/if}
 							{#if i.queued_at}
 								<span class="claim" title="GitHub's merge queue is testing its PR on top of main">
-									queued to merge · {since(i.queued_at, now)}
+									queued to merge · {ago(i.queued_at, now)}
 								</span>
 							{/if}
 							{#if i.needs_decision}
@@ -180,7 +181,7 @@
 									class="claim"
 									title={`Lease until ${new Date(c.expires_at).toLocaleTimeString()}`}
 								>
-									{c.agent ?? c.actor} · {since(c.claimed_at, now)}
+									{c.agent ?? c.actor} · {ago(c.claimed_at, now)}
 								</span>
 							{/if}
 							{#if i.pr_number}
