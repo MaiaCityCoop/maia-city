@@ -44,3 +44,10 @@ export class OpError extends Error {
 		super(code);
 	}
 }
+
+/** I-333: the one row a query answers, or a 404 with code when it answers none. */
+export async function one<Row>(rows: Promise<Row[]>, code = 'not_found'): Promise<Row> {
+	const [row] = await rows;
+	if (row === undefined) throw new OpError(404, code);
+	return row;
+}
