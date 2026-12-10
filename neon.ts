@@ -71,14 +71,8 @@ export default defineConfig({
 			cron: '7 */4 * * *',
 			functionPath: '/jobs/brain-upkeep'
 		},
-		// I-128: read scheduled posts back from Zernio (webhooks can be missed).
-		'content-reconcile': {
-			type: 'schedule',
-			function: 'api',
-			cron: '*/10 * * * *',
-			functionPath: '/jobs/content-reconcile'
-		},
-		// I-261: the actor engine's pass: due messages, then the one outbox (I-249) drains.
+		// I-261: the actor engine's pass: due messages, then the one outbox (I-249) drains. I-264: a
+		// post's own tick reads Zernio back there (no schedule of its own any more).
 		actors: {
 			type: 'schedule',
 			function: 'api',
@@ -91,6 +85,13 @@ export default defineConfig({
 			function: 'api',
 			cron: '*/10 * * * *',
 			functionPath: '/jobs/reconcile'
+		},
+		// I-284: image artifacts stored before thumbnails existed get theirs, a few each pass.
+		thumbnails: {
+			type: 'schedule',
+			function: 'api',
+			cron: '*/10 * * * *',
+			functionPath: '/jobs/thumbnails'
 		},
 		// I-134: read citizenship back from Polar (webhooks can be missed); next only has a key.
 		'billing-reconcile': {

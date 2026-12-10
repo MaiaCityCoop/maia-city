@@ -11,7 +11,11 @@ export const ADAPTERS = {
 	github: ['check', 'dispatch', 'automerge', 'heal', 'label'],
 	claudeTasks: ['fire'],
 	/** I-262: a mail of a flow, sent by Postmark (or kept in the process where no token is set). */
-	postmark: ['mail']
+	postmark: ['mail'],
+	/** I-264: Zernio, which publishes our posts. */
+	zernio: ['publish', 'read', 'reschedule', 'cancel'],
+	/** I-264: our own Stories store, for what a pure handler may not write itself (a post's link). */
+	stories: ['link']
 } as const satisfies Record<string, readonly Write['kind'][]>;
 export type Adapter = keyof typeof ADAPTERS;
 

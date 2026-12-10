@@ -3,7 +3,7 @@
 // PR and handing an intent back were five code paths (startWorker, startFreed, relaunchPending,
 // linkPrByTitle's callers, the stall sweep), each writing its own trace note and outbox row, so where
 // an intent stood and why was nowhere in one place. Now:
-//   - an `intent` actor (api/actors/intent.ts) is declared: its states, its messages, its effects
+//   - an `intent` actor (api/ops/intent-actor.ts) is declared: its states, its messages, its effects
 //     (the task's fire, GitHub's dispatch and label) and every transition, a lane of the flow view;
 //   - every trigger is a message to it: a delegation, a withdrawal, a landing that frees it, the
 //     schedule's relaunch, a hand-back, the PR link, a stalled PR, the merge;
@@ -245,7 +245,7 @@ test("the old paths are gone: this flow's fires, dispatches and labels are the a
 		'api/ops/ci.ts'
 	])
 		expect(read(f)).not.toMatch(/kind: '(fire|label)'|event: 'intent-delegated'/);
-	expect(read('api/actors/intent.ts')).toMatch(/kind: 'fire'/);
-	expect(read('api/actors/intent.ts')).toMatch(/kind: 'label'/);
-	expect(read('api/actors/intent.ts')).toMatch(/event: 'intent-delegated'/);
+	expect(read('api/ops/intent-actor.ts')).toMatch(/kind: 'fire'/);
+	expect(read('api/ops/intent-actor.ts')).toMatch(/kind: 'label'/);
+	expect(read('api/ops/intent-actor.ts')).toMatch(/event: 'intent-delegated'/);
 });

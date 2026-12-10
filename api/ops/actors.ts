@@ -79,6 +79,24 @@ export async function send(
 	);
 }
 
+/** Puts many root messages in their inboxes in one statement, each checked like send's. */
+export async function sendMany(
+	ctx: OpContext,
+	ms: { kind: string; key: string; type: string; payload?: unknown; delay_s?: number }[]
+) {
+	await insertMessages(
+		(sql, p) => ctx.db.query(sql, p),
+		ms.map((m) => ({
+			kind: m.kind,
+			key: m.key,
+			type: m.type,
+			payload: checked(m.kind, m.type, m.payload),
+			delay_s: m.delay_s ?? 0
+		})),
+		null
+	);
+}
+
 type Head = {
 	id: string;
 	seq: number;
@@ -288,26 +306,6 @@ export async function run(
 		if (!moved) break;
 	}
 	return { ...counts, outbox: await drainJob(ctx) };
-}
-
-/**
- * I-265: sends messages and handles them now, as far as their inboxes allow: one pass, then a second
- * for the answers the outbox sent back (an effect's reply), so an op's caller sees its effect's
- * outcome before the op returns, as before the flow ran on actors.
- */
-export async function tell(
-	ctx: OpContext,
-	ms: { kind: string; key: string; type: string; payload?: unknown }[]
-) {
-	if (!ms.length) return;
-	await insertMessages(
-		(sql, p) => ctx.db.query(sql, p),
-		ms.map((m) => ({ ...m, payload: checked(m.kind, m.type, m.payload), delay_s: 0 })),
-		null
-	);
-	const only = ms.length === 1 ? { kind: ms[0]!.kind, key: ms[0]!.key } : undefined;
-	await run(ctx, { budgetMs: 10_000, only });
-	await run(ctx, { budgetMs: 10_000, only });
 }
 
 /** An instance as the view and agents read it: state, data, newest steps, what waits in its inbox. */

@@ -2,13 +2,13 @@
 // merged: waiting for the intents it needs, the worker's start (the task's fire, or GitHub's draft
 // dispatch), the schedule's relaunch of a draft that never opened, the PR link, a stalled PR waking
 // its worker (the needs-fixing label), the hand-back after a red main or next, and the merge. Every
-// trigger is a message (api/ops/worker.ts sends them); every write is an effect through the outbox,
+// trigger is a message (worker.ts sends them); every write is an effect through the outbox,
 // and the outbox's answer comes back as 'started'. The handler is pure: what it needs to know of the
 // world (what the intent waits for, which port this environment has) comes in the message.
 import * as z from 'zod';
 import { fireText } from '../cloud-worker';
 import { LABEL } from '../stall';
-import { defineActor, type Effect, registerActor, type Result } from './index';
+import { defineActor, type Effect, registerActor, type Result } from '../actors';
 
 /** How this environment starts a worker: the task's fire, GitHub's dispatch, or not at all. */
 const via = z.enum(['fire', 'dispatch', 'none']);

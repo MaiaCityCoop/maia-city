@@ -1,17 +1,22 @@
 // Intents and the universal entities they reference. Nothing here is owned by an
 // intent: todos, artifacts, trace records and gates stand alone and are connected
 // through `ref` (from) -[rel]-> (to).
-import { blake3 } from '@noble/hashes/blake3.js';
-import { bytesToHex } from '@noble/hashes/utils.js';
 import * as z from 'zod';
 import { names, overlapping, touchesOf } from '../overlaps';
 import { tx } from './brain-store';
+import { CLAIM_LOCK, inTransaction, transaction } from './tx';
 import { intentTwins } from './duplicates';
 import { recheckTodo } from './judge-check';
 import { waitsOf } from './needs';
 import { DELIVERED, openWork } from './open-work';
 import { defineOp, OpError, type OpContext } from './registry';
 import { offsetOf, paged, PAGING } from './page';
+import { thumbnailFor } from './thumbnails';
+import { storeBlob } from './blob-store';
+
+// I-284: the blob store moved to its own module (thumbnails needs it too); its old importers keep
+// reading it here.
+export { blobHash, storeBlob } from './blob-store';
 
 /** I-162: how many free intents of each kind (delegated to Claude, other) intent.queue returns. */
 const QUEUE_EACH = 20;
@@ -78,7 +83,6 @@ const OWN_PASS = `(SELECT v.pass FROM verdict v
 	           WHEN i.pr_number IS NOT NULL THEN v.pr_number = i.pr_number
 	           ELSE v.ref = 'refs/heads/main' END
 	ORDER BY v.at DESC LIMIT 1)`;
-const MAX_BLOB = 5 * 1024 * 1024;
 /** I-181: every column of an intent row, named (no SELECT *). */
 const INTENT_ROW =
 	'id, seq, title, description, goal, research, state, position, branch, pr_number, created_by, created_at, updated_at, state_since, merge_sha, delegate_to, delegated_at, needs_decision, queued_at, next_at';
@@ -163,9 +167,11 @@ const REFERENCED = (
 export async function attach(ctx: OpContext, owner: string | null, r: ArtifactIn): Promise<Write> {
 	if ([r.url, r.blob_hash].filter((v) => v !== undefined).length !== 1)
 		throw new OpError(400, 'bad_input: give exactly one of url, blob_hash');
+	// I-284: an image gets its thumbnail as it is added, so the list shows the picture at once.
+	const thumbnail = r.blob_hash ? await thumbnailFor(ctx, r.blob_hash) : null;
 	const [w] = await ctx.db.query<Write>(
-		`INSERT INTO artifact (id, kind, title, note, url, blob_hash, created_by)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, ${TXID}`,
+		`INSERT INTO artifact (id, kind, title, note, url, blob_hash, thumbnail_hash, created_by)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, ${TXID}`,
 		[
 			crypto.randomUUID(),
 			r.kind,
@@ -173,6 +179,7 @@ export async function attach(ctx: OpContext, owner: string | null, r: ArtifactIn
 			r.note ?? '',
 			r.url ?? null,
 			r.blob_hash ?? null,
+			thumbnail,
 			ctx.user.id
 		]
 	);
@@ -219,11 +226,20 @@ type Holding = { holder: string; agent: string | null; actor: string | null; exp
  * edits it (goal, state, todos, trace, gates): refused with claimed, naming who holds it, so a
  * second session stops before its first edit. Talk to the holder with intent.message. The
  * holder's own edit is a heartbeat: it renews the lease, so the claim lasts the whole build.
+ * I-289: it runs inside the edit's transaction, holding each intent's claim lock shared until the
+ * edit commits, so no claim lands between the check and the edit; use fenced or editing.
  */
 export async function fence(ctx: OpContext, ids: string[]) {
+	if (!inTransaction(ctx))
+		throw new Error('fence runs inside the transaction of the edit it guards (I-289)');
 	if (!ids.length) return;
+	await ctx.db.query(
+		`SELECT pg_advisory_xact_lock_shared(${CLAIM_LOCK('id')})
+		 FROM (SELECT DISTINCT unnest($1::uuid[])::text AS id ORDER BY 1) ids`,
+		[ids]
+	);
 	const held = await ctx.db.query<Holding>(
-		`SELECT c.holder, c.agent, c.actor, c.expires_at FROM claim c JOIN intent i ON i.id = c.intent_id
+		`/* fence */ SELECT c.holder, c.agent, c.actor, c.expires_at FROM claim c JOIN intent i ON i.id = c.intent_id
 		 WHERE c.intent_id = ANY($1::uuid[]) AND c.holder IS NOT NULL AND c.expires_at > now()
 		   AND i.state = ANY($2::text[])`,
 		[ids, HOLDABLE]
@@ -243,11 +259,21 @@ export async function fence(ctx: OpContext, ids: string[]) {
 		);
 }
 
-/** The intent a key names, once fence lets this session edit it (I-201). */
-export async function editable(ctx: OpContext, key: z.infer<typeof intentKey>) {
+/** I-289: fn, with the fence's check on these intents, in one transaction. */
+export const fenced = <T>(ctx: OpContext, ids: string[], fn: (ctx: OpContext) => Promise<T>) =>
+	transaction(ctx, async (t) => {
+		await fence(t, ids);
+		return fn(t);
+	});
+
+/** The edit of the intent a key names, once fence lets this session make it (I-201, I-289). */
+export async function editing<T>(
+	ctx: OpContext,
+	key: z.infer<typeof intentKey>,
+	fn: (ctx: OpContext, id: string) => Promise<T>
+) {
 	const id = await intentId(ctx, key);
-	await fence(ctx, [id]);
-	return id;
+	return fenced(ctx, [id], (t) => fn(t, id));
 }
 
 /** The intents among these ids (a ref's from, a todo's owners), for fence. */
@@ -488,24 +514,6 @@ export async function appendTrace(
 	let txid = row.txid;
 	for (const r of t.artifacts ?? []) txid = (await attach(ctx, id, r)).txid;
 	return { id, txid };
-}
-
-export function blobHash(bytes: Uint8Array) {
-	return bytesToHex(blake3(bytes));
-}
-
-/** Stores bytes by their BLAKE3 hash (once) and returns the hash. */
-export async function storeBlob(ctx: OpContext, bytes: Uint8Array, contentType: string) {
-	if (bytes.length > MAX_BLOB) throw new OpError(400, 'too_large');
-	const hash = blobHash(bytes);
-	const [known] = await ctx.db.query('SELECT 1 FROM blob WHERE hash = $1', [hash]);
-	if (!known) await ctx.files.put(`blobs/${hash}`, bytes, contentType);
-	await ctx.db.query(
-		`INSERT INTO blob (hash, size, content_type, created_by) VALUES ($1, $2, $3, $4)
-		 ON CONFLICT (hash) DO NOTHING`,
-		[hash, bytes.length, contentType, ctx.user.id]
-	);
-	return hash;
 }
 
 const traceKind = z.enum([
@@ -791,10 +799,10 @@ export const intentOps = [
 			pr_number: z.number().int().positive().nullable().optional()
 		}),
 		run: async (ctx, i) => {
-			const id = await editable(ctx, i.intent);
-			// I-43: an open PR ends the delegation; the agent's work now lives on the PR.
-			const [w] = await ctx.db.query<Write & { was_delegated: string | null; state: string }>(
-				`WITH before AS (SELECT delegate_to FROM intent WHERE id = $1)
+			return editing(ctx, i.intent, async (ctx, id) => {
+				// I-43: an open PR ends the delegation; the agent's work now lives on the PR.
+				const [w] = await ctx.db.query<Write & { was_delegated: string | null; state: string }>(
+					`WITH before AS (SELECT delegate_to FROM intent WHERE id = $1)
 				 UPDATE intent SET title = coalesce($2, title), description = coalesce($3, description),
 				   goal = coalesce($4, goal), research = coalesce($5, research),
 				   position = coalesce($6, position),
@@ -805,23 +813,24 @@ export const intentOps = [
 				   updated_at = now()
 				 WHERE id = $1
 				 RETURNING id, state, ${TXID}, (SELECT delegate_to FROM before) AS was_delegated`,
-				[
-					id,
-					i.title ?? null,
-					i.description ?? null,
-					i.goal ?? null,
-					i.research ?? null,
-					i.position ?? null,
-					i.branch !== undefined,
-					i.branch ?? null,
-					i.pr_number !== undefined,
-					i.pr_number ?? null
-				]
-			);
-			if (!w) throw new OpError(404, 'not_found');
-			if (!i.pr_number) return { id: w.id, txid: w.txid };
-			const moved = await prOpened(ctx, id, i.pr_number, w.state, w.was_delegated);
-			return { id: w.id, txid: moved?.txid ?? w.txid };
+					[
+						id,
+						i.title ?? null,
+						i.description ?? null,
+						i.goal ?? null,
+						i.research ?? null,
+						i.position ?? null,
+						i.branch !== undefined,
+						i.branch ?? null,
+						i.pr_number !== undefined,
+						i.pr_number ?? null
+					]
+				);
+				if (!w) throw new OpError(404, 'not_found');
+				if (!i.pr_number) return { id: w.id, txid: w.txid };
+				const moved = await prOpened(ctx, id, i.pr_number, w.state, w.was_delegated);
+				return { id: w.id, txid: moved?.txid ?? w.txid };
+			});
 		}
 	}),
 	defineOp({
@@ -836,60 +845,61 @@ export const intentOps = [
 			position: z.number().optional()
 		}),
 		run: async (ctx, i) => {
-			const id = await editable(ctx, i.intent);
-			const [before] = await ctx.db.query<{
-				state: string;
-				research: string;
-				goal: string;
-				gates: number;
-				todos: number;
-			}>(
-				`SELECT i.state, i.research, i.goal,
+			return editing(ctx, i.intent, async (ctx, id) => {
+				const [before] = await ctx.db.query<{
+					state: string;
+					research: string;
+					goal: string;
+					gates: number;
+					todos: number;
+				}>(
+					`SELECT i.state, i.research, i.goal,
 				        (SELECT count(*)::int FROM ref r WHERE r.from_id = i.id AND r.rel = 'requires') AS gates,
 				        (SELECT count(*)::int FROM ref r WHERE r.from_id = i.id AND r.rel = 'todo') AS todos
 				 FROM intent i WHERE i.id = $1`,
-				[id]
-			);
-			if (!before) throw new OpError(404, 'not_found');
-			// An idea becomes defined only with research, a goal that says how first principles apply,
-			// written gates and todos (G-10, G-11, I-37).
-			if (before.state === 'idea' && i.state !== 'idea' && i.state !== 'archived') {
-				const missing = [
-					!before.research.trim() && 'research',
-					!before.goal.trim() && 'goal',
-					before.goal.trim() &&
-						!hasFirstPrinciples(before.goal) &&
-						'a first principles section in the goal',
-					before.gates === 0 && 'a referenced gate',
-					before.todos === 0 && 'a todo'
-				].filter(Boolean);
-				if (missing.length) throw new OpError(400, `not_defined: missing ${missing.join(', ')}`);
-				await noOverlap(ctx, id, before.goal);
-			}
-			if (forward(before.state, i.state)) {
-				const open = await openWork(ctx, id);
-				if (open.length) throw new OpError(400, `open_work: ${open.join('; ')}`);
-			}
-			const w = one(
-				await ctx.db.query<Write>(
-					`UPDATE intent SET state = $2, position = coalesce($3, position), updated_at = now(),
+					[id]
+				);
+				if (!before) throw new OpError(404, 'not_found');
+				// An idea becomes defined only with research, a goal that says how first principles apply,
+				// written gates and todos (G-10, G-11, I-37).
+				if (before.state === 'idea' && i.state !== 'idea' && i.state !== 'archived') {
+					const missing = [
+						!before.research.trim() && 'research',
+						!before.goal.trim() && 'goal',
+						before.goal.trim() &&
+							!hasFirstPrinciples(before.goal) &&
+							'a first principles section in the goal',
+						before.gates === 0 && 'a referenced gate',
+						before.todos === 0 && 'a todo'
+					].filter(Boolean);
+					if (missing.length) throw new OpError(400, `not_defined: missing ${missing.join(', ')}`);
+					await noOverlap(ctx, id, before.goal);
+				}
+				if (forward(before.state, i.state)) {
+					const open = await openWork(ctx, id);
+					if (open.length) throw new OpError(400, `open_work: ${open.join('; ')}`);
+				}
+				const w = one(
+					await ctx.db.query<Write>(
+						`UPDATE intent SET state = $2, position = coalesce($3, position), updated_at = now(),
 					   state_since = CASE WHEN state = $2 THEN state_since ELSE now() END
 					 WHERE id = $1 RETURNING id, ${TXID}`,
-					[id, i.state, i.position ?? null]
-				)
-			);
-			if (before.state === i.state) return w;
-			await endClaim(ctx, id, before.state, i.state);
-			const t = await appendTrace(ctx, {
-				about: [id],
-				kind: 'state',
-				title: `${before.state} -> ${i.state}`,
-				description: i.why
+						[id, i.state, i.position ?? null]
+					)
+				);
+				if (before.state === i.state) return w;
+				await endClaim(ctx, id, before.state, i.state);
+				const t = await appendTrace(ctx, {
+					about: [id],
+					kind: 'state',
+					title: `${before.state} -> ${i.state}`,
+					description: i.why
+				});
+				// I-58: the session that defined what it holds builds on; Define is for being defined.
+				if (i.state !== 'defined' || !(await holds(ctx, id))) return { id, txid: t.txid };
+				const on = await moveIntent(ctx, id, 'defined', 'working', 'Defined by its claim holder');
+				return { id, txid: on.txid };
 			});
-			// I-58: the session that defined what it holds builds on; Define is for being defined.
-			if (i.state !== 'defined' || !(await holds(ctx, id))) return { id, txid: t.txid };
-			const on = await moveIntent(ctx, id, 'defined', 'working', 'Defined by its claim holder');
-			return { id, txid: on.txid };
 		}
 	}),
 
@@ -922,16 +932,17 @@ export const intentOps = [
 		run: async (ctx, i) => {
 			const owner = i.about ?? (i.intent !== undefined ? await intentId(ctx, i.intent) : null);
 			if (!owner) throw new OpError(400, 'bad_input: intent or about is required');
-			await fence(ctx, await intentsAmong(ctx, [owner]));
-			const id = crypto.randomUUID();
-			await ctx.db.query('INSERT INTO todo (id, title, created_by) VALUES ($1, $2, $3)', [
-				id,
-				i.title,
-				ctx.user.id
-			]);
-			const txid = await link(ctx, owner, 'todo', id);
-			await recheckTodo(ctx, id);
-			return { id, txid };
+			return fenced(ctx, await intentsAmong(ctx, [owner]), async (ctx) => {
+				const id = crypto.randomUUID();
+				await ctx.db.query('INSERT INTO todo (id, title, created_by) VALUES ($1, $2, $3)', [
+					id,
+					i.title,
+					ctx.user.id
+				]);
+				const txid = await link(ctx, owner, 'todo', id);
+				await recheckTodo(ctx, id);
+				return { id, txid };
+			});
 		}
 	}),
 	defineOp({
@@ -949,19 +960,20 @@ export const intentOps = [
 			if (i.drop !== undefined && i.done !== undefined)
 				throw new OpError(400, 'bad_input: give done or drop, not both');
 			const done = i.drop !== undefined ? true : (i.done ?? null);
-			await fence(ctx, await todoOwners(ctx, i.id));
-			const written = one(
-				await ctx.db.query<Write>(
-					`UPDATE todo SET title = coalesce($2, title), done = coalesce($3, done),
+			return fenced(ctx, await todoOwners(ctx, i.id), async (ctx) => {
+				const written = one(
+					await ctx.db.query<Write>(
+						`UPDATE todo SET title = coalesce($2, title), done = coalesce($3, done),
 					   dropped = CASE WHEN $4::text IS NOT NULL THEN $4 WHEN $3 IS NOT NULL THEN NULL ELSE dropped END,
 					   updated_at = now()
 					 WHERE id = $1 RETURNING id, ${TXID}`,
-					[i.id, i.title ?? null, done, i.drop ?? null]
-				)
-			);
-			// I-166: the PR's judge check follows the open work as it changes.
-			await recheckTodo(ctx, i.id);
-			return written;
+						[i.id, i.title ?? null, done, i.drop ?? null]
+					)
+				);
+				// I-166: the PR's judge check follows the open work as it changes.
+				await recheckTodo(ctx, i.id);
+				return written;
+			});
 		}
 	}),
 	defineOp({
@@ -971,17 +983,18 @@ export const intentOps = [
 			"Delete a todo and every link to it. Refused (open_work) once its intent is past defined: close it with todo.update's drop and a reason instead (I-144).",
 		input: z.object({ id: uuid }),
 		run: async (ctx, { id }) => {
-			await fence(ctx, await todoOwners(ctx, id));
-			const [built] = await ctx.db.query(
-				`SELECT 1 FROM ref r JOIN intent i ON i.id = r.from_id
+			return fenced(ctx, await todoOwners(ctx, id), async (ctx) => {
+				const [built] = await ctx.db.query(
+					`SELECT 1 FROM ref r JOIN intent i ON i.id = r.from_id
 				 WHERE r.to_id = $1 AND r.rel = 'todo' AND i.state NOT IN ('idea', 'defined', 'archived')`,
-				[id]
-			);
-			if (built) throw new OpError(400, 'open_work: drop the todo with a reason instead');
-			// I-244: the links and the todo go together, or neither does.
-			return tx(ctx, async (q) => {
-				await q('DELETE FROM ref WHERE to_id = $1 OR from_id = $1', [id]);
-				return one(await q<Write>(`DELETE FROM todo WHERE id = $1 RETURNING id, ${TXID}`, [id]));
+					[id]
+				);
+				if (built) throw new OpError(400, 'open_work: drop the todo with a reason instead');
+				// I-244: the links and the todo go together, or neither does.
+				return tx(ctx, async (q) => {
+					await q('DELETE FROM ref WHERE to_id = $1 OR from_id = $1', [id]);
+					return one(await q<Write>(`DELETE FROM todo WHERE id = $1 RETURNING id, ${TXID}`, [id]));
+				});
 			});
 		}
 	}),
@@ -1051,8 +1064,9 @@ export const intentOps = [
 			to: uuid
 		}),
 		run: async (ctx, i) => {
-			await fence(ctx, await intentsAmong(ctx, [i.from]));
-			return { id: i.to, txid: await link(ctx, i.from, i.rel, i.to) };
+			return fenced(ctx, await intentsAmong(ctx, [i.from]), async (ctx) => {
+				return { id: i.to, txid: await link(ctx, i.from, i.rel, i.to) };
+			});
 		}
 	}),
 	defineOp({
@@ -1066,14 +1080,15 @@ export const intentOps = [
 			to: uuid
 		}),
 		run: async (ctx, i) => {
-			await fence(ctx, await intentsAmong(ctx, [i.from]));
-			if (i.rel === 'requires') await refuseDelivered(ctx, i.from);
-			const [row] = await ctx.db.query<{ txid: string }>(
-				`DELETE FROM ref WHERE from_id = $1 AND rel = $2 AND to_id = $3 RETURNING ${TXID}`,
-				[i.from, i.rel, i.to]
-			);
-			if (!row) throw new OpError(404, 'not_found');
-			return { id: i.to, txid: row.txid };
+			return fenced(ctx, await intentsAmong(ctx, [i.from]), async (ctx) => {
+				if (i.rel === 'requires') await refuseDelivered(ctx, i.from);
+				const [row] = await ctx.db.query<{ txid: string }>(
+					`DELETE FROM ref WHERE from_id = $1 AND rel = $2 AND to_id = $3 RETURNING ${TXID}`,
+					[i.from, i.rel, i.to]
+				);
+				if (!row) throw new OpError(404, 'not_found');
+				return { id: i.to, txid: row.txid };
+			});
 		}
 	}),
 
@@ -1098,8 +1113,9 @@ export const intentOps = [
 			const about = [...(i.about ?? [])];
 			if (i.intent !== undefined) about.unshift(await intentId(ctx, i.intent));
 			if (!about.length) throw new OpError(400, 'bad_input: intent or about is required');
-			await fence(ctx, await intentsAmong(ctx, about));
-			return appendTrace(ctx, { ...i, about });
+			return fenced(ctx, await intentsAmong(ctx, about), async (ctx) => {
+				return appendTrace(ctx, { ...i, about });
+			});
 		}
 	}),
 
@@ -1126,10 +1142,11 @@ export const intentOps = [
 		description: 'Make an intent require a gate (by gate id). Undo with ref.remove (rel requires).',
 		input: z.object({ intent: intentKey, gate: uuid }),
 		run: async (ctx, i) => {
-			const id = await editable(ctx, i.intent);
-			const [g] = await ctx.db.query('SELECT 1 FROM gate WHERE id = $1', [i.gate]);
-			if (!g) throw new OpError(404, 'not_found');
-			return { id, txid: await link(ctx, id, 'requires', i.gate) };
+			return editing(ctx, i.intent, async (ctx, id) => {
+				const [g] = await ctx.db.query('SELECT 1 FROM gate WHERE id = $1', [i.gate]);
+				if (!g) throw new OpError(404, 'not_found');
+				return { id, txid: await link(ctx, id, 'requires', i.gate) };
+			});
 		}
 	})
 ];

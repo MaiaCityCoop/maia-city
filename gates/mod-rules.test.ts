@@ -1,12 +1,11 @@
 // G (I-214) Every session reads live's rules and its brief, even through a claude.ai connector.
-// I-278: the rules now reach a local session through CLAUDE.md and rules.get (gates/rules-carrier),
-// so the mod hands over the brief only; rules.get still answers what the MCP sends on connect.
 // 2026-12-09, desktop app: the Maia City connector's MCP instructions (the rules) never reached the
 // model (no mcp_instructions_delta for any claude.ai connector), and the mod asked for its wake
-// once, at 13:43:43, before the connector's tools were listed (13:43:50): it found no live server,
-// and the session went without rules and brief. So: rules.get answers the text the MCP sends on
-// connect; the real mod hands it over as a context block beside the wake; and when the live server
-// joins after the first request, the mod has the engine read the context again, once.
+// once, before the connector's tools were listed: it found no live server, and the session went
+// without rules and brief. I-278: the rules reach a local session through CLAUDE.md and rules.get
+// (gates/rules-carrier). I-279: rules.get answers what the MCP sends on connect, the rules and then
+// the shared brain's wake, so a session that reads it has its brief too, whenever its connector
+// joined; the mod needs no context block and no late-join look of its own.
 import { afterAll, beforeAll, expect, mock, test } from 'bun:test';
 import type { User } from '../api/identity';
 import { activeGate } from '../test/helpers/active-gate';
@@ -74,10 +73,6 @@ const $ = new Proxy(
 );
 
 const settle = () => new Promise((r) => setTimeout(r, 50));
-const context = async () =>
-	(await hooks['prompt.context']($, { blocks: [] }, async (e: object) => e)) as {
-		blocks: { name: string; text: string }[];
-	};
 
 beforeAll(async () => {
 	const { startLocal } = await import('../api/local');
@@ -90,8 +85,8 @@ beforeAll(async () => {
 	const ops = await import('../api/ops');
 	run = (name, input) => ops.runOp(name, input, agent);
 	const { getAdapters } = await import('../api/adapters');
-	const { buildInstructions } = await import('../api/instructions');
-	build = () => buildInstructions(getAdapters(), agent);
+	const { connectText } = await import('../api/mcp-brief');
+	build = () => connectText(getAdapters(), agent, 'maia.city');
 	// A fresh copy of the mod: its live server and what it owes are its own module's state.
 	const mod = '../mods/maia/hooks/register?rules';
 	(await import(mod)).register((event: string, a: object | Hook, b?: Hook) => {
@@ -120,34 +115,28 @@ test('rules.get answers the text the MCP sends on connect, guidelines in full', 
 	expect(rules).toContain('- Ask before merging.');
 });
 
-test('a session whose live server joins late is given the wake, once it joins', async () => {
+test('a session whose connector joins late gets its brief from rules.get; the mod owes nothing', async () => {
 	await run('brain.handoff', {
 		project: 'maia.city',
 		text: 'Seeded handoff: next, the rules gate.'
 	});
+	const { text: brief } = (await run('rules.get', {})) as { text: string };
+	expect(brief.indexOf('<maia-brain project="maia.city">')).toBeGreaterThan(
+		brief.indexOf('# Maia City (')
+	);
+	expect(brief).toContain('> Seeded handoff: next, the rules gate.');
 
-	// The first request goes out before the connector has joined: nothing to hand over yet.
+	// The mod adds no context and looks for no late connector: nothing waits on it.
 	await hooks['session.start']($, { cwd: '/Users/ada/dev/maia.city' }, async (e: object) => e);
 	await settle();
-	expect((await context()).blocks).toEqual([]);
-	expect(invalidated).toEqual([]);
-
-	// The connector joins; the next look finds it, and the engine reads the context again.
+	expect(hooks['prompt.context']).toBeUndefined();
+	expect(Object.keys(every).map(Number)).not.toContain(60_000);
 	tools = [
 		...tools,
 		{ name: `mcp__${LIVE}__search`, mcp: true },
 		{ name: `mcp__${LIVE}__execute`, mcp: true }
 	];
-	every[60_000]();
+	for (const f of Object.values(every)) await f();
 	await settle();
-	expect(invalidated).toEqual(['prompt.context']);
-
-	const { blocks } = await context();
-	expect(blocks.map((b) => b.name)).toEqual(['maiaBrain']);
-	expect(blocks[0].text).toContain('Seeded handoff: next, the rules gate.');
-
-	// Owed once: later looks do not ask again.
-	every[60_000]();
-	await settle();
-	expect(invalidated).toEqual(['prompt.context']);
+	expect(invalidated).toEqual([]);
 });

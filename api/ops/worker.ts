@@ -5,10 +5,10 @@
 // draft PR that fires the task (I-215); where neither is set (next, tests, a laptop) nothing is asked.
 // Either goes through the outbox (I-249), and the actor's steps say on the intent what happened.
 import * as z from 'zod';
-import '../actors/intent';
+import './intent-actor';
 import { getFire } from '../cloud-worker';
 import { getForge } from '../forge';
-import { tell } from './actors';
+import { run, sendMany } from './actors';
 import { HOLDABLE } from './intents';
 import { NEED_LEVELS, waitsOf, waitText } from './needs';
 import { pageOf, paged, PAGING } from './page';
@@ -24,12 +24,20 @@ export const PENDING_MIN = 20;
 /** The port this environment starts a worker by: the task's fire, GitHub's dispatch, or none. */
 const via = () => (getFire() ? 'fire' : getForge()?.dispatch ? 'dispatch' : 'none');
 
-/** Sends intent actors their messages and handles them now (api/ops/actors.ts tell). */
-export const tellIntents = (ctx: OpContext, ms: IntentMessage[]) =>
-	tell(
+/**
+ * Sends intent actors their messages and handles them now, as far as their inboxes allow: one pass,
+ * then a second for the answers the outbox sent back (an effect's reply), so an op's caller sees its
+ * effect's outcome before the op returns, as before the flow ran on actors.
+ */
+export async function tellIntents(ctx: OpContext, ms: IntentMessage[]) {
+	if (!ms.length) return;
+	await sendMany(
 		ctx,
 		ms.map((m) => ({ kind: 'intent', ...m }))
 	);
+	const only = ms.length === 1 ? { kind: 'intent', key: ms[0]!.key } : undefined;
+	for (let pass = 0; pass < 2; pass++) await run(ctx, { budgetMs: 10_000, only });
+}
 
 /** Each of the given intents with what it still waits for (I-260), in one read. */
 async function withWaits<T extends Delegated>(ctx: OpContext, rows: T[]) {
