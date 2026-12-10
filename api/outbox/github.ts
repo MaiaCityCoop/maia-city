@@ -44,6 +44,7 @@ export const github = adapter<GithubWrite>({
 	reachable: async () => !!(await import('../forge')).getForge(),
 	kinds: {
 		check: {
+			first: true,
 			key: (w) => `check:${w.check.sha}:${w.check.name}`,
 			deliver: async (_ctx, w) => (await forge()).check(w.check)
 		},
@@ -56,6 +57,7 @@ export const github = adapter<GithubWrite>({
 			}
 		},
 		automerge: {
+			first: true,
 			key: (w) => `automerge:${w.pr.number}`,
 			deliver: async (_ctx, w) => {
 				const f = await forge();
@@ -72,6 +74,7 @@ export const github = adapter<GithubWrite>({
 			}
 		},
 		pr: {
+			first: true,
 			key: (w) => `pr:${w.branch}`,
 			deliver: async (_ctx, w) => {
 				const f = await forge();

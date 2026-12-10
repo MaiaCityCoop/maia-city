@@ -139,14 +139,17 @@ test('a rate limit still pauses the lane, as GitHub asks', async () => {
 test('the merge path goes before upkeep that waited longer', async () => {
 	setForge(forge);
 	checkError = new Error('github /repos/o/r/check-runs: 403 rate limited');
+	// GitHub said slow down: the lane pauses, and what comes next waits, oldest first by age.
+	await outbox.send(ctx, { kind: 'check', check: check('m0') });
 	await outbox.sendAll(ctx, [healCi]);
 	await outbox.send(ctx, { kind: 'check', check: check('m1') });
-	// GitHub is willing again; both are due. The check is older in nothing but importance.
+	expect(order).toEqual(['check:m0']);
+	// GitHub is willing again; all are due. The check m1 is younger than the heal, yet goes first.
 	checkError = null;
 	order.length = 0;
 	await sql(`UPDATE forge_outbox SET not_before = now() WHERE sent_at IS NULL`);
 	await outbox.drain(ctx);
-	expect(order).toEqual(['check:m1', 'heal:dispatch']);
+	expect(order).toEqual(['check:m0', 'check:m1', 'heal:dispatch']);
 });
 
 test('a parked write crosses outbox_parked at once and does not count as waiting', async () => {

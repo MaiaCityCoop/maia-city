@@ -41,6 +41,9 @@ const KINDS: Record<string, Kind<Write>> = Object.assign(
 );
 export const kindSpec = (kind: Write['kind']) => KINDS[kind]!;
 
+/** I-402: the kinds a drain takes before any other, whatever their age. */
+export const FIRST_KINDS = Object.keys(KINDS).filter((k) => KINDS[k]!.first);
+
 /** The adapter a kind goes through. */
 export const adapterOf = (kind: Write['kind']): AdapterName =>
 	(Object.keys(OUTBOX) as AdapterName[]).find((a) => kind in OUTBOX[a].kinds)!;

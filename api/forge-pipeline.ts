@@ -3,7 +3,7 @@
 // one action as the App. I-255: it also reads the rulesets and attestations live checks itself. Live sends every heal through the outbox (api/ops/forge-outbox.ts).
 import { HEALED_WORKFLOWS } from './checks';
 import type { Forge, RunTime } from './forge';
-import { API, gh, ghWrite } from './forge-http';
+import { API, gh, ghWrite, githubError } from './forge-http';
 import { StatementSchema, type Statement } from './provenance';
 import { dropNote, type Action, type Run, WORKFLOW_FILE } from './reconcile';
 import type { Ruleset } from './rulesets';
@@ -126,7 +126,7 @@ async function readAttestations(repo: string, token: string, digest: string) {
 	});
 	// GitHub answers 404 when it holds none: no attestation, which verify names.
 	if (res.status === 404) return [];
-	if (!res.ok) throw new Error(`github attestations: ${res.status}`);
+	if (!res.ok) throw await githubError('attestations', res);
 	const body = (await res.json()) as {
 		attestations: { bundle: { dsseEnvelope: { payload: string } } }[];
 	};

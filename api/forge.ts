@@ -8,7 +8,7 @@ import type { PrCheck, PrFacts } from '../src/lib/waiting';
 export type { PrFacts };
 import { CHECK, checkState as classify, type CheckContext } from './checks';
 import { config } from './config';
-import { API, gh } from './forge-http';
+import { API, gh, githubError } from './forge-http';
 import { branchesAndRuns, pipelineMethods } from './forge-pipeline';
 import { noOpenPr, prMethods, type PrWrite } from './forge-pr';
 export { noOpenPr, type PrWrite };
@@ -270,7 +270,7 @@ function appForge(appId: string, pem: string, repo: string): Forge {
 				},
 				body: JSON.stringify({ event_type: event, client_payload: payload })
 			});
-			if (!res.ok) throw new Error(`github /dispatches: ${res.status}`);
+			if (!res.ok) throw await githubError('/dispatches', res);
 		},
 		async history(ref, pages) {
 			const token = await installationToken();
