@@ -1,74 +1,49 @@
 // The judge end to end: plan, sources, reports, verdicts, ratchet, trace; and who may call.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
-import type { CiClaims } from '../api/ci';
-import type { User } from '../api/identity';
+import { beforeAll, expect, test } from 'bun:test';
 import { activeGate } from './helpers/active-gate';
 import { closeWork } from './helpers/close-work';
+import { b64, claims, gateDef } from './helpers/fixtures';
+import { useLocal } from './helpers/local';
 
-type Run = (name: string, input: unknown, user: User) => Promise<unknown>;
-let runOp: Run;
-let runCiOp: (name: string, input: unknown, ci: CiClaims) => Promise<unknown>;
+// A person: retiring gates and swapping their tests is a person's decision (I-53).
+const { run, ci, actors } = useLocal('judge');
+const admin = actors.admin;
 let catalog: () => { name: string }[];
 let fetchApp: (req: Request) => Promise<Response>;
-let stop = async () => {};
-// A person: retiring gates and swapping their tests is a person's decision (I-53).
-const admin: User = { id: 'u-admin', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
-
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-judge-${Date.now()}`
-	});
-	stop = local.stop;
-	({ runOp, runCiOp, catalog } = (await import('../api/ops')) as never);
-	const app = (await import('../api/index')).app;
+	({ catalog } = await import('../api/ops'));
+	const { app } = await import('../api/index');
 	fetchApp = async (req) => app.fetch(req);
 });
-afterAll(() => stop());
-
-const run = (name: string, input: object = {}) => runOp(name, input, admin) as any;
-const ci = (name: string, input: object, claims: CiClaims) => runCiOp(name, input, claims) as any;
 // Each call stands for its own run: the judge pins a plan per run (I-76).
 let runs = 0;
-const pr = (n: number, sha: string): CiClaims => ({
-	sha,
-	ref: `refs/pull/${n}/merge`,
-	pr: n,
-	event: 'pull_request',
-	runId: `r${++runs}`
-});
-const main = (sha: string): CiClaims => ({
-	sha,
-	ref: 'refs/heads/main',
-	pr: null,
-	event: 'push',
-	runId: `r${++runs}`
-});
+const pr = (n: number, sha: string) => claims.pr(n, sha, { runId: `r${++runs}` });
+const main = (sha: string) => claims.main(sha, { runId: `r${++runs}` });
+const MEASURED = 'measured';
 const sha = (c: string) => c.repeat(40);
 
 test('a PR run is planned, measured and judged; main tightens the ratchet', async () => {
 	const intent = await run('intent.create', { title: 'Light board' });
 	await run('intent.update', { intent: intent.id, pr_number: 61 });
-	const metric = await activeGate(admin, {
-		title: 'Board stays light',
-		runner: 'metric',
-		spec: { path: 'gates/board-cost.ts' },
-		rule: '<= 1000',
-		tolerance: 0.05,
-		strength: 'measured',
-		source: { base64: Buffer.from('console.log(900)').toString('base64') }
-	});
+	const metric = await activeGate(
+		admin,
+		gateDef('gates/board-cost.ts', {
+			title: 'Board stays light',
+			runner: 'metric',
+			rule: '<= 1000',
+			tolerance: 0.05,
+			strength: MEASURED,
+			source: { base64: b64('console.log(900)') }
+		})
+	);
 	await run('intent.require', { intent: intent.id, gate: metric.id });
-	const other = await activeGate(admin, {
-		title: 'Not for this intent',
-		runner: 'test',
-		spec: { path: 'gates/other.test.ts' },
-		rule: '== 1',
-		strength: 'tested',
-		source: { base64: Buffer.from('other').toString('base64') }
-	});
+	await activeGate(
+		admin,
+		gateDef('gates/other.test.ts', {
+			title: 'Not for this intent',
+			source: { base64: b64('other') }
+		})
+	);
 
 	const plan = await ci('gate.plan', {}, pr(61, sha('a')));
 	expect(plan.intent).toMatch(/^I-\d+$/);
@@ -144,37 +119,16 @@ test('a PR run is planned, measured and judged; main tightens the ratchet', asyn
 	expect(measured[0].summary).toContain(sha('f'));
 });
 
-const versioned = (src: string) => ({
-	title: 'Versioned',
-	runner: 'test',
-	spec: { path: 'gates/v.test.ts' },
-	rule: '== 1',
-	strength: 'tested',
-	source: { base64: Buffer.from(src).toString('base64') }
-});
+const versioned = (src: string) =>
+	gateDef('gates/v.test.ts', { title: 'Versioned', source: { base64: b64(src) } });
 
 test('stale versions, inactive gates and bad values are rejected, never judged', async () => {
-	const v1 = await run('gate.define', {
-		title: 'Versioned',
-		runner: 'test',
-		spec: { path: 'gates/v.test.ts' },
-		rule: '== 1',
-		strength: 'tested',
-		source: { base64: Buffer.from('v1').toString('base64') }
-	});
+	const v1 = await run('gate.define', versioned('v1'));
 	const report = (def_hash: string, value = 1) =>
 		ci('gate.report', { gate_id: v1.id, def_hash, value }, pr(77, sha('1')));
 	await expect(report(v1.def_hash)).rejects.toThrow('rejected: inactive');
 	await activeGate(admin, { id: v1.id, ...versioned('v1') });
-	const v2 = await activeGate(admin, {
-		id: v1.id,
-		title: 'Versioned',
-		runner: 'test',
-		spec: { path: 'gates/v.test.ts' },
-		rule: '== 1',
-		strength: 'tested',
-		source: { base64: Buffer.from('v2').toString('base64') }
-	});
+	const v2 = await activeGate(admin, { id: v1.id, ...versioned('v2') });
 	await expect(report(v1.def_hash)).rejects.toThrow('rejected: stale_def');
 	expect((await report(v2.def_hash)).pass).toBe(true);
 	const g = await run('gate.get', { id: v1.id });
@@ -182,8 +136,8 @@ test('stale versions, inactive gates and bad values are rejected, never judged',
 });
 
 test('only CI may call CI ops, and CI ops are not on the MCP', async () => {
-	await expect(runOp('gate.report', {}, admin)).rejects.toThrow('forbidden');
-	await expect(runCiOp('intent.list', {}, pr(1, sha('9')))).rejects.toThrow('unknown_op');
+	await expect(run('gate.report', {}, admin)).rejects.toThrow('forbidden');
+	await expect(ci('intent.list', {}, pr(1, sha('9')))).rejects.toThrow('unknown_op');
 	expect(catalog().map((o) => o.name)).not.toContain('gate.report');
 	const res = await fetchApp(
 		new Request('http://localhost/ci/gate.plan', {

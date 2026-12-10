@@ -4,37 +4,13 @@
 // with no def_hash. Now every reference between gates, intents and skills is a UUID: a gate's
 // version is (gate_id, def_hash), a gate's Skill is skill_id, and two identical definitions
 // stay two gates, both active. Content hashes stay, but only to find duplicates (G dry-dupes).
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { CiClaims } from '../api/ci';
+import { b64, claims, gateDef } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let run: (name: string, input?: object) => Promise<any>;
-let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
-let sql: (q: string, p?: unknown[]) => Promise<any[]>;
-let stop = async () => {};
-const person = {
-	id: 'u-ada',
-	name: 'Ada',
-	role: 'admin',
-	liveRole: 'admin',
-	agent: false
-} as const;
-
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-uuid-${process.pid}`
-	});
-	stop = local.stop;
-	sql = (q, p = []) => local.adapters.db.query(q, p);
-	const ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, person);
-	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
-});
-afterAll(() => stop());
+const { run, ci, sql } = useLocal('gate-uuid');
 
 let pr = 500;
 /** Gates take effect the way every gate change does (I-14): proposed on an intent, applied at its merge. */
@@ -47,26 +23,16 @@ async function landed(defs: object[]) {
 	await ci(
 		'state.merged',
 		{ pr: n },
-		{
-			sha: n.toString(16).padStart(40, '0'),
-			ref: 'refs/heads/main',
-			pr: null,
-			event: 'push',
-			branch: 'main',
-			runId: `m${n}`
-		}
+		claims.main(n.toString(16).padStart(40, '0'), { runId: `m${n}` })
 	);
 	return ids;
 }
-const same = (title: string) => ({
-	title,
-	runner: 'test',
-	spec: { path: 'gates/same.test.ts' },
-	rule: '== 1',
-	strength: 'tested',
-	scope: 'referenced',
-	source: { base64: Buffer.from('// the very same test').toString('base64') }
-});
+const same = (title: string) =>
+	gateDef('gates/same.test.ts', {
+		title,
+		scope: 'referenced',
+		source: { base64: b64('// the very same test') }
+	});
 
 test('two gates with identical definitions stay two gates, both active with their own version', async () => {
 	const [a, b] = await landed([same('first'), same('second')]);
