@@ -7,7 +7,7 @@ import { contextFor } from '../ops';
 import { upkeep } from '../ops/brain-upkeep';
 import { reconcile as billingReconcile } from '../ops/billing-events';
 import { reconcile } from '../ops/content-publish';
-import { drainJob } from '../ops/forge-outbox';
+import { run as runActors } from '../ops/actors';
 import { refreshOpen } from '../ops/github-events';
 import { reconcileLive } from '../ops/reconcile-live';
 
@@ -33,9 +33,10 @@ jobs.on(['GET', 'POST'], '/content-reconcile', async (c) =>
 // reconcile pass each run. Counts out.
 jobs.on(['GET', 'POST'], '/pr-facts', async (c) => c.json(await refreshOpen(contextFor(SCHEDULE))));
 
-// I-249: GitHub writes waiting in the outbox (over the budget, or refused) are sent; counts out.
-jobs.on(['GET', 'POST'], '/forge-outbox', async (c) =>
-	c.json(await drainJob(contextFor(SCHEDULE)))
+// I-261: the actor engine's pass, every minute: due messages are handled within a time budget, then
+// the one outbox (I-249) sends what waits; counts out.
+jobs.on(['GET', 'POST'], '/actors', async (c) =>
+	c.json(await runActors(contextFor(SCHEDULE), { budgetMs: 30_000 }))
 );
 
 // I-252: the healing pass, from live: re-runs, cancels and starts what the pipeline misses; counts out.
