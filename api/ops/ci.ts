@@ -11,6 +11,7 @@ import { send } from './forge-outbox';
 import { proposedChanges, withChanges } from './gate-changes';
 import { plannedGates, RUNNABLE } from './gates';
 import { heldByCommit } from './in-commit';
+import { recheckOpen } from './judge-check';
 import { appendTrace, linkPrByTitle, moveIntent } from './intents';
 import { openWork } from './open-work';
 import { openRelease } from './release';
@@ -111,6 +112,12 @@ async function freshPlan(
 	};
 }
 
+/** I-298: the names of the gate versions a fresh plan holds that a pinned one does not. */
+function unplanned(pinned: Plan, fresh: Plan) {
+	const planned = new Set(pinned.gates.map((g) => `${g.gate_id} ${g.def_hash}`));
+	return fresh.gates.filter((g) => !planned.has(`${g.gate_id} ${g.def_hash}`)).map((g) => g.name);
+}
+
 /** Whether a pinned plan was made from the same intent and proposed versions as now. */
 function sameBasis(plan: Plan, basis: Awaited<ReturnType<typeof basisOf>>) {
 	const intent = basis.intent ? `I-${basis.intent.seq}` : null;
@@ -136,7 +143,10 @@ async function planFor(ctx: OpContext, ci: CiClaims): Promise<Plan> {
 	if (found && (ci.attempt == null || ci.attempt <= found.attempt)) return found.plan;
 	if (found) {
 		const basis = await basisOf(ctx, ci);
-		const plan = sameBasis(found.plan, basis) ? found.plan : await freshPlan(ctx, ci, basis);
+		// I-298: also when a merge activated a gate version since: the re-run must measure it.
+		const fresh = await freshPlan(ctx, ci, basis);
+		const keep = sameBasis(found.plan, basis) && unplanned(found.plan, fresh).length === 0;
+		const plan = keep ? found.plan : fresh;
 		// Two jobs of the new attempt racing to plan get the one that was stored first.
 		await ctx.db.query(
 			'UPDATE run_plan SET plan = $3, attempt = $2, at = now() WHERE run_id = $1 AND attempt < $2',
@@ -153,12 +163,36 @@ async function planFor(ctx: OpContext, ci: CiClaims): Promise<Plan> {
 	return (await pinned())?.plan ?? freshPlan(ctx, ci);
 }
 
+/** The judge check's text: what was planned, and each reason it is red or what main measures next. */
+function summaryOf(
+	ci: CiClaims,
+	planned: number,
+	r: Record<'failing' | 'missing' | 'open' | 'stale' | 'later', string[]>
+) {
+	return [
+		`${planned} gates planned for ${ci.ref} at ${ci.sha.slice(0, 7)}.`,
+		r.failing.length ? `Failed: ${r.failing.join(', ')}` : '',
+		r.missing.length ? `Not reported: ${r.missing.join(', ')}` : '',
+		r.open.length
+			? `Open on the intent (tick or drop each todo, then run the gates again): ${r.open.join('; ')}`
+			: '',
+		r.stale.length
+			? `Activated since this run was planned, not measured here: ${r.stale.join(', ')}. The run is started again to measure them.`
+			: r.later.length
+				? `Activated since this run was planned, measured on main's next run: ${r.later.join(', ')}`
+				: ''
+	]
+		.filter(Boolean)
+		.join('\n\n');
+}
+
 /**
  * I-53: the run's verdict as one check. Every planned gate needs a verdict for this commit and
  * ref under its active version, and the newest must pass.
  */
 export async function finish(ctx: OpContext, ci: CiClaims, headSha: string) {
-	const { gates } = await planFor(ctx, ci);
+	const pinned = await planFor(ctx, ci);
+	const { gates } = pinned;
 	const verdicts = await ctx.db.query<{ gate_id: string; def_hash: string; pass: boolean }>(
 		`SELECT DISTINCT ON (gate_id, def_hash) gate_id, def_hash, pass FROM verdict
 		 WHERE commit_sha = $1 AND ref = $2 ORDER BY gate_id, def_hash, at DESC, xmin::text::bigint DESC`,
@@ -175,30 +209,18 @@ export async function finish(ctx: OpContext, ci: CiClaims, headSha: string) {
 			? await ctx.db.query<{ id: string }>('SELECT id FROM intent WHERE pr_number = $1', [ci.pr])
 			: [];
 	const open = own ? await openWork(ctx, own.id, ci) : [];
+	// I-76: on main a gate that went active after the run planned is measured by main's next run.
+	// I-298: a PR's green counts only against the gates active now; the run goes again to measure them.
+	const later = unplanned(pinned, await freshPlan(ctx, ci));
+	const stale = ci.pr != null ? later : [];
 	const conclusion: 'success' | 'failure' =
-		missing.length || failing.length || open.length ? 'failure' : 'success';
+		missing.length || failing.length || open.length || stale.length ? 'failure' : 'success';
 	const title =
 		conclusion === 'success'
 			? `${gates.length} gates passed`
-			: `${failing.length} failed, ${missing.length} not reported, ${open.length} open`;
-	// I-76: gates that went active after this run was planned are measured on main after merge.
-	const planned = new Set(gates.map((g) => `${g.gate_id} ${g.def_hash}`));
-	const later = (await freshPlan(ctx, ci)).gates
-		.filter((g) => !planned.has(`${g.gate_id} ${g.def_hash}`))
-		.map((g) => g.name);
-	const summary = [
-		`${gates.length} gates planned for ${ci.ref} at ${ci.sha.slice(0, 7)}.`,
-		failing.length ? `Failed: ${failing.join(', ')}` : '',
-		missing.length ? `Not reported: ${missing.join(', ')}` : '',
-		open.length
-			? `Open on the intent (tick or drop each todo, then run the gates again): ${open.join('; ')}`
-			: '',
-		later.length
-			? `Activated since this run was planned, measured on main after the merge: ${later.join(', ')}`
-			: ''
-	]
-		.filter(Boolean)
-		.join('\n\n');
+			: `${failing.length} failed, ${missing.length} not reported, ${open.length} open` +
+				(stale.length ? `, ${stale.length} activated since` : '');
+	const summary = summaryOf(ci, gates.length, { failing, missing, open, stale, later });
 	// I-166: which head this run's check is on, so a change to the open work can post it again.
 	if (ci.pr != null)
 		await ctx.db.query(
@@ -230,6 +252,9 @@ export async function finish(ctx: OpContext, ci: CiClaims, headSha: string) {
 		kind: 'check',
 		check: { sha: headSha, name: CHECK_NAME, conclusion, title, summary }
 	});
+	// I-298: GitHub refuses a re-run while the run still goes; the outbox sends it again until it ends.
+	if (stale.length && /^\d+$/.test(ci.runId))
+		await send(ctx, { kind: 'heal', action: { do: 'rerun', run: Number(ci.runId) } });
 	return { conclusion, missing, failing, open, posted: sent !== 'none' };
 }
 
@@ -320,7 +345,9 @@ export const ciOps = [
 		input: z.object({ pr: z.number().int().positive() }),
 		run: async (ctx, { pr }) => {
 			if (pushedBranch(ctx.ci) !== 'main') throw new OpError(400, 'main_only');
-			return { applied: await applyGateChanges(ctx, pr) };
+			const applied = await applyGateChanges(ctx, pr);
+			if (applied.length) await recheckOpen(ctx, pr);
+			return { applied };
 		}
 	}),
 	defineOp({
@@ -350,7 +377,7 @@ export const ciOps = [
 		name: 'gate.reuse',
 		kind: 'mutation',
 		description:
-			"I-66: a tree is measured once. The judge looks, in its own verdicts, for a commit with the same git tree as the token's (asked of GitHub) where every planned gate at its active version passed and still passes against today's baseline; if so it judges those values again for this run and nothing needs measuring. I-239: a gate this commit and tree never judged is reused when a push run on main, next or live passed the same version on the same inputs: the files its run read, hashed by the judge from this commit's git tree (asked of GitHub). I-302: never a Security gate: only the same tree stands in for its run. Takes no input: the run cannot claim a pass.",
+			"I-66: a tree is measured once. The judge looks, in its own verdicts, for a commit with the same git tree as the token's (asked of GitHub) where every planned gate at its active version passed and still passes against today's baseline; if so it judges those values again for this run and nothing needs measuring. I-239: a gate this commit and tree never judged is reused when a run passed the same version on the same inputs: the files a push run on main, next or live read, hashed by the judge from this commit's git tree (asked of GitHub). I-322: on a PR that run may be another PR's (one shared store); main, next and live stand only on push runs. Only a verdict carrying the judge's seal is reused. I-302: never a Security gate: only the same tree stands in for its run. Takes no input: the run cannot claim a pass.",
 		input: z.object({}).strict(),
 		run: async (ctx) => {
 			const ci = ctx.ci!;
@@ -506,7 +533,7 @@ export const stateOps = [
 			);
 			if (!i || !(BUILDING as readonly string[]).includes(i.state)) return { moved: [] };
 			// A runner that did not call gate.apply still lands the changes with the merge.
-			await applyGateChanges(ctx, pr);
+			if ((await applyGateChanges(ctx, pr)).length) await recheckOpen(ctx, pr);
 			await ctx.db.query(
 				'UPDATE intent SET merge_sha = $2, merge_paths = $3, queued_at = NULL WHERE id = $1',
 				[i.id, ctx.ci!.sha, paths ?? null]

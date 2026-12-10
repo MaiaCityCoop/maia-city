@@ -45,22 +45,28 @@ describe('rule 10: name the columns', () => {
 });
 
 describe('rule 11: list ops page', () => {
-	const op = (name: string, kind: string, props: Record<string, unknown>) =>
-		JSON.stringify({ name, kind, input: { type: 'object', properties: props } });
+	const op = (name: string, kind: string, props: Record<string, unknown>) => ({
+		name,
+		kind,
+		input: { type: 'object', properties: props }
+	});
 	test('a collection query without a limit is found; paged ones, single reads and mutations are not', () => {
-		const dir = 'test/golden/surface/ops';
+		// The tree's own scripts/golden.ts stands in for the code's surface() (I-332).
+		const ops = [
+			op('thing.list', 'query', {}),
+			op('thing.library', 'query', { limit: { type: 'integer' } }),
+			op('thing.get', 'query', {}),
+			op('thing.list_clear', 'mutation', {}),
+			op('intent.queue', 'query', {})
+		];
 		const r = on(
 			{
-				[`${dir}/thing.list.json`]: op('thing.list', 'query', {}),
-				[`${dir}/thing.library.json`]: op('thing.library', 'query', { limit: { type: 'integer' } }),
-				[`${dir}/thing.get.json`]: op('thing.get', 'query', {}),
-				[`${dir}/thing.list_clear.json`]: op('thing.list_clear', 'mutation', {}),
-				[`${dir}/intent.queue.json`]: op('intent.queue', 'query', {})
+				'scripts/golden.ts': `export const surface = async () => (${JSON.stringify({ ops, routes: [] })});\n`
 			},
 			'unpaged-lists'
 		);
 		expect(r.count).toBe(1);
-		expect(r.log).toContain('thing.list (test/golden/surface/ops/thing.list.json)');
+		expect(r.log).toContain('thing.list returns a collection without a limit');
 	});
 	test('this repository stays within its ratchet', () =>
 		expect(measure('unpaged-lists').count).toBeLessThanOrEqual(12));

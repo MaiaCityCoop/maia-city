@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { errorText } from './data.svelte';
+	import { action } from './data.svelte';
 	import '@fontsource-variable/bricolage-grotesque';
 	import '@fontsource-variable/unbounded';
 	import '@fontsource/ibm-plex-mono/400.css';
@@ -9,43 +9,36 @@
 		$props();
 
 	let name = $state('');
-	let busy = $state(false);
-	let error = $state<string | null>(null);
-
-	async function run(action: () => Promise<{ error: { message?: string } | null }>) {
-		busy = true;
-		error = null;
-		try {
-			const res = await action();
-			if (res.error) throw new Error(res.error.message ?? 'That did not work. Try again.');
-			onSignedIn();
-		} catch (e) {
-			error = errorText(e);
-		} finally {
-			busy = false;
-		}
-	}
+	// I-329: signing in or up is one action (data.svelte.ts): busy while it runs, its error kept.
+	const auth = action(async (call: () => Promise<{ error: { message?: string } | null }>) => {
+		const res = await call();
+		if (res.error) throw new Error(res.error.message ?? 'That did not work. Try again.');
+		onSignedIn();
+	});
+	const busy = $derived(auth.busy);
 
 	// I-177: name is the passkey's user name in the person's keychain (Samuel, not the site's name;
 	// the site is the relying party, Maia City, already).
 	const signUp = () =>
-		run(() =>
+		auth.run(() =>
 			authClient.passkey.addPasskey({ name: name.trim(), context: name, createSession: true })
 		);
-	const signIn = () => run(() => authClient.signIn.passkey());
+	const signIn = () => auth.run(() => authClient.signIn.passkey());
 </script>
 
 <section class="auth">
 	{#if SIGNIN === 'handoff'}
-		<p class="kicker">MAIA CITY</p>
-		<h2>Welcome, <span>founder.</span></h2>
-		<p class="note">
+		<p class="kicker text-xs tracking-wide">MAIA CITY</p>
+		<h2 class="text-3xl tracking-tight">Welcome, <span>founder.</span></h2>
+		<p class="note text-sm">
 			Your Maia City account lives on maia.city. Sign in there and you come straight back here.
 		</p>
-		<button type="button" class="primary" onclick={startHandoff}>Sign in on Maia City</button>
+		<button type="button" class="primary text-sm tracking-button" onclick={startHandoff}>
+			Sign in on Maia City
+		</button>
 	{:else}
-		<p class="kicker">{mode === 'join' ? 'THE WAITLIST' : 'WELCOME BACK'}</p>
-		<h2>
+		<p class="kicker text-xs tracking-wide">{mode === 'join' ? 'THE WAITLIST' : 'WELCOME BACK'}</p>
+		<h2 class="text-3xl tracking-tight">
 			{#if mode === 'join'}Claim your place <span>in Maia City.</span>{:else}Good to see you,
 				<span>founder.</span>{/if}
 		</h2>
@@ -57,30 +50,40 @@
 				signUp();
 			}}
 		>
-			<label for="founder-name">Your name</label>
+			<label class="text-xs tracking-label" for="founder-name">Your name</label>
 			<div class="row">
 				<input
 					id="founder-name"
+					class="radius-pill text-lg"
 					bind:value={name}
 					placeholder="Your name"
 					required
 					maxlength="40"
 					autocomplete="nickname"
 				/>
-				<button type="submit" class="primary" disabled={busy || !name.trim()}>
+				<button
+					type="submit"
+					class="primary text-sm tracking-button"
+					disabled={busy || !name.trim()}
+				>
 					Claim my place
 				</button>
 			</div>
-			<p class="note">No password, no email. Your device keeps your key.</p>
+			<p class="note text-sm">No password, no email. Your device keeps your key.</p>
 		</form>
 
-		<div class="or"><span>ALREADY A FOUNDER?</span></div>
-		<button type="button" class="secondary" onclick={signIn} disabled={busy}>
+		<div class="or text-xs tracking-label"><span>ALREADY A FOUNDER?</span></div>
+		<button
+			type="button"
+			class="secondary text-sm tracking-button"
+			onclick={signIn}
+			disabled={busy}
+		>
 			Sign in with this device
 		</button>
 	{/if}
 
-	{#if error}<p class="error" role="alert">{error}</p>{/if}
+	{#if auth.error}<p class="error text-sm" role="alert">{auth.error}</p>{/if}
 </section>
 
 <style>
@@ -88,6 +91,8 @@
 		--gold: var(--glow);
 		--sunflower: #f39a1e;
 		--ground: var(--night);
+		/* the global .error reads --red: on the night card it is coral */
+		--red: var(--coral);
 		display: flex;
 		flex-direction: column;
 		gap: 18px;
@@ -97,8 +102,6 @@
 	.kicker {
 		margin: 0;
 		font-family: var(--display);
-		font-size: 11px;
-		letter-spacing: 0.24em;
 		color: var(--gold);
 	}
 	h2 {
@@ -106,9 +109,7 @@
 		font-family: var(--grotesque);
 		color: var(--cream);
 		font-weight: 800;
-		font-size: 34px;
 		line-height: 1.02;
-		letter-spacing: -0.035em;
 	}
 	h2 span {
 		color: var(--gold);
@@ -120,8 +121,6 @@
 	}
 	label {
 		font-family: var(--mono);
-		font-size: 11px;
-		letter-spacing: 0.14em;
 		text-transform: uppercase;
 		color: color-mix(in srgb, var(--cream) 60%, transparent);
 	}
@@ -136,11 +135,9 @@
 		box-sizing: border-box;
 		padding: 0 22px;
 		border: 1.5px solid color-mix(in srgb, var(--cream) 22%, transparent);
-		border-radius: 999px;
 		background: color-mix(in srgb, var(--cream) 4%, transparent);
 		color: var(--cream);
 		font-family: var(--grotesque);
-		font-size: 18px;
 		font-weight: 600;
 	}
 	input::placeholder {
@@ -153,12 +150,9 @@
 	}
 	button {
 		height: 54px;
-		border-radius: 999px;
 		padding: 0 28px;
 		font-family: var(--display);
 		font-weight: 500;
-		font-size: 13px;
-		letter-spacing: 0.08em;
 		text-transform: uppercase;
 		white-space: nowrap;
 		transition:
@@ -190,7 +184,6 @@
 	.note {
 		margin: 0;
 		font-family: var(--mono);
-		font-size: 12px;
 		line-height: 1.6;
 		color: color-mix(in srgb, var(--cream) 60%, transparent);
 	}
@@ -200,8 +193,6 @@
 		gap: 14px;
 		margin-top: 6px;
 		font-family: var(--mono);
-		font-size: 11px;
-		letter-spacing: 0.16em;
 		color: color-mix(in srgb, var(--cream) 45%, transparent);
 	}
 	.or::before,
@@ -211,18 +202,14 @@
 		height: 1px;
 		background: color-mix(in srgb, var(--cream) 16%, transparent);
 	}
-	.error {
+	/* the error line: the global error rule, coral here, in the card's mono */
+	.auth > [role='alert'] {
 		margin: 0;
 		font-family: var(--mono);
-		font-size: 12px;
-		color: var(--coral);
 	}
 	@media (max-width: 560px) {
 		.row {
 			flex-direction: column;
-		}
-		h2 {
-			font-size: 28px;
 		}
 	}
 </style>
