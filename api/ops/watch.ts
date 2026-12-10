@@ -8,7 +8,7 @@ import * as z from 'zod';
 import { needs } from '../stall';
 import { signalsOf, WINDOW_MS, watcherText, type Signal, type WatchFacts } from '../watch';
 import { send } from './forge-outbox';
-import { rates } from './quality';
+import { lostClaims, rates } from './quality';
 import { appendTrace } from './intents';
 import { defineOp, type OpContext } from './registry';
 import { factsOf, openPrs } from './stall-sweep';
@@ -20,9 +20,9 @@ const span = (from: number, to: number) => [iso(from), iso(to)];
 
 /** Live's records as the watch's facts, at this moment. */
 async function readFacts(ctx: OpContext, now: number): Promise<WatchFacts> {
-	const [prs, day, week, outbox, t] = await Promise.all([
+	const [prs, lost, week, outbox, t] = await Promise.all([
 		openPrs(ctx),
-		rates(ctx, span(now - DAY, now)),
+		lostClaims(ctx, span(now - DAY, now)),
 		rates(ctx, span(now - 7 * DAY, now)),
 		ctx.db.query<{ adapter: string; created_at: Date }>(
 			'SELECT adapter, created_at FROM forge_outbox WHERE sent_at IS NULL'
@@ -42,7 +42,7 @@ async function readFacts(ctx: OpContext, now: number): Promise<WatchFacts> {
 				pushed_at: Date.parse(f.pushedAt)
 			};
 		}),
-		expired_claims: day.expired,
+		lost_claims: lost,
 		outbox: outbox.map((o) => ({
 			adapter: o.adapter,
 			created_at: new Date(o.created_at).getTime()
@@ -111,7 +111,7 @@ export const watchOps = [
 	defineOp({
 		name: 'pipeline.health',
 		kind: 'query',
-		description: `I-271: the pipeline watcher's last reading of every signal live measures about its own pipeline (claims expired while held, stalled intent PRs by kind, outbox rows waiting per service, each ceiling's use, revert rate and gate failure rates on PRs and on main): name, value, threshold, crossed (value above threshold; null is unknown, never crossed), evidence, measured_at and fired_at (when a crossing last fired the watcher, at most once per window_hours). Neon's schedule (/jobs/watch) measures them every 10 minutes; empty before its first run.`,
+		description: `I-271: the pipeline watcher's last reading of every signal live measures about its own pipeline (claims expired while held with no PR, question or unmet need, named in the evidence, stalled intent PRs by kind, outbox rows waiting per service, each ceiling's use, revert rate and gate failure rates on PRs and on main): name, value, threshold, crossed (value above threshold; null is unknown, never crossed), evidence, measured_at and fired_at (when a crossing last fired the watcher, at most once per window_hours). Neon's schedule (/jobs/watch) measures them every 10 minutes; empty before its first run.`,
 		input: z.object({}),
 		run: async (ctx) => ({
 			window_hours: WINDOW_MS / HOUR,

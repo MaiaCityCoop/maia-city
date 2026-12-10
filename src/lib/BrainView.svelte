@@ -4,10 +4,10 @@
 	// tabs, the order and the count); and a pane beside it with the open memory, its date and
 	// words first. On a phone one pane shows at a time. It only reads; agents write the brain through
 	// MCP, and nothing here takes input (G-5). Loaded only when opened (its own chunk).
-	import { errorText } from './error-text';
+	import { errorText, op } from './data.svelte';
+	import { ago } from './format';
 	import BrainDetail from './BrainDetail.svelte';
 	import BrainScreens from './BrainScreens.svelte';
-	import { op, since } from './intents.svelte';
 	import * as b from './brain';
 	import './brain-notebook.css';
 	import AsideMeta from './shell/AsideMeta.svelte';
@@ -223,7 +223,7 @@
 			<div class="state-line">
 				<span class="dot" class:cold={warmth === 0} style:--k={warmth} aria-hidden="true"></span>
 				<div class="state">
-					{#if s?.newest_at}<b>{warmth > 0 ? 'Still warm' : 'Gone cold'}</b> · a memory kept {since(
+					{#if s?.newest_at}<b>{warmth > 0 ? 'Still warm' : 'Gone cold'}</b> · a memory kept {ago(
 							s.newest_at
 						)} ago{:else}Reading its memory{/if}
 				</div>
@@ -238,7 +238,7 @@
 				{
 					label: 'Upkeep',
 					value: s?.last_cycle_at
-						? `${since(s.last_cycle_at)} ago${upkeep.overdue ? ', overdue' : ''}`
+						? `${ago(s.last_cycle_at)} ago${upkeep.overdue ? ', overdue' : ''}`
 						: 'has not run yet'
 				}
 			]}

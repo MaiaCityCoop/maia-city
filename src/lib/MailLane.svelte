@@ -23,15 +23,14 @@
 	// I-149, I-263: one mail flow drawn as a lane of the Flows view, trigger -> conditions and wait ->
 	// mail; the mail node opens the mail rendered with sample values. Until mail runs on actors
 	// (I-262), its lane comes from the mail registry (api/mail/flows.ts), not from actor.flows.
+	import { duration, stamp } from './format';
 	let { flow: f }: { flow: MailFlow } = $props();
 	let open = $state(false);
 
 	/** A delay in words: at once, or after so many minutes, hours or days. */
 	function wait(s: number) {
 		if (s <= 0) return 'At once';
-		if (s < 3600) return `After ${Math.round(s / 60)} min`;
-		if (s < 86400) return `After ${Math.round(s / 3600)} h`;
-		return `After ${Math.round(s / 86400)} days`;
+		return `After ${duration(s)}`;
 	}
 	const NUMBERS = [
 		['total', 'sent'],
@@ -72,7 +71,7 @@
 			<span><strong>{f.numbers[key]}</strong> {label}</span>
 		{/each}
 		<span>
-			last {f.numbers.last_sent ? f.numbers.last_sent.slice(0, 16).replace('T', ' ') : 'never'}
+			last {f.numbers.last_sent ? stamp(f.numbers.last_sent) : 'never'}
 		</span>
 	</p>
 </article>

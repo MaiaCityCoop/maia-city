@@ -1,25 +1,35 @@
 <script lang="ts">
-	// I-196: the one free block of an aside (a list, a chart): the same heading as AsideNav and
-	// AsideMeta, then what the view draws.
+	// I-196: the one block of an aside: a heading, then what the view draws (a list, a chart).
+	// I-326: AsideNav (tag nav) and AsideMeta are this block with their own content, so the
+	// heading and the room between blocks are written once.
 	import type { Snippet } from 'svelte';
 
-	let { heading, children }: { heading: string; children: Snippet } = $props();
+	let {
+		heading,
+		tag = 'section',
+		kind = 'aside-section',
+		children
+	}: {
+		heading: string;
+		tag?: 'section' | 'nav';
+		/** The block's own class: aside-section, aside-nav or aside-meta. */
+		kind?: string;
+		children: Snippet;
+	} = $props();
 </script>
 
-<section class="aside-section" aria-label={heading}>
-	<h2>{heading}</h2>
+<svelte:element this={tag} class="aside-block {kind}" aria-label={heading}>
+	<h2 class="text-sm">{heading}</h2>
 	{@render children()}
-</section>
+</svelte:element>
 
 <style>
-	:global(:is(.aside-nav, .aside-meta, .aside-section)) + .aside-section,
-	.aside-section + :global(:is(.aside-nav, .aside-meta)) {
+	:global(.aside-block + .aside-block) {
 		margin-top: 1.25rem;
 	}
 	h2 {
 		margin: 0 0 0.4rem;
 		font-family: var(--sans);
-		font-size: 0.8rem;
 		font-weight: 600;
 		color: var(--muted);
 	}
