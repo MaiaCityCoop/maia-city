@@ -461,13 +461,12 @@ if (pushed === 'next') {
 	});
 	if (!failed.length) {
 		console.log(`next passes its smoke check at ${SHA.slice(0, 7)}`);
-		// I-222: the invariants next broke while serving, the smoke run's requests included. The
-		// count must be readable; an older live without runtime.report only warns.
+		// I-222: the invariants next broke while serving, the smoke run's requests included. I-229:
+		// live serves runtime.report and the runtime gate is active, so the count must be readable
+		// and reported; either failing fails the stage.
 		const invariants = await invariantCount(ENV_API.next);
-		const runtime = await tolerant('runtime.report', () =>
-			callLive<{ verdicts: Verdict[] }>('runtime.report', { invariants })
-		);
-		const runtimeRed = (runtime?.verdicts ?? []).filter((v) => !v.pass).map((v) => v.gate);
+		const runtime = await callLive<{ verdicts: Verdict[] }>('runtime.report', { invariants });
+		const runtimeRed = runtime.verdicts.filter((v) => !v.pass).map((v) => v.gate);
 		console.log(
 			`next broke ${invariants} runtime invariants${runtimeRed.length ? `: ${runtimeRed.join(', ')} FAIL` : ''}`
 		);
