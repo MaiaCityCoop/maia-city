@@ -7,7 +7,7 @@ import type { User } from '../identity';
 import { billingOps } from './billing';
 import { billingSelfOps } from './billing-self';
 import { bootOps } from './boot';
-import { fencedForAgents } from '../brain/fence';
+import { fencedForAgents, fencedOutside } from '../brain/fence';
 import { actorOps } from './actors';
 import { actorFlowOps } from './actor-flows';
 import { agentBrainOps } from './brain-agent';
@@ -97,7 +97,7 @@ export const ops: (Op & { capability: string })[] = [
 	...billingSelfOps,
 	...mailOps,
 	...mailFlowOps
-].map((op) => checkOp(op as Op));
+].map((op) => checkOp(fencedOutside(op as Op)));
 /** Every op, each with the capability it needs (I-173). */
 export const allOps = () => ops;
 const byName = new Map(ops.map((op) => [op.name, op]));

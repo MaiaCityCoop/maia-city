@@ -2,17 +2,16 @@
 // a person signs it with their passkey from the Proposal column; the promotion workflow and
 // the live deploy read the signed record (/release/...). Agents never sign.
 import { createHash, randomBytes } from 'node:crypto';
-import { verifyAuthenticationResponse } from '@simplewebauthn/server';
 import * as z from 'zod';
 import { config } from '../config';
 import { RELEASE_CHECK_NAME } from '../forge';
 import { tx } from './brain-store';
 import { send } from './forge-outbox';
 import { appendTrace, moveIntent } from './intents';
+import { CHALLENGE_MS, passkeyOptions, verifyPasskey } from './passkey';
 import { defineOp, OpError, type OpContext } from './registry';
 import { reviewed, type Shown } from './release-review';
 
-const CHALLENGE_MS = 5 * 60_000;
 const uuid = z.uuid();
 
 type Release = {
@@ -81,24 +80,6 @@ async function pendingRelease(ctx: OpContext, id: string) {
 	);
 	if (!r) throw new OpError(404, 'no_pending_release');
 	return r;
-}
-
-async function passkeysOf(ctx: OpContext, userId: string, credential?: string) {
-	return ctx.db
-		.query<{
-			id: string;
-			publicKey: string;
-			credentialID: string;
-			counter: number;
-			transports: string | null;
-		}>(
-			`SELECT id, "publicKey", "credentialID", counter, transports FROM passkey
-			 WHERE "userId" = $1 AND ($2::text IS NULL OR "credentialID" = $2)`,
-			[userId, credential ?? null]
-		)
-		.catch(() => {
-			throw new OpError(400, 'no_passkeys: this environment holds no passkeys');
-		});
 }
 
 const STATUS_COLUMNS = `r.id, 'R-' || r.seq AS name, r.next_sha, r.state, r.digest, r.nonce, r.signer_name AS signed_by,
@@ -237,28 +218,15 @@ export const releaseOps = [
 		input: z.object({ release: uuid }),
 		run: async (ctx, { release }) => {
 			const r = await pendingRelease(ctx, release);
-			const keys = await passkeysOf(ctx, ctx.user.id);
-			if (!keys.length) throw new OpError(400, 'no_passkeys');
 			const nonce = randomBytes(16).toString('hex');
 			const challenge = challengeOf(r.digest, nonce);
+			const options = await passkeyOptions(ctx, challenge);
 			await ctx.db.query(
 				`UPDATE release SET nonce = $2, challenge = $3, challenge_user = $4,
 				   challenge_expires = now() + make_interval(secs => $5) WHERE id = $1`,
 				[r.id, nonce, challenge, ctx.user.id, CHALLENGE_MS / 1000]
 			);
-			return {
-				challenge,
-				digest: r.digest,
-				nonce,
-				rpId: config.rpID,
-				timeout: CHALLENGE_MS,
-				userVerification: 'required',
-				allowCredentials: keys.map((k) => ({
-					id: k.credentialID,
-					type: 'public-key',
-					...(k.transports ? { transports: k.transports.split(',') } : {})
-				}))
-			};
+			return { ...options, digest: r.digest, nonce };
 		}
 	}),
 	defineOp({
@@ -272,29 +240,11 @@ export const releaseOps = [
 			const live = r.challenge_expires && new Date(r.challenge_expires).getTime() > Date.now();
 			if (!r.challenge || r.challenge_user !== ctx.user.id || !live)
 				throw new OpError(400, 'no_challenge: ask for a new one');
-			const [key] = await passkeysOf(ctx, ctx.user.id, String(response.id ?? ''));
-			if (!key) throw new OpError(401, 'not_your_passkey');
-			const v = await verifyAuthenticationResponse({
-				response: response as never,
-				expectedChallenge: r.challenge,
-				expectedOrigin: config.passkeyOrigins,
-				expectedRPID: config.rpID,
-				credential: {
-					id: key.credentialID,
-					publicKey: new Uint8Array(Buffer.from(key.publicKey, 'base64')),
-					counter: key.counter
-				},
-				requireUserVerification: true
-			}).catch((e: Error) => {
-				throw new OpError(401, `bad_signature: ${e.message}`);
-			});
-			if (!v.verified) throw new OpError(401, 'bad_signature');
+			const v = await verifyPasskey(ctx, r.challenge, response);
+			const key = v.key;
 			// I-244: the passkey counter moves only with the signature; already_signed rolls both back.
 			const done = await tx(ctx, async (q) => {
-				await q('UPDATE passkey SET counter = $2 WHERE id = $1', [
-					key.id,
-					v.authenticationInfo.newCounter
-				]);
+				await q('UPDATE passkey SET counter = $2 WHERE id = $1', [key.id, v.newCounter]);
 				const [row] = await q<{ signed_at: string }>(
 					`UPDATE release SET state = 'signed', challenge = NULL, signed_by = $2, signer_name = $3,
 					   credential_id = $4, assertion = $5, signed_at = now()
