@@ -6,7 +6,7 @@ import { gateTwins } from './duplicates';
 import { defHash, direction, isLooser, parseRule } from '../gates';
 import { proposeOn, propose, storeVersion, withdraw } from './gate-changes';
 import { REPORTED, RUNNABLE } from './open-work';
-import { editable, intentKey, storeBlob } from './intents';
+import { editing, intentKey, storeBlob } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
 import { DEF_ROW, D_DEF_ROW, G_GATE_ROW } from './gate-columns';
 import { offsetOf, paged, PAGING } from './page';
@@ -206,38 +206,40 @@ export const gateOps = [
 			const def_hash = defHash(def);
 			if (g.id && g.intent === undefined)
 				throw new OpError(400, 'bad_input: a new version of a gate is proposed on an intent');
-			const intent = g.intent === undefined ? null : await editable(ctx, g.intent);
-			const id = g.id ? await gateId(ctx, g.id) : crypto.randomUUID();
-			const owner =
-				owningSkill(g.spec.path) ??
-				(!g.id && (await isBrainIntent(ctx, intent)) ? 'Brain' : undefined);
-			const skill = ownedBy(owner, g.skill);
-			// A proposal leaves an existing gate as it is until its PR merges.
-			if (g.id) await refuseLooser(ctx, id, { ...def, def_hash });
-			else {
-				await ctx.db.query(
-					`INSERT INTO gate (id, title, description, runner, spec, rule, strength, scope, owner, skill_id, state)
+			const write = async (ctx: OpContext, intent: string | null) => {
+				const id = g.id ? await gateId(ctx, g.id) : crypto.randomUUID();
+				const owner =
+					owningSkill(g.spec.path) ??
+					(!g.id && (await isBrainIntent(ctx, intent)) ? 'Brain' : undefined);
+				const skill = ownedBy(owner, g.skill);
+				// A proposal leaves an existing gate as it is until its PR merges.
+				if (g.id) await refuseLooser(ctx, id, { ...def, def_hash });
+				else {
+					await ctx.db.query(
+						`INSERT INTO gate (id, title, description, runner, spec, rule, strength, scope, owner, skill_id, state)
 					 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, (SELECT id FROM skill WHERE name = $10), 'draft')`,
-					[
-						id,
-						g.title,
-						g.description ?? '',
-						g.runner,
-						JSON.stringify(g.spec),
-						g.rule,
-						g.strength,
-						g.scope ?? 'referenced',
-						ctx.user.name,
-						skill ?? null
-					]
-				);
-			}
-			const txid = await storeVersion(ctx, id, def, def_hash, g.title, g.description);
-			// Without an intent a new gate is only a draft: nothing but a merged proposal activates it.
-			// I-86: a twin is reported for reuse, never merged: this gate keeps its own UUID.
-			const duplicates = await gateTwins(ctx, id, def_hash);
-			if (!intent) return { id, def_hash, txid, duplicates };
-			return { id, def_hash, txid: await proposeOn(ctx, intent, id, def_hash), duplicates };
+						[
+							id,
+							g.title,
+							g.description ?? '',
+							g.runner,
+							JSON.stringify(g.spec),
+							g.rule,
+							g.strength,
+							g.scope ?? 'referenced',
+							ctx.user.name,
+							skill ?? null
+						]
+					);
+				}
+				const txid = await storeVersion(ctx, id, def, def_hash, g.title, g.description);
+				// Without an intent a new gate is only a draft: nothing but a merged proposal activates it.
+				// I-86: a twin is reported for reuse, never merged: this gate keeps its own UUID.
+				const duplicates = await gateTwins(ctx, id, def_hash);
+				if (!intent) return { id, def_hash, txid, duplicates };
+				return { id, def_hash, txid: await proposeOn(ctx, intent, id, def_hash), duplicates };
+			};
+			return g.intent === undefined ? write(ctx, null) : editing(ctx, g.intent, write);
 		}
 	}),
 	defineOp({
@@ -248,7 +250,10 @@ export const gateOps = [
 		input: z.object({ id: gateKey, intent: intentKey }),
 		run: async (ctx, i) => {
 			const id = await gateId(ctx, i.id);
-			return { id, txid: await propose(ctx, await editable(ctx, i.intent), id, null) };
+			return editing(ctx, i.intent, async (ctx, intent) => ({
+				id,
+				txid: await propose(ctx, intent, id, null)
+			}));
 		}
 	}),
 	defineOp({
@@ -259,7 +264,10 @@ export const gateOps = [
 		input: z.object({ id: gateKey, intent: intentKey }),
 		run: async (ctx, i) => {
 			const id = await gateId(ctx, i.id);
-			return { id, txid: await withdraw(ctx, await editable(ctx, i.intent), id) };
+			return editing(ctx, i.intent, async (ctx, intent) => ({
+				id,
+				txid: await withdraw(ctx, intent, id)
+			}));
 		}
 	}),
 	// I-56: people are asked on the board, not in a chat.

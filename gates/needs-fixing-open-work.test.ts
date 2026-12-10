@@ -7,7 +7,7 @@
 // wakes it at once.
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { needs, QUIET_MS, type PrFacts } from '../scripts/needs-fixing';
+import { needs, QUIET_MS, type PrFacts } from '../api/stall';
 
 const pushedAt = '2026-12-09T15:50:00Z';
 const busy = Date.parse('2026-12-09T16:05:00Z');
@@ -18,7 +18,7 @@ const pr = (o: Partial<PrFacts>): PrFacts => ({
 	labels: [],
 	mergeable: 'blocked',
 	pushedAt,
-	labeledAt: null,
+	wokenAt: null,
 	checks: [],
 	changesRequested: false,
 	intent: { name: 'I-206', held: false },
