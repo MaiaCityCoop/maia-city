@@ -13,6 +13,27 @@ export const brainActor = defineActor({
 	messages: { tick: tickPayload },
 	effects: ['brain'],
 	tick: { every_s: 4 * 3600 },
+	story: {
+		summary: 'Every 4 hours a schedule wakes the brain, and Live runs the upkeep that is due.',
+		lanes: ['Live'],
+		steps: [
+			{
+				id: 'wake',
+				lane: 'Live',
+				title: 'A schedule wakes the brain',
+				when: { schedule: true },
+				states: ['running']
+			},
+			{
+				id: 'upkeep',
+				lane: 'Live',
+				title: 'Live runs the upkeep due',
+				detail: 'decay, links, lessons',
+				when: { event: 'tick' },
+				via: 'brain'
+			}
+		]
+	},
 	handle: () => ({ effects: [{ adapter: 'brain', write: { kind: 'upkeep' } }] })
 });
 
