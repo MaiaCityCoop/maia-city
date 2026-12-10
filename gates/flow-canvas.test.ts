@@ -14,7 +14,8 @@
 import { expect, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { bezier, fitView, visible, ZOOM, zoomAt } from '../src/lib/flow/geometry';
-import { graphOf, layoutStable, litOf, type Lane, type Outbox } from '../src/lib/flow/graph';
+import { graphOf, layoutStable, type Lane, type Outbox } from '../src/lib/flow/graph';
+import { litOf } from '../src/lib/flow/route';
 
 const root = new URL('../', import.meta.url).pathname;
 const read = (path: string) => readFileSync(root + path, 'utf8');

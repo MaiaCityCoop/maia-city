@@ -8,7 +8,8 @@
 	import Icon from './Icon.svelte';
 	import Canvas from './flow/Canvas.svelte';
 	import { TYPES } from './flow/FlowNode.svelte';
-	import { graphOf, litOf, type FlowNode, type Lane, type Outbox, type Route } from './flow/graph';
+	import { graphOf, type FlowNode, type Lane, type Outbox } from './flow/graph';
+	import { litOf, type Route } from './flow/route';
 	import Inspector, { type MailFlow } from './flow/Inspector.svelte';
 	import { op } from './intents.svelte';
 	import AsideNav from './shell/AsideNav.svelte';

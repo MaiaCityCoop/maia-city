@@ -6,7 +6,8 @@
 	// the graph and the part on screen, and a drag on it pans. Nothing is dragged, connected or edited.
 	import { bezier, fitView, visible, zoomAt, type View } from './geometry';
 	import FlowNodeView from './FlowNode.svelte';
-	import { anchors, type FlowNode, type Graph, type Lit } from './graph';
+	import { anchors, type FlowNode, type Graph } from './graph';
+	import type { Lit } from './route';
 
 	let {
 		graph,

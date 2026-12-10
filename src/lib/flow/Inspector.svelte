@@ -26,7 +26,8 @@
 	import AsideMeta, { type MetaRow } from '../shell/AsideMeta.svelte';
 	import AsideSection from '../shell/AsideSection.svelte';
 	import { TYPES } from './FlowNode.svelte';
-	import type { FlowNode, Lane, Lit, Outbox, Route } from './graph';
+	import type { FlowNode, Lane, Outbox } from './graph';
+	import type { Lit, Route } from './route';
 
 	let {
 		node: n,
