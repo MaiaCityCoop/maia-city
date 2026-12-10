@@ -10,9 +10,25 @@ export type Key = {
 	createdAt: Date | string;
 	deviceType?: string;
 };
-export type Account = { id: string; name: string; email: string; emailVerified: boolean };
+export type Account = {
+	id: string;
+	name: string;
+	email: string;
+	emailVerified: boolean;
+	createdAt?: Date | string;
+};
 /** A part that loaded, or why not; stepUp: a passkey confirmation would let it load. */
 export type Part<T> = { ok: true; data: T } | { ok: false; stepUp: boolean; error: string };
+
+/** A placeholder address (a passkey-only account) is no email at all. */
+export const realEmail = (a: Account) => (/@passkey\.invalid$/.test(a.email) ? null : a.email);
+
+/** A change's answer, or its failure as an Error the page shows. */
+export async function must<T>(call: Promise<Result<T>>): Promise<T> {
+	const res = await call;
+	if (res.error) throw new Error(res.error.message ?? 'That did not work. Try again.');
+	return res.data as T;
+}
 
 /** What a part says when it needs a fresh session: what to do, never Better Auth's code. */
 export const STEP_UP_TEXT = {
@@ -49,32 +65,119 @@ export async function settle<T, U = T>(
 	}
 }
 
-export type ProfileCalls = {
-	getSession: () => Promise<Result<{ user: Account } | null>>;
-	listUserPasskeys: () => Promise<Result<Key[]>>;
-	listSessions: () => Promise<Result<unknown[]>>;
+// I-377: the session list as one row per signed-in device. A session is a browser sign-in (I-304
+// binds it to the environment whose page made it); agents hold OAuth tokens, not sessions, but the
+// browser window that approved one (the Claude app's) leaves a session, so it is named.
+
+/** A session as Better Auth lists it, with our `audience` (api/auth.ts). */
+export type RawSession = {
+	id: string;
+	token: string;
+	userAgent?: string | null;
+	audience?: string | null;
+	createdAt?: Date | string;
+	updatedAt?: Date | string;
+};
+export type Device = {
+	id: string;
+	token: string;
+	browser: string;
+	system: string;
+	/** The environment the session is bound to, in the board's words. */
+	env: string;
+	signedIn: string;
+	lastActive: string;
+	current: boolean;
 };
 
-export const loadSessions = (c: Pick<ProfileCalls, 'listSessions'>) =>
-	settle(c.listSessions, STEP_UP_TEXT.sessions, (all) => all?.length ?? 0);
+// First match wins: Edge and the Claude app say Chrome too, Chrome says Safari too.
+const BROWSERS: [RegExp, string][] = [
+	[/\bClaude\//, 'Claude app'],
+	[/\bEdg(e|A|iOS)?\//, 'Edge'],
+	[/\b(OPR|Opera)\//, 'Opera'],
+	[/\b(Firefox|FxiOS)\//, 'Firefox'],
+	[/\b(HeadlessChrome|Chrome|CriOS)\//, 'Chrome'],
+	[/\bSafari\//, 'Safari']
+];
+const SYSTEMS: [RegExp, string][] = [
+	[/\biPhone\b/, 'iPhone'],
+	[/\biPad\b/, 'iPad'],
+	[/\bAndroid\b/, 'Android'],
+	[/\bWindows\b/, 'Windows'],
+	[/\bMac OS X\b|\bMacintosh\b/, 'macOS'],
+	[/\bCrOS\b/, 'ChromeOS'],
+	[/\bLinux\b/, 'Linux']
+];
+const first = (ua: string, table: [RegExp, string][]) => table.find(([re]) => re.test(ua))?.[1];
+
+/** "Safari on iPhone": what a user agent says, in two words. */
+export function readAgent(ua: string | null | undefined) {
+	return {
+		browser: (ua && first(ua, BROWSERS)) || 'Unknown browser',
+		system: (ua && first(ua, SYSTEMS)) || 'unknown system'
+	};
+}
+
+const ENV: Record<string, string> = {
+	'maia-city:live': 'live',
+	'maia-city:staging': 'next',
+	'maia-city:local': 'local hand-off'
+};
+/** An ISO moment, or '' for a date the account system did not give. */
+export const iso = (d: Date | string | undefined) => {
+	const t = d ? new Date(d) : null;
+	return t && !Number.isNaN(t.getTime()) ? t.toISOString() : '';
+};
+
+/** One row per session: this device first, then the most recently active. */
+export function deviceRows(all: RawSession[] | null | undefined, current: string | null): Device[] {
+	return (all ?? [])
+		.map((s) => ({
+			id: s.id,
+			token: s.token,
+			...readAgent(s.userAgent),
+			env: (s.audience && ENV[s.audience]) || 'unbound',
+			signedIn: iso(s.createdAt),
+			lastActive: iso(s.updatedAt),
+			current: s.id === current
+		}))
+		.sort(
+			(a, b) => Number(b.current) - Number(a.current) || b.lastActive.localeCompare(a.lastActive)
+		);
+}
+
+export type ProfileCalls = {
+	getSession: () => Promise<Result<{ user: Account; session?: { id: string } } | null>>;
+	listUserPasskeys: () => Promise<Result<Key[]>>;
+	listSessions: () => Promise<Result<RawSession[]>>;
+};
+
+export const loadSessions = (c: Pick<ProfileCalls, 'listSessions'>, current: string | null) =>
+	settle(c.listSessions, STEP_UP_TEXT.sessions, (all) => deviceRows(all, current));
 
 export const loadKeys = (c: Pick<ProfileCalls, 'listUserPasskeys'>) =>
 	settle(c.listUserPasskeys, '', (list) => list ?? []);
 
 /**
  * The page's parts, each on its own: who you are (no account means signed out), your passkeys and
- * how many sessions you have. A refused part never hides another.
+ * the devices you are signed in on. A refused part never hides another.
  */
 export async function loadProfile(c: ProfileCalls) {
-	// settle never throws, so one part's refusal cannot reject the others.
-	const [session, keys, sessions] = await Promise.all([
-		settle(c.getSession, '', (s) => s?.user ?? null),
+	// settle never throws, so one part's refusal cannot reject the others. The session list loads
+	// beside who you are; this device is marked once both are in.
+	const [session, keys, raw] = await Promise.all([
+		settle(c.getSession, '', (s) => s ?? null),
 		loadKeys(c),
-		loadSessions(c)
+		settle(c.listSessions, STEP_UP_TEXT.sessions, (all) => all ?? [])
 	]);
+	const currentSession = (session.ok && session.data?.session?.id) || null;
+	const sessions: Part<Device[]> = raw.ok
+		? { ok: true, data: deviceRows(raw.data, currentSession) }
+		: raw;
 	return {
-		account: session.ok ? session.data : null,
+		account: session.ok ? (session.data?.user ?? null) : null,
 		accountError: session.ok ? null : session.error,
+		currentSession,
 		keys,
 		sessions
 	};

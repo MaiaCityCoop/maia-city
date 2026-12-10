@@ -37,8 +37,12 @@ test('/profile/ is its own address and opens the profile view in the shell', () 
 	expect(routeTitle('profile')).toBe('Profile');
 });
 
+// I-377: the page renders its Account and Passkeys rows from its parts (G-128 keeps files short).
+const PAGE = ['Profile', 'ProfileAccount', 'ProfileKeys'].map((f) => `src/lib/${f}.svelte`);
+const page = () => PAGE.map(read).join('\n');
+
 test('the page shows the name and every account setting Better Auth offers', () => {
-	const p = read('src/lib/Profile.svelte');
+	const p = page();
 	for (const call of [
 		'authClient.getSession(',
 		'authClient.updateUser(',
@@ -47,7 +51,8 @@ test('the page shows the name and every account setting Better Auth offers', () 
 		'authClient.passkey.updatePasskey(',
 		'authClient.passkey.deletePasskey(',
 		'authClient.listSessions(',
-		'authClient.revokeSessions(',
+		'authClient.revokeSession(',
+		'authClient.revokeOtherSessions(',
 		'authClient.deleteUser('
 	])
 		expect(p, call).toContain(call);
@@ -63,12 +68,8 @@ test('typing lives in one field component; the profile page itself takes no inpu
 	const field = read('src/lib/RenameField.svelte');
 	expect(field.match(/<input\b/g)).toHaveLength(1);
 	expect(field).toMatch(/maxlength=\{max\}/);
-	expect(read('src/lib/Profile.svelte')).not.toMatch(
-		/<input\b|<textarea\b|<select\b|contenteditable/
-	);
-	expect(read('src/lib/Profile.svelte')).toMatch(
-		/import RenameField from '\.\/RenameField\.svelte'/
-	);
+	expect(page()).not.toMatch(/<input\b|<textarea\b|<select\b|contenteditable/);
+	expect(page()).toMatch(/import RenameField from '\.\/RenameField\.svelte'/);
 });
 
 test('the account system lets a person delete their own account, never the last admin', () => {
