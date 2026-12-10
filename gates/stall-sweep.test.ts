@@ -222,7 +222,9 @@ test("Neon's schedule sweeps what no event woke: a quiet draft, and a delegation
 	fired.length = 0;
 	await reconcile();
 	expect(fired).toEqual([]);
-	expect(read('neon.ts')).toContain("functionPath: '/jobs/reconcile'");
+	expect((await import('../neon')).default.triggers?.reconcile?.functionPath).toBe(
+		'/jobs/reconcile'
+	);
 });
 
 test('while the task refuses, the wake waits in the outbox and a second sweep adds no fire', async () => {

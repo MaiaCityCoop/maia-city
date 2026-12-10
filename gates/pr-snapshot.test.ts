@@ -87,7 +87,7 @@ test('one file reads PR check rollups, and no script re-reads the pass', () => {
 	]);
 	expect(existsSync('scripts/reconcile.ts')).toBe(false);
 	expect(read('scripts/gh.ts')).not.toMatch(/export\s*\{[^}]*\}\s*from/);
-	expect(read('scripts/wait-pr.ts')).toMatch(/\/webhooks\/github\/pr\//);
+	expect(read('scripts/wait-pr.ts')).toMatch(/\/pr\//);
 });
 
 let stop = async () => {};
@@ -128,11 +128,11 @@ test('the pass stores every open PR it read, promotions too, and drops closed on
 });
 
 test("wait-pr's door: live answers one PR's snapshot, and 404 once it holds none", async () => {
-	const res = await app.request('/webhooks/github/pr/42');
+	const res = await app.request('/pr/42');
 	expect(res.status).toBe(200);
 	const body = await res.json();
 	expect(body.head_sha).toBe('a'.repeat(40));
 	expect(body.facts.checks.map((c: { state: string }) => c.state)).toContain('running');
-	expect((await app.request('/webhooks/github/pr/43')).status).toBe(404);
-	expect((await app.request('/webhooks/github/pr/x')).status).toBe(400);
+	expect((await app.request('/pr/43')).status).toBe(404);
+	expect((await app.request('/pr/x')).status).toBe(400);
 });

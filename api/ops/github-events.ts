@@ -193,18 +193,6 @@ export async function refreshOpen(ctx: OpContext, read?: OpenPr[]) {
 	return { open: prs.length, refreshed: rows.length };
 }
 
-/**
- * I-319: one PR's snapshot as GitHub's webhook last reported it, or null when live holds none (a
- * closed PR's row goes). A public repository's PR state, so wait-pr reads it without a login.
- */
-export async function prSnapshot(ctx: OpContext, pr: number) {
-	const [row] = await ctx.db.query<{ head_sha: string | null; facts: PrFacts; updated_at: string }>(
-		'SELECT head_sha, facts, updated_at FROM pr_facts WHERE pr_number = $1',
-		[pr]
-	);
-	return row ?? null;
-}
-
 /** I-220: the PR facts the board follows, pushed as they change. */
 export const PRS_SQL = 'SELECT pr_number, facts FROM pr_facts ORDER BY pr_number';
 

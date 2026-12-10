@@ -4,7 +4,8 @@
 // limit holds for every route, before any webhook reads its body. One verifier (api/inbound.ts)
 // takes every webhook: its duplicate key only from what the provider signed, a signed time within
 // one window, each key once in one table kept longer than the window. Whoever acts for a door
-// from outside is built by one systemPrincipal(), in no group: no route writes a principal by hand.
+// from outside is built by one systemPrincipal(): no route writes a principal by hand. I-335: each
+// is in the groups api/access/groups.json declares for its id, and an undeclared one in none.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -81,13 +82,17 @@ test('one body limit, for every route, before a webhook reads its body', async (
 });
 
 test('every webhook goes through the one verifier, and no route reads an unsigned key', () => {
+	// I-335: each route is the one webhook() factory (api/routes/webhook.ts): verifyInbound first, at
+	// the door (api/ops/index.ts verifyAs), then the provider's op, which applies it once.
 	const routes = ['github', 'zernio', 'polar', 'postmark'].map((p) => `api/routes/${p}.ts`);
-	for (const f of routes) {
-		const s = read(f);
-		expect(s, f).toContain('verifyInbound(');
-		expect(s, f).toContain('once(');
-		expect(s, f).not.toMatch(/c\.req\.(text|json|arrayBuffer)\(/);
-	}
+	for (const f of [...routes, 'api/routes/webhook.ts'])
+		expect(read(f), f).not.toMatch(/c\.req\.(text|json|arrayBuffer)\(/);
+	for (const f of routes) expect(read(f), f).toContain('webhook({');
+	expect(read('api/routes/webhook.ts')).toContain('verifyAs(');
+	expect(read('api/ops/index.ts')).toContain('verifyInbound(');
+	const applies = read('api/ops/webhooks.ts').split("webhook(\n\t\t'webhook.").slice(1);
+	expect(applies.length).toBe(5);
+	for (const op of applies) expect(op, op.slice(0, 30)).toContain('once(');
 	// The signature checks and the duplicate rule are called from api/inbound.ts only (its table's
 	// statements live in api/ops/inbound-delivery.ts, as every query is an op's).
 	const home = ['api/inbound.ts', 'api/ops/inbound-delivery.ts'];
@@ -128,9 +133,8 @@ test("GitHub's key is its signed body: a new delivery id cannot apply the same b
 test('a signed time outside the one window is refused; a key is kept far longer than it', async () => {
 	const { verifyInbound, WINDOW_S, KEEP_DAYS } = await import('../api/inbound');
 	expect(KEEP_DAYS * 86_400).toBeGreaterThan(WINDOW_S * 100);
-	const ctx = (await import('../api/ops')).contextFor(
-		(await import('../api/principal')).systemPrincipal('polar', 'Polar')
-	);
+	const ops = await import('../api/ops');
+	const ctx = ops.contextFor(ops.SYSTEMS.polar);
 	await sql(
 		`INSERT INTO billing_webhook (url, polar_id, secret, events, updated_at)
 		 VALUES ('http://localhost:0/webhooks/polar', 'wh_doors', 'whsec_doors', '[]', now())`
@@ -152,12 +156,13 @@ test('a signed time outside the one window is refused; a key is kept far longer 
 	expect(await verifyInbound(ctx, 'polar', at(now - WINDOW_S - 60))).toBeNull();
 });
 
-test('no principal is built by hand: every door acts as one systemPrincipal, in no group', async () => {
+test('no principal is built by hand: every door acts as one systemPrincipal, in its declared groups', async () => {
 	const hand = API.filter((f) => f !== 'api/principal.ts').filter((f) =>
 		/role: '(traveler|admin|system)',\s*liveRole:/.test(read(f))
 	);
 	expect(hand).toEqual([]);
 	const { systemPrincipal } = await import('../api/principal');
 	const { groupsOf } = await import('../api/access');
-	expect(groupsOf(systemPrincipal('github', 'GitHub'))).toEqual([]);
+	expect(groupsOf(systemPrincipal('github', 'GitHub'))).toEqual(['webhook-github']);
+	expect(groupsOf(systemPrincipal('undeclared', 'Nobody'))).toEqual([]);
 });

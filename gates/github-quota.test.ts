@@ -33,7 +33,7 @@ test('one wait helper: 30 s apart, shared per PR', async () => {
 
 test('the wait reads live, never GitHub', () => {
 	const src = readFileSync('scripts/wait-pr.ts', 'utf8');
-	expect(src).toMatch(/\/webhooks\/github\/pr\//);
+	expect(src).toMatch(/\/pr\//);
 	expect(src).not.toMatch(/graphql|statusCheckRollup|check-runs/);
 });
 

@@ -1,0 +1,10 @@
+{
+	"name": "job.watch",
+	"kind": "mutation",
+	"capability": "job.watch",
+	"input": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {}
+	}
+}

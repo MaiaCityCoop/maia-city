@@ -1,7 +1,7 @@
 // I-105: the one way to wait for a PR's checks. I-319: it asks live, not GitHub: live holds every
 // open PR's snapshot (pr_facts, written by GitHub's webhook and the healing pass, one classifier in
 // api/checks.ts), so waiting spends none of the login's GitHub requests. Each look is one read of
-// /webhooks/github/pr/<pr>, at most one per PR every 30 s (shared on this machine through a small
+// /pr/<pr>, at most one per PR every 30 s (shared on this machine through a small
 // file). I-197: it settles only on the commit it waits for (by default the local HEAD of the PR's
 // branch), never on an older commit's checks, and a PR into main is settled only once the judge's
 // own check has reported.
@@ -46,11 +46,11 @@ export function fromSnapshot(s: Snapshot): PrChecks {
 }
 
 async function readPr(pr: number): Promise<Snapshot> {
-	const res = await fetch(`${process.env.MAIA_API ?? API.live}/webhooks/github/pr/${pr}`, {
+	const res = await fetch(`${process.env.MAIA_API ?? API.live}/pr/${pr}`, {
 		signal: AbortSignal.timeout(10_000)
 	});
 	if (res.status === 404) return null;
-	if (!res.ok) throw new Error(`live /webhooks/github/pr/${pr}: ${res.status}`);
+	if (!res.ok) throw new Error(`live /pr/${pr}: ${res.status}`);
 	return (await res.json()) as Snapshot;
 }
 

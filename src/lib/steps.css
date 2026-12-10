@@ -1,0 +1,43 @@
+/* I-329 (I-312): the global step classes beyond +layout.svelte's type steps, loaded once by it.
+   The tokens they name live in +layout.svelte. */
+/* The night views' steps, the corners and the trackings, as classes like the type steps: a
+   component names a step in its markup and sets none of the three itself (G-353). */
+.text-2xs {
+	font-size: var(--text-2xs);
+}
+.text-2xl {
+	font-size: var(--text-2xl);
+}
+.text-3xl {
+	font-size: var(--text-3xl);
+}
+.text-display {
+	font-size: var(--text-display);
+}
+.radius-xs {
+	border-radius: var(--radius-xs);
+}
+.radius-sm {
+	border-radius: var(--radius-sm);
+}
+.radius-field {
+	border-radius: var(--radius-field);
+}
+.radius-lg {
+	border-radius: var(--radius-lg);
+}
+.radius-pill {
+	border-radius: var(--radius-pill);
+}
+.tracking-label {
+	letter-spacing: var(--tracking-label);
+}
+.tracking-button {
+	letter-spacing: var(--tracking-button);
+}
+.tracking-wide {
+	letter-spacing: var(--tracking-wide);
+}
+.tracking-tight {
+	letter-spacing: var(--tracking-tight);
+}
