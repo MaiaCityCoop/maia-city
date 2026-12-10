@@ -6,7 +6,13 @@ import { join } from 'node:path';
 // reporter trusts none of it beyond numbers: it keeps one finite value per gate that the judge's
 // fresh plan names, under the planned version, and drops everything else.
 export type Planned = { gate_id: string; def_hash: string };
-export type Result = Planned & { value: number; ms: number; log: string };
+export type Result = Planned & {
+	value: number;
+	ms: number;
+	log: string;
+	/** I-239: what the run read (push runs only; the measuring job's are never kept). */
+	inputs?: { files: string[] };
+};
 
 export function acceptResults<P extends Planned>(plan: P[], results: Result[]) {
 	const wanted = new Set(plan.map((g) => `${g.gate_id} ${g.def_hash}`));
@@ -57,7 +63,9 @@ export function testCommand(spec: { path: string; name?: string }, files: TestFi
 		String(GATE_TIMEOUT_MS),
 		'--reporter=junit',
 		`--reporter-outfile=${files.report}`,
-		spec.path,
+		// I-239: a path from ./ is that one file; bare, bun scans every directory for a match, so the
+		// run would depend on every directory's listing.
+		/^\.{0,2}\//.test(spec.path) ? spec.path : `./${spec.path}`,
 		...(spec.name ? ['-t', spec.name] : [])
 	];
 }

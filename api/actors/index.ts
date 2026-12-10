@@ -9,7 +9,9 @@ import type { Write } from '../ops/forge-outbox';
 /** The ports an effect may go through: each sends one kind of outbox write under its own budget. */
 export const ADAPTERS = {
 	github: ['check', 'dispatch', 'automerge', 'heal'],
-	claudeTasks: ['fire']
+	claudeTasks: ['fire'],
+	/** I-262: a mail of a flow, sent by Postmark (or kept in the process where no token is set). */
+	postmark: ['mail']
 } as const satisfies Record<string, readonly Write['kind'][]>;
 export type Adapter = keyof typeof ADAPTERS;
 

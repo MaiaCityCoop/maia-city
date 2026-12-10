@@ -2,12 +2,16 @@
 // admins read it. The mail module records what it sends (recordSent); the Postmark webhook route
 // stores events (applyMailEvent) and inbound mail (storeInbound). mail.list and mail.get are a
 // person admin's alone: no traveler, no citizen and no agent token reads anyone's mail.
+// I-262: an outbound mail's state lives only in its flow's actor (api/mail/actors): an event is
+// stored once here and handed to that actor as a message; mail.list and mail.get read the state there.
 import * as z from 'zod';
 import type { Database } from '../adapters';
 import { tx } from './brain-store';
 import { defineOp, OpError, type OpContext } from './registry';
 
 export type OutMail = {
+	/** The mail's id: its actor's key. */
+	id: string;
 	stream: string;
 	from: string;
 	to: string;
@@ -17,50 +21,18 @@ export type OutMail = {
 	template: string;
 	userId: string | null;
 	postmarkId: string | null;
-	status: 'local' | 'sent' | 'failed';
 };
 
-/** Keeps one outbound mail, as the mail module stored it (codes already redacted there). */
+/** Keeps one outbound mail, as the mail module stored it (codes already redacted there); once per id. */
 export async function recordSent(db: Database, m: OutMail) {
 	await db.query(
-		`INSERT INTO mail_message (direction, stream, from_address, to_address, subject, text_body,
-		   flow, template, user_id, postmark_id, status)
-		 VALUES ('out', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-		[
-			m.stream,
-			m.from,
-			m.to,
-			m.subject,
-			m.text,
-			m.flow,
-			m.template,
-			m.userId,
-			m.postmarkId,
-			m.status
-		]
+		`INSERT INTO mail_message (id, direction, stream, from_address, to_address, subject, text_body,
+		   flow, template, user_id, postmark_id)
+		 VALUES ($1, 'out', $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		 ON CONFLICT (id) DO UPDATE SET postmark_id = excluded.postmark_id, updated_at = now()`,
+		[m.id, m.stream, m.from, m.to, m.subject, m.text, m.flow, m.template, m.userId, m.postmarkId]
 	);
 }
-
-/** What a Postmark event does to its message's status; events not listed only get stored. */
-const STATUS: Record<string, string> = {
-	Delivery: 'delivered',
-	Open: 'opened',
-	Click: 'clicked',
-	Bounce: 'bounced',
-	SpamComplaint: 'spam'
-};
-/** A status only moves forward; a bounce, a complaint or an unsubscribe always wins. */
-const RANK: Record<string, number> = {
-	local: 0,
-	sent: 0,
-	failed: 0,
-	delivered: 1,
-	opened: 2,
-	clicked: 3,
-	bounced: 9,
-	spam: 9,
-	unsubscribed: 9
-};
 
 /** The fields of Postmark's event payloads this module reads, checked at the door (I-244). */
 export const postmarkEvent = z.object({
@@ -82,13 +54,10 @@ export type PostmarkEvent = z.infer<typeof postmarkEvent>;
 
 const timeOf = (e: PostmarkEvent) => e.DeliveredAt ?? e.BouncedAt ?? e.ReceivedAt ?? e.ChangedAt;
 
-/** The status an event moves its message to, or null when it leaves the status alone. */
-function statusOf(e: PostmarkEvent) {
-	if (e.RecordType === 'SubscriptionChange') return e.SuppressSending ? 'unsubscribed' : null;
-	return STATUS[e.RecordType ?? ''] ?? null;
-}
-
-/** Applies one Postmark event once: a retry of the same record claims the same key. */
+/**
+ * Applies one Postmark event once: a retry of the same record claims the same key. The event goes
+ * to its mail's actor as a postmark message (I-262), which decides what it does to the state.
+ */
 export async function applyMailEvent(ctx: OpContext, e: PostmarkEvent) {
 	if (!e.RecordType || !e.MessageID) return { applied: false };
 	const at = timeOf(e) ?? null;
@@ -99,26 +68,35 @@ export async function applyMailEvent(ctx: OpContext, e: PostmarkEvent) {
 		description: e.Description ?? null,
 		link: e.OriginalLink ?? null
 	};
-	return tx(ctx, async (q) => {
+	const mail = await tx(ctx, async (q) => {
 		const claimed = await q(
 			`INSERT INTO mail_event (key, postmark_id, type, at, detail) VALUES ($1, $2, $3, $4, $5)
 			 ON CONFLICT (key) DO NOTHING RETURNING key`,
 			[key, e.MessageID, e.RecordType, at, JSON.stringify(detail)]
 		);
-		if (!claimed.length) return { applied: false };
-		const next = statusOf(e);
-		if (!next) return { applied: true };
-		const [m] = await q<{ status: string }>(
-			`SELECT status FROM mail_message WHERE postmark_id = $1 FOR UPDATE`,
+		if (!claimed.length) return false;
+		const [m] = await q<{ id: string; flow: string | null }>(
+			`SELECT id, flow FROM mail_message WHERE postmark_id = $1 AND direction = 'out'`,
 			[e.MessageID]
 		);
-		if (m && (RANK[next] ?? 0) > (RANK[m.status] ?? 0))
-			await q(`UPDATE mail_message SET status = $2, updated_at = now() WHERE postmark_id = $1`, [
-				e.MessageID,
-				next
-			]);
-		return { applied: true };
+		return m ?? null;
 	});
+	if (mail === false) return { applied: false };
+	if (mail?.flow) {
+		const { actorKind } = await import('../actors');
+		const { run, send } = await import('./actors');
+		const kind = `mail.${mail.flow}`;
+		if (actorKind(kind)) {
+			await send(ctx, {
+				kind,
+				key: mail.id,
+				type: 'postmark',
+				payload: { record: e.RecordType, suppress: e.SuppressSending ?? null }
+			});
+			await run(ctx, { budgetMs: 5_000, only: { kind, key: mail.id } });
+		}
+	}
+	return { applied: true };
 }
 
 /** The fields of Postmark's inbound payload this module keeps, checked at the door (I-244). */
@@ -170,6 +148,11 @@ export async function storeInbound(ctx: OpContext, m: PostmarkInbound) {
 	return { stored: rows.length > 0 };
 }
 
+/** An outbound mail's actor (I-262): its state is the mail's status. */
+const MAIL_ACTOR = `LEFT JOIN actor a ON m.direction = 'out' AND a.kind = 'mail.' || m.flow AND a.key = m.id::text`;
+/** An inbound mail's status is its own (received); an outbound mail's its actor's state. */
+const MAIL_STATUS = `coalesce(m.status, a.state)`;
+
 const iso = (t: string | Date | null) => (t instanceof Date ? t.toISOString() : t);
 
 type Row = Record<string, unknown> & { created_at: string | Date; updated_at?: string | Date };
@@ -191,10 +174,10 @@ export const mailOps = [
 		}),
 		run: async (ctx, i) => {
 			const rows = await ctx.db.query<Row>(
-				`SELECT id, direction, stream, from_address AS "from", to_address AS "to", subject, flow,
-				   status, created_at
-				 FROM mail_message WHERE ($1::text IS NULL OR direction = $1)
-				 ORDER BY created_at DESC, id LIMIT $2`,
+				`SELECT m.id, direction, stream, from_address AS "from", to_address AS "to", subject, flow,
+				   ${MAIL_STATUS} AS status, m.created_at
+				 FROM mail_message m ${MAIL_ACTOR} WHERE ($1::text IS NULL OR direction = $1)
+				 ORDER BY m.created_at DESC, m.id LIMIT $2`,
 				[i.direction ?? null, i.limit]
 			);
 			return { mails: rows.map(dated) };
@@ -208,10 +191,10 @@ export const mailOps = [
 		input: z.object({ id: z.uuid() }),
 		run: async (ctx, i) => {
 			const [m] = await ctx.db.query<Row & { postmark_id: string | null }>(
-				`SELECT id, direction, stream, from_address AS "from", to_address AS "to", subject,
-				   text_body AS text, html_body AS html, flow, template, user_id, postmark_id, status,
-				   attachments, created_at, updated_at
-				 FROM mail_message WHERE id = $1`,
+				`SELECT m.id, direction, stream, from_address AS "from", to_address AS "to", subject,
+				   text_body AS text, html_body AS html, flow, template, user_id, postmark_id,
+				   ${MAIL_STATUS} AS status, attachments, m.created_at, m.updated_at
+				 FROM mail_message m ${MAIL_ACTOR} WHERE m.id = $1`,
 				[i.id]
 			);
 			if (!m) throw new OpError(404, 'not_found');
