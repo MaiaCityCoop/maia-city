@@ -8,6 +8,7 @@ import { reconcile } from '../ops/content-publish';
 import { keepTicks, run as runActors } from '../ops/actors';
 import { refreshOpen } from '../ops/github-events';
 import { reconcileLive } from '../ops/reconcile-live';
+import { logRun } from '../ops/job-runs';
 
 /** The schedule acts as no one: not an agent, not a person who could switch a paid job on. */
 const SCHEDULE: User = {
@@ -19,6 +20,14 @@ const SCHEDULE: User = {
 };
 
 export const jobs = new Hono();
+
+// I-277: every scheduled run is logged (path, started, ended, ok), so missed runs can be counted.
+jobs.use('*', async (c, next) => {
+	const started = new Date();
+	await next();
+	const ok = !c.error && c.res.status < 400;
+	await logRun(contextFor(SCHEDULE), { path: c.req.path, started, ended: new Date(), ok });
+});
 
 // I-128: posts Zernio holds are read back, in case a webhook was missed; counts out.
 jobs.on(['GET', 'POST'], '/content-reconcile', async (c) =>

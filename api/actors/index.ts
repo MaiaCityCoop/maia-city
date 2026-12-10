@@ -8,7 +8,7 @@ import type { Write } from '../ops/forge-outbox';
 
 /** The ports an effect may go through: each sends one kind of outbox write under its own budget. */
 export const ADAPTERS = {
-	github: ['check', 'dispatch', 'automerge', 'heal'],
+	github: ['check', 'dispatch', 'automerge', 'heal', 'label'],
 	claudeTasks: ['fire'],
 	/** I-267: Polar, billing's only way out (sync, reconcile, a customer's state, invoices). */
 	polar: ['polar'],

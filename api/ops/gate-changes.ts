@@ -85,8 +85,25 @@ export async function withChanges<T extends { gate_id: string }>(
 	runnable: readonly string[]
 ): Promise<T[]> {
 	if (ci.pr == null) return planned;
+	return overlay(ctx, planned, await proposedChanges(ctx, ci), runnable);
+}
+
+/** I-268: an intent's own unapplied changes, as its PR's plan will measure them. */
+export function changesOf(ctx: OpContext, intent: string) {
+	return ctx.db.query<{ gate_id: string; def_hash: string | null }>(
+		`SELECT gate_id, def_hash FROM gate_change WHERE intent_id = $1 AND applied_at IS NULL ORDER BY at`,
+		[intent]
+	);
+}
+
+/** Proposed changes laid over the planned gates: a version replaces the active one, a retirement drops it. */
+export async function overlay<T extends { gate_id: string }>(
+	ctx: OpContext,
+	planned: T[],
+	changes: { gate_id: string; def_hash: string | null }[],
+	runnable: readonly string[]
+): Promise<T[]> {
 	const byGate = new Map(planned.map((g) => [g.gate_id, g]));
-	const changes = await proposedChanges(ctx, ci);
 	const versions = changes.filter((c) => c.def_hash);
 	// I-244: every proposed version is read in one statement.
 	const rows = versions.length
