@@ -28,8 +28,7 @@ const inTree = (files: Record<string, string>, argv: string[]) => {
 /** The origins of every `probe(<expr>)` argument in api/x.ts, one line of JSON each. */
 const probe = (files: Record<string, string>) => {
 	const script = [
-		`import ts from 'typescript';`,
-		`import { origins, parse, each } from '${join(ROOT, 'gates/arch/parse.ts')}';`,
+		`import { each, origins, parse, ts } from '${join(ROOT, 'gates/arch/parse.ts')}';`,
 		`const p = parse('api/x.ts');`,
 		`each(p, (n) => {`,
 		`  if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'probe')`,

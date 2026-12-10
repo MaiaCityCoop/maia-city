@@ -17,6 +17,9 @@ import { dirname, join, normalize } from 'node:path';
 import ts from 'typescript';
 import { text } from './lib';
 
+/** The compiler this helper parses with, for a script outside the repository (a measure's test). */
+export { ts };
+
 /** The names the global object goes by. */
 const GLOBAL = new Set(['globalThis', 'window', 'self', 'global']);
 
