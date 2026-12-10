@@ -50,10 +50,12 @@
 		</li>
 		<li class="node condition">
 			<span class="kind">If · {wait(f.delay)}</span>
-			{#each f.conditions as c (c)}<span>{c}</span>{/each}
+			{#each f.conditions as c (c)}
+				<span>{c}</span>
+			{/each}
 		</li>
 		<li class="node mail">
-			<button class="mail-node" aria-expanded={open} onclick={() => (open = !open)}>
+			<button type="button" class="mail-node" aria-expanded={open} onclick={() => (open = !open)}>
 				<span class="kind">Mail · {f.template} · {f.stream}</span>
 				<span>{f.mail.subject}</span>
 			</button>
@@ -70,9 +72,7 @@
 		{#each NUMBERS as [key, label] (key)}
 			<span><strong>{f.numbers[key]}</strong> {label}</span>
 		{/each}
-		<span>
-			last {f.numbers.last_sent ? stamp(f.numbers.last_sent) : 'never'}
-		</span>
+		<span> last {f.numbers.last_sent ? stamp(f.numbers.last_sent) : 'never'} </span>
 	</p>
 </article>
 

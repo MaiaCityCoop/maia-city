@@ -100,13 +100,11 @@
 	{:else if name === 'arrow'}
 		<path d="M5 12h14M13 6l6 6-6 6" />
 	{:else if name === 'panel-left'}
-		<rect x="3.5" y="4.5" width="17" height="15" rx="2.5" /><path
-			d="M9.5 4.5v15M5.8 9h1.4M5.8 12h1.4"
-		/>
+		<rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
+		<path d="M9.5 4.5v15M5.8 9h1.4M5.8 12h1.4" />
 	{:else if name === 'panel-right'}
-		<rect x="3.5" y="4.5" width="17" height="15" rx="2.5" /><path
-			d="M14.5 4.5v15M16.8 9h1.4M16.8 12h1.4"
-		/>
+		<rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
+		<path d="M14.5 4.5v15M16.8 9h1.4M16.8 12h1.4" />
 	{:else if name === 'back'}
 		<path d="M19 12H5M11 6l-6 6 6 6" />
 	{:else if name === 'link'}

@@ -8,6 +8,23 @@
 		"includes": [
 			"**",
 			"!**/*.svelte",
+			// I-361 (slice 5): the shell, +layout and the Svelte files no view slice owns.
+			"src/lib/ArtifactAuthors.svelte",
+			"src/lib/Async.svelte",
+			"src/lib/BlobImage.svelte",
+			"src/lib/Icon.svelte",
+			"src/lib/Logo.svelte",
+			"src/lib/MailLane.svelte",
+			"src/lib/Waitlist.svelte",
+			"src/lib/shell/AsideMeta.svelte",
+			"src/lib/shell/AsideNav.svelte",
+			"src/lib/shell/AsideSection.svelte",
+			"src/lib/shell/BottomBar.svelte",
+			"src/lib/shell/Shell.svelte",
+			"src/routes/+layout.svelte",
+			"src/routes/privacy-policy/+page.svelte",
+			"src/routes/profile/+page.svelte",
+			"src/routes/site-notice/+page.svelte",
 			"!static",
 			"!**/bun.lock",
 			"!**/package-lock.json",
@@ -24,6 +41,11 @@
 	},
 	"javascript": {
 		"formatter": { "quoteStyle": "single", "trailingCommas": "none" }
+	},
+	"html": {
+		// Biome reads a Svelte template (and the names it uses from <script>) only with full HTML
+		// support, experimental in 2.6.9; without it every name the markup uses lints as unused.
+		"experimentalFullSupportEnabled": true
 	},
 	"css": {
 		"formatter": { "quoteStyle": "single" }
@@ -62,6 +84,20 @@
 		}
 	},
 	"overrides": [
+		{
+			// I-361 (slice 5 of I-315): Svelte files Biome includes format with these settings (the
+			// closest to Prettier measured on I-315); Samuel accepted Biome's own Svelte formatting
+			// (2026-12-10). .html and .svg stay unformatted, as under Prettier.
+			"includes": ["**/*.svelte"],
+			"html": {
+				"formatter": {
+					"enabled": true,
+					"indentScriptAndStyle": true,
+					"selfCloseVoidElements": "always",
+					"whitespaceSensitivity": "css"
+				}
+			}
+		},
 		{
 			// Prettier formats TypeScript until slice 2 of I-315.
 			"includes": ["**/*.ts"],

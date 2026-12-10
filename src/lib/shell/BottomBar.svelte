@@ -24,6 +24,7 @@
 		{#if s.left}
 			{@const t = drawerToggle('left', shell.drawer)}
 			<button
+				type="button"
 				class={t.class}
 				aria-label="Navigation"
 				aria-expanded={shell.drawer === 'left'}
@@ -33,7 +34,12 @@
 			</button>
 		{/if}
 		{#if s.back}
-			<button class="round control" aria-label={BACK[s.back.to]} onclick={s.back.onclick}>
+			<button
+				type="button"
+				class="round control"
+				aria-label={BACK[s.back.to]}
+				onclick={s.back.onclick}
+			>
 				<Icon name="back" size={20} />
 			</button>
 		{/if}
@@ -43,6 +49,7 @@
 		{#if s.right}
 			{@const t = drawerToggle('right', shell.drawer)}
 			<button
+				type="button"
 				class={t.class}
 				aria-label="Details"
 				aria-expanded={shell.drawer === 'right'}
