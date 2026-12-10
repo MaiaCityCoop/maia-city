@@ -179,6 +179,12 @@ export const SERVICES = {
 		description:
 			"The cloud worker's scheduled task: its run API, fired by live with a text naming the intent."
 	},
+	environments: {
+		hosts: ['aws.neon.tech'],
+		timeoutMs: 10_000,
+		attempts: 2,
+		description: "Our own environments' /health: the commit each serves (I-252, the healing pass)."
+	},
 	zernio: {
 		hosts: ['api.zernio.com'],
 		timeoutMs: 30_000,
