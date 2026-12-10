@@ -10,7 +10,7 @@ import { inviteValid, levelOf } from '../onboarding/levels';
 import { CITIZEN_SQL } from './citizen';
 import { audit, emailOf } from './members';
 import { ensureMemberIdentity } from './identities';
-import { defineOp, OpError, type OpContext } from './registry';
+import { defineOp, OpError, type OpContext, one } from './registry';
 import { may } from '../access';
 
 type Invite = { id: string; inviter_id: string; inviter: string | null; expires_at: string | Date };
@@ -170,8 +170,7 @@ export const onboardingOps = [
 		input: z.object({ village: z.string().min(1).max(100) }),
 		run: async (ctx, i) => {
 			if (!(await isCitizen(ctx, ctx.user.id))) throw new OpError(403, 'not_citizen');
-			const [v] = await ctx.db.query(`SELECT id FROM village WHERE id = $1`, [i.village]);
-			if (!v) throw new OpError(404, 'not_found');
+			const v = await one(ctx.db.query(`SELECT id FROM village WHERE id = $1`, [i.village]));
 			await ctx.db.query(
 				`INSERT INTO village_member (user_id, village_id) VALUES ($1, $2)
 				 ON CONFLICT (user_id) DO UPDATE SET village_id = excluded.village_id`,

@@ -1,9 +1,8 @@
 <script lang="ts">
+	import { errorText, op } from './data.svelte';
 	// I-136: the citizens' game screen, a mock for now. game.hello decides on the server who may
 	// see it; anyone else gets the way to become a citizen (I-135), which is the journey (I-159;
 	// onMembership leads there). A paid checkout returns here.
-	import { errorText } from './error-text';
-	import { op } from './intents.svelte';
 
 	let { onMembership }: { onMembership: () => void } = $props();
 

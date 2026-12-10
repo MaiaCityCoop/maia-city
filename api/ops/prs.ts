@@ -4,7 +4,7 @@ import * as z from 'zod';
 import type { PrFacts } from '../../src/lib/waiting';
 import { IS_HOLDABLE } from '../intent-lifecycle';
 import { intentId, intentKey } from './intents';
-import { defineOp, OpError } from './registry';
+import { defineOp, one } from './registry';
 
 export const prOps = [
 	defineOp({
@@ -33,14 +33,15 @@ export const prOps = [
 		input: z.object({ intent: intentKey, since: z.iso.datetime({ offset: true }).optional() }),
 		run: async (ctx, { intent, since }) => {
 			const id = await intentId(ctx, intent);
-			const [row] = await ctx.db.query<Changes>(
-				`SELECT now() AS at, i.state, i.state_since, i.pr_number, f.head_sha, f.facts,
+			const row = await one(
+				ctx.db.query<Changes>(
+					`SELECT now() AS at, i.state, i.state_since, i.pr_number, f.head_sha, f.facts,
 				        f.updated_at AS facts_at,
 				        (SELECT count(*)::int FROM inbox m WHERE m.intent_id = i.id AND m.read_at IS NULL) AS unread
 				 FROM intent i LEFT JOIN pr_facts f ON f.pr_number = i.pr_number WHERE i.id = $1`,
-				[id]
+					[id]
+				)
 			);
-			if (!row) throw new OpError(404, 'not_found');
 			const after = (t: string | Date | null) => !!t && (!since || +new Date(t) > +new Date(since));
 			const changed = !since || after(row.state_since) || after(row.facts_at) || row.unread > 0;
 			return { ...row, changed };

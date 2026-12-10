@@ -3,9 +3,8 @@
 // the same everywhere and a failure names the seed and the case. No dependency: a 32-bit
 // mulberry generator is enough to explore these small input spaces.
 import { describe, expect, test } from 'bun:test';
-import capabilitiesJson from '../api/access/capabilities.json';
 import groupsJson from '../api/access/groups.json';
-import { effective, may, roleGroups } from '../api/access';
+import { declared, effective, grantsOf, may, roleGroups } from '../api/access';
 import { canonical, defHash } from '../api/gates/def-hash';
 import { compare, isLooser, judgeValue, limitFor, parseRule, type Op } from '../api/gates/rule';
 import type { User } from '../api/identity';
@@ -125,9 +124,9 @@ describe('the gate definition hash (api/gates/def-hash.ts)', () => {
 });
 
 describe('access (api/access)', () => {
-	const caps = Object.keys(capabilitiesJson.capabilities);
-	const spec = capabilitiesJson.capabilities as Record<string, { humanOnly?: boolean }>;
-	const groups = groupsJson.groups as Record<string, { grants: string[]; includes?: string[] }>;
+	const caps = Object.keys(declared());
+	const spec = declared() as Record<string, { humanOnly?: boolean }>;
+	const groups = groupsJson.groups as Record<string, { includes?: string[] }>;
 	const roles = [...Object.keys(groupsJson.roles), 'nobody', null];
 	const clients = [...Object.keys(groupsJson.clients), 'Claude Code', null];
 	const user = (r: () => number): User =>
@@ -171,7 +170,7 @@ describe('access (api/access)', () => {
 	test('a group holds its grants and everything its includes hold, and nothing undeclared', () => {
 		for (const [name, g] of Object.entries(groups)) {
 			const all = effective(name);
-			for (const c of g.grants) expect(all.has(c)).toBe(true);
+			for (const c of grantsOf(name)) expect(all.has(c)).toBe(true);
 			for (const i of g.includes ?? []) for (const c of effective(i)) expect(all.has(c)).toBe(true);
 			for (const c of all) expect(caps).toContain(c);
 		}

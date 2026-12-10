@@ -5,46 +5,14 @@ import { getAdapters } from '../adapters';
 import type { CiClaims } from '../ci';
 import type { User } from '../identity';
 import { systemPrincipal } from '../principal';
-import { billingOps } from './billing';
-import { billingSelfOps } from './billing-self';
-import { bootOps } from './boot';
 import { fencedForAgents, fencedOutside } from '../brain/fence';
-import { actorOps } from './actors';
-import { actorFlowOps } from './actor-flows';
 import { agentBrainOps } from './brain-agent';
-import { billingEventOps } from './billing-events';
-import { brainJobOps } from './brain-jobs';
-import { brainUpkeepOps } from './brain-upkeep';
 import { contentPublishOps } from './content-publish';
 import { brainViewOps } from './brain-view';
-import { ciOps, stateOps } from './ci';
-import { duplicateOps } from './duplicates';
-import { artifactFromBranchOps } from './artifact-from-branch';
-import { gateFromBranchOps } from './gate-from-branch';
-import { gateOps } from './gates';
-import { previewOps } from './gate-preview';
-import { harnessOps } from './harness';
-import { claimOps } from './claims';
 import { contentOps } from './content';
-import { intentOps } from './intents';
-import { intentPrOps } from './intent-pr';
-import { traceOps } from './trace';
-import { identityOps } from './identities';
-import { libraryOps } from './library';
-import { mailOps } from './mail';
-import { mailFlowOps } from './mail-flows';
-import { maiaOps } from './maia';
-import { memberOps } from './members';
-import { onboardingOps } from './onboarding';
-import { prOps } from './prs';
-import { githubOps } from './github-events';
+import * as modules from './modules';
 import { observed } from './observe';
 import { OpError, type Emit, type Op, type OpContext } from './registry';
-import { releaseOps } from './release';
-import { rulesOps } from './rules';
-import { storageOps } from './storage';
-import { syncOps } from './sync';
-import { watchOps } from './watch';
 
 /** The stories app's ops (I-126, I-128), named stories.* since I-139. */
 const storiesOps = [...contentOps, ...contentPublishOps] as Op[];
@@ -65,43 +33,10 @@ function oldName(op: Op): Op {
 
 /** Every query and mutation the app and agents can run. */
 export const ops: (Op & { capability: string })[] = [
-	...bootOps,
-	...actorOps,
-	...actorFlowOps,
-	...billingOps,
-	...intentOps,
-	...intentPrOps,
-	...traceOps,
-	...claimOps,
-	...gateOps,
-	...previewOps,
-	...gateFromBranchOps,
-	...artifactFromBranchOps,
-	...rulesOps,
-	...libraryOps,
-	...identityOps,
-	...maiaOps,
-	...memberOps,
-	...onboardingOps,
-	...storageOps,
-	...ciOps,
-	...stateOps,
-	...releaseOps,
-	...prOps,
-	...githubOps,
-	...syncOps,
-	...harnessOps,
-	...watchOps,
-	...duplicateOps,
+	...(Object.values(modules).flat() as Op[]),
 	...[...agentBrainOps, ...(brainViewOps as Op[])].map(fencedForAgents),
-	...brainUpkeepOps,
-	...brainJobOps,
 	...storiesOps,
-	...storiesOps.map(oldName),
-	...billingEventOps,
-	...billingSelfOps,
-	...mailOps,
-	...mailFlowOps
+	...storiesOps.map(oldName)
 ].map((op) => checkOp(fencedOutside(op as Op)));
 /** Every op, each with the capability it needs (I-173). */
 export const allOps = () => ops;
@@ -154,7 +89,7 @@ export async function runCiOp(name: string, rawInput: unknown, ci: CiClaims): Pr
 	return observed(name, 'ci', async () => {
 		const op = byName.get(name);
 		if (!op) throw new OpError(404, 'unknown_op');
-		// I-68, I-133: each runner holds its own ops (api/access/groups.json); none holds another's.
+		// I-68, I-133: each runner holds its own ops (api/access/capabilities); none holds another's.
 		authorizeCi(ci, op.capability);
 		const input = parse(op, rawInput);
 		return [input, await op.run({ ...contextFor(CI_USER), ci }, input)];
