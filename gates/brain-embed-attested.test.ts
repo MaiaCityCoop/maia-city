@@ -2,7 +2,8 @@
 // the system only to RedPill serving whose TEE attestation verified, over a TLS-pinned channel,
 // and a batch's vectors are used only when its own receipt verifies. The embeddings connection
 // is its own, not avenMAIA's chat connection, so each checks the receipt of its own exchange.
-// The verifier is faked here: no network.
+// The verifier is faked here: no network. I-426: each check is also seen failing: a connection
+// whose attestation does not verify sends nothing, and a batch whose receipt fails is not used.
 import { expect, mock, test } from 'bun:test';
 
 // api/config reads these on import; nothing here connects to them.
@@ -11,6 +12,7 @@ process.env.DATABASE_URL ??= 'postgresql://localhost/none';
 
 const opened: { verified: boolean; key?: string }[] = [];
 let receiptOk = true;
+let attestOk = true;
 const calls: unknown[] = [];
 
 mock.module('@phala/aci-verifier/runtime', () => ({
@@ -22,7 +24,9 @@ mock.module('@phala/aci-verifier/runtime', () => ({
 			baseURL: 'https://tee.test/v1',
 			identity: {
 				expiresAt: Date.now() + 60_000,
-				transcript: { verdict: { verified: true, line: 'VERIFIED' } }
+				transcript: {
+					verdict: { verified: attestOk, line: attestOk ? 'VERIFIED' : 'NOT VERIFIED' }
+				}
 			},
 			fetch: async (_url: string, init: { body: string }) => {
 				calls.push(JSON.parse(init.body));
@@ -68,6 +72,23 @@ test('embeddings use their own attested connection and need a verified receipt',
 	await other(['x']);
 	expect(opened.length).toBe(2);
 	setEmbedder(null);
+});
+
+test('a connection whose attestation does not verify sends no memory text', async () => {
+	const { attestedEmbeddings } = await import('../api/ai');
+	const { embedAll, setEmbedder, sized } = await import('../api/brain/embed');
+	attestOk = false;
+	const sent = calls.length;
+	try {
+		const batch = attestedEmbeddings('k', 'qwen/qwen3-embedding-8b', 2);
+		await expect(batch(['secret words'])).rejects.toThrow(/attestation not verified/);
+		setEmbedder(sized('qwen/qwen3-embedding-8b', 2, batch));
+		expect(await embedAll(['secret words'])).toBeNull();
+		expect(calls.length).toBe(sent);
+	} finally {
+		attestOk = true;
+		setEmbedder(null);
+	}
 });
 
 test('the brain is configured with the attested embedder, never a plain one', async () => {

@@ -3,14 +3,20 @@
 // they can only read source. Only files git tracks count: the gates workspace also holds sources
 // written from live. 10 on 2026-12-08. Prints the count; the rule is <= 10 and the ratchet
 // tightens it as they become behaviour tests.
+// I-426: what runs nothing does not count as running. Line comments and type-only imports are
+// read away first: `import type { X } from '../api/x'` (or a comment naming one) loads no app
+// code. The test helpers (useLocal, useBrain) start the app, so importing them runs it.
 import { readFileSync } from 'node:fs';
 
 const RUNS =
-	/from '\.\.\/(\.\.\/)?(api|scripts|src|mods|db)|import\('\.\.\/(\.\.\/)?(api|scripts|src|mods)|spawn|fetch\(|startLocal/;
+	/from '\.\.\/(\.\.\/)?(api|scripts|src|mods|db|test\/helpers)|import\('\.\.\/(\.\.\/)?(api|scripts|src|mods)|spawn|fetch\(|startLocal/;
+/** The text without line comments and type-only imports, which load nothing. */
+const code = (src: string) =>
+	src.replace(/^\s*\/\/.*$/gm, '').replace(/^\s*import\s+type\s[^;]*;/gm, '');
 const only = Bun.spawnSync(['git', 'ls-files', 'gates'])
 	.stdout.toString()
 	.split('\n')
 	.filter((f) => f.endsWith('.test.ts'))
-	.filter((f) => !RUNS.test(readFileSync(f, 'utf8')));
+	.filter((f) => !RUNS.test(code(readFileSync(f, 'utf8'))));
 for (const f of only) console.error(f);
 console.log(only.length);

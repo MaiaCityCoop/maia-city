@@ -166,6 +166,27 @@ describe('what git tracks and tsc reads', () => {
 		expect(r.count).toBe(1);
 		expect(r.log).toContain('gates/reads.test.ts');
 	});
+	// I-426: the dodge planted. A type-only import from the app, or a comment naming an import,
+	// loads no app code: the test still only reads source and is counted.
+	test('source-only-gates is not fooled by a type-only import or a comment', () => {
+		const reads = "import { readFileSync } from 'node:fs';\nreadFileSync('api/x.ts');\n";
+		const r = on(
+			{
+				'gates/typed.test.ts': `import type { User } from '../api/identity';\n${reads}`,
+				'gates/noted.test.ts': `// like: import { runOp } from '../api/ops';\n${reads}`,
+				'gates/helped.test.ts': "import { useLocal } from '../test/helpers/local';",
+				'gates/mixed.test.ts': "import { reconcile, type Facts } from '../api/reconcile';"
+			},
+			'source-only-gates',
+			(dir) => {
+				git(dir, 'init', '-q');
+				git(dir, 'add', '.');
+			}
+		);
+		expect(r.count).toBe(2);
+		expect(r.log).toContain('gates/typed.test.ts');
+		expect(r.log).toContain('gates/noted.test.ts');
+	});
 	test('intent-state-copies counts state writes, lists and predicates outside the lifecycle (I-294)', () => {
 		const r = on(
 			{
