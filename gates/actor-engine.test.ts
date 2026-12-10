@@ -14,7 +14,6 @@
 //   - declarations are plain data (the view of I-258 draws them);
 //   - one Neon schedule, /jobs/actors every minute, delivers due messages and drains the outbox.
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
 import * as z from 'zod';
 import type { Check, Forge } from '../api/forge';
 import type { User } from '../api/identity';

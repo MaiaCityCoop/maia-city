@@ -4,7 +4,7 @@
 // and every one it builds is declared in api/access/groups.json (systems), in its own groups; each
 // webhook route is one webhook() factory (verify, then runOp), never verifyInbound or once by hand;
 // each job is one row of the JOBS table, which neon.ts's triggers are built from, run as an op.
-import { expect, test } from 'bun:test';
+import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -19,6 +19,27 @@ const files = (dir: string): string[] =>
 				: [];
 	});
 const API = files('api');
+
+let stop = async () => {};
+beforeAll(async () => {
+	const { startLocal } = await import('../api/local');
+	stop = (
+		await startLocal({
+			dataDir: 'memory://',
+			apiUrl: 'http://localhost:0',
+			filesDir: `/tmp/maia-one-door-${process.pid}`
+		})
+	).stop;
+	(await import('../api/forge')).setForge({
+		check: async () => {},
+		pulls: async () => ({}),
+		dispatch: async () => {}
+	} as never);
+});
+afterAll(async () => {
+	(await import('../api/forge')).setForge(null);
+	await stop();
+});
 
 test('an op context is built only in api/ops/index.ts', () => {
 	expect(API.filter((f) => f !== 'api/ops/index.ts' && /\bcontextFor\(/.test(read(f)))).toEqual([]);
@@ -91,4 +112,18 @@ test('neon.ts schedules exactly the JOBS table, and each job is an op', async ()
 	const names = new Set(allOps().map((o) => o.name));
 	for (const job of Object.values(JOBS)) expect(names.has(job.op), job.op).toBe(true);
 	expect(read('api/routes/jobs.ts')).not.toMatch(/from '\.\.\/ops\/(actors|watch|thumbnails)'/);
+});
+
+test('each system runs its own ops through the door and answers', async () => {
+	const { runSystem } = await import('../api/ops');
+	for (const op of ['job.actors', 'job.pr_facts', 'job.thumbnails', 'job.watch'])
+		expect(typeof (await runSystem('schedule', op)), op).toBe('object');
+	expect(await runSystem('release', 'release.status', { sha: null })).toBeDefined();
+	expect(
+		await runSystem('accounts', 'mail.code', { email: 'a@example.com', otp: '123456' })
+	).toEqual({ mail: expect.any(String) });
+	// A system may not run another's door: the schedule sends no code mail.
+	await expect(
+		runSystem('schedule', 'mail.code', { email: 'a@example.com', otp: '1' })
+	).rejects.toMatchObject({ status: 403 });
 });

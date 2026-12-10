@@ -39,7 +39,7 @@ export const mailFlowOps = [
 		kind: 'mutation',
 		description:
 			"I-146, I-262: a sign-in code mail through the email-code flow's actor; only the account system (live) asks for one. Answers the mail's id.",
-		input: z.object({ email: z.string().email(), otp: z.string().min(1).max(32) }),
+		input: z.object({ email: z.email(), otp: z.string().min(1).max(32) }),
 		run: async (ctx, { email, otp }) => ({
 			mail: await startMail(ctx, 'email-code', email, { otp })
 		})
