@@ -56,7 +56,7 @@ const PART_2 = [
 	'gates/harness-metrics.test.ts',
 	'gates/identities.test.ts',
 	'gates/image-thumbnails.test.ts',
-	'gates/instructions-lean.test.ts',
+	'gates/instructions-lean.test.ts'
 ];
 
 // The same patterns gates/arch/test-setup-copies.ts counts.
