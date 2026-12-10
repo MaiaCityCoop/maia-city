@@ -47,7 +47,8 @@
 		Object.entries(o ?? {})
 			.filter(([k]) => !keys || keys.includes(k))
 			.reduce((n, [, v]) => n + v, 0);
-	const FLIGHT = ['idea', 'defined', 'working', 'merged', 'proposal', 'shipping'];
+	/** In flight: every stage before live. */
+	const FLIGHT = STATES.filter((st) => st !== 'live');
 
 	/** The card's live figure: a number and what it counts; null where the app has none yet. */
 	function figure(view: AppView): { n: number; unit: string } | null {

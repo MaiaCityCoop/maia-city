@@ -18,8 +18,8 @@ export const REPORTED: Record<string, RegExp> = {
 };
 export const POST_MERGE = Object.keys(REPORTED);
 
-/** States an intent reaches only with nothing open, in order after working. */
-export const DELIVERED = ['merged', 'proposal', 'shipping', 'live'] as const;
+/** States an intent reaches only with nothing open, in order after working (the lifecycle's). */
+export { DELIVERED } from '../intent-lifecycle';
 
 /**
  * The open work of an intent, as 'todo: <title>' and 'gate: G-n', in board order. With a run,

@@ -4,6 +4,7 @@
 // GitHub, never of the run.
 import type { CiClaims } from '../ci';
 import { getForge } from '../forge';
+import { IS_DELIVERED } from '../intent-lifecycle';
 import type { OpContext } from './registry';
 import { log } from '../log';
 
@@ -50,7 +51,7 @@ async function notYetAsked(ctx: OpContext, own: string | null, lacks: Lacks) {
 		`SELECT g.id AS gate_id, i.id AS intent, i.merge_sha FROM gate g
 		 JOIN ref r ON r.to_id = g.id AND r.rel = 'requires' JOIN intent i ON i.id = r.from_id
 		 WHERE g.scope <> 'global'
-		   AND (i.state IN ('merged', 'proposal', 'shipping', 'live') OR i.id = $1)`,
+		   AND (${IS_DELIVERED('i.state')} OR i.id = $1)`,
 		[own]
 	);
 	const asked = new Set(
