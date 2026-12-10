@@ -55,10 +55,9 @@ test('auto-merge.yml and reconcile.yml are gone, and nothing listens for reconci
 
 test('no GitHub delivery makes live dispatch a workflow', async () => {
 	dispatched.length = 0;
-	const at = Date.UTC(2026, 11, 10, 9, 0, 0);
 	let n = 0;
 	const deliver = (event: string, p: Record<string, unknown>) =>
-		applyDelivery(ctx, `retired-${++n}`, event, p as never, at + n * 120_000);
+		applyDelivery(ctx, `retired-${++n}`, event, p as never);
 	for (const name of ['CI', 'Gates', 'Deploy', 'Reconcile'])
 		await deliver('workflow_run', {
 			action: 'completed',
