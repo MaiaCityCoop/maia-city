@@ -2,6 +2,7 @@
 	// I-232: the images of a chat message as thumbnails; while one is being written, each can be
 	// removed. Stored images are read the one way (BlobImage, I-284), as the artifact view does.
 	import BlobImage from './BlobImage.svelte';
+	import Icon from './Icon.svelte';
 	import type { Attached } from './maia-images';
 
 	let { images = $bindable(), removable = false }: { images: Attached[]; removable?: boolean } =
@@ -19,7 +20,9 @@
 			<figure>
 				<BlobImage hash={img.hash} url={img.src} alt="Sent to avenMAIA" fallback={placeholder} />
 				{#if removable}
-					<button aria-label="Remove image {i + 1}" onclick={() => remove(i)}>×</button>
+					<button type="button" aria-label="Remove image {i + 1}" onclick={() => remove(i)}>
+						<Icon name="x" size={12} />
+					</button>
 				{/if}
 			</figure>
 		{/each}
@@ -36,7 +39,7 @@
 	}
 	.images.pending {
 		justify-content: flex-start;
-		margin: 0 1rem;
+		margin: 0;
 	}
 	figure {
 		position: relative;
@@ -51,11 +54,16 @@
 		border-radius: var(--radius-sm);
 		background: var(--card-2);
 	}
+	/* I-283: a round x in the thumbnail's corner. */
 	button {
 		position: absolute;
-		top: 0.15rem;
-		right: 0.15rem;
-		padding: 0 0.35rem;
+		top: 0.2rem;
+		right: 0.2rem;
+		width: 1.4rem;
+		height: 1.4rem;
+		display: grid;
+		place-items: center;
+		padding: 0;
 		border: 0;
 		border-radius: 999px;
 		background: var(--card);

@@ -37,6 +37,20 @@ jobs:
       # (I-23), unit + adapter contract + MCP tests (PGlite), and the API bundle on Node 24.
       - name: Checks, tests and builds in parallel lanes
         run: bun run ci:lanes
+      # I-210: TLC checks the TLA+ models of the actor engine, its outbox and the claims (models/).
+      # TLC is one pinned jar, verified by SHA-256 and kept in a cache keyed on its version; the
+      # runner image brings Java, so nothing is installed at run time (G-105).
+      - name: TLC version
+        id: tlc
+        run: echo "version=$(bun -e "console.log((await import('./scripts/tlc.ts')).TLC.version)")" >> "$GITHUB_OUTPUT"
+      - name: TLC cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/tla
+          key: tla2tools-${{ steps.tlc.outputs.version }}
+      - name: Model-check the engine, the outbox and the claims
+        timeout-minutes: 10
+        run: bun run model
 
   e2e:
     runs-on: ubuntu-latest

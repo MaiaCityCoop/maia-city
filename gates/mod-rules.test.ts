@@ -130,7 +130,7 @@ test('a session whose live server joins late is given the rules and the wake, on
 	expect((await context()).blocks).toEqual([]);
 	expect(invalidated).toEqual([]);
 
-	// The connector joins; the next board read finds it, and the engine reads the context again.
+	// The connector joins; the next look finds it, and the engine reads the context again.
 	tools = [
 		...tools,
 		{ name: `mcp__${LIVE}__search`, mcp: true },
@@ -145,7 +145,7 @@ test('a session whose live server joins late is given the rules and the wake, on
 	expect(blocks[0].text).toBe(await build());
 	expect(blocks[1].text).toContain('Seeded handoff: next, the rules gate.');
 
-	// Owed once: later board reads do not ask again.
+	// Owed once: later looks do not ask again.
 	every[60_000]();
 	await settle();
 	expect(invalidated).toEqual(['prompt.context']);
