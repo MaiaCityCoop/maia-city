@@ -4,50 +4,26 @@
 // dashboard counts artifacts by what they point at (a stored file or a link, I-192) with the one
 // rule the Artifacts page groups by; there is no commit/PR/path group (I-50) and no intent group. The judge
 // keeps a run log only for a failing verdict (Samuel, 2026-12-07); the gate page opens it.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { activeGate } from '../test/helpers/active-gate';
-import type { User } from '../api/identity';
+import { b64, claims, gateDef } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let run: (name: string, input?: object) => Promise<any>;
-let ci: (name: string, input: object) => Promise<any>;
-let stop = async () => {};
-const admin: User = { id: 'u-counts', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
-
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-counts-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, admin);
-	const push = {
-		sha: 'b'.repeat(40),
-		ref: 'refs/heads/main',
-		pr: null,
-		event: 'push' as const,
-		branch: 'main' as const,
-		runId: 'r1'
-	};
-	ci = (name, input) => ops.runCiOp(name, input, push);
-});
-afterAll(() => stop());
-
-const b64 = (s: string) => Buffer.from(s).toString('base64');
+const { run, ci: ciAs, actors } = useLocal('gate-counts');
+const admin = actors.admin;
+const push = claims.main('b'.repeat(40), { runId: 'r1' });
+const ci = (name: string, input: object) => ciAs(name, input, push);
 
 test('stored blobs that are no artifact are not counted; files and links match the page', async () => {
 	// Leftovers: a gate source and a blob nobody made an artifact of (like a run log).
-	await run('gate.define', {
-		title: 'counts leftover',
-		runner: 'test',
-		spec: { path: 'gates/leftover.test.ts' },
-		rule: '== 1',
-		strength: 'tested',
-		source: { base64: b64('// a gate source') }
-	});
+	await run(
+		'gate.define',
+		gateDef('gates/leftover.test.ts', {
+			title: 'counts leftover',
+			source: { base64: b64('// a gate source') }
+		})
+	);
 	await run('blob.put', { base64: b64('a run log'), contentType: 'text/plain' });
 
 	const { id: intent } = await run('intent.create', { title: 'Counts' });
@@ -88,14 +64,13 @@ test('no commits, PRs, paths group is left on the dashboard or the Artifacts pag
 });
 
 test('the judge keeps a log only for a failing verdict, and the gate page opens it', async () => {
-	const g = await activeGate(admin, {
-		title: 'counts logs',
-		runner: 'test',
-		spec: { path: 'gates/logs.test.ts' },
-		rule: '== 1',
-		strength: 'tested',
-		source: { base64: b64('// logs gate') }
-	});
+	const g = await activeGate(
+		admin,
+		gateDef('gates/logs.test.ts', {
+			title: 'counts logs',
+			source: { base64: b64('// logs gate') }
+		})
+	);
 	const report = (value: number, log: string) =>
 		ci('gate.report', { gate_id: g.id, def_hash: g.def_hash, value, log });
 	await report(1, 'all 3 tests passed');

@@ -5,37 +5,25 @@
 // for and posts 'maia ci' on that commit, the next promotion's head. A push to next asks the judge
 // to carry it (ci.carry): 'maia ci' on the next commit, success only for a tree CI passed. CI
 // runs on PRs into main only, and reconcile expects runs only there.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose';
 import type { CiClaims } from '../api/ci';
+import { claims, recordingForge } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
 let verify: (claims: Record<string, unknown>) => Promise<CiClaims>;
-let stop = async () => {};
-const checks: { sha: string; name: string; conclusion: string }[] = [];
 const commits = new Map<string, { tree: string; parents: string[] }>();
+const { forge, posted: checks } = recordingForge({
+	commit: async (sha: string) => {
+		const c = commits.get(sha);
+		if (!c) throw new Error('unknown commit');
+		return c;
+	}
+});
+const { ci } = useLocal('gate-cionce', { forge });
 
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-cionce-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
-	const { setForge } = await import('../api/forge');
-	setForge({
-		check: async (c) => void checks.push({ sha: c.sha, name: c.name, conclusion: c.conclusion }),
-		pulls: async () => ({}),
-		commit: async (sha: string) => {
-			const c = commits.get(sha);
-			if (!c) throw new Error('unknown commit');
-			return c;
-		}
-	});
 	const { CI_AUDIENCE, CI_ISSUER, useCiKeys, verifyCiToken } = await import('../api/ci');
 	const { publicKey, privateKey } = await generateKeyPair('RS256');
 	const jwk: JWK = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256' };
@@ -51,7 +39,6 @@ beforeAll(async () => {
 				.sign(privateKey)}`
 		);
 });
-afterAll(() => stop());
 
 let n = 0;
 function commit(tree: string, parents: string[] = []) {
@@ -69,14 +56,8 @@ const ciRun = (sha: string, more: Record<string, unknown> = {}) => ({
 	run_id: `ci${sha}`,
 	...more
 });
-const runnerPush = (sha: string, branch: 'main' | 'next'): CiClaims => ({
-	sha,
-	ref: `refs/heads/${branch}`,
-	pr: null,
-	event: 'push',
-	branch,
-	runId: `g${sha}`
-});
+const runnerPush = (sha: string, branch: 'main' | 'next'): CiClaims =>
+	claims.main(sha, { branch, runId: `g${sha}` });
 const posted = (sha: string) =>
 	checks.filter((c) => c.sha === sha && c.name === 'maia ci').map((c) => c.conclusion);
 

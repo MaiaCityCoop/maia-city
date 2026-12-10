@@ -1,0 +1,67 @@
+// I-311: the fixtures tests share instead of writing them by hand: a gate definition, a CI run's
+// identity, and a forge that records what live posts and dispatches.
+import type { CiClaims } from '../../api/ci';
+import type { Check, Forge } from '../../api/forge';
+
+export const b64 = (s: string) => Buffer.from(s).toString('base64');
+
+/** gate.define's input for a test gate at `path` (rule == 1, tested); `extra` overrides any field. */
+export const gateDef = (path: string, extra: Record<string, unknown> = {}) => ({
+	title: path,
+	runner: 'test',
+	spec: { path },
+	rule: '== 1',
+	strength: 'tested',
+	source: { base64: b64(`// ${path}`) },
+	...extra
+});
+
+/** What a CI run's token says about it. */
+export const claims = {
+	/** A push to main (or to `extra.branch`) of `sha`. */
+	main: (sha = 'f'.repeat(40), extra: Partial<CiClaims> = {}): CiClaims => ({
+		sha,
+		ref: `refs/heads/${extra.branch ?? 'main'}`,
+		pr: null,
+		event: 'push',
+		branch: 'main',
+		runId: `run-${sha.slice(0, 8)}`,
+		...extra
+	}),
+	/** A pull_request run of PR `n` at its merge commit `sha`. */
+	pr: (n: number, sha = 'c'.repeat(40), extra: Partial<CiClaims> = {}): CiClaims => ({
+		sha,
+		ref: `refs/pull/${n}/merge`,
+		pr: n,
+		event: 'pull_request',
+		runId: `run-${n}-${sha.slice(0, 8)}`,
+		...extra
+	})
+};
+
+/**
+ * A forge that keeps the checks posted and the events dispatched; `overrides` replace or add any
+ * method. refuse(why) makes posting a check throw `why` until refuse(null).
+ */
+export function recordingForge(overrides: Partial<Forge> = {}) {
+	const posted: Check[] = [];
+	const dispatched: { event: string; payload: Record<string, unknown> }[] = [];
+	let refused: string | null = null;
+	const forge: Forge = {
+		check: async (c) => {
+			if (refused) throw new Error(refused);
+			posted.push(c);
+		},
+		pulls: async () => ({}),
+		dispatch: async (event, payload) => void dispatched.push({ event, payload }),
+		...overrides
+	};
+	return {
+		forge,
+		posted,
+		dispatched,
+		refuse: (why: string | null) => {
+			refused = why;
+		}
+	};
+}
