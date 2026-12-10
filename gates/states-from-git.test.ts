@@ -1,12 +1,13 @@
 // I-83: an intent's delivered state is what the branches contain, whatever events were missed.
-import { afterAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { closeWork } from '../test/helpers/close-work';
+import { b64, claims, gateDef } from '../test/helpers/fixtures';
+import { actors, useLocal } from '../test/helpers/local';
 
-let stop = async () => {};
-afterAll(() => stop());
+const { run, ci } = useLocal('sync', { as: actors.agent });
 
 const dir = mkdtempSync(join(tmpdir(), 'maia-history-'));
 const git = (...args: string[]) => {
@@ -23,13 +24,7 @@ const commit = (...message: string[]) => {
 };
 
 test('states follow the branches, and a second sync changes nothing', async () => {
-	const { startLocal } = await import('../api/local');
-	const filesDir = `/tmp/maia-sync-${process.pid}`;
-	stop = (await startLocal({ dataDir: 'memory://', apiUrl: 'http://localhost:0', filesDir })).stop;
-	const ops: any = await import('../api/ops');
 	const { branchReport } = await import('../scripts/branch-intents');
-	const admin = { id: 'u-a', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
-	const run = (name: string, input: object = {}): any => ops.runOp(name, input, admin);
 
 	const make = async (title: string, state: string) => {
 		const { id } = await run('intent.create', {
@@ -38,16 +33,10 @@ test('states follow the branches, and a second sync changes nothing', async () =
 			research: 'Why.'
 		});
 		await run('todo.add', { intent: id, title: 't' });
-		const source = { base64: Buffer.from(title).toString('base64') };
-		const spec = { path: 'gates/x.test.ts' };
-		const g = await run('gate.define', {
-			title,
-			runner: 'test',
-			spec,
-			rule: '== 1',
-			strength: 'tested',
-			source
-		});
+		const g = await run(
+			'gate.define',
+			gateDef('gates/x.test.ts', { title, source: { base64: b64(title) } })
+		);
 		await run('intent.require', { intent: id, gate: g.id });
 		await closeWork(id);
 		await run('intent.move', { intent: id, state });
@@ -72,14 +61,8 @@ test('states follow the branches, and a second sync changes nothing', async () =
 	git('branch', 'next');
 
 	const report = branchReport(dir, { main: 'main', next: 'next', live: 'live' });
-	const claims = {
-		sha: 'b'.repeat(40),
-		ref: 'refs/heads/main',
-		pr: null,
-		event: 'push',
-		runId: '1'
-	};
-	await ops.runCiOp('state.sync', report, claims);
+	const push = claims.main('b'.repeat(40), { runId: '1' });
+	await ci('state.sync', report, push);
 
 	const state = async (i: { id: string }) => (await run('intent.get', { intent: i.id })).state;
 	expect(await state(lost)).toBe('live');
@@ -95,6 +78,6 @@ test('states follow the branches, and a second sync changes nothing', async () =
 	await expect(run('intent.claim', { intent: bounced.id })).rejects.toThrow('not_claimable');
 	expect((await run('intent.get', { intent: reverted.id })).delegate_to).toBe('claude');
 
-	expect((await ops.runCiOp('state.sync', report, claims)).moved).toEqual([]);
+	expect((await ci('state.sync', report, push)).moved).toEqual([]);
 	expect(await Bun.file('scripts/gate-runner.ts').text()).toContain("'state.sync'");
 });
