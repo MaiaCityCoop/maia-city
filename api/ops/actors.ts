@@ -17,6 +17,8 @@ import {
 	parseMessage,
 	Refused
 } from '../actors';
+import './billing-actor';
+import './brain-actor';
 import { log } from '../log';
 import { tx } from './brain-store';
 import { drainJob, enqueue, type Exec, keyOf } from './forge-outbox';
@@ -75,6 +77,24 @@ export async function send(
 	await insertMessages(
 		(sql, p) => ctx.db.query(sql, p),
 		[{ kind: m.kind, key: m.key, type: m.type, payload, delay_s: m.delay_s ?? 0 }],
+		null
+	);
+}
+
+/** Puts many root messages in their inboxes in one statement, each checked like send's. */
+export async function sendMany(
+	ctx: OpContext,
+	ms: { kind: string; key: string; type: string; payload?: unknown; delay_s?: number }[]
+) {
+	await insertMessages(
+		(sql, p) => ctx.db.query(sql, p),
+		ms.map((m) => ({
+			kind: m.kind,
+			key: m.key,
+			type: m.type,
+			payload: checked(m.kind, m.type, m.payload),
+			delay_s: m.delay_s ?? 0
+		})),
 		null
 	);
 }

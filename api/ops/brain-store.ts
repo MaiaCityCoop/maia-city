@@ -5,6 +5,7 @@ import type { Memory } from '../brain/types';
 import { reconsolidate } from '../brain/laws';
 import { OpError, type OpContext } from './registry';
 import { authorize } from '../access';
+import { transaction } from './tx';
 
 /** A query inside one transaction. */
 export type Q = <R = Record<string, unknown>>(sql: string, params?: unknown[]) => Promise<R[]>;
@@ -17,22 +18,9 @@ const MEMORY_FIELDS =
 export const MEMORY_ROW = MEMORY_FIELDS.join(', ');
 export const M_MEMORY_ROW = MEMORY_FIELDS.map((c) => `m.${c}`).join(', ');
 
-/** Runs fn in one transaction: a failed write leaves nothing. */
-export async function tx<T>(ctx: OpContext, fn: (q: Q) => Promise<T>): Promise<T> {
-	const client = await ctx.db.pool.connect();
-	const q: Q = async (sql, params) => (await client.query(sql, params)).rows;
-	try {
-		await client.query('BEGIN');
-		const out = await fn(q);
-		await client.query('COMMIT');
-		return out;
-	} catch (e) {
-		await client.query('ROLLBACK');
-		throw e;
-	} finally {
-		client.release();
-	}
-}
+/** Runs fn in one transaction: a failed write leaves nothing. Inside one already, it joins it. */
+export const tx = <T>(ctx: OpContext, fn: (q: Q) => Promise<T>): Promise<T> =>
+	transaction(ctx, (t) => fn((sql, params) => t.db.query(sql, params) as never));
 
 /** Who writes: the agent's client and the person it acts for. */
 export const author = (ctx: OpContext) => ({

@@ -1,10 +1,12 @@
 // G (I-109) A change to the maia mod ships only with a new version. 2026-12-08: Brain 4 (I-100)
 // changed the mod's hooks but left plugin.json at 0.7.0, so every installed copy (kept by version)
 // stayed without the brain and no session was briefed. Claude Code reinstalls a plugin when its
-// version changes, so: when anything in mods/maia differs from main, its version is higher than
-// main's. Runs git on this checkout, fetching main when the checkout has no copy of it.
+// version changes, so: when this change touches mods/maia, its version is higher than main's.
+// I-297: the change is measured from the main commit it was made on (scripts/change-base.ts), so a
+// mod change main made meanwhile never turns a PR red.
 import { expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
+import { changeBase } from '../scripts/change-base';
 
 const MOD = 'mods/maia';
 const MANIFEST = `${MOD}/.claude-plugin/plugin.json`;
@@ -12,15 +14,6 @@ const MANIFEST = `${MOD}/.claude-plugin/plugin.json`;
 function git(...args: string[]) {
 	const r = spawnSync('git', args, { encoding: 'utf8' });
 	return { ok: r.status === 0, out: r.stdout.trim() };
-}
-
-/** main as git knows it here; fetched when this checkout holds no copy. */
-function main(): string {
-	for (const ref of ['origin/main', 'main'])
-		if (git('rev-parse', '-q', '--verify', ref).ok) return ref;
-	const fetched = git('fetch', '--no-tags', '--depth=1', 'origin', 'main');
-	expect(fetched.ok, 'main could not be fetched to compare the mod with').toBe(true);
-	return 'FETCH_HEAD';
 }
 
 const semver = (v: string) => {
@@ -35,13 +28,13 @@ const newer = (a: number[], b: number[]) => {
 const versionAt = (ref: string) =>
 	JSON.parse(ref ? git('show', `${ref}:${MANIFEST}`).out || '{}' : '{}').version as string;
 
-test('a mod that differs from main carries a higher version than main', () => {
-	const base = main();
+test("a change to the mod carries a higher version than main's where the change began", () => {
+	const base = changeBase();
 	const changed = git('diff', '--name-only', base, 'HEAD', '--', MOD, `:!${MANIFEST}`).out;
 	const here = semver(JSON.parse(git('show', `HEAD:${MANIFEST}`).out).version);
 	const there = semver(versionAt(base));
 	if (!changed) {
-		expect(newer(there, here), 'the mod is never older than main').toBe(false);
+		expect(newer(there, here), 'the mod is never older than its base on main').toBe(false);
 		return;
 	}
 	expect(
@@ -50,7 +43,9 @@ test('a mod that differs from main carries a higher version than main', () => {
 	).toBe(true);
 });
 
-test('the shipped mod holds the brain hooks', () => {
+test('the shipped mod holds its hooks; live carries the rules and the brain (I-278, I-279)', () => {
 	const files = git('ls-tree', '-r', '--name-only', 'HEAD', `${MOD}/hooks`).out.split('\n');
-	expect(files).toContain(`${MOD}/hooks/brain.ts`);
+	expect(files).toContain(`${MOD}/hooks/register.tsx`);
+	expect(files).not.toContain(`${MOD}/hooks/rules.ts`);
+	expect(files).not.toContain(`${MOD}/hooks/brain.ts`);
 });

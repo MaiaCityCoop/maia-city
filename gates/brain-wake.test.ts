@@ -1,26 +1,24 @@
 // G (I-100) Every session is briefed, and the shared brain is not an injection channel. One
 // brain is replayed into every agent session, so one agent's text reaches all (brain-interface.md
-// section 9). The maia mod puts the wake packet in one context block on the first request and
-// again after each compaction: at most 8000 characters plus the handoff, in the spec's order.
+// section 9). Live's MCP puts the wake packet in its instructions at initialize, after the rules
+// (I-279; a client keeps them across compactions): at most 8000 characters plus the handoff, in
+// the spec's order.
 // Mandatory: recalled text is fenced as data and cannot forge a heading or the fence; nothing is
 // a standing rule without a person's signature; no memory crosses project scope by default;
-// show-once items survive compaction.
+// show-once items stay until the agent marks them read.
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 
 import {
 	FENCE,
 	HEADINGS,
+	DEFAULT_PROJECT,
 	PACKET_MAX,
-	compacted,
-	newBrainSession,
 	projectOf,
 	renderWake,
-	wake,
-	wakeText,
 	type BrainItem,
 	type Wake
-} from '../mods/maia/hooks/brain';
+} from '../api/brain/briefing';
 
 const P = 'maia.city';
 const now = new Date('2026-12-08T07:00:00Z');
@@ -146,45 +144,29 @@ test('no memory crosses project scope; memory of no project is briefed (I-109)',
 	expect(text).not.toContain('Theirs.');
 	expect(text).toContain('Unscoped, unsigned.');
 	expect(text).not.toContain('Other client handoff');
-	expect(projectOf('/Users/a/dev/maia.city/.claude/worktrees/jolly-keller-44b61d')).toBe(P);
-	expect(projectOf('/Users/a/dev/maia.city')).toBe(P);
+	// The MCP URL names the repository; a name that is no folder name falls back to this one.
+	expect(projectOf('https://live.example/mcp?project=client-x')).toBe('client-x');
+	expect(projectOf('https://live.example/mcp')).toBe(P);
+	expect(projectOf('https://live.example/mcp?project=a%22%3E%3C')).toBe(P);
+	expect(DEFAULT_PROJECT).toBe(P);
 });
 
-test('show-once items survive compaction', () => {
-	const s = newBrainSession();
-	const reply = item('Samuel replied: use the retry helper.', { signed_by: 'Samuel' });
-	const first = wakeText(s, { replies: [reply] }, P, now)!;
-	expect(first).toContain('use the retry helper');
-	// The server marked it delivered: after a compaction it no longer sends it.
-	compacted(s);
-	const again = wakeText(s, { beliefs: [item('Still here.')] }, P, now)!;
-	expect(again).toContain('use the retry helper');
-	expect(again).toContain('Still here.');
-});
-
-test('the mod asks brain.wake and is silent while the brain is missing or slow', async () => {
-	const s = newBrainSession();
-	const calls: unknown[] = [];
-	const ok = async (c: unknown[]) => {
-		calls.push(...c);
-		return [{ beliefs: [item('From the brain.')] }];
+test('show-once replies stay listed until brain.shown marks them read', () => {
+	const reply = {
+		...item('Samuel replied: use the retry helper.'),
+		id: 'r-1',
+		signed_by: 'Samuel'
 	};
-	expect(await wake(ok, s, P)).toContain('From the brain.');
-	expect(calls).toEqual([{ op: 'brain.wake', input: { project: P } }]);
-	const missing = async () => {
-		throw new Error('unknown_op');
-	};
-	expect(await wake(missing, newBrainSession(), P)).toBeNull();
-	const never = () => new Promise<unknown[]>(() => {});
-	expect(await wake(never, newBrainSession(), P, 20)).toBeNull();
+	const text = renderWake({ replies: [reply] }, P, now)!;
+	expect(text).toContain('use the retry helper');
+	expect(text).toContain('reply ids: r-1. Mark them read with brain.shown { ids }.');
 });
 
-test('the mod wires it: the wake is a context block, and a compaction resets the session', () => {
-	const src = readFileSync(new URL('../mods/maia/hooks/register.tsx', import.meta.url), 'utf8');
-	expect(src).toMatch(/from '\.\/brain'/);
-	expect(src).toMatch(/on\('prompt\.context', async \(\$, e, next\) => \{[\s\S]{0,400}wake\(/);
-	expect(src).toMatch(/name: 'maiaBrain'/);
-	expect(src).toMatch(
-		/on\('session\.compact', async \(\$, e, next\) => \{[\s\S]{0,300}compacted\(/
-	);
+test('live wires it: the wake follows the rules on connect and in rules.get, read through brain.wake', () => {
+	const mcp = readFileSync(new URL('../api/mcp.ts', import.meta.url), 'utf8');
+	expect(mcp).toMatch(/connectText\(getAdapters\(\), who, project\)/);
+	const brief = readFileSync(new URL('../api/mcp-brief.ts', import.meta.url), 'utf8');
+	expect(brief).toMatch(/buildInstructions\(adapters, user\), await wakeBlock\(user, project\)/);
+	expect(brief).toContain("op: 'brain.wake'");
+	expect(brief).toMatch(/renderWake\(/);
 });
