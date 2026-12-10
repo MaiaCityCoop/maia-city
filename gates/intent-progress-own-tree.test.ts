@@ -5,15 +5,14 @@
 // own PR (on main while it has none); after merge by its newest verdict on main, next or live.
 // Only the version the intent relies on counts: the one it proposes, else the active one.
 // intent.progress and intent.get (the detail circle) answer the same.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import type { User } from '../api/identity';
 import { activeGate } from '../test/helpers/active-gate';
+import { gateDef } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
 type Counts = { gates: number; green: number; todos: number; done: number };
 type Detail = { gates: { required: boolean; pass: boolean | null }[] };
-let run: (name: string, input?: object) => Promise<unknown>;
-let sql: (text: string, params?: unknown[]) => Promise<unknown[]>;
-let stop = async () => {};
 const admin: User = {
 	id: 'u-own-tree',
 	name: 'Ada',
@@ -21,22 +20,7 @@ const admin: User = {
 	liveRole: 'admin',
 	agent: false
 };
-
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-own-tree-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, admin);
-	const { getAdapters } = await import('../api/adapters');
-	const { db } = getAdapters();
-	sql = (text, params = []) => db.query(text, params);
-});
-afterAll(() => stop());
+const { run, sql } = useLocal('gate-own-tree', { as: admin });
 
 let clock = Date.parse('2026-12-09T12:00:00Z');
 /** A verdict, each newer than the last. */
@@ -56,14 +40,7 @@ async function verdict(
 const prRef = (pr: number) => `refs/pull/${pr}/merge`;
 
 async function gate(title: string) {
-	return activeGate(admin, {
-		title,
-		runner: 'test',
-		spec: { path: `gates/${title}.test.ts` },
-		rule: '== 1',
-		strength: 'tested',
-		source: { base64: Buffer.from(`// ${title}`).toString('base64') }
-	});
+	return activeGate(admin, gateDef(`gates/${title}.test.ts`, { title }));
 }
 async function intent(title: string, pr: number | null, g: { id: string }) {
 	const { id } = (await run('intent.create', { title })) as { id: string };
