@@ -56,11 +56,16 @@ export type Forge = {
 	heal?(a: Exclude<Action, { do: 'alarm' }>): Promise<void>;
 	/** I-259: puts a label on a PR anew (off, then on), so a workflow or task waiting on it fires. */
 	label?(pr: number, name: string): Promise<void>;
+	/** I-274: when each workflow run created since then started and ended (read-only). */
+	runTimes?(since: number): Promise<RunTime[]>;
 	/** I-255: the repository's rulesets on GitHub, each read whole. */
 	rulesets?(): Promise<Ruleset[]>;
 	/** I-255: the attestation statements GitHub holds for a sha256 digest; none is []. */
 	attestations?(digest: string): Promise<Statement[]>;
 };
+
+/** I-274: one workflow run's timing, in ms since the epoch; ended is null while it runs. */
+export type RunTime = { id: number; started: number; ended: number | null };
 
 /** I-251: a PR live switches auto-merge on for: its number, GraphQL node id and head. */
 export type AutoMerge = { number: number; node: string; head: string };
