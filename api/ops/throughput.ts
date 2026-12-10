@@ -2,6 +2,7 @@
 // every hard ceiling with its use. From live's own records first (trace, verdicts, outbox); GitHub's
 // run timing only where live has none, read through the forge. Each block names its source.
 import { config } from '../config';
+import { UNSIGNED } from '../intent-lifecycle';
 import type { Forge, RunTime } from '../forge';
 import { log } from '../log';
 import { BUDGET } from './forge-outbox';
@@ -55,7 +56,8 @@ export const STAGES = {
 	define: ['claimed', 'defined'],
 	working: ['defined', 'pr'],
 	pr_open: ['pr', 'merged'],
-	to_proposal: ['merged', 'proposal'],
+	// The unsigned stretch of the lifecycle: from merged to proposal.
+	to_proposal: UNSIGNED,
 	to_signed: ['proposal', 'signed'],
 	to_live: ['signed', 'live']
 } as const satisfies Record<string, readonly [Mark, Mark]>;

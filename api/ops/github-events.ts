@@ -8,6 +8,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import * as z from 'zod';
 import { config } from '../config';
+import { IS_HOLDABLE } from '../intent-lifecycle';
 import { log } from '../log';
 import { send } from './forge-outbox';
 import { linkPrByTitle } from './intents';
@@ -165,7 +166,7 @@ export async function switchAutoMerge(ctx: OpContext, event: string, p: Payload)
 export async function refreshOpen(ctx: OpContext) {
 	const open = await ctx.db.query<{ pr_number: number }>(
 		`SELECT pr_number::int AS pr_number FROM intent
-		 WHERE pr_number IS NOT NULL AND state IN ('idea', 'defined', 'working')`
+		 WHERE pr_number IS NOT NULL AND ${IS_HOLDABLE('state')}`
 	);
 	await ctx.db.query(`DELETE FROM pr_facts WHERE pr_number <> ALL($1::int[])`, [
 		open.map((o) => o.pr_number)
