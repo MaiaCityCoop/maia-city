@@ -4,24 +4,13 @@
 // claim cannot define it without that list, and no one can define an idea whose list overlaps an
 // intent in defined or working unless the goal names that intent (how it builds on it).
 // intent.overlaps shows the overlaps before anyone moves.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
+import type { User } from '../api/identity';
+import { b64, gateDef } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let runOp: (name: string, input: unknown, user: any) => Promise<any>;
-let stop = async () => {};
-const ada = { id: 'u-ovl-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
-const run = (name: string, input: unknown) => runOp(name, input, ada);
-
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-overlaps-${process.pid}`
-	});
-	stop = local.stop;
-	({ runOp } = await import('../api/ops'));
-});
-afterAll(() => stop());
+const ada: User = { id: 'u-ovl-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const { run } = useLocal('gate-overlaps', { as: ada });
 
 const touches = (...paths: string[]) =>
 	`\n\n## Touches\n\n${paths.map((p) => `- \`${p}\``).join('\n')}`;
@@ -35,14 +24,10 @@ const refused = (p: Promise<unknown>) =>
 /** An idea with everything intent.move needs, and the given goal. */
 async function idea(title: string, g: string) {
 	const i = await run('intent.create', { title });
-	const gate = await run('gate.define', {
-		title: `${title} gate`,
-		runner: 'test',
-		strength: 'tested',
-		spec: { path: 'gates/x.test.ts' },
-		rule: '== 1',
-		source: { base64: Buffer.from(title).toString('base64') }
-	});
+	const gate = await run(
+		'gate.define',
+		gateDef('gates/x.test.ts', { title: `${title} gate`, source: { base64: b64(title) } })
+	);
 	await run('intent.require', { intent: i.id, gate: gate.id });
 	await run('intent.update', { intent: i.id, research: 'r', goal: g });
 	await run('todo.add', { intent: i.id, title: 't' });
