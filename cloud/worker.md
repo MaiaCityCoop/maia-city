@@ -70,9 +70,10 @@ its branch.
    with the source the PR will run; when it names gates it could not measure, save the
    `gate.preview` { intent, sources } answer it prints and run it again with both files. Each FAIL
    line is a real failure: fix it, and run it again, before you push. Push to the branch.
-6. Run `bun scripts/pr.ts --title "<what changed> (I-<n>)" --body-file <file> --branch <branch>`: it
-   updates the PR as avenMAIA and marks a draft ready (with no PR yet, it opens one). Never open a
-   PR yourself with the gh CLI.
+6. Run `intent.pr` { intent, title: "<what changed> (I-<n>)", body } through `execute`: live opens
+   the PR of the intent's branch as avenMAIA (with one open, it updates it and marks a draft ready),
+   and links it by its title; read `pr_number` with `intent.get` a few seconds later and
+   `intent.update` it if it is still empty. Never open a PR yourself with the gh CLI.
 
 ## A PR that needs its worker (a wake)
 
@@ -89,7 +90,7 @@ its branch.
 6. Fix it on the branch, run the local checks (`bun run ci:lanes`, then `bun run gates:changed`
    as in step 5), push. Write a
    `trace.append` titled "Fix round <k>: <why and what you changed>" (a quiet draft you only
-   continue is not a round). If the PR is still a draft and the work is done, run scripts/pr.ts as in
+   continue is not a round). If the PR is still a draft and the work is done, run `intent.pr` as in
    step 6 above.
 
 ## Ending every run
