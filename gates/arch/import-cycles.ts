@@ -4,20 +4,9 @@
 // the other has finished loading, so an export is undefined depending on who loads first. Move the
 // shared part to a module both import, or, where an op must run the op registry that lists it, load
 // the other side at call time with `await import()` and say why. Must be 0.
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { dirname, join, normalize } from 'node:path';
-
-const walk = (dir: string): string[] => {
-	try {
-		return readdirSync(dir).flatMap((f) => {
-			if (f === 'node_modules' || f.startsWith('.')) return [];
-			const p = join(dir, f);
-			return statSync(p).isDirectory() ? walk(p) : [p];
-		});
-	} catch {
-		return []; // a folder this checkout does not have imports nothing
-	}
-};
+import { files, text } from './lib';
 
 const IMPORT =
 	/^\s*(?:import|export)\s+(?!type\b)[^'";]*?\bfrom\s*['"]([^'"]+)['"]|^\s*import\s*['"]([^'"]+)['"]/gm;
@@ -34,16 +23,12 @@ const target = (from: string, spec: string) => {
 	return EXTS.map((e) => stem + e).find((p) => existsSync(p) && statSync(p).isFile()) ?? null;
 };
 
-const files = ['api', 'src', 'scripts', 'mods']
-	.flatMap(walk)
-	.map((f) => f.replaceAll('\\', '/'))
-	.filter(
-		(f) => /\.(ts|svelte|js|mjs)$/.test(f) && !f.endsWith('.test.ts') && !f.endsWith('.d.ts')
-	);
+const sources = files('api', 'src', 'scripts', 'mods').filter(
+	(f) => /\.(ts|svelte|js|mjs)$/.test(f) && !f.endsWith('.test.ts') && !f.endsWith('.d.ts')
+);
 const edges = new Map<string, string[]>();
-for (const f of files) {
-	const text = readFileSync(f, 'utf8');
-	const to = [...text.matchAll(IMPORT)].map((m) => target(f, m[1] ?? m[2]));
+for (const f of sources) {
+	const to = [...text(f).matchAll(IMPORT)].map((m) => target(f, m[1] ?? m[2]));
 	edges.set(
 		f,
 		to.filter((t): t is string => t !== null)
@@ -79,7 +64,7 @@ const connect = (v: string) => {
 	} while (w !== v);
 	if (scc.length > 1) cycles.push(scc.sort());
 };
-for (const f of files) if (!index.has(f)) connect(f);
+for (const f of sources) if (!index.has(f)) connect(f);
 
 for (const c of cycles)
 	console.error(
