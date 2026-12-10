@@ -9,7 +9,7 @@ import { tx } from './brain-store';
 import { send } from './forge-outbox';
 import { appendTrace, moveIntent } from './intents';
 import { CHALLENGE_MS, passkeyOptions, verifyPasskey } from './passkey';
-import { defineOp, OpError, type OpContext } from './registry';
+import { defineOp, OpError, type OpContext, one } from './registry';
 import { reviewed, type Shown } from './release-review';
 
 const uuid = z.uuid();
@@ -74,11 +74,13 @@ const RELEASE_ROW =
 	'id, seq, next_sha, intents, digest, state, nonce, challenge, challenge_user, challenge_expires, signed_by, signer_name, credential_id, assertion, signed_at, created_at';
 
 async function pendingRelease(ctx: OpContext, id: string) {
-	const [r] = await ctx.db.query<Release>(
-		`SELECT ${RELEASE_ROW} FROM release WHERE id = $1 AND state = 'pending'`,
-		[id]
+	const r = await one(
+		ctx.db.query<Release>(
+			`SELECT ${RELEASE_ROW} FROM release WHERE id = $1 AND state = 'pending'`,
+			[id]
+		),
+		'no_pending_release'
 	);
-	if (!r) throw new OpError(404, 'no_pending_release');
 	return r;
 }
 
@@ -195,16 +197,18 @@ export const releaseOps = [
 			"Posts the 'maia release' check again on the newest signed release's next commit (I-213), when the one posted at signing was lost; live's ruleset requires it.",
 		input: z.object({}),
 		run: async (ctx) => {
-			const [r] = await ctx.db.query<{
-				seq: string;
-				next_sha: string;
-				digest: string;
-				signer_name: string;
-			}>(
-				`SELECT seq, next_sha, digest, signer_name FROM release WHERE state = 'signed'
+			const r = await one(
+				ctx.db.query<{
+					seq: string;
+					next_sha: string;
+					digest: string;
+					signer_name: string;
+				}>(
+					`SELECT seq, next_sha, digest, signer_name FROM release WHERE state = 'signed'
 				 ORDER BY signed_at DESC LIMIT 1`
+				),
+				'no_signed_release'
 			);
-			if (!r) throw new OpError(404, 'no_signed_release');
 			const sha = await postReleaseCheck(ctx, { ...r, signer: r.signer_name });
 			if (!sha) throw new OpError(400, 'no_forge: only live posts checks');
 			return { next_sha: sha, release: `R-${r.seq}` };

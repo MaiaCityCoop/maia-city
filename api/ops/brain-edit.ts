@@ -3,7 +3,7 @@
 import * as z from 'zod';
 import { searchWords } from '../brain/laws';
 import { author, id, live, text, tx, type Q } from './brain-store';
-import { defineOp, OpError } from './registry';
+import { defineOp, one } from './registry';
 
 /** Handoff rows a recall of this many rows shows: 0 of 1, 1 up to 4, 2 up to 10, then a tenth. */
 export const handoffShare = (rows: number) =>
@@ -44,12 +44,13 @@ export const brainEditOps = [
 		input: z.object({ id }),
 		run: async (ctx, i) => {
 			await live(ctx);
-			const [h] = await ctx.db.query<{ id: string }>(
-				`UPDATE brain_handoff SET status = 'removed' WHERE id = $1 AND status <> 'removed'
+			const h = await one(
+				ctx.db.query<{ id: string }>(
+					`UPDATE brain_handoff SET status = 'removed' WHERE id = $1 AND status <> 'removed'
 				 RETURNING id`,
-				[i.id]
+					[i.id]
+				)
 			);
-			if (!h) throw new OpError(404, 'not_found');
 			return { handoff: h.id, removed: true };
 		}
 	}),
@@ -67,12 +68,13 @@ export const brainEditOps = [
 			await live(ctx);
 			const who = author(ctx);
 			return tx(ctx, async (q) => {
-				const [old] = await q<{ confidence: number; rests_on: string | null }>(
-					`SELECT confidence, rests_on FROM brain_belief WHERE id = $1 AND status = 'active'
+				const old = await one(
+					q<{ confidence: number; rests_on: string | null }>(
+						`SELECT confidence, rests_on FROM brain_belief WHERE id = $1 AND status = 'active'
 					 FOR UPDATE`,
-					[i.belief]
+						[i.belief]
+					)
 				);
-				if (!old) throw new OpError(404, 'not_found');
 				const [b] = await q<{ id: string }>(
 					`INSERT INTO brain_belief (content, confidence, rests_on, agent, person)
 					 VALUES ($1, 0.4, $2, $3, $4) RETURNING id`,

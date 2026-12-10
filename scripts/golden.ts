@@ -7,7 +7,8 @@
 // time, so two PRs that each add an op and a migration touch no file in common and merge cleanly.
 //   test/golden/surface/ops/<op>.json         db/migrations/lock/<scope>/<migration>.blake3
 //   test/golden/surface/routes/<route>.json   bun scripts/golden.ts --new <scope> <slug>
-// I-173: and who holds which capability, group by group: test/golden/access/matrix.json.
+// I-173: and who holds which capability: test/golden/access/<capability>.json, the groups that hold
+// it, includes followed (I-355: one file per capability, so adding one touches no shared file).
 import { blake3 } from '@noble/hashes/blake3.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -16,7 +17,7 @@ import * as z from 'zod';
 
 export const SURFACE_DIR = 'test/golden/surface';
 export const LOCK_DIR = 'db/migrations/lock';
-export const MATRIX_FILE = 'test/golden/access/matrix.json';
+export const ACCESS_DIR = 'test/golden/access';
 /** The locks of the numbered migrations (0001..), frozen: no new entry is ever added here. */
 export const LEGACY_LOCK = 'db/migrations/lock.json';
 /** kept: G-40's first version imports this name; the same frozen file. */
@@ -165,11 +166,38 @@ if (import.meta.main && process.argv[2] === '--new') {
 	console.log(`created ${path}; run bun run golden once it is written`);
 }
 
+/** Each declared capability and the groups that hold it, sorted: the access golden's content. */
+export async function holders(): Promise<Record<string, string[]>> {
+	const { declared, matrix } = await import('../api/access');
+	const m = matrix();
+	return Object.fromEntries(
+		Object.keys(declared())
+			.sort()
+			.map((c) => [c, Object.keys(m).filter((g) => m[g]!.includes(c))])
+	);
+}
+
+/** The access golden as its files hold it. */
+export function readAccess(root = '.'): Record<string, string[]> {
+	const dir = join(root, ACCESS_DIR);
+	return Object.fromEntries(
+		files(dir)
+			.sort()
+			.map((f) => [f.slice(0, -5), JSON.parse(readFileSync(join(dir, f), 'utf8')) as string[]])
+	);
+}
+
+/** Writes one file per capability and removes the files of capabilities that are gone. */
+export function writeAccess(h: Record<string, string[]>, root = '.') {
+	const dir = join(root, ACCESS_DIR);
+	mkdirSync(dir, { recursive: true });
+	for (const f of files(dir)) if (!(f.slice(0, -5) in h)) rmSync(join(dir, f));
+	for (const [c, groups] of Object.entries(h)) writeFileSync(join(dir, `${c}.json`), json(groups));
+}
+
 if (import.meta.main && process.argv.includes('--write')) {
 	writeSurface(await surface());
 	writeLocks();
-	const { matrix } = await import('../api/access');
-	mkdirSync('test/golden/access', { recursive: true });
-	writeFileSync(MATRIX_FILE, json(matrix()));
-	console.log(`wrote ${SURFACE_DIR}, ${LOCK_DIR} and ${MATRIX_FILE}`);
+	writeAccess(await holders());
+	console.log(`wrote ${SURFACE_DIR}, ${LOCK_DIR} and ${ACCESS_DIR}`);
 }

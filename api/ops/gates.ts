@@ -7,7 +7,7 @@ import { defHash, direction, isLooser, parseRule } from '../gates';
 import { proposeOn, propose, storeVersion, withdraw } from './gate-changes';
 import { REPORTED, RUNNABLE } from './open-work';
 import { editing, intentKey, storeBlob } from './intents';
-import { defineOp, OpError, type OpContext } from './registry';
+import { defineOp, OpError, type OpContext, one } from './registry';
 import { DEF_ROW, D_DEF_ROW, G_GATE_ROW } from './gate-columns';
 import { offsetOf, paged, PAGING } from './page';
 
@@ -32,10 +32,11 @@ const rule = z
 
 async function gateId(ctx: OpContext, key: string): Promise<string> {
 	if (uuid.safeParse(key).success) return key;
-	const [row] = await ctx.db.query<{ id: string }>('SELECT id FROM gate WHERE seq = $1', [
-		Number(key.replace(/^G-/i, ''))
-	]);
-	if (!row) throw new OpError(404, 'not_found');
+	const row = await one(
+		ctx.db.query<{ id: string }>('SELECT id FROM gate WHERE seq = $1', [
+			Number(key.replace(/^G-/i, ''))
+		])
+	);
 	return row.id;
 }
 
@@ -189,8 +190,7 @@ export const gateOps = [
 				throw new OpError(400, `bad_input: a ${g.runner} gate bounds from above (<=, < or == 0)`);
 			let source_hash: string;
 			if ('hash' in g.source) {
-				const [b] = await ctx.db.query('SELECT 1 FROM blob WHERE hash = $1', [g.source.hash]);
-				if (!b) throw new OpError(404, 'not_found');
+				const b = await one(ctx.db.query('SELECT 1 FROM blob WHERE hash = $1', [g.source.hash]));
 				source_hash = g.source.hash;
 			} else {
 				const bytes = new Uint8Array(Buffer.from(g.source.base64, 'base64'));
@@ -361,11 +361,11 @@ export const gateOps = [
 		input: z.object({ id: gateKey }),
 		run: async (ctx, i) => {
 			const id = await gateId(ctx, i.id);
-			const [gate] = await ctx.db.query(
-				`SELECT ${G_GATE_ROW}, 'G-' || g.seq AS name FROM gate g WHERE g.id = $1`,
-				[id]
+			const gate = await one(
+				ctx.db.query(`SELECT ${G_GATE_ROW}, 'G-' || g.seq AS name FROM gate g WHERE g.id = $1`, [
+					id
+				])
 			);
-			if (!gate) throw new OpError(404, 'not_found');
 			const [defs, baselines, verdicts, intents] = await Promise.all([
 				ctx.db.query(
 					`SELECT ${DEF_ROW} FROM gate_def WHERE gate_id = $1 ORDER BY created_at DESC`,

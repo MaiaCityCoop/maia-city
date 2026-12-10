@@ -11,7 +11,7 @@ import {
 	type PostType
 } from '../../src/lib/content';
 import { author } from './brain-store';
-import { defineOp, OpError, type OpContext } from './registry';
+import { defineOp, OpError, type OpContext, one } from './registry';
 
 type Post = {
 	id: string;
@@ -86,8 +86,7 @@ async function cards(ctx: OpContext, story: string | null) {
 }
 
 async function postOf(ctx: OpContext, post: string, states: PostState[]) {
-	const [p] = await ctx.db.query<Post>(`SELECT ${POST} FROM ${POSTS} WHERE id = $1`, [post]);
-	if (!p) throw new OpError(404, 'not_found');
+	const p = await one(ctx.db.query<Post>(`SELECT ${POST} FROM ${POSTS} WHERE id = $1`, [post]));
 	if (!states.includes(p.state)) throw new OpError(400, `wrong_state: ${p.state}`);
 	return p;
 }
@@ -119,8 +118,7 @@ export const contentOps = [
 		description: 'One story with its posts.',
 		input: z.object({ story: id }),
 		run: async (ctx, i) => {
-			const [card] = await cards(ctx, i.story);
-			if (!card) throw new OpError(404, 'not_found');
+			const card = await one(cards(ctx, i.story));
 			return card;
 		}
 	}),
@@ -145,12 +143,13 @@ export const contentOps = [
 		description: "Change a story's title or body. Its posts stay as they are.",
 		input: z.object({ story: id, title: title.optional(), body: body.optional() }),
 		run: async (ctx, i) => {
-			const [s] = await ctx.db.query<{ id: string }>(
-				`UPDATE content_story SET title = coalesce($2, title), body = coalesce($3, body),
+			const s = await one(
+				ctx.db.query<{ id: string }>(
+					`UPDATE content_story SET title = coalesce($2, title), body = coalesce($3, body),
 				 updated_at = now() WHERE id = $1 RETURNING id`,
-				[i.story, i.title ?? null, i.body ?? null]
+					[i.story, i.title ?? null, i.body ?? null]
+				)
 			);
-			if (!s) throw new OpError(404, 'not_found');
 			return { id: s.id };
 		}
 	}),
@@ -168,8 +167,7 @@ export const contentOps = [
 		}),
 		run: async (ctx, i) => {
 			check(i.platform, i.type, i.content);
-			const [s] = await ctx.db.query('SELECT id FROM content_story WHERE id = $1', [i.story]);
-			if (!s) throw new OpError(404, 'not_found');
+			const s = await one(ctx.db.query('SELECT id FROM content_story WHERE id = $1', [i.story]));
 			const who = author(ctx);
 			const [p] = await ctx.db.query<{ id: string }>(
 				`INSERT INTO content_post (story_id, platform, type, content, scheduled_at, agent, person)

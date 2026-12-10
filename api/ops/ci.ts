@@ -13,7 +13,7 @@ import { heldByCommit } from './in-commit';
 import { appendTrace, linkPrByTitle, moveIntent } from './intents';
 import { openWork } from './open-work';
 import { openRelease } from './release';
-import { defineOp, OpError, type OpContext } from './registry';
+import { defineOp, OpError, type OpContext, one } from './registry';
 import { startWorker } from './worker';
 
 type Planned = { gate_id: string; name: string; def_hash: string };
@@ -26,16 +26,23 @@ type Plan = {
 	/** I-241: the PR's proposed gate changes this plan was made from (absent on older plans). */
 	proposed?: string[];
 	gates: Planned[];
-	/** I-240: on a PR, the main commit its merge commit sits on (first parent), or null. */
+	/**
+	 * I-240: on a PR, the main commit its merge commit sits on (first parent); I-353: on a push to
+	 * main, the commit's own first parent. null when unknown.
+	 */
 	base?: string | null;
 };
 
-/** I-240: the main commit a PR's merge commit was made on, asked of GitHub once per run. */
+/**
+ * The main commit a change sits on, asked of GitHub once per run: a PR's merge commit's first parent
+ * (I-240), or a main commit's own first parent (I-353). Other pushes have none.
+ */
 async function mergeBase(ci: CiClaims): Promise<string | null> {
-	if (ci.event !== 'pull_request') return null;
+	const onMain = ci.event === 'push' && ci.ref === 'refs/heads/main';
+	if (ci.event !== 'pull_request' && !onMain) return null;
 	const c = await getForge()
 		?.commit?.(ci.sha)
-		// Unreadable: no base, so the baseline judges the PR as before.
+		// Unreadable: no base, so the baseline judges the change as before.
 		.catch(() => null);
 	return c?.parents[0] ?? null;
 }
@@ -241,8 +248,7 @@ const report = z.object({
 });
 /** A gate version's source by its hash, as base64; only hashes some version names (I-300: also gate.preview). */
 export async function sourceOf(ctx: OpContext, hash: string) {
-	const [known] = await ctx.db.query('SELECT 1 FROM gate_def WHERE source_hash = $1', [hash]);
-	if (!known) throw new OpError(404, 'not_found');
+	const known = await one(ctx.db.query('SELECT 1 FROM gate_def WHERE source_hash = $1', [hash]));
 	const bytes = await ctx.files.get(`blobs/${hash}`);
 	if (!bytes) throw new OpError(404, 'not_found');
 	return Buffer.from(bytes).toString('base64');
