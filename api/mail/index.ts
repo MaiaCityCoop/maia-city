@@ -1,12 +1,16 @@
-// I-146: the one way Maia City sends mail, always through a named flow (./flows). Postmark's official client where a server token is
-// set (live and next, put there by CI at deploy); everywhere else an in-process outbox that never
-// leaves the process, which tests read. Templates are code (./templates). Never logs an address
-// or a body. I-148: every mail sent is also kept in this environment's mail_message, its
-// one-time code redacted where config.mail.keepCodes is off (live).
+// I-146: the one way Maia City sends mail, always through a named flow (./flows). I-262: a flow is
+// an actor (./actors); startMail is its trigger and the only way in. The actor's effect comes back
+// here through the postmark adapter of the one outbox (deliverMail): Postmark's official client
+// where a server token is set (live and next, put there by CI at deploy); everywhere else an
+// in-process outbox that never leaves the process, which tests read. Templates are code
+// (./templates). Never logs an address or a body. I-148: every mail sent is also kept in this
+// environment's mail_message, its one-time code redacted where config.mail.keepCodes is off (live).
 import { ServerClient } from 'postmark';
 import { getAdapters } from '../adapters';
 import { config } from '../config';
-import { recordSent, type OutMail } from '../ops/mail';
+import { recordSent } from '../ops/mail';
+import type { OpContext } from '../ops/registry';
+import { kindOf } from './actors';
 import { FLOWS, type FlowName, type FlowValues } from './flows';
 import { templates, type TemplateName, type Templates } from './templates';
 import { credential } from '../services';
@@ -17,6 +21,15 @@ export type Sent = {
 	template: TemplateName;
 	subject: string;
 	text: string;
+};
+
+/** The postmark adapter's write: one mail of a flow, its id the mail actor's key. */
+export type MailWrite = {
+	id: string;
+	flow: string;
+	to: string;
+	values: Record<string, string>;
+	user_id: string | null;
 };
 
 const box: Sent[] = [];
@@ -39,49 +52,84 @@ export function storedCopy(
 	return render(template, { ...values, otp: '[code redacted]' } as never);
 }
 
-export async function sendMail<F extends FlowName>(
-	to: string,
+/**
+ * Triggers a flow: a request message to a new instance of its actor, handled at once as far as its
+ * inbox and the outbox's budget allow. Answers the mail's id (its actor's key).
+ */
+export async function startMail<F extends FlowName>(
+	ctx: OpContext,
 	flowName: F,
+	to: string,
 	values: FlowValues<F>,
 	opts: { userId?: string | null } = {}
-): Promise<void> {
+): Promise<string> {
+	const { run, send } = await import('../ops/actors');
+	const key = crypto.randomUUID();
+	const kind = kindOf(flowName);
+	await send(ctx, {
+		kind,
+		key,
+		type: 'request',
+		payload: { to, values, user_id: opts.userId ?? null }
+	});
+	// The first pass sends the mail; the second takes the adapter's answer (sent).
+	for (let i = 0; i < 2; i++) await run(ctx, { budgetMs: 10_000, only: { kind, key } });
+	return key;
+}
+
+/** Whether Postmark refused this mail for good (an address it will not take): no retry helps. */
+const final = (e: unknown) => {
+	const status = (e as { statusCode?: number }).statusCode ?? 0;
+	return status >= 400 && status < 500 && status !== 429;
+};
+
+/**
+ * The postmark adapter: sends one mail and keeps its copy (by its id, so a retry keeps one row).
+ * Answers Postmark's id, or why Postmark refused it for good; throws when a retry may help.
+ */
+export async function deliverMail(
+	w: MailWrite
+): Promise<{ postmark_id: string | null; rejected?: string }> {
+	const flowName = w.flow as FlowName;
 	const flow = FLOWS[flowName];
 	const template = flow.template as TemplateName;
-	const { subject, text } = render(template, values as never);
-	const copy = storedCopy(template, values as Record<string, unknown>, config.mail.keepCodes);
-	const keep = (status: OutMail['status'], postmarkId: string | null = null) =>
+	const { subject, text } = render(template, w.values as never);
+	const copy = storedCopy(template, w.values, config.mail.keepCodes);
+	const keep = (postmarkId: string | null) =>
 		recordSent(getAdapters().db, {
+			id: w.id,
 			stream: flow.stream,
 			from: config.mail.from,
-			to,
+			to: w.to,
 			subject: copy.subject,
 			text: copy.text,
 			flow: flowName,
 			template,
-			userId: opts.userId ?? null,
-			postmarkId,
-			status
+			userId: w.user_id,
+			postmarkId
 		});
 	const token = credential('postmark');
 	if (!token) {
-		box.push({ to, flow: flowName, template, subject, text });
-		await keep('local');
-		return;
+		box.push({ to: w.to, flow: flowName, template, subject, text });
+		await keep(null);
+		return { postmark_id: null };
 	}
 	client ??= new ServerClient(token);
-	const sent = await client
-		.sendEmail({
+	try {
+		const sent = await client.sendEmail({
 			From: config.mail.from,
-			To: to,
+			To: w.to,
 			Subject: subject,
 			TextBody: text,
 			MessageStream: flow.stream,
 			Tag: flowName,
 			TrackOpens: false
-		})
-		.catch(async (e) => {
-			await keep('failed');
-			throw e;
 		});
-	await keep('sent', sent.MessageID);
+		await keep(sent.MessageID);
+		return { postmark_id: sent.MessageID };
+	} catch (e) {
+		if (!final(e)) throw e;
+		await keep(null);
+		return { postmark_id: null, rejected: (e as Error).message.slice(0, 200) };
+	}
 }

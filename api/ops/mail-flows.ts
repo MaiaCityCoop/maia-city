@@ -1,8 +1,12 @@
 // I-149: the Automations view's one read. Every mail flow comes from the registry the mail module
 // sends from (api/mail/flows.ts), so the view cannot drift from what runs: its trigger, conditions,
 // delay, template and stream, the mail rendered with the flow's sample values, and its numbers
-// from mail_message (I-148), whose status Postmark's events roll forward.
+// from mail_message (I-148), whose status Postmark's events roll forward. I-262: each flow is an
+// actor (api/mail/actors); the view also gets its declaration (states, transitions, messages,
+// adapters) and the numbers come from its instances' states, where a mail's state lives.
 import * as z from 'zod';
+import { declarations } from '../actors';
+import { kindOf } from '../mail/actors';
 import { FLOWS } from '../mail/flows';
 import { templates, type TemplateName } from '../mail/templates';
 import { defineOp } from './registry';
@@ -35,20 +39,21 @@ export const mailFlowOps = [
 		name: 'mail.flows',
 		kind: 'query',
 		description:
-			'Every mail flow (Automations): its trigger, conditions, delay, template and stream, the mail it sends rendered with sample values, and how its mails went here: sent, delivered, opened, bounced, failed, last sent. Flows change in code (api/mail/flows.ts), never here.' +
+			'Every mail flow (Automations): its trigger, conditions, delay, template and stream, the mail it sends rendered with sample values, its actor (I-262: states, transitions, messages, adapters) and how its mails went here, from its actor instances: sent, delivered, opened, bounced, failed, last sent. Flows change in code (api/mail/flows.ts, api/mail/actors.ts), never here.' +
 			PAGING(50),
 		input: z.object(paged(50, 100)),
 		run: async (ctx, i) => {
 			const rows = await ctx.db.query<Numbers>(
-				`SELECT flow, count(*)::int AS total,
-				   count(*) FILTER (WHERE status IN ('delivered', 'opened', 'clicked'))::int AS delivered,
-				   count(*) FILTER (WHERE status IN ('opened', 'clicked'))::int AS opened,
-				   count(*) FILTER (WHERE status IN ('bounced', 'spam'))::int AS bounced,
-				   count(*) FILTER (WHERE status = 'failed')::int AS failed,
+				`SELECT substr(kind, 6) AS flow, count(*)::int AS total,
+				   count(*) FILTER (WHERE state IN ('delivered', 'opened', 'clicked'))::int AS delivered,
+				   count(*) FILTER (WHERE state IN ('opened', 'clicked'))::int AS opened,
+				   count(*) FILTER (WHERE state IN ('bounced', 'spam'))::int AS bounced,
+				   count(*) FILTER (WHERE state = 'failed')::int AS failed,
 				   max(created_at) AS last_sent
-				 FROM mail_message WHERE direction = 'out' AND flow IS NOT NULL GROUP BY flow`
+				 FROM actor WHERE kind LIKE 'mail.%' AND state <> 'idle' GROUP BY kind`
 			);
 			const by = new Map(rows.map((r) => [r.flow, r]));
+			const actors = new Map(declarations().map((d) => [d.kind, d]));
 			return {
 				flows: pageOf(Object.keys(FLOWS) as (keyof typeof FLOWS)[], i.limit, i.cursor).map(
 					(name) => {
@@ -63,6 +68,7 @@ export const mailFlowOps = [
 							template: f.template,
 							stream: f.stream,
 							mail: preview(name),
+							actor: actors.get(kindOf(name)) ?? null,
 							numbers: { ...n, last_sent: last }
 						};
 					}
