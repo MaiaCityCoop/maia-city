@@ -64,7 +64,7 @@ test('the mod carries no rules of its own: no rules hook, no rules block, no rul
 			/maiaRules|RULES_BLOCK|'rules\.get'/
 		);
 
-	// Run for real: with a live server present, the first request's context has the wake only.
+	// Run for real: with a live server present, the mod asks live for neither rules nor wake.
 	mock.module('claude-code', () => ({
 		atom: (_: unknown, value: unknown) => ({ value }),
 		read: async (_: unknown, a: { value: unknown }) => a.value,
@@ -102,10 +102,9 @@ test('the mod carries no rules of its own: no rules hook, no rules block, no rul
 		{ get: (t, k: string) => t[k] ?? new Proxy({}, { get: () => async () => {} }) }
 	);
 	await hooks['session.start']($, { cwd: '/Users/ada/dev/maia.city' }, async (e: object) => e);
-	const ctx = (await hooks['prompt.context']($, { blocks: [] }, async (e: object) => e)) as {
-		blocks: { name: string }[];
-	};
-	expect(ctx.blocks.map((b) => b.name)).not.toContain('maiaRules');
+	// I-279: the mod adds no context at all; the wake comes with the rules from live itself.
+	expect(hooks['prompt.context']).toBeUndefined();
+	await hooks['prompt.submit']?.($, { text: 'carry on with the gate' }, async (e: object) => e);
 	expect(asked).not.toContain('rules.get');
-	expect(asked).toContain('brain.wake');
+	expect(asked).not.toContain('brain.wake');
 });

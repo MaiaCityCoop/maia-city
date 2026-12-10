@@ -15,6 +15,7 @@ import {
 import { defineOp, OpError, type OpContext } from './registry';
 import { NEED_LEVELS, waitsOf, waitText } from './needs';
 import { startWorker } from './worker';
+import { CLAIM_LOCK, transaction } from './tx';
 
 const token = z.number().int().positive();
 
@@ -72,25 +73,28 @@ export const claimOps = [
 			"Claim an idea, defined or working intent for this session (an idea before your first edit on it, delegated or not: it stays an idea and shows under Define, I-187) and get its brief plus { token, expires_at }: the intent as intent.get, cut to what the work needs (its own gates, not the global ones; the newest 10 trace titles and trace_count; artifacts by id, kind and title), small enough to keep (I-216). Read the rest with intent.get. A defined intent moves to working. Refused with 'claimed' while another session's lease runs; claiming again in the same session renews it. Every execute of this session renews it and answers the board's unread messages for it under board (I-280); intent.heartbeat renews it by itself (default lease 10 minutes), free it with intent.release; it ends by itself when the intent is merged or archived (I-245). While you hold it, every other session's edit of the intent is refused (claimed, I-201); one refused that way stops before any edit and may leave you an intent.message.",
 		input: z.object({ intent: intentKey, lease_s: z.number().int().min(60).max(3600).optional() }),
 		run: async (ctx, i) => {
-			const id = await intentId(ctx, i.intent);
-			const [intent] = await ctx.db.query<{ state: string }>(
-				'SELECT state FROM intent WHERE id = $1',
-				[id]
-			);
-			if (!intent) throw new OpError(404, 'not_found');
-			// I-187: any idea is claimed to be defined, delegated or not; it stays an idea until the
-			// session defines it, and the board shows it under Define with its holder.
-			if (!HOLDABLE.includes(intent.state))
-				throw new OpError(400, `not_claimable: ${intent.state}`);
-			const holder = holderOf(ctx);
-			const [before] = await ctx.db.query<{
-				holder: string | null;
-				agent: string | null;
-				actor: string | null;
-			}>('SELECT holder, agent, actor FROM claim WHERE intent_id = $1', [id]);
-			// One statement decides: free, released, lapsed, or ours to renew.
-			const [c] = await ctx.db.query<Claim>(
-				`INSERT INTO claim (intent_id, holder, agent, actor, user_id, expires_at)
+			const { id, claim } = await transaction(ctx, async (ctx) => {
+				const id = await intentId(ctx, i.intent);
+				// I-289: waits for the edits under way (they hold it shared) and holds off new ones.
+				await ctx.db.query(`SELECT pg_advisory_xact_lock(${CLAIM_LOCK('$1::text')})`, [id]);
+				const [intent] = await ctx.db.query<{ state: string }>(
+					'SELECT state FROM intent WHERE id = $1',
+					[id]
+				);
+				if (!intent) throw new OpError(404, 'not_found');
+				// I-187: any idea is claimed to be defined, delegated or not; it stays an idea until the
+				// session defines it, and the board shows it under Define with its holder.
+				if (!HOLDABLE.includes(intent.state))
+					throw new OpError(400, `not_claimable: ${intent.state}`);
+				const holder = holderOf(ctx);
+				const [before] = await ctx.db.query<{
+					holder: string | null;
+					agent: string | null;
+					actor: string | null;
+				}>('SELECT holder, agent, actor FROM claim WHERE intent_id = $1', [id]);
+				// One statement decides: free, released, lapsed, or ours to renew.
+				const [c] = await ctx.db.query<Claim>(
+					`INSERT INTO claim (intent_id, holder, agent, actor, user_id, expires_at)
 				 VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6))
 				 ON CONFLICT (intent_id) DO UPDATE SET
 				   token = CASE WHEN claim.holder = excluded.holder AND claim.expires_at > now()
@@ -101,34 +105,37 @@ export const claimOps = [
 				   user_id = excluded.user_id, expires_at = excluded.expires_at
 				 WHERE claim.holder IS NULL OR claim.expires_at <= now() OR claim.holder = excluded.holder
 				 RETURNING token::int AS token, expires_at`,
-				[
-					id,
-					holder,
-					ctx.user.agent ? (ctx.user.client ?? null) : null,
-					ctx.user.name,
-					ctx.user.id,
-					i.lease_s ?? LEASE_S
-				]
-			);
-			if (!c) throw new OpError(403, 'claimed');
-			const renewed = before?.holder === holder;
-			if (before?.holder && !renewed)
-				await appendTrace(ctx, {
-					about: [id],
-					kind: 'note',
-					title: `Lease of ${before.agent ?? before.actor} expired`,
-					description: 'Taken over by another session.',
-					outcome: 'fail'
-				});
-			if (!renewed)
-				await appendTrace(ctx, {
-					about: [id],
-					kind: 'note',
-					title: `Claimed by ${who(ctx)}`,
-					description: `Lease until ${new Date(c.expires_at).toISOString()}`
-				});
-			if (intent.state === 'defined') await moveIntent(ctx, id, 'defined', 'working', 'Claimed');
-			return { claim: c, brief: await briefOf(ctx, id) };
+					[
+						id,
+						holder,
+						ctx.user.agent ? (ctx.user.client ?? null) : null,
+						ctx.user.name,
+						ctx.user.id,
+						i.lease_s ?? LEASE_S
+					]
+				);
+				if (!c) throw new OpError(403, 'claimed');
+				const renewed = before?.holder === holder;
+				if (before?.holder && !renewed)
+					await appendTrace(ctx, {
+						about: [id],
+						kind: 'note',
+						title: `Lease of ${before.agent ?? before.actor} expired`,
+						description: 'Taken over by another session.',
+						outcome: 'fail'
+					});
+				if (!renewed)
+					await appendTrace(ctx, {
+						about: [id],
+						kind: 'note',
+						title: `Claimed by ${who(ctx)}`,
+						description: `Lease until ${new Date(c.expires_at).toISOString()}`
+					});
+				if (intent.state === 'defined') await moveIntent(ctx, id, 'defined', 'working', 'Claimed');
+				return { id, claim: c };
+			});
+			// Read after the claim commits: intent.get's reads run side by side, on the pool.
+			return { claim, brief: await briefOf(ctx, id) };
 		}
 	}),
 	defineOp({
