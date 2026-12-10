@@ -6,11 +6,11 @@ import type { User } from '../identity';
 import { contextFor } from '../ops';
 import { upkeep } from '../ops/brain-upkeep';
 import { reconcile as billingReconcile } from '../ops/billing-events';
-import { reconcile } from '../ops/content-publish';
 import { run as runActors } from '../ops/actors';
 import { refreshOpen } from '../ops/github-events';
 import { reconcileLive } from '../ops/reconcile-live';
 import { logRun } from '../ops/job-runs';
+import { backfillThumbnails } from '../ops/thumbnails';
 import { watch } from '../ops/watch';
 
 /** The schedule acts as no one: not an agent, not a person who could switch a paid job on. */
@@ -34,11 +34,6 @@ jobs.use('*', async (c, next) => {
 
 jobs.on(['GET', 'POST'], '/brain-upkeep', async (c) => c.json(await upkeep(contextFor(SCHEDULE))));
 
-// I-128: posts Zernio holds are read back, in case a webhook was missed; counts out.
-jobs.on(['GET', 'POST'], '/content-reconcile', async (c) =>
-	c.json(await reconcile(contextFor(SCHEDULE)))
-);
-
 // I-220: every open PR's state read again, in case a GitHub delivery was lost; called by the
 // reconcile pass each run. Counts out.
 jobs.on(['GET', 'POST'], '/pr-facts', async (c) => c.json(await refreshOpen(contextFor(SCHEDULE))));
@@ -60,4 +55,9 @@ jobs.on(['GET', 'POST'], '/watch', async (c) => c.json(await watch(contextFor(SC
 // I-134: citizenship read back from Polar, in case a webhook was missed (next only); counts out.
 jobs.on(['GET', 'POST'], '/billing-reconcile', async (c) =>
 	c.json(await billingReconcile(contextFor(SCHEDULE), new Date(), { hourly: true }))
+);
+
+// I-284: image artifacts stored without a thumbnail get theirs, a few each pass; counts out.
+jobs.on(['GET', 'POST'], '/thumbnails', async (c) =>
+	c.json(await backfillThumbnails(contextFor(SCHEDULE)))
 );

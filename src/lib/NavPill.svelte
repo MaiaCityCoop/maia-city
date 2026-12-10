@@ -135,6 +135,13 @@
 	.star {
 		width: 3.68rem;
 		height: 3.68rem;
+		/* I-290: the circle is the button's, not the picture's. The logo's disc is not quite round
+		   and stops short of its viewBox, so the button never shrinks into an oval, is filled
+		   with the disc's own navy and clips the logo to the ring: no light rim inside the gold. */
+		aspect-ratio: 1;
+		flex: none;
+		overflow: hidden;
+		background: var(--logo-disc);
 		margin: -0.8rem 0;
 		border-radius: 50%;
 		border: 2px solid var(--amber);

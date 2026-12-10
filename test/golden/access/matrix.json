@@ -253,7 +253,6 @@
 		"state.sync"
 	],
 	"ci-workflow": ["ci.passed"],
-	"cloud-runner": ["cloud.pending", "cloud.prs"],
 	"traveler": [
 		"app.boot",
 		"billing.cancel",
