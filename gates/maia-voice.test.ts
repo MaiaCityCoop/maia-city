@@ -6,28 +6,19 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { AsrGateway } from '../api/asr';
 import type { User } from '../api/identity';
+import { useLocal } from '../test/helpers/local';
 
-let stop = async () => {};
+useLocal('gate-voice');
 let setAsrGateway: (g: AsrGateway | null) => void;
 let transcribeAudio: (user: User, audio: ArrayBuffer | null, type: string) => Promise<Response>;
 let asrModel = '';
 
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-voice-${process.pid}`
-	});
-	stop = local.stop;
 	({ setAsrGateway } = await import('../api/asr'));
 	({ transcribeAudio } = await import('../api/routes/voice'));
 	asrModel = (await import('../api/config')).config.ai.asrModel;
 });
-afterAll(async () => {
-	setAsrGateway?.(null);
-	await stop();
-});
+afterAll(() => setAsrGateway?.(null));
 
 const admin: User = { id: 'u-1', name: 'Samuel', role: 'admin', liveRole: 'admin', agent: false };
 const audio = new Uint8Array([26, 69, 223, 163, 1, 2, 3, 4]).buffer;
