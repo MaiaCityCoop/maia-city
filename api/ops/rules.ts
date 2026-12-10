@@ -1,5 +1,5 @@
 // I-214: the rules every agent session works by, as an op. A claude.ai connector drops the MCP's
-// instructions in the desktop app, so a session (or the maia mod for it) reads them here: the same
+// instructions in the desktop app, so a session reads them here, as CLAUDE.md tells it (I-278): the same
 // text the MCP sends on connect (api/instructions.ts).
 import * as z from 'zod';
 import { buildInstructions } from '../instructions';
