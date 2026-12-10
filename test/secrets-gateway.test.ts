@@ -70,10 +70,12 @@ describe('G-221: nothing goes around the door', () => {
 				writeFileSync(join(dir, path), text);
 			}
 			mkdirSync(join(dir, 'gates/arch'), { recursive: true });
-			writeFileSync(
-				join(dir, 'gates/arch/secrets-outside-gateway.ts'),
-				readFileSync(join(ROOT, 'gates/arch/secrets-outside-gateway.ts'), 'utf8')
-			);
+			// The measure and the lib it lists files with (I-330), beside the tree's own registry.
+			for (const f of ['secrets-outside-gateway.ts', 'lib.ts'])
+				writeFileSync(
+					join(dir, 'gates/arch', f),
+					readFileSync(join(ROOT, 'gates/arch', f), 'utf8')
+				);
 			const r = Bun.spawnSync(['bun', 'gates/arch/secrets-outside-gateway.ts'], { cwd: dir });
 			const log = r.stderr.toString();
 			expect(Number(r.stdout.toString().trim())).toBe(4);
