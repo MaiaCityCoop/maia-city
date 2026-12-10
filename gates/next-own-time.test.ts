@@ -6,50 +6,32 @@
 // neon deploy completes with a commit status, the runner measures the switch from there to the
 // first /health that serves the commit, and stage.report on next judges the stage minus the
 // switch. The switch is recorded beside it, not gated. G-126 is retired for a 45 s gate.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import type { CiClaims } from '../api/ci';
 import type { User } from '../api/identity';
 import { activeGate } from '../test/helpers/active-gate';
+import { b64, claims, gateDef } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
-let stop = async () => {};
 const admin: User = { id: 'u-own', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
-
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-own-time-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
-});
-afterAll(() => stop());
+const { ci } = useLocal('own-time', { as: admin });
 
 let n = 0;
-const push = (branch: 'main' | 'next' | 'live'): CiClaims => ({
-	sha: (++n).toString(16).padStart(40, 'c'),
-	ref: `refs/heads/${branch}`,
-	pr: null,
-	event: 'push',
-	branch,
-	runId: `own-${n}`
-});
+const push = (branch: 'main' | 'next' | 'live') =>
+	claims.main((++n).toString(16).padStart(40, 'c'), { branch, runId: `own-${n}` });
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
 test("next is judged on the stage minus Neon's switch, and both are named", async () => {
-	await activeGate(admin, {
-		title: "The next stage's own time",
-		runner: 'duration',
-		strength: 'measured',
-		scope: 'global',
-		spec: { path: 'stage/next' },
-		rule: '<= 45',
-		source: { base64: Buffer.from('Our part of the next stage, in seconds.').toString('base64') }
-	});
+	await activeGate(
+		admin,
+		gateDef('stage/next', {
+			title: "The next stage's own time",
+			runner: 'duration',
+			scope: 'global',
+			rule: '<= 45',
+			source: { base64: b64('Our part of the next stage, in seconds.') }
+		})
+	);
 	const r = await ci('stage.report', { seconds: 74, switch: 44 }, push('next'));
 	expect([r.stage, r.seconds, r.stage_seconds, r.switch]).toEqual(['next', 30, 74, 44]);
 	expect(r.verdicts.map((v: { value: number; pass: boolean }) => [v.value, v.pass])).toEqual([

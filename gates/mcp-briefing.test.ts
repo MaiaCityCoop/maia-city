@@ -4,13 +4,12 @@
 // cue: memories that bear on the claimed intent, fenced as data, in a text block after the JSON.
 // No prompt leaves the machine for a cue. The renderer lives once, in api/brain/briefing.ts; the
 // maia mod that once woke and cued is deleted (I-282).
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { beforeAll, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import type { User } from '../api/identity';
+import { useLocal } from '../test/helpers/local';
 
-let run: (name: string, input: object, user?: User) => Promise<any>;
 let handleMcp: (req: Request, user: User) => Promise<Response>;
-let stop = async () => {};
 const agent: User = {
 	id: 'u-briefing',
 	name: 'Ada',
@@ -19,20 +18,11 @@ const agent: User = {
 	agent: true,
 	session: 'mcp-briefing-1'
 };
+const { run } = useLocal('gate-mcp-briefing', { as: agent });
 
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-mcp-briefing-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input, user = agent) => ops.runOp(name, input, user);
 	({ handleMcp } = await import('../api/mcp'));
 });
-afterAll(() => stop());
 
 const post = (url: string, body: object, user: User = agent) =>
 	handleMcp(
