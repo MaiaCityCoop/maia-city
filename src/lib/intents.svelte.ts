@@ -52,6 +52,8 @@ export type Artifact = {
 	description?: string | null;
 	summary?: string | null;
 	source_hash?: string | null;
+	/** I-284: the picture's own blob, for a fresh link when thumbnail_url expired. */
+	thumbnail_hash?: string | null;
 	thumbnail_url?: string | null;
 	status?: 'ready' | 'partial';
 	meta?: Record<string, unknown>;
