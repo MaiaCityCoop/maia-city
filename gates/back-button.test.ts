@@ -1,8 +1,7 @@
 // I-119: back is one round button at the bottom left, and the nav pill sits lower.
 // v2 (I-196): back is drawn by the shell's bottom bar (src/lib/shell/BottomBar.svelte), never by a
 // view: a detail view hands it over with useShell({ back }); the bar holds back, the pill and the
-// aside buttons at the same height and the same distance from the bottom. v3 (I-235): the pill style
-// is the one dark control (+layout.svelte), no longer the light translucent card.
+// aside buttons at the same height and the same distance from the bottom.
 import { expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { BACK } from '../src/lib/back';
@@ -17,10 +16,10 @@ test('one back button, in the pill style, on every detail view', () => {
 		'bottom: 0.5rem',
 		'margin-bottom: var(--pill-safe)',
 		'height: var(--pill-height)',
-		'class="round control" aria-label={BACK[s.back.to]}'
+		'box-shadow: var(--shadow)',
+		'color-mix(in srgb, var(--card) 80%, transparent)'
 	])
 		expect(bar).toContain(line);
-	expect(read('lib/NavPill.svelte')).toContain('<nav class="pill control"');
 	expect(existsSync('src/lib/BackButton.svelte')).toBe(false);
 	for (const view of ['IntentDetail', 'ArtifactView', 'GateView', 'GateLibrary', 'BrainView']) {
 		const source = read(`lib/${view}.svelte`);

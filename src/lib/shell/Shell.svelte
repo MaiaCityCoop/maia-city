@@ -133,7 +133,7 @@
 			top: 0;
 			bottom: 0;
 			max-height: none;
-			width: var(--drawer-width);
+			width: min(var(--aside-width), 85vw);
 			z-index: var(--z-nav);
 			border-radius: 0;
 			padding: calc(1rem + env(safe-area-inset-top)) 1rem calc(var(--bar-room) + 1rem);
