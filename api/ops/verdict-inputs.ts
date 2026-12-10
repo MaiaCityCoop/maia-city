@@ -47,7 +47,7 @@ export function recordsInputs(ci: CiClaims) {
 
 /** Each commit's git tree, asked of GitHub once per commit and instance. */
 const trees = new Map<string, Promise<TreeIndex | null>>();
-function treeOf(sha: string): Promise<TreeIndex | null> {
+export function treeOf(sha: string): Promise<TreeIndex | null> {
 	const tree = getForge()?.tree;
 	if (!tree) return Promise.resolve(null);
 	if (!trees.has(sha)) {

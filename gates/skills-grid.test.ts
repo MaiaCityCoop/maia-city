@@ -2,37 +2,17 @@
 // 'No skill yet'; he expects one tile per Skill (name, what it protects, how many gates and
 // guidelines, pass state) and, on opening one, that Skill's gates and guidelines with a way back.
 // gate.define takes the Skill, so a new gate does not land in 'No skill yet'.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { User } from '../api/identity';
+import { gateDef } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let run: (name: string, input?: object) => Promise<any>;
-let stop = async () => {};
 const person: User = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
-
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-skillsgrid-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, person);
-});
-afterAll(() => stop());
+const { run } = useLocal('gate-skillsgrid', { as: person });
 
 const define = (title: string, skill?: string) =>
-	run('gate.define', {
-		title,
-		runner: 'test',
-		spec: { path: `gates/${title}.test.ts` },
-		rule: '== 1',
-		strength: 'tested',
-		...(skill ? { skill } : {}),
-		source: { base64: Buffer.from(`// ${title}`).toString('base64') }
-	});
+	run('gate.define', gateDef(`gates/${title}.test.ts`, { title, ...(skill ? { skill } : {}) }));
 
 test('gate.define takes the Skill, so a new gate never lands without one', async () => {
 	// No gate.activate: I-73 removes it; a defined gate shows in the library with its Skill.

@@ -2,8 +2,8 @@
 // the source's wording first, a signature, the secret refusal and the write limit, and the few
 // operations the store does not have are added.
 import * as z from 'zod';
-import { holdsSecret } from '../brain/secrets';
-import { WORDING } from '../brain/wording';
+import { holdsSecret } from '../brain';
+import { WORDING } from '../brain';
 import { config } from '../config';
 import { brainOps } from './brain';
 import { answer } from './brain-ask';

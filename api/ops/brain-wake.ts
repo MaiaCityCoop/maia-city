@@ -1,7 +1,7 @@
 // I-99: what a session wakes with and what a message brings up, as structured items. The client
 // renders the text, so every recalled word passes its one quoting function (I-100).
 import * as z from 'zod';
-import { searchWords } from '../brain/laws';
+import { searchWords } from '../brain';
 import { nextQuestion } from './brain-ask';
 import { uncommon } from './brain-recall';
 import { live, sessionOf, type Q } from './brain-store';

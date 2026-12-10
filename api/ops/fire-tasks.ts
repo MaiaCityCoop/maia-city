@@ -5,14 +5,11 @@
 import { fireTasks, getFire, type Task } from '../cloud-worker';
 import { config } from '../config';
 import { log } from '../log';
-import type { FireWrite } from '../outbox';
+import { type FireWrite, failureOf } from '../outbox';
 import { appendTrace } from './intents';
 import type { OpContext } from './registry';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** The service said slow down: the rest of this drain waits too. */
-export const throttled = (e: Error) => /: (403|429)\b/.test(e.message);
 
 /**
  * I-287: each reachable worker task's own starts left this hour. A fire sent before tasks were
@@ -75,7 +72,7 @@ export async function deliverFire(ctx: OpContext, w: FireWrite, left: Map<string
 			left.set(task.id, left.get(task.id)! - 1);
 			return task.id;
 		}
-		if (!throttled(failure)) throw failure;
+		if (failureOf(failure, 1) !== 'throttled') throw failure;
 		log('warn', 'forge.task_refused', { task: task.id, error: failure });
 		left.set(task.id, 0);
 		refusal = failure;

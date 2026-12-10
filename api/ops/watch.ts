@@ -24,8 +24,15 @@ async function readFacts(ctx: OpContext, now: number): Promise<WatchFacts> {
 		openPrs(ctx),
 		lostClaims(ctx, span(now - DAY, now)),
 		rates(ctx, span(now - 7 * DAY, now)),
-		ctx.db.query<{ adapter: string; created_at: string }>(
-			'SELECT adapter, created_at FROM forge_outbox WHERE sent_at IS NULL'
+		ctx.db.query<{
+			adapter: string;
+			created_at: string;
+			key: string;
+			parked: boolean;
+			error: string | null;
+		}>(
+			`SELECT adapter, created_at, key, parked_at IS NOT NULL AS parked, error
+			 FROM forge_outbox WHERE sent_at IS NULL`
 		),
 		throughput(ctx, { start: now - HOUR, end: now }, span(now - HOUR, now))
 	]);
@@ -45,7 +52,10 @@ async function readFacts(ctx: OpContext, now: number): Promise<WatchFacts> {
 		lost_claims: lost,
 		outbox: outbox.map((o) => ({
 			adapter: o.adapter,
-			created_at: new Date(o.created_at).getTime()
+			created_at: new Date(o.created_at).getTime(),
+			key: o.key,
+			parked: o.parked,
+			error: o.error
 		})),
 		ceilings: t.ceilings,
 		revert_rate: ratio(week.reverted, week.merged),

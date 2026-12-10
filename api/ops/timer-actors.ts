@@ -21,6 +21,34 @@ export const nightlyActor = defineActor({
 	messages: { tick: tickPayload },
 	effects: ['github'],
 	tick: { every_s: 86_400 },
+	story: {
+		summary:
+			'Once a day a schedule wakes the nightly actor, and GitHub runs CI and the gates on main.',
+		lanes: ['Live', 'GitHub'],
+		steps: [
+			{
+				id: 'wake',
+				lane: 'Live',
+				title: 'A schedule wakes the nightly runs',
+				when: { schedule: true },
+				states: ['running']
+			},
+			{
+				id: 'dispatch',
+				lane: 'Live',
+				title: 'Live dispatches CI and the gates',
+				detail: 'on main',
+				when: { event: 'tick' },
+				via: 'github'
+			},
+			{
+				id: 'run',
+				lane: 'GitHub',
+				title: 'GitHub runs them on main',
+				when: { event: 'workflow dispatched' }
+			}
+		]
+	},
 	handle: () => ({
 		effects: NIGHTLY.map((workflow) => ({
 			adapter: 'github' as const,
@@ -41,6 +69,28 @@ export const thumbnailsActor = defineActor({
 	messages: { tick: tickPayload },
 	effects: ['thumbnails'],
 	tick: { every_s: 600 },
+	story: {
+		summary:
+			'Every ten minutes a schedule wakes the backfill, and Live makes a few missing image thumbnails.',
+		lanes: ['Live'],
+		steps: [
+			{
+				id: 'wake',
+				lane: 'Live',
+				title: 'A schedule wakes the backfill',
+				when: { schedule: true },
+				states: ['running']
+			},
+			{
+				id: 'make',
+				lane: 'Live',
+				title: 'Live makes missing thumbnails',
+				detail: 'a few at a time',
+				when: { event: 'tick' },
+				via: 'thumbnails'
+			}
+		]
+	},
 	handle: () => ({ effects: [{ adapter: 'thumbnails', write: { kind: 'backfill' } }] })
 });
 
