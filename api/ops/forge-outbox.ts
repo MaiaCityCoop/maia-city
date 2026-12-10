@@ -49,6 +49,8 @@ export type Write =
 	| { kind: 'heal'; action: Exclude<Action, { do: 'alarm' }> }
 	/** I-250: a fire of the cloud worker's task, naming the intent it starts. */
 	| { kind: 'fire'; intent: string; text: string }
+	/** I-259: a label put on a PR anew (needs-fixing wakes its worker). */
+	| { kind: 'label'; pr: number; label: string }
 	/** I-262: one mail of a flow, sent once (its id is its mail actor's key). */
 	| { kind: 'mail'; mail: MailWrite };
 
@@ -70,6 +72,7 @@ export function keyOf(w: Write): string {
 	if (w.kind === 'mail') return `mail:${w.mail.id}`;
 	if (w.kind === 'automerge') return `automerge:${w.pr.number}`;
 	if (w.kind === 'heal') return `heal:${healSubject(w.action)}`;
+	if (w.kind === 'label') return `label:${w.pr}:${w.label}`;
 	return `dispatch:${w.event}:${w.subject ?? canonical(w.payload)}`;
 }
 
@@ -196,6 +199,10 @@ async function deliver(w: Write): Promise<unknown> {
 	if (w.kind === 'heal') {
 		if (!forge.heal) throw new Error('no_heal');
 		return forge.heal(w.action);
+	}
+	if (w.kind === 'label') {
+		if (!forge.label) throw new Error('no_label');
+		return forge.label(w.pr, w.label);
 	}
 	if (!forge.dispatch) throw new Error('no_dispatch');
 	return forge.dispatch(w.event, w.payload);

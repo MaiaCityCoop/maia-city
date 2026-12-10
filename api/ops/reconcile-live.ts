@@ -3,7 +3,8 @@
 // served commit, plans with the same reconcile() the script used (api/reconcile.ts), and sends each
 // action through the outbox (I-249): merged by action, budgeted, retried, never a workflow woken to
 // do it. An alarm (a promotion that cannot merge) is logged where it is seen. Then every open PR's
-// facts are read again, in case a webhook delivery was lost (I-220).
+// facts are read again, in case a webhook delivery was lost (I-220), and swept for stalled work
+// (I-259): a PR that needs its worker is labeled, a delegation whose draft never opened fired again.
 // I-255: the pass also checks what reconcile.yml checked after each run: GitHub's rulesets against
 // the repository's (api/rulesets.ts), and that live's bundle and next's were attested by deploy.yml
 // on their branch for the commit they serve (api/provenance.ts). Each difference is an alarm; a
@@ -19,6 +20,7 @@ import { egress } from '../services';
 import { sendAll } from './forge-outbox';
 import { refreshOpen } from './github-events';
 import type { OpContext } from './registry';
+import { sweepAll } from './stall-sweep';
 
 /** How long a branch or PR settles before a missing run counts; how long a run may hang. */
 const GRACE_MS = 10 * 60_000;
@@ -95,6 +97,7 @@ export async function reconcileLive(ctx: OpContext) {
 		heals.map((action) => ({ kind: 'heal' as const, action }))
 	);
 	const refreshed = await refreshOpen(ctx);
+	const swept = await sweepAll(ctx);
 	const drifted = await checkRulesets(forge);
 	const unproven = await checkProvenance(forge, { next, live });
 	return {
@@ -103,6 +106,7 @@ export async function reconcileLive(ctx: OpContext) {
 		alarms: alarms.length,
 		refreshed,
 		drift: drifted,
-		unproven
+		unproven,
+		swept
 	};
 }

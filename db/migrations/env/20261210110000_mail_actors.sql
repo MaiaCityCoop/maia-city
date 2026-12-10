@@ -6,7 +6,7 @@
 -- Sending is an effect through the postmark adapter, a row of the one outbox.
 ALTER TABLE forge_outbox DROP CONSTRAINT forge_outbox_kind_check;
 ALTER TABLE forge_outbox ADD CONSTRAINT forge_outbox_kind_check
-	CHECK (kind IN ('check', 'dispatch', 'fire', 'automerge', 'heal', 'mail'));
+	CHECK (kind IN ('check', 'dispatch', 'fire', 'automerge', 'heal', 'label', 'mail'));
 ALTER TABLE forge_outbox DROP CONSTRAINT forge_outbox_adapter_check;
 ALTER TABLE forge_outbox ADD CONSTRAINT forge_outbox_adapter_check
 	CHECK (adapter IN ('github', 'claudeTasks', 'postmark'));

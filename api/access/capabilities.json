@@ -1,10 +1,16 @@
 {
 	"capabilities": {
+		"actor.flows": {
+			"description": "Every actor flow the flow view draws, with its numbers (I-263)"
+		},
 		"actor.get": {
 			"description": "One actor instance (I-261): its state, data, newest steps and waiting messages"
 		},
 		"actor.kinds": {
 			"description": "Every actor kind the engine runs, as plain data (I-261)"
+		},
+		"actor.route": {
+			"description": "One subject's route through the flows (I-263)"
 		},
 		"actor.send": {
 			"description": "Send an actor instance a message (I-261)"
@@ -363,7 +369,7 @@
 			"offered": false
 		},
 		"mail.flows": {
-			"description": "Every mail flow (Automations)"
+			"description": "Every mail flow (Flows)"
 		},
 		"mail.get": {
 			"description": "One mail whole",
