@@ -11,8 +11,9 @@ const rule = (selector: string) =>
 const decl = (body: string, prop: string) =>
 	body.match(new RegExp(`(?:^|[\\s;])${prop}:\\s*([^;]+);`))?.[1]?.trim() ?? null;
 const svg = readFileSync('src/lib/assets/singularity.svg', 'utf8');
+const layout = readFileSync('src/routes/+layout.svelte', 'utf8');
 
-test('the logo\'s disc is what the button must make up for', () => {
+test("the logo's disc is what the button must make up for", () => {
 	// Ground truth the fix rests on: the disc is the SVG's first, navy shape.
 	expect(svg.match(/fill="(#[0-9a-fA-F]{6})"/)?.[1]?.toLowerCase()).toBe('#1f2c4a');
 });
@@ -20,7 +21,9 @@ test('the logo\'s disc is what the button must make up for', () => {
 test('nothing light shows inside the gold ring', () => {
 	const star = rule('.star');
 	const disc = svg.match(/fill="(#[0-9a-fA-F]{6})"/)![1]!.toLowerCase();
-	expect(decl(star, 'background')?.toLowerCase()).toBe(disc);
+	// The fill is a token (rule 34), and the token is the disc's own colour.
+	expect(decl(star, 'background')).toBe('var(--logo-disc)');
+	expect(layout.match(/--logo-disc:\s*(#[0-9a-fA-F]{6});/)?.[1]?.toLowerCase()).toBe(disc);
 	expect(decl(star, 'overflow')).toBe('hidden');
 	expect(decl(star, 'border-radius')).toBe('50%');
 	expect(decl(star, 'border')).toBe('2px solid var(--amber)');

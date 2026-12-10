@@ -59,6 +59,8 @@
 		--coral: #ff9a7a;
 		--mint: #e2eedb;
 		--white: #fff;
+		/* I-290: the logo's disc (singularity.svg's navy), the fill behind it in the nav pill's ring. */
+		--logo-disc: #1f2c4a;
 		/* Type beyond the body and headings: the landing's display face, its grotesque, its mono. */
 		--display: 'Unbounded Variable', sans-serif;
 		--grotesque: 'Bricolage Grotesque Variable', system-ui, sans-serif;

@@ -141,7 +141,7 @@
 		aspect-ratio: 1;
 		flex: none;
 		overflow: hidden;
-		background: #1f2c4a;
+		background: var(--logo-disc);
 		margin: -0.8rem 0;
 		border-radius: 50%;
 		border: 2px solid var(--amber);
