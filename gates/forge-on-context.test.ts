@@ -59,7 +59,7 @@ test('fakeForge is a whole Forge; an unfaked method throws its name', async () =
 	const { fakeForge } = await import('../api/forge');
 	const fake = fakeForge({});
 	const names = Object.keys(fake);
-	expect(names.length).toBe(17);
+	expect(names.length).toBe(19);
 	for (const n of names) expect(typeof (fake as Record<string, unknown>)[n]).toBe('function');
 	await expect(fake.compare('a', 'b')).rejects.toThrow('fake_forge: compare');
 });
