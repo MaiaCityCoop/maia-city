@@ -4,8 +4,7 @@
 // re-runs keep it. PR #529's first run planned before its intent was linked, and re-runs never
 // linked it. Now a plan remembers what it was made from (the PR's intent and its proposed
 // versions); a new attempt of the run plans again when that changed, and keeps the pin (I-76)
-// when it did not. I-298: it also plans again when a merge activated a gate version the pin does
-// not hold, so the re-run measures it. Within one attempt the plan never moves.
+// when it did not. Within one attempt the plan never moves.
 import { afterEach, expect, test } from 'bun:test';
 import type { CiClaims } from '../api/ci';
 import type { Forge } from '../api/forge';
@@ -104,25 +103,18 @@ test('a re-run links a PR that was not linked when the run planned', async () =>
 	expect(versionOf(p2, i.gate)).toBe(i.def);
 });
 
-test('a re-run with nothing changed keeps the pinned plan (I-76)', async () => {
+test('a re-run with nothing of its own changed keeps the pinned plan (I-76)', async () => {
 	const i = await intentWithGate('Unchanged');
 	await sql(`UPDATE intent SET pr_number = 963, state = 'working' WHERE id = $1`, [i.id]);
 	const p1 = await plan(963, 1);
-	const p2 = await plan(963, 2);
-	expect(p2.gates).toEqual(p1.gates);
-});
-
-test('a re-run measures a gate another merge activated since (I-298)', async () => {
-	const i = await intentWithGate('Overtaken');
-	await sql(`UPDATE intent SET pr_number = 965, state = 'working' WHERE id = $1`, [i.id]);
-	const p1 = await plan(965, 1);
-	// Another intent's gate goes active meanwhile: within the attempt the plan stays pinned.
+	// Another intent's gate goes active meanwhile: not this run's change.
 	const other = await intentWithGate('Someone else', 'global');
 	await sql(`UPDATE gate SET state = 'active', def_hash = $2 WHERE id = $1`, [
 		other.gate,
 		other.def
 	]);
-	expect((await plan(965, 1)).gates).toEqual(p1.gates);
-	// The re-run plans again and measures it.
-	expect((await plan(965, 2)).gates.map((g) => g.gate_id)).toContain(other.gate);
+	// A new run would measure it; the re-run keeps its pinned plan.
+	expect((await plan(964, 1)).gates.map((g) => g.gate_id)).toContain(other.gate);
+	const p2 = await plan(963, 2);
+	expect(p2.gates.map((g) => g.gate_id)).toEqual(p1.gates.map((g) => g.gate_id));
 });

@@ -47,17 +47,3 @@ export async function recheckTodo(ctx: OpContext, todo: string) {
 	// One owner's recheck failing must not stop the others; the next run rechecks it.
 	for (const o of owners) await recheck(ctx, o.id).catch(() => null);
 }
-
-/**
- * I-298: a merge changed the active gates, so every other open PR's last green may no longer
- * cover them: post each check again (finish turns it red and re-runs a run that misses one).
- */
-export async function recheckOpen(ctx: OpContext, merged: number) {
-	const open = await ctx.db.query<{ id: string }>(
-		`SELECT id FROM intent WHERE pr_number IS NOT NULL AND pr_number <> $1
-		 AND state IN ('defined', 'working')`,
-		[merged]
-	);
-	// One PR's recheck failing must not stop the others; its next run judges it anyway.
-	for (const o of open) await recheck(ctx, o.id).catch(() => null);
-}
