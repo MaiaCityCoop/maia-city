@@ -3,8 +3,8 @@
 // agent's voice: every word stored here arrived in an op's input. Beliefs move only by a verdict.
 // Every row records the agent (OAuth client) and person who wrote it.
 import * as z from 'zod';
-import { UPKEEP } from '../brain/consolidate';
-import { classify, importance, initialDynamics } from '../brain/laws';
+import { UPKEEP } from '../brain';
+import { classify, importance, initialDynamics } from '../brain';
 import {
 	forgetChain,
 	claimOf,

@@ -15,7 +15,7 @@
 //   - needs() is one rule, in api/stall.ts.
 import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import type { PrFacts } from '../src/lib/waiting';
+import type { PrFacts } from '../api/shared';
 import { recordingForge } from '../test/helpers/fixtures';
 import { useLocal } from '../test/helpers/local';
 

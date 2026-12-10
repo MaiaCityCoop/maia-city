@@ -6,7 +6,7 @@
 // answer billing_unavailable.
 import * as z from 'zod';
 import { config } from '../config';
-import { getPolar } from '../billing/polar';
+import { getPolar } from '../billing';
 import type { Q } from './brain-store';
 import { citizenOf, redeem } from './citizen';
 import { requireRedeemable } from './onboarding';
