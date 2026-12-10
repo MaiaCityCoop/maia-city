@@ -7,8 +7,9 @@
 // <= 33 ratchets).
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { tracked } from './lib';
 
-const files = Bun.spawnSync(['git', 'ls-files']).stdout.toString().split('\n');
+const files = tracked();
 
 const javascript = files.filter((f) => /\.(js|mjs|cjs|jsx)$/.test(f));
 for (const f of javascript) console.error(`JavaScript: ${f}`);
