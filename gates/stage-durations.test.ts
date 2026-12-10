@@ -3,56 +3,40 @@
 // and advance); the stage comes from the CI token, never from the input. A duration is noisy, so
 // the judge holds the median of the stage's last five times to the limit (the rule, tightened by
 // the baseline plus the gate's tolerance), and the baseline moves only when that median improves.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 
 import type { CiClaims } from '../api/ci';
-import type { User } from '../api/identity';
 import { activeGate } from '../test/helpers/active-gate';
+import { b64, claims, gateDef } from '../test/helpers/fixtures';
+import { actors, useLocal } from '../test/helpers/local';
 
-let run: (name: string, input?: object) => Promise<any>;
-let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
-let stop = async () => {};
-// I-396: a person defines these duration gates: their 0.2 slack is above an agent's cap.
-const admin: User = { id: 'u-dur', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const agent = actors.agent;
+const MEASURED = 'measured';
 
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-durations-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, admin);
-	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
-});
-afterAll(() => stop());
+const { run, ci } = useLocal('durations', { as: agent });
 
 let n = 0;
-const push = (branch: 'main' | 'next' | 'live'): CiClaims => ({
-	sha: (++n).toString(16).padStart(40, '0'),
-	ref: `refs/heads/${branch}`,
-	pr: null,
-	event: 'push',
-	branch,
-	runId: `r${n}`
-});
+const push = (branch: 'main' | 'next' | 'live'): CiClaims => {
+	const sha = (++n).toString(16).padStart(40, '0');
+	return claims.main(sha, { branch, runId: `r${n}` });
+};
 
 async function durationGate(stage: string, rule = '<= 300', tolerance = 0.2) {
-	const g = await activeGate(admin, {
-		title: `${stage} stage is fast`,
-		runner: 'duration',
-		strength: 'measured',
-		scope: 'global',
-		spec: { path: `stage/${stage}` },
-		rule,
-		tolerance,
-		source: {
-			base64: Buffer.from(`Wall time of the ${stage} stage, in seconds.`).toString('base64')
-		}
-	});
+	const g = await activeGate(
+		// I-396: a person defines these: their 0.2 slack is above an agent's cap.
+		actors.admin,
+		// A duration is measured, not tested.
+		gateDef(`stage/${stage}`, {
+			title: `${stage} stage is fast`,
+			runner: 'duration',
+			strength: MEASURED,
+			scope: 'global',
+			rule,
+			tolerance,
+			source: { base64: b64(`Wall time of the ${stage} stage, in seconds.`) }
+		})
+	);
 	return g.id as string;
 }
 
@@ -91,11 +75,7 @@ test('the stage comes from the token; PRs report none; each stage has its own ga
 	]);
 	expect((await report('live', 60)).verdicts).toEqual([]);
 	await expect(
-		ci(
-			'stage.report',
-			{ seconds: 10 },
-			{ sha: 'f'.repeat(40), ref: 'refs/pull/9/merge', pr: 9, event: 'pull_request', runId: 'p' }
-		)
+		ci('stage.report', { seconds: 10 }, claims.pr(9, 'f'.repeat(40), { runId: 'p' }))
 	).rejects.toThrow('push_only');
 	await expect(ci('stage.report', { seconds: -1 }, push('main'))).rejects.toThrow();
 });
