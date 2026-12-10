@@ -3,41 +3,26 @@
 // gate's run read. Security gates cost little and guard the most, so they run on every PR in full:
 // only a commit whose whole git tree is identical (I-66) may stand in for their run. Any other gate
 // keeps I-239's reuse, so this costs only the Security gates' own seconds.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import type { CiClaims } from '../api/ci';
 import { activeGate } from '../test/helpers/active-gate';
+import { claims, gateDef, recordingForge } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
-let stop = async () => {};
 const person = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
 type Tree = { path: string; type: 'blob' | 'tree' | 'commit'; mode: string; sha: string }[];
 /** What GitHub knows: each commit's tree id, parents and files. */
 const commits = new Map<string, { tree: string; parents: string[]; files: Tree }>();
-
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-security-reuse-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
-	const { setForge } = await import('../api/forge');
-	const known = (sha: string) => {
-		const c = commits.get(sha);
-		if (!c) throw new Error('unknown commit');
-		return c;
-	};
-	setForge({
-		check: async () => {},
-		pulls: async () => ({}),
-		commit: async (sha: string) => known(sha),
-		tree: async (sha: string) => known(sha).files
-	} as never);
-});
-afterAll(() => stop());
+const known = (sha: string) => {
+	const c = commits.get(sha);
+	if (!c) throw new Error('unknown commit');
+	return c;
+};
+const { forge } = recordingForge({
+	commit: async (sha: string) => known(sha),
+	tree: async (sha: string) => known(sha).files
+} as never);
+const { ci } = useLocal('gate-security-reuse', { forge });
 
 let n = 0;
 /** A commit with these files (path -> content id); the same files give the same tree id. */
@@ -57,33 +42,14 @@ function commit(files: Record<string, string>, parents: string[] = []) {
 	commits.set(sha, { tree: Bun.hash(id).toString(16).padEnd(40, '0'), parents, files: tree });
 	return sha;
 }
-const push = (sha: string): CiClaims => ({
-	sha,
-	ref: 'refs/heads/main',
-	pr: null,
-	event: 'push',
-	branch: 'main',
-	runId: `p${sha}`
-});
-const pr = (sha: string, number = 51): CiClaims => ({
-	sha,
-	ref: `refs/pull/${number}/merge`,
-	pr: number,
-	event: 'pull_request',
-	runId: `r${sha}`
-});
+const push = (sha: string): CiClaims => claims.main(sha, { runId: `p${sha}` });
+const pr = (sha: string, number = 51): CiClaims => claims.pr(number, sha, { runId: `r${sha}` });
 
 async function gate(title: string, skill?: string) {
-	return (await activeGate(person, {
-		title,
-		runner: 'test',
-		spec: { path: `gates/${title}.test.ts` },
-		rule: '== 1',
-		strength: 'tested',
-		scope: 'global',
-		...(skill ? { skill } : {}),
-		source: { base64: Buffer.from(`// ${title}`).toString('base64') }
-	})) as { id: string; def_hash: string };
+	return (await activeGate(
+		person,
+		gateDef(`gates/${title}.test.ts`, { title, scope: 'global', ...(skill ? { skill } : {}) })
+	)) as { id: string; def_hash: string };
 }
 
 const BASE = { 'package.json': 'pkg1', 'api/a.ts': 'a1', 'src/c.ts': 'c1', 'README.md': 'r1' };

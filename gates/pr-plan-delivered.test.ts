@@ -2,58 +2,31 @@
 // delivered intents (merged, testing, proposal, live) and its own intent's gates. So a PR that
 // passes cannot turn main red on a delivered intent's gate. Gates of intents still being built
 // stay out of every plan but their own PR's.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import type { CiClaims } from '../api/ci';
 import type { User } from '../api/identity';
 import { activeGate } from '../test/helpers/active-gate';
 import { closeWork } from '../test/helpers/close-work';
+import { b64, claims, gateDef } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let run: (name: string, input?: object) => Promise<any>;
-let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
-let stop = async () => {};
 const admin: User = { id: 'u-admin', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
+const { run, ci } = useLocal('plan', { as: admin });
 
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-plan-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, admin);
-	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
-});
-afterAll(() => stop());
-
-const pr = (n: number): CiClaims => ({
-	sha: 'a'.repeat(40),
-	ref: `refs/pull/${n}/merge`,
-	pr: n,
-	event: 'pull_request',
-	runId: 'r1'
-});
-const main: CiClaims = {
-	sha: 'b'.repeat(40),
-	ref: 'refs/heads/main',
-	pr: null,
-	event: 'push',
-	runId: 'r2'
-};
+const pr = (n: number): CiClaims => claims.pr(n, 'a'.repeat(40), { runId: 'r1' });
+const main: CiClaims = claims.main('b'.repeat(40), { runId: 'r2' });
 
 /** An intent requiring one fresh active test gate; returns both ids. */
 async function intentWithGate(title: string, pr_number: number) {
 	const intent = await run('intent.create', { title });
 	await run('intent.update', { intent: intent.id, pr_number });
-	const gate = await activeGate(admin, {
-		title: `${title} holds`,
-		runner: 'test',
-		spec: { path: `gates/${pr_number}.test.ts` },
-		rule: '== 1',
-		strength: 'tested',
-		source: { base64: Buffer.from(`// ${title}`).toString('base64') }
-	});
+	const gate = await activeGate(
+		admin,
+		gateDef(`gates/${pr_number}.test.ts`, {
+			title: `${title} holds`,
+			source: { base64: b64(`// ${title}`) }
+		})
+	);
 	await run('intent.require', { intent: intent.id, gate: gate.id });
 	return { intent: intent.id as string, gate: gate.id as string };
 }

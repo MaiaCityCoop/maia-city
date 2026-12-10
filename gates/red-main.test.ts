@@ -1,46 +1,27 @@
 // G-21 (I-10) A red main sends the guilty intent back to working, with a trace record that
 // names the failing gates and how to revert; the last green commit of main is known.
 // v2 (I-73): the probe gate is activated and retired through merged intents.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { activeGate, retiredGate } from '../test/helpers/active-gate';
+import { b64, claims, gateDef } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let runOp: (name: string, input: unknown, user: any) => Promise<any>;
-let runCiOp: (name: string, input: unknown, ci: any) => Promise<any>;
-let stop = async () => {};
-const admin = { id: 'u-admin', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const { run, ci: runCiOp, actors } = useLocal('gate-red');
+const admin = actors.admin;
 
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-red-${process.pid}`
-	});
-	stop = local.stop;
-	({ runOp, runCiOp } = await import('../api/ops'));
-});
-afterAll(() => stop());
-
-const push = (branch: string, sha: string) => ({
-	sha,
-	ref: `refs/heads/${branch}`,
-	pr: null,
-	event: 'push',
-	runId: 'r'
-});
-const run = (name: string, input: object) => runOp(name, input, admin);
-const b64 = (s: string) => Buffer.from(s).toString('base64');
+const push = (branch: 'main' | 'next', sha: string) => claims.main(sha, { branch, runId: 'r' });
 
 test('the last green commit of main is the newest one whose verdicts all passed', async () => {
-	const g = await activeGate(admin, {
-		title: 'Red main probe',
-		runner: 'metric',
-		scope: 'global',
-		spec: { path: 'gates/probe.ts' },
-		rule: '== 0',
-		strength: 'measured',
-		source: { base64: b64('probe') }
-	});
+	const g = await activeGate(
+		admin,
+		gateDef('gates/probe.ts', {
+			title: 'Red main probe',
+			runner: 'metric',
+			scope: 'global',
+			rule: '== 0',
+			source: { base64: b64('probe') }
+		})
+	);
 	const report = (sha: string, value: number) =>
 		runCiOp(
 			'gate.report',
@@ -64,14 +45,10 @@ test('state.red moves the guilty intent back to working with the revert recipe',
 		research: 'r'
 	});
 	await run('todo.add', { intent: id, title: 't' });
-	const g = await run('gate.define', {
-		title: 'own gate',
-		runner: 'test',
-		spec: { path: 'gates/own.test.ts' },
-		rule: '== 1',
-		strength: 'tested',
-		source: { base64: b64('own') }
-	});
+	const g = await run(
+		'gate.define',
+		gateDef('gates/own.test.ts', { title: 'own gate', source: { base64: b64('own') } })
+	);
 	await run('intent.require', { intent: id, gate: g.id });
 	await run('intent.move', { intent: id, state: 'working' });
 	await run('intent.update', { intent: id, pr_number: 91 });
@@ -95,13 +72,7 @@ test('state.red moves the guilty intent back to working with the revert recipe',
 });
 
 test('only a push to main may blame, and only a delivered intent moves', async () => {
-	const pr = {
-		sha: 'c'.repeat(40),
-		ref: 'refs/pull/5/merge',
-		pr: 5,
-		event: 'pull_request',
-		runId: 'r'
-	};
+	const pr = claims.pr(5, 'c'.repeat(40), { runId: 'r' });
 	const blame = { pr: 91, sha: 'a'.repeat(40), gates: ['G-1'] };
 	await expect(runCiOp('state.red', blame, pr)).rejects.toThrow();
 	await expect(runCiOp('state.red', blame, push('next', 'd'.repeat(40)))).rejects.toThrow();
