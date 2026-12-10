@@ -11,10 +11,6 @@
 		"description": "The pipeline's healing pass (I-252)",
 		"groups": ["system-schedule"]
 	},
-	"job.thumbnails": {
-		"description": "Image artifacts without a thumbnail get theirs, a few each pass (I-284)",
-		"groups": ["system-schedule"]
-	},
 	"job.watch": {
 		"description": "The pipeline watch: every signal measured, a crossed one traced (I-271)",
 		"groups": ["system-schedule"]
