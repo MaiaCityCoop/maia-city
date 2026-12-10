@@ -213,7 +213,6 @@ const tom = {
 	liveRole: 'traveler',
 	agent: false
 };
-const billingRun = claims.main('a'.repeat(40), { runId: '1', runner: 'billing' });
 
 beforeAll(async () => {
 	app = (await import('../api/index')).app;
@@ -490,7 +489,7 @@ test('the reconcile, re-reading Polar, writes the same mirror the webhooks did',
 	setPolar(null);
 });
 
-test('billing.sync owns one webhook for every event and removes the rest; billing.backfill fills the mirror', async () => {
+test('the polar sync owns one webhook for every event and removes the rest, and fills the mirror', async () => {
 	const fixtures = {
 		customers: [customer('u-s1')],
 		orders: [order('u-s1', 7)],
@@ -504,20 +503,25 @@ test('billing.sync owns one webhook for every event and removes the rest; billin
 	};
 	const polar = polarHolding(fixtures, [foreign]);
 	setPolar(polar);
-	expect(await runCiOp('billing.sync', {}, billingRun)).toMatchObject({ webhook: 'created' });
+	// I-267, I-384: the billing actor's polar effect, through the outbox; no CI token may ask for it.
+	const { contextFor } = await import('../api/ops');
+	const { polarWrite } = await import('../api/ops/billing-events');
+	const sync = () =>
+		polarWrite(contextFor(ada as never), { kind: 'polar', op: 'sync', commit: null });
+	const first = await sync();
+	expect(first).toMatchObject({ webhook: 'created' });
 	expect(polar.state.deleted).toEqual(['wh_old']);
 	expect(polar.state.hooks).toHaveLength(1);
 	expect([...polar.state.hooks[0].events].sort()).toEqual([...ALL_TYPES].sort());
 	// A second sync changes nothing in Polar.
-	expect(await runCiOp('billing.sync', {}, billingRun)).toMatchObject({ webhook: 'unchanged' });
+	expect(await sync()).toMatchObject({ webhook: 'unchanged' });
 	expect(polar.state.deleted).toEqual(['wh_old']);
-	const r = await runCiOp('billing.backfill', {}, billingRun);
-	expect(r.mirrored).toMatchObject({ customers: 1, orders: 1, products: 1, failed: [] });
+	expect(first.mirrored).toMatchObject({ customers: 1, orders: 1, products: 1, failed: [] });
 	expect((await sql(`SELECT 1 FROM billing_order WHERE polar_id = 'ord_u-s1_7'`)).length).toBe(1);
-	// Only the billing workflow may ask for it.
-	await expect(runCiOp('billing.backfill', {}, { ...billingRun, runner: 'ci' })).rejects.toThrow(
-		'forbidden'
-	);
+	for (const op of ['billing.sync', 'billing.backfill'])
+		await expect(runCiOp(op, {}, claims.main('a'.repeat(40), { runId: '1' }))).rejects.toThrow(
+			'unknown_op'
+		);
 	setPolar(null);
 });
 

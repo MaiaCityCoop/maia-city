@@ -42,7 +42,8 @@ function fake() {
 }
 
 test('a sync makes Polar match the products file; a second one changes nothing', async () => {
-	const { runCiOp } = await import('../api/ops');
+	const { contextFor } = await import('../api/ops');
+	const { sync: polarSync } = await import('../api/ops/billing');
 	const { setPolar } = await import('../api/billing/polar');
 	const polar = fake();
 	polar.state.products.push({
@@ -53,16 +54,17 @@ test('a sync makes Polar match the products file; a second one changes nothing',
 		prices: []
 	});
 	setPolar(polar as any);
-	const sync = (runner?: string) => runCiOp('billing.sync', {}, { ...main, runner } as any);
-	await expect(sync()).rejects.toThrow('forbidden');
-	await expect(sync('ci')).rejects.toThrow('forbidden');
-	const first = await sync('billing');
+	// I-267, I-384: the billing actor's polar effect syncs; no CI token may ask for it.
+	const sync = () => polarSync(contextFor(ada as never), polar as any);
+	const { runCiOp } = await import('../api/ops');
+	await expect(runCiOp('billing.sync', {}, main)).rejects.toThrow('unknown_op');
+	const first = await sync();
 	expect(first).toEqual({ created: 1, updated: 0, archived: 1, webhook: 'created' });
 	const made = polar.state.products[1];
 	expect(made.metadata.maia_key).toBe('maia-citizen');
 	expect(made.prices[0]).toMatchObject({ price_amount: 3000, tax_behavior: 'inclusive' });
 	const writes = polar.state.writes;
-	expect(await sync('billing')).toEqual({
+	expect(await sync()).toEqual({
 		created: 0,
 		updated: 0,
 		archived: 0,
@@ -73,7 +75,10 @@ test('a sync makes Polar match the products file; a second one changes nothing',
 	expect([hook.url.endsWith('/webhooks/polar'), hook.secret]).toEqual([true, 'whsec_gate']);
 	expect(JSON.stringify([first, await app.run('members.list')])).not.toContain('whsec_gate');
 	setPolar(null);
-	await expect(sync('billing')).rejects.toThrow('billing_unavailable');
+	const { polarWrite } = await import('../api/ops/billing-events');
+	await expect(
+		polarWrite(contextFor(ada as never), { kind: 'polar', op: 'sync', commit: null })
+	).rejects.toThrow('no_polar');
 });
 
 test('a citizen is an active subscription, shown beside the role', async () => {

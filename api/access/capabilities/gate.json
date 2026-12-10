@@ -1,7 +1,7 @@
 {
 	"gate.apply": {
 		"description": "I-14",
-		"groups": ["ci-gates"]
+		"groups": ["ci-main"]
 	},
 	"gate.audit": {
 		"description": "What really measures each gate, and which active gates have no Skill yet (no_skill, I-69)",
@@ -13,7 +13,7 @@
 	},
 	"gate.finish": {
 		"description": "End the token's run (I-53)",
-		"groups": ["ci-gates"]
+		"groups": ["ci-pr"]
 	},
 	"gate.from_branch": {
 		"description": "Propose new versions of existing gates from the intent's own branch (I-228)",
@@ -33,7 +33,7 @@
 	},
 	"gate.plan": {
 		"description": "The gates to run for the token's run",
-		"groups": ["ci-gates"]
+		"groups": ["ci-pr"]
 	},
 	"gate.preview": {
 		"description": "The gates an intent's PR will measure, with what the judge holds each to (I-268)",
@@ -41,11 +41,11 @@
 	},
 	"gate.report": {
 		"description": "Report one gate's measurement for the token's commit; the judge returns the verdict",
-		"groups": ["ci-gates"]
+		"groups": ["ci-pr"]
 	},
 	"gate.reports": {
 		"description": "I-96",
-		"groups": ["ci-gates"]
+		"groups": ["ci-pr"]
 	},
 	"gate.retire": {
 		"description": "Propose retiring a gate on an intent",
@@ -53,7 +53,7 @@
 	},
 	"gate.reuse": {
 		"description": "I-66",
-		"groups": ["ci-gates"]
+		"groups": ["ci-pr"]
 	},
 	"gate.skill": {
 		"description": "Put a gate in its one Skill (I-69)",
@@ -61,11 +61,11 @@
 	},
 	"gate.source": {
 		"description": "A gate version's source, by its hash, as base64",
-		"groups": ["ci-gates"]
+		"groups": ["ci-pr"]
 	},
 	"gate.sources": {
 		"description": "I-96",
-		"groups": ["ci-gates"]
+		"groups": ["ci-pr"]
 	},
 	"gate.withdraw": {
 		"description": "Take back a gate change proposed on an intent by mistake",

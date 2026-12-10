@@ -105,7 +105,7 @@ test('a tree CI never passed gets a failing check, and carry is for next only', 
 	const nx = commit('untested', [commit('t2')]);
 	expect((await ci('ci.carry', {}, runnerPush(nx, 'next'))).pass).toBe(false);
 	expect(posted(nx)).toEqual(['failure']);
-	await expect(ci('ci.carry', {}, runnerPush(commit('t2'), 'main'))).rejects.toThrow(/next_only/);
+	await expect(ci('ci.carry', {}, runnerPush(commit('t2'), 'main'))).rejects.toThrow('forbidden');
 });
 
 type Wf = {

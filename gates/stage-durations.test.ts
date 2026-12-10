@@ -95,7 +95,7 @@ test('the stage comes from the token; PRs report none; each stage has its own ga
 			{ seconds: 10 },
 			{ sha: 'f'.repeat(40), ref: 'refs/pull/9/merge', pr: 9, event: 'pull_request', runId: 'p' }
 		)
-	).rejects.toThrow('push_only');
+	).rejects.toThrow('forbidden');
 	await expect(ci('stage.report', { seconds: -1 }, push('main'))).rejects.toThrow();
 });
 

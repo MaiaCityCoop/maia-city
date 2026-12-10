@@ -1,7 +1,7 @@
 {
 	"ci.carry": {
 		"description": "A push to next",
-		"groups": ["ci-gates"]
+		"groups": ["ci-next"]
 	},
 	"ci.passed": {
 		"description": "CI passed on a push to main (only ci.yml's token from main may call it)",

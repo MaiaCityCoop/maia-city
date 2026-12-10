@@ -1,38 +1,38 @@
 {
 	"state.advance": {
 		"description": "These merge commits are on the pushed branch and its environment serves them",
-		"groups": ["ci-gates"]
+		"groups": ["ci-next", "ci-live"]
 	},
 	"state.candidates": {
 		"description": "Intents whose merge commit may now be on the pushed branch (next or live)",
-		"groups": ["ci-gates"]
+		"groups": ["ci-next", "ci-live"]
 	},
 	"state.last_green": {
 		"description": "main's newest commit whose verdicts all passed",
-		"groups": ["ci-gates"]
+		"groups": ["ci-main"]
 	},
 	"state.merged": {
 		"description": "A push to main landed this PR",
-		"groups": ["ci-gates"]
+		"groups": ["ci-main"]
 	},
 	"state.propose": {
 		"description": "next measured every planned gate green at this push",
-		"groups": ["ci-gates"]
+		"groups": ["ci-next"]
 	},
 	"state.queue": {
 		"description": "A merge-queue run of the token's PR",
-		"groups": ["ci-gates"]
+		"groups": ["ci-queue"]
 	},
 	"state.red": {
 		"description": "Bisect on main blamed this PR's commit",
-		"groups": ["ci-gates"]
+		"groups": ["ci-main"]
 	},
 	"state.red_train": {
 		"description": "next's smoke check failed after a promotion and the train bisect blamed this PR's commit on main",
-		"groups": ["ci-gates"]
+		"groups": ["ci-next"]
 	},
 	"state.sync": {
 		"description": "What git holds, after a green push",
-		"groups": ["ci-gates"]
+		"groups": ["ci-push"]
 	}
 }
