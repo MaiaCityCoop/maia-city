@@ -10,10 +10,10 @@
 // The live-only secrets are the GitHub environment live's to hold (Samuel moves the values, I-381).
 //   bun scripts/workflow-secrets.ts   prints each break and exits 1 if there is one
 import { readdirSync, readFileSync } from 'node:fs';
-import { SECRETS, type Secret } from '../api/services/registry';
+import { SECRETS } from '../api/services';
 
 /** Secrets only live's deploy may read: the registry's `github: 'live'` (api/services/registry.ts). */
-export const LIVE_ONLY: string[] = (Object.values(SECRETS) as Secret[])
+export const LIVE_ONLY: string[] = (Object.values(SECRETS) as { env: string; github?: 'live' }[])
 	.filter((s) => s.github === 'live')
 	.map((s) => s.env);
 
