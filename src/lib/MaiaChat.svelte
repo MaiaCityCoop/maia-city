@@ -161,7 +161,7 @@
 		{#if busy && liveText}
 			<!-- One line on purpose: the bubble keeps white-space, so a line break would show as a gap. -->
 			<!-- prettier-ignore -->
-			<p class="msg assistant streaming radius-sm" class:unverified>{liveText}{#if unverified}<small class="badge text-xs">unverified, checking the receipt</small>{/if}</p>
+			<p class="msg assistant streaming radius-sm" class:unverified>{liveText}{#if unverified}<small class="receipt text-xs">unverified, checking the receipt</small>{/if}</p>
 		{/if}
 		{#if busy}
 			<div class="msg assistant thinking radius-sm" role="status" aria-live="polite">
@@ -318,7 +318,7 @@
 	.streaming.unverified {
 		opacity: 0.7;
 	}
-	.badge {
+	.receipt {
 		display: block;
 		margin-top: 0.3rem;
 		color: var(--muted);

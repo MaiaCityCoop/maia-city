@@ -6,6 +6,7 @@
 	import { ago } from './format';
 	import { onMount } from 'svelte';
 	import GateRow from './GateRow.svelte';
+	import type { Gate } from './intents.svelte';
 	import { SKILLS } from './skills';
 	import AsideMeta from './shell/AsideMeta.svelte';
 	import AsideNav from './shell/AsideNav.svelte';
@@ -22,17 +23,9 @@
 		onSkill?: (skill: string | null) => void;
 	} = $props();
 
-	type LibraryGate = {
-		id: string;
-		name: string;
-		title: string;
-		description: string;
-		runner: string;
-		rule: string;
-		strength: string;
-		scope: 'global' | 'referenced';
+	// I-375: a library row is a Gate (one home, intents.svelte.ts) with its state and numbers.
+	type LibraryGate = Omit<Gate, 'required' | 'pass' | 'skill'> & {
 		state: 'draft' | 'active' | 'retired';
-		baseline: number | null;
 		def_hash: string | null;
 		latest: {
 			pass: boolean;
