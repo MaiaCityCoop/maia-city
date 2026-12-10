@@ -4,8 +4,8 @@
 import type { CiClaims } from '../ci';
 import type { OpContext } from './registry';
 
-/** v0 runs these runners in CI; review, proof and manual gates are judged elsewhere. */
-export const RUNNABLE = ['test', 'metric'];
+/** CI runs these runners (I-209: proof too, with the pinned Lean); review and manual gates are judged elsewhere. */
+export const RUNNABLE = ['test', 'metric', 'proof'];
 
 /**
  * I-67, I-222: gates a push job reports after merge, by the spec.path each must name: a stage's

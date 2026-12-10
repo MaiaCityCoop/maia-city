@@ -14,6 +14,36 @@ export const SCHEDULE: Record<string, string> = {
 
 const KEEP_MS = 30 * 86_400_000;
 
+/**
+ * I-308: the least time between two runs of each job path, about half its schedule's period. A job
+ * is public (Neon's schedule sends no secret) and reads third parties (GitHub, Zernio, Polar), so a
+ * call sooner than this after the last one does nothing: anyone may call, but no oftener than this.
+ */
+export const MIN_INTERVAL_S: Record<string, number> = {
+	'/jobs/actors': 30,
+	'/jobs/reconcile': 300,
+	'/jobs/thumbnails': 300,
+	'/jobs/pr-facts': 300,
+	'/jobs/watch': 300
+};
+
+/**
+ * Takes the path's slot: true when its last run began at least MIN_INTERVAL_S ago (or never), and
+ * that run is now; false otherwise. One statement, so two callers at once cannot both take it.
+ */
+export async function takeSlot(ctx: OpContext, path: string): Promise<boolean> {
+	const interval = MIN_INTERVAL_S[path];
+	if (interval === undefined) return false;
+	const taken = await ctx.db.query(
+		`INSERT INTO job_slot (path, at) VALUES ($1, now())
+		 ON CONFLICT (path) DO UPDATE SET at = now()
+		 WHERE job_slot.at <= now() - make_interval(secs => $2)
+		 RETURNING path`,
+		[path, interval]
+	);
+	return taken.length > 0;
+}
+
 /** One field of a cron (minute or hour): *, n, a-b, with an optional /step, comma separated. */
 function field(spec: string, max: number): Set<number> {
 	const out = new Set<number>();
