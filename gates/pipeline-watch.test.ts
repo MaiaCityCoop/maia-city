@@ -51,7 +51,7 @@ beforeEach(() => {
 const quiet: WatchFacts = {
 	now: Date.parse('2026-12-10T12:00:00Z'),
 	prs: [],
-	expired_claims: 0,
+	lost_claims: [],
 	outbox: [],
 	ceilings: [],
 	revert_rate: null,
@@ -100,7 +100,10 @@ test('each signal is computed from facts by one function, against its threshold 
 			{ intent: 'i-4', name: 'I-4', pr: 904, why: 'ci failure', pushed_at: now - 10 * 60_000 },
 			{ intent: 'i-5', name: 'I-5', pr: 905, why: null, pushed_at: now - 9 * HOUR }
 		],
-		expired_claims: THRESHOLDS.claims_expired + 1,
+		lost_claims: Array.from({ length: THRESHOLDS.claims_expired + 1 }, (_, k) => ({
+			intent: `c-${k}`,
+			name: `I-${100 + k}`
+		})),
 		outbox: [
 			{ adapter: 'github', created_at: now - 45 * 60_000 },
 			{ adapter: 'claudeTasks', created_at: now - 60_000 }
@@ -120,6 +123,8 @@ test('each signal is computed from facts by one function, against its threshold 
 	expect(by.red_unfixed).toMatchObject({ value: 1, crossed: true, about: ['i-2'] });
 	expect(by.pr_unworked).toMatchObject({ value: 1, crossed: true, about: ['i-3'] });
 	expect(by.claims_expired.crossed).toBe(true);
+	expect(by.claims_expired.about).toHaveLength(THRESHOLDS.claims_expired + 1);
+	expect(by.claims_expired.evidence).toContain('I-100');
 	expect(by['outbox_waiting:github']).toMatchObject({ value: 45, crossed: true });
 	expect(by['outbox_waiting:claudeTasks']).toMatchObject({ value: 1, crossed: false });
 	expect(by['ceiling:github_writes_per_hour'].crossed).toBe(true);

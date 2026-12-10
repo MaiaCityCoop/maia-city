@@ -1,11 +1,11 @@
 <script lang="ts">
-	import { errorText } from './error-text';
 	// I-11: the one human step before live. The release waiting in Proposal is signed with the
 	// person's passkey; it then goes live by itself. A deliberate write control: a button, no
 	// input field (G-5). Admins only; the API refuses agents.
+	import { errorText, op } from './data.svelte';
 	import { startAuthentication } from '@simplewebauthn/browser';
 	import { onMount } from 'svelte';
-	import { op, REPO } from './intents.svelte';
+	import { REPO } from './intents.svelte';
 	import {
 		cardOrder,
 		chips,

@@ -1,9 +1,10 @@
 <script lang="ts">
 	// One trace record, the same shape for every kind: a row that opens to its summary and artifacts.
+	import { ago } from './format';
 	import Icon, { type IconName } from './Icon.svelte';
 	import Markdown from './Markdown.svelte';
 	import ArtifactChip from './ArtifactChip.svelte';
-	import { since, type Trace } from './intents.svelte';
+	import { type Trace } from './intents.svelte';
 
 	let { item: t, now = Date.now() }: { item: Trace; now?: number } = $props();
 	let open = $state(false);
@@ -41,7 +42,7 @@
 				{#if t.artifacts.length}<span class="res">
 						<Icon name="link" size={11} />{t.artifacts.length}
 					</span>{/if}
-				<span title={when}>{since(t.at, now)}</span>
+				<span title={when}>{ago(t.at, now)}</span>
 				<span>{t.agent ? `${t.agent} · ${t.actor}` : t.actor}</span>
 				<span class="chev" class:open class:hidden={!hasMore}>
 					<Icon name="chevron" size={11} />

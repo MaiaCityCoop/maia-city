@@ -2,10 +2,10 @@
 	// I-169, I-174: what artifact.ingest wrote for a link: its description (three sentences at most)
 	// and its summary (an overview, then the key points), and the original it was read from (a
 	// transcript or the page's text), loaded from its blob.
+	import { errorText, op } from './data.svelte';
 	import { onMount } from 'svelte';
-	import { errorText } from './error-text';
 	import Markdown from './Markdown.svelte';
-	import { op, type LibraryArtifact } from './intents.svelte';
+	import { type LibraryArtifact } from './intents.svelte';
 
 	let { r }: { r: LibraryArtifact } = $props();
 
