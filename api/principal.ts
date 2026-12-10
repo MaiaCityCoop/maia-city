@@ -1,0 +1,12 @@
+// I-308: who acts for a door from outside (a webhook, a scheduled job, a public read, the account
+// system, the gate runner): no person, no role, in no group (api/access), so granted nothing. The one
+// way to build such a principal; no route or op writes a User by hand.
+import type { User } from './identity';
+
+export const systemPrincipal = (id: string, name: string, agent = false): User => ({
+	id,
+	name,
+	role: 'system',
+	liveRole: 'system',
+	agent
+});

@@ -4,6 +4,7 @@ import { config } from '../config';
 import { getAdapters } from '../adapters';
 import type { CiClaims } from '../ci';
 import type { User } from '../identity';
+import { systemPrincipal } from '../principal';
 import { billingOps } from './billing';
 import { billingSelfOps } from './billing-self';
 import { bootOps } from './boot';
@@ -140,7 +141,7 @@ export async function runOp(
 }
 
 /** The gate runner's identity: no account, only what its verified token says. */
-const CI_USER: User = { id: 'ci', name: 'CI', role: 'traveler', liveRole: 'traveler', agent: true };
+const CI_USER = systemPrincipal('ci', 'CI', true);
 
 /** Runs a CI op for a verified GitHub OIDC token (see api/ci.ts). Nothing else may call CI ops. */
 export async function runCiOp(name: string, rawInput: unknown, ci: CiClaims): Promise<unknown> {
