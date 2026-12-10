@@ -8,13 +8,17 @@
 // budget and pause; a write to one service never waits for the other.
 // I-261: a row names its adapter (github, claudeTasks), whose budget it spends, and an actor's
 // effect names the message its answer comes back as (reply); the actor engine drains it each minute.
+// I-287: fires spread over the worker tasks: each fire goes to the task with the most of its own
+// hourly budget left, a task that refuses it (429) hands it to the next, and all of them together
+// stay under the total budget. The start's trace names the task.
 import { type Adapter, adapterOf } from '../actors';
-import { getFire } from '../cloud-worker';
+import { fireTasks, getFire, type Task } from '../cloud-worker';
 import { config } from '../config';
 import { type AutoMerge, type Check, getForge } from '../forge';
 import type { Action } from '../reconcile';
 import { canonical } from '../gates';
 import { log } from '../log';
+import { appendTrace } from './intents';
 import type { OpContext } from './registry';
 
 /** GitHub's sends per window, below its secondary limits (80 a minute, 500 an hour). */
@@ -70,6 +74,8 @@ export function keyOf(w: Write): string {
 }
 
 type Row = { id: string; kind: Write['kind']; body: Write; attempts: number; seq: number };
+/** A sent row, with the worker task a fire went to. */
+type Sent_ = Row & { task?: string };
 
 const serviceOf = adapterOf;
 /** Whether this environment can send to the service at all (live only, or a test's recorder). */
@@ -161,7 +167,25 @@ async function room(ctx: OpContext, s: Service): Promise<number> {
 	);
 	if (n?.throttled) return 0;
 	const { perMinute, perHour } = SERVICE[s];
-	return Math.max(0, Math.min(perMinute - n!.minute, perHour - n!.hour));
+	const total = Math.min(perMinute - n!.minute, perHour - n!.hour);
+	if (s !== 'claudeTasks') return Math.max(0, total);
+	const left = [...(await taskRoom(ctx)).values()].reduce((a, b) => a + b, 0);
+	return Math.max(0, Math.min(total, left));
+}
+
+/**
+ * I-287: each reachable worker task's own starts left this hour. A fire sent before tasks were
+ * named counts against the first task, the only one there was.
+ */
+async function taskRoom(ctx: OpContext): Promise<Map<string, number>> {
+	const { tasks, taskPerHour } = config.cloudWorker;
+	const used = await ctx.db.query<{ task: string; n: number }>(
+		`SELECT coalesce(task, $1) AS task, count(*)::int AS n FROM forge_outbox
+		 WHERE adapter = 'claudeTasks' AND sent_at > now() - interval '1 hour' GROUP BY 1`,
+		[tasks[0].id]
+	);
+	const by = new Map(used.map((u) => [u.task, u.n]));
+	return new Map(fireTasks().map((t) => [t.id, Math.max(0, taskPerHour - (by.get(t.id) ?? 0))]));
 }
 
 /** A refused or failed send is tried again after 30 s, 60 s, 120 s ... up to 15 minutes. */
@@ -170,12 +194,36 @@ const backoffS = (attempts: number) => Math.min(30 * 2 ** (attempts - 1), MAX_BA
 /** The service said slow down: the rest of this drain waits too. */
 const throttled = (e: Error) => /: (403|429)\b/.test(e.message);
 
-async function deliver(w: Write) {
-	if (w.kind === 'fire') {
-		const fire = getFire();
-		if (!fire) throw new Error('no_fire');
-		return fire(w.text);
+/**
+ * I-287: fires a start at the task with the most budget left; a task that says slow down is passed
+ * over for the rest of the drain and the next one is asked. Says which task took it.
+ */
+async function deliverFire(w: Extract<Write, { kind: 'fire' }>, left: Map<string, number>) {
+	const fire = getFire();
+	if (!fire) throw new Error('no_fire');
+	const tasks = new Map(fireTasks().map((t) => [t.id, t] as [string, Task]));
+	let refusal: Error | null = null;
+	for (;;) {
+		const [id] = [...left].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1])[0] ?? [];
+		const task = id ? tasks.get(id) : undefined;
+		if (!task) throw refusal ?? new Error('waits: no worker task has room this hour');
+		const failure = await fire(w.text, task).then(
+			() => null,
+			(e: Error) => e
+		);
+		if (!failure) {
+			left.set(task.id, left.get(task.id)! - 1);
+			return task.id;
+		}
+		if (!throttled(failure)) throw failure;
+		log('warn', 'forge.task_refused', { task: task.id, error: failure });
+		left.set(task.id, 0);
+		refusal = failure;
 	}
+}
+
+async function deliver(w: Write, left: Map<string, number>): Promise<string | undefined> {
+	if (w.kind === 'fire') return deliverFire(w, left);
 	const forge = getForge();
 	if (!forge) throw new Error('no_forge');
 	if (w.kind === 'check') return forge.check(w.check);
@@ -201,16 +249,20 @@ type Failed = { id: string; error: string; wait: number };
  * Sends the taken rows one by one. When the service says slow down (403, 429), the rest of the batch
  * waits too instead of asking again at once.
  */
-async function deliverAll(rows: Row[]) {
-	const sent: Row[] = [];
+async function deliverAll(rows: Row[], left: Map<string, number>) {
+	const sent: Sent_[] = [];
 	const failed: Failed[] = [];
 	for (const [i, row] of rows.entries()) {
-		const failure = await deliver(row.body).then(
-			() => null,
+		let task: string | undefined;
+		const failure = await deliver(row.body, left).then(
+			(t) => {
+				task = t;
+				return null;
+			},
 			(e: Error) => e
 		);
 		if (!failure) {
-			sent.push(row);
+			sent.push(task ? { ...row, task } : row);
 			continue;
 		}
 		log('warn', 'forge.write_refused', { key: keyOf(row.body), error: failure });
@@ -239,12 +291,12 @@ async function deliverAll(rows: Row[]) {
  * (I-261). A failed row waits its backoff; one that only waited behind a refusal keeps its attempt
  * count.
  */
-async function record(ctx: OpContext, sent: Row[], failed: Failed[]) {
+async function record(ctx: OpContext, sent: Sent_[], failed: Failed[]) {
 	if (sent.length)
 		await ctx.db.query(
 			`WITH done AS (
-			   UPDATE forge_outbox o SET sent_at = now(), error = NULL
-			   FROM unnest($1::uuid[], $2::jsonb[]) AS s(id, body)
+			   UPDATE forge_outbox o SET sent_at = now(), error = NULL, task = s.task
+			   FROM unnest($1::uuid[], $2::jsonb[], $3::text[]) AS s(id, body, task)
 			   WHERE o.id = s.id AND o.body = s.body
 			   RETURNING o.key, o.reply)
 			 INSERT INTO actor_message (id, kind, key, type, payload, cause, correlation)
@@ -252,7 +304,11 @@ async function record(ctx: OpContext, sent: Row[], failed: Failed[]) {
 			        jsonb_build_object('ok', true, 'effect', key),
 			        (reply->>'cause')::uuid, coalesce((reply->>'correlation')::uuid, r.id)
 			 FROM done CROSS JOIN LATERAL (SELECT gen_random_uuid() AS id) r WHERE reply IS NOT NULL`,
-			[sent.map((r) => r.id), sent.map((r) => JSON.stringify(r.body))]
+			[
+				sent.map((r) => r.id),
+				sent.map((r) => JSON.stringify(r.body)),
+				sent.map((r) => r.task ?? null)
+			]
 		);
 	if (failed.length)
 		await ctx.db.query(
@@ -282,9 +338,31 @@ async function drainService(ctx: OpContext, s: Service, max: number) {
 		: [];
 	// RETURNING keeps no order: oldest first, as they were taken.
 	rows.sort((a, b) => a.seq - b.seq);
-	const { sent, failed } = await deliverAll(rows);
+	const left = s === 'claudeTasks' && rows.length ? await taskRoom(ctx) : new Map<string, number>();
+	const { sent, failed } = await deliverAll(rows, left);
 	await record(ctx, sent, failed);
+	await traceStarts(ctx, sent);
 	return { sent: sent.length, failed: failed.length };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** I-287: each start's trace names the task it went to, and the tasks this live cannot reach. */
+async function traceStarts(ctx: OpContext, sent: Sent_[]) {
+	const fires = sent.filter((r) => r.body.kind === 'fire' && r.task && UUID.test(r.body.intent));
+	if (!fires.length) return;
+	const reached = new Set(fireTasks().map((t) => t.id));
+	const skipped = config.cloudWorker.tasks.filter((t) => !reached.has(t.id)).map((t) => t.id);
+	for (const r of fires)
+		await appendTrace(ctx, {
+			about: [(r.body as Extract<Write, { kind: 'fire' }>).intent],
+			kind: 'note',
+			title: `Cloud worker started: live fired task ${r.task}`,
+			...(skipped.length
+				? { description: `Skipped ${skipped.join(', ')}: their tokens are not set on this live.` }
+				: {}),
+			outcome: 'ok'
+		});
 }
 
 /**

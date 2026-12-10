@@ -4,9 +4,9 @@
 //   - with the task's token, a delegation fires the task once from live, with a text naming the
 //     intent and its branch, and nothing is dispatched to GitHub;
 //   - without it, the dispatch is sent as before;
-//   - fires go through the outbox under their own budget, the task's own limit of 30 an hour
-//     (I-286: a margin of 20 was the first ceiling reached), and a 429 from the task holds fires
-//     only, never GitHub's writes: a refused fire waits in the outbox;
+//   - fires go through the outbox under their own budget: 30 an hour per task (I-286), 90 over the
+//     three tasks together (I-287), and a 429 from every task holds fires only, never GitHub's
+//     writes: a refused fire waits in the outbox;
 //   - the fire is one POST to the task's run API with its token, never retried by the transport.
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
 import type { Fire } from '../api/cloud-worker';
@@ -22,6 +22,8 @@ let stop = async () => {};
 let setForge: (f: Forge | null) => void = () => {};
 let setFire: (f: Fire | null) => void = () => {};
 let outbox: typeof import('../api/ops/forge-outbox');
+let cfg: typeof import('../api/config').config;
+const worker = () => cfg.cloudWorker;
 
 const fired: string[] = [];
 const dispatched: string[] = [];
@@ -53,6 +55,7 @@ beforeAll(async () => {
 	({ setForge } = await import('../api/forge'));
 	({ setFire } = await import('../api/cloud-worker'));
 	outbox = await import('../api/ops/forge-outbox');
+	cfg = (await import('../api/config')).config;
 });
 afterEach(async () => {
 	fired.length = 0;
@@ -85,7 +88,9 @@ test('with the task token a delegation fires the task, naming the intent and its
 	expect(fired[0]).toContain(i.name);
 	expect(fired[0]).toContain(i.id);
 	expect(fired[0]).toContain(`avenMAIA/i-${i.name.slice(2)}`);
-	expect(await titles(i.id)).toContain(`Cloud worker started for ${i.name}: live fired its task`);
+	expect(
+		(await titles(i.id)).some((t) => t.startsWith('Cloud worker started: live fired task trig_'))
+	).toBe(true);
 });
 
 test('without the task token the delegation is dispatched to GitHub as before', async () => {
@@ -96,30 +101,36 @@ test('without the task token the delegation is dispatched to GitHub as before', 
 	expect(dispatched).toEqual(['intent-delegated']);
 });
 
-test("fires keep their own budget, the task's own limit of 30 an hour", async () => {
+test('fires keep their own budget: 30 an hour per task, 90 over the three', async () => {
 	setFire(fire);
 	const { config } = await import('../api/config');
 	const n = config.cloudWorker.firesPerHour + 5;
-	expect(config.cloudWorker.firesPerHour).toBe(30);
+	expect(config.cloudWorker.firesPerHour).toBe(90);
+	expect(config.cloudWorker.taskPerHour).toBe(30);
 	for (let k = 0; k < n; k++) {
 		await outbox.send(ctx, { kind: 'fire', intent: `i${k}`, text: `start i${k}` });
-		// Past the minute budget, as if each fire came a minute apart.
+		// Under the minute budget (10), as if each fire came 7 s apart, all within the hour.
 		await sql(
-			`UPDATE forge_outbox SET sent_at = sent_at - interval '61 seconds' WHERE sent_at IS NOT NULL`
+			`UPDATE forge_outbox SET sent_at = sent_at - interval '7 seconds' WHERE sent_at IS NOT NULL`
 		);
 	}
 	expect(fired).toHaveLength(config.cloudWorker.firesPerHour);
 	const [left] = await sql('SELECT count(*)::int AS n FROM forge_outbox WHERE sent_at IS NULL');
 	expect(left.n).toBe(5);
+	const per = await sql(
+		`SELECT task, count(*)::int AS n FROM forge_outbox WHERE sent_at IS NOT NULL GROUP BY task`
+	);
+	expect(per.map((p: { n: number }) => p.n)).toEqual([30, 30, 30]);
 });
 
-test("a 429 from the task holds fires, never GitHub's writes", async () => {
+test("a 429 from every task holds fires, never GitHub's writes", async () => {
 	setForge(forge);
 	setFire(fire);
 	taskSays = 429;
 	expect(await outbox.send(ctx, { kind: 'fire', intent: 'x', text: 'start x' })).toBe('queued');
 	expect(await outbox.send(ctx, { kind: 'fire', intent: 'y', text: 'start y' })).toBe('queued');
-	expect(fired).toHaveLength(1);
+	// The first fire asked each task once; the second waits without asking.
+	expect(fired).toHaveLength(worker().tasks.length);
 	const check = {
 		sha: 'c'.repeat(40),
 		name: 'maia judge',
@@ -133,6 +144,7 @@ test("a 429 from the task holds fires, never GitHub's writes", async () => {
 
 test("the fire is one POST to the task's run API with its token, never retried", async () => {
 	const { getFire } = await import('../api/cloud-worker');
+	const task = worker().tasks[0];
 	const { config } = await import('../api/config');
 	const calls: { url: string; init: RequestInit }[] = [];
 	const real = globalThis.fetch;
@@ -146,14 +158,14 @@ test("the fire is one POST to the task's run API with its token, never retried",
 	try {
 		const live = getFire();
 		expect(live).not.toBeNull();
-		await live!('start I-1');
-		expect(calls[0].url).toBe(`${config.cloudWorker.fireUrl}/${config.cloudWorker.task}/fire`);
+		await live!('start I-1', task);
+		expect(calls[0].url).toBe(`${config.cloudWorker.fireUrl}/${task.id}/fire`);
 		const headers = new Headers(calls[0].init.headers);
 		expect(headers.get('authorization')).toBe('Bearer sk-test-task');
 		expect(headers.get('anthropic-beta')).toContain('experimental-cc-routine');
 		expect(JSON.parse(String(calls[0].init.body))).toEqual({ text: 'start I-1' });
 		status = 503;
-		await expect(live!('again')).rejects.toThrow('claude /fire: 503');
+		await expect(live!('again', task)).rejects.toThrow('claude /fire: 503');
 		expect(calls).toHaveLength(2);
 	} finally {
 		globalThis.fetch = real;

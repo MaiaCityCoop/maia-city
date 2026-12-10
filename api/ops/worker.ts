@@ -34,13 +34,13 @@ async function launch(ctx: OpContext, intent: Delegated) {
 				payload: { intent: intent.id, name: intent.name, title: intent.title },
 				subject: intent.id
 			});
+	// I-287: a fire that went out is traced by the outbox, naming the task it went to.
+	if (sent === 'sent' && fire) return;
 	const said =
 		sent === 'sent'
 			? {
 					kind: 'note',
-					title: fire
-						? `Cloud worker started for ${intent.name}: live fired its task`
-						: `Cloud worker asked for ${intent.name}: its draft PR opens on GitHub`,
+					title: `Cloud worker asked for ${intent.name}: its draft PR opens on GitHub`,
 					outcome: 'ok'
 				}
 			: {

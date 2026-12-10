@@ -157,21 +157,25 @@ export const config = {
 		actionsAtOnce: 20
 	},
 	/**
-	 * I-250: the cloud worker's scheduled task ("avenMAIA - ClaudeCloud") and its run API. Live fires
-	 * it with a text naming the intent; its token is the secret cloudWorkerFire.
+	 * I-250: the cloud worker's scheduled tasks and their run API. Live fires one with a text naming the
+	 * intent. I-287: three identical tasks (same prompt, environment and connector, no GitHub
+	 * triggers), each with its own token, so starts spread over three limits of 30 an hour.
 	 */
 	cloudWorker: {
-		task: 'trig_01CDpCSTw3HzbKjYNHE81kqi',
+		tasks: [
+			{ id: 'trig_01CDpCSTw3HzbKjYNHE81kqi', secret: 'cloudWorkerFire' },
+			{ id: 'trig_015gg5CxjJ1bETdQSabGSHnx', secret: 'cloudWorkerFire2' },
+			{ id: 'trig_01FJT3NQJdgoWa7wzLbD7tTj', secret: 'cloudWorkerFire3' }
+		],
 		fireUrl: 'https://api.anthropic.com/v1/claude_code/routines',
-		/**
-		 * Fires an hour: the task's own limit of 30 (API fires, Run now and re-runs together; I-286).
-		 * A margin of 20 was the first ceiling reached. A fire the task refuses (429) waits in the
-		 * outbox and is sent again. GitHub-triggered runs may count toward the same limit until they go.
-		 */
-		firesPerHour: 30,
 		/** I-274: Claude's own limits on routine runs: 30 an hour per task, 100 per account. */
 		taskPerHour: 30,
-		accountPerHour: 100
+		accountPerHour: 100,
+		/**
+		 * I-287: all fires together, an hour: under the account's 100, leaving room for a person's own
+		 * runs. Each task also keeps its own taskPerHour; a fire a task refuses (429) goes to the next.
+		 */
+		firesPerHour: 90
 	},
 	/**
 	 * I-128: publishing through Zernio. The key and the webhook secret are set on live only; without
