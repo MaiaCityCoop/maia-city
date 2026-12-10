@@ -127,7 +127,7 @@
 			<div class="head">
 				<h3 class="eyebrow">Research</h3>
 				{#if intent.research}
-					<button class="chip" onclick={() => (researchOpen = !researchOpen)}>
+					<button type="button" class="chip" onclick={() => (researchOpen = !researchOpen)}>
 						{researchOpen ? 'Collapse' : 'Read all'}
 					</button>
 				{/if}
@@ -147,7 +147,12 @@
 			{#if kindsPresent.length > 1}
 				<div class="filters" role="group" aria-label="Trace filter">
 					{#each ['all', ...kindsPresent] as k (k)}
-						<button class="chip" class:on={traceFilter === k} onclick={() => (traceFilter = k)}>
+						<button
+							type="button"
+							class="chip"
+							class:on={traceFilter === k}
+							onclick={() => (traceFilter = k)}
+						>
 							{k}
 						</button>
 					{/each}

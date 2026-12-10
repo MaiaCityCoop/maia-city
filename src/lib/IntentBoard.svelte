@@ -87,6 +87,7 @@
 		{#snippet column(s)}
 			{#if s === 'live' && !liveOpen}
 				<button
+					type="button"
 					class="strip"
 					aria-expanded={false}
 					title={`${COLUMN_HINT[s]} Click to show.`}
@@ -103,6 +104,7 @@
 					<span class="n">{inColumn(s).length}</span>
 					{#if s === 'live'}
 						<button
+							type="button"
 							class="fold"
 							aria-expanded={true}
 							aria-label="Collapse the Live column"
@@ -122,6 +124,7 @@
 				{#each inColumn(s).filter((i) => !carried.includes(i.id)) as i (i.id)}
 					{@const c = board.claimOf(i.id, now)}
 					<button
+						type="button"
 						class="card"
 						aria-label={`Open I-${i.seq} ${i.title}`}
 						onclick={() => onOpen(`I-${i.seq}`)}

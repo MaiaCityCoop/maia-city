@@ -70,6 +70,7 @@
 	{#each apps as app (app.view)}
 		{@const f = figure(app.view)}
 		<button
+			type="button"
 			class="tile {app.size}"
 			class:accent={app.accent}
 			data-app={app.view}

@@ -59,7 +59,12 @@
 		<ul>
 			{#each mails as m (m.id)}
 				<li>
-					<button class="row" aria-expanded={openId === m.id} onclick={() => show(m.id)}>
+					<button
+						type="button"
+						class="row"
+						aria-expanded={openId === m.id}
+						onclick={() => show(m.id)}
+					>
 						<span class="dir">{m.direction === 'out' ? 'To' : 'From'}</span>
 						<span class="who">{m.direction === 'out' ? m.to : m.from}</span>
 						<span class="subject">{m.subject || '(no subject)'}</span>

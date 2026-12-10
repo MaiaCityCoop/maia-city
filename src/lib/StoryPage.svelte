@@ -52,7 +52,7 @@
 		</div>
 
 		{#if waiting.length > 1}
-			<button class="all" disabled={busy} onclick={() => approve({ story: id })}>
+			<button type="button" class="all" disabled={busy} onclick={() => approve({ story: id })}>
 				Approve all {waiting.length}
 			</button>
 		{/if}
@@ -77,7 +77,9 @@
 						<p class="error failed">{p.error}</p>
 					{/if}
 					{#if p.state === 'review'}
-						<button disabled={busy} onclick={() => approve({ post: p.id })}>Approve</button>
+						<button type="button" disabled={busy} onclick={() => approve({ post: p.id })}>
+							Approve
+						</button>
 					{/if}
 				</li>
 			{:else}

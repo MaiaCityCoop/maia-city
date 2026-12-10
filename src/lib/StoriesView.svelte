@@ -38,6 +38,7 @@
 				</header>
 				{#each cols[c] as s (s.id)}
 					<button
+						type="button"
 						class="card"
 						aria-label={`Open the story ${s.title}`}
 						onclick={() => onStory(s.id)}
