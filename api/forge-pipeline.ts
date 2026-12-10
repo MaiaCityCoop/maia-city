@@ -2,7 +2,7 @@
 // heads, open PRs with merge state and passed checks, the last 200 workflow runs); heal carries out
 // one action as the App. I-255: it also reads the rulesets and attestations live checks itself. Live sends every heal through the outbox (api/ops/forge-outbox.ts).
 import { HEALED_WORKFLOWS } from './checks';
-import type { Forge } from './forge';
+import type { Forge, RunTime } from './forge';
 import { API, gh, ghWrite } from './forge-http';
 import { StatementSchema, type Statement } from './provenance';
 import { dropNote, type Action, type Run, WORKFLOW_FILE } from './reconcile';
@@ -127,6 +127,28 @@ async function healOne(repo: string, token: string, a: Exclude<Action, { do: 'al
 	return ghWrite(`${r}/git/refs/heads/${a.branch}`, token, 'DELETE');
 }
 
+/** I-274: the most pages of 100 runs harness.metrics reads for one window. */
+const RUN_PAGES = 10;
+
+/** I-274: every workflow run created since then, with when it started and ended; read-only. */
+async function readRunTimes(repo: string, token: string, since: number): Promise<RunTime[]> {
+	const day = new Date(since).toISOString().slice(0, 10);
+	const out: RunTime[] = [];
+	for (let page = 1; page <= RUN_PAGES; page++) {
+		const { workflow_runs } = await gh<{
+			workflow_runs: { id: number; status: string; run_started_at: string; updated_at: string }[];
+		}>(`/repos/${repo}/actions/runs?created=%3E%3D${day}&per_page=100&page=${page}`, token);
+		for (const r of workflow_runs)
+			out.push({
+				id: r.id,
+				started: Date.parse(r.run_started_at),
+				ended: r.status === 'completed' ? Date.parse(r.updated_at) : null
+			});
+		if (workflow_runs.length < 100) break;
+	}
+	return out.filter((r) => r.started >= since);
+}
+
 /** I-255: GitHub's rulesets on the repository, each read whole (the list leaves out the rules). */
 async function readRulesets(repo: string, token: string): Promise<Ruleset[]> {
 	const ids = await gh<{ id: number }[]>(`/repos/${repo}/rulesets`, token);
@@ -160,11 +182,12 @@ async function readAttestations(repo: string, token: string, digest: string) {
 export function pipelineMethods(
 	repo: string,
 	installationToken: () => Promise<string>
-): Pick<Required<Forge>, 'pipelineFacts' | 'heal' | 'rulesets' | 'attestations'> {
+): Pick<Required<Forge>, 'pipelineFacts' | 'heal' | 'rulesets' | 'attestations' | 'runTimes'> {
 	return {
 		pipelineFacts: async () => readFacts(repo, await installationToken()),
 		heal: async (a) => healOne(repo, await installationToken(), a),
 		rulesets: async () => readRulesets(repo, await installationToken()),
-		attestations: async (digest) => readAttestations(repo, await installationToken(), digest)
+		attestations: async (digest) => readAttestations(repo, await installationToken(), digest),
+		runTimes: async (since) => readRunTimes(repo, await installationToken(), since)
 	};
 }
