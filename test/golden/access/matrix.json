@@ -75,6 +75,7 @@
 		"identity.move",
 		"identity.update",
 		"intent.ask",
+		"intent.changes",
 		"intent.claim",
 		"intent.create",
 		"intent.decide",
@@ -187,6 +188,7 @@
 		"identity.move",
 		"identity.update",
 		"intent.ask",
+		"intent.changes",
 		"intent.claim",
 		"intent.create",
 		"intent.decide",
@@ -238,7 +240,7 @@
 		"state.sync"
 	],
 	"ci-workflow": ["ci.passed"],
-	"cloud-runner": ["cloud.pending"],
+	"cloud-runner": ["cloud.pending", "cloud.prs"],
 	"traveler": [
 		"app.boot",
 		"billing.cancel",

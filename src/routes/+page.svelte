@@ -35,7 +35,8 @@
 	 *  ?v=journey (levels, invite, village: the onboarding, I-146),
 	 *  ?v=inbox (every mail in and out, admins only, I-148),
 	 *  ?v=automations (every mail flow, admins only, I-149),
-	 *  ?v=identities&p=<uuid> (every author and its accounts, admins only, I-189). */
+	 *  ?v=identities&p=<uuid> (every author and its accounts, admins only, I-189),
+	 *  ?v=profile (your own account, anyone signed in; /profile/ leads here, I-236). */
 	type View =
 		| 'home'
 		| 'intents'
@@ -49,7 +50,8 @@
 		| 'game'
 		| 'journey'
 		| 'inbox'
-		| 'automations';
+		| 'automations'
+		| 'profile';
 	type Route = {
 		v: View;
 		i: string | null;
@@ -75,7 +77,8 @@
 		'game',
 		'journey',
 		'inbox',
-		'automations'
+		'automations',
+		'profile'
 	];
 	function readRoute(): Route {
 		const p = new URLSearchParams(location.search);
@@ -179,6 +182,7 @@
 	}
 
 	async function signOut() {
+		// signing out goes on locally even when the server cannot be reached
 		await authClient.signOut().catch(() => {});
 		await forget();
 		clearSession();
@@ -236,6 +240,11 @@
 				<!-- I-146: the onboarding, for everyone signed in; its own chunk. -->
 				{#await import('#lib/Journey.svelte') then { default: Journey }}
 					<Journey onGame={() => go({ v: 'game' })} />
+				{/await}
+			{:else if me && view === 'profile'}
+				<!-- I-236: your own account, for everyone signed in; its own chunk. -->
+				{#await import('#lib/Profile.svelte') then { default: Profile }}
+					<Profile onChanged={loadMe} onSignOut={signOut} />
 				{/await}
 			{:else if me && !isAdmin}
 				<!-- I-135: travelers see their membership here; I-159: the way to citizenship is the journey. -->

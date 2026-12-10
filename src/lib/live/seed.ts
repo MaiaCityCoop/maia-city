@@ -38,6 +38,28 @@ export function createSeedStore(storage: SeedStorage) {
 }
 export type SeedStore = ReturnType<typeof createSeedStore>;
 
+/**
+ * I-234: a one-shot op seeded like a live query. The stored row paints while the fetch runs, and
+ * the fetch never waits on the store: IndexedDB can stall (Safari), and a page that awaited it
+ * first hung on Loading with no error. The fresh row wins and is stored for the next load.
+ */
+export async function seededFetch<Row>(
+	store: SeedStore,
+	key: string,
+	fetch: () => Promise<Row>,
+	paint: (stored: Row) => void
+): Promise<Row> {
+	let fresh = false;
+	store.load<Row>(key).then((rows) => {
+		if (rows?.[0] && !fresh) paint(rows[0]);
+	});
+	const row = await fetch();
+	fresh = true;
+	// the seed cache is only a speed-up; the row is already shown
+	store.save(key, [row]).catch(() => {});
+	return row;
+}
+
 type Snapshot<Row> = { rows: Row[]; status: LiveStatus; error: string | null };
 
 /**
@@ -66,6 +88,7 @@ export function seeded<Row>(
 		s.onChange((snap) => {
 			if (snap.status === 'live') {
 				live = true;
+				// the seed cache is only a speed-up; the live rows are already shown
 				store.save(key, snap.rows).catch(() => {});
 			}
 			// Keep the seeded rows on screen until the first live result arrives.
@@ -86,6 +109,7 @@ export function seeded<Row>(
 		close() {
 			closed = true;
 			listeners.clear();
+			// closing a subscription that never opened has nothing to close
 			sub.then((s) => s.close()).catch(() => {});
 		}
 	};

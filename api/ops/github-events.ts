@@ -6,8 +6,11 @@
 // delivery is lost: the schedules stay, as the fallback.
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import * as z from 'zod';
+import { HEALED_WORKFLOWS } from '../checks';
+import { config } from '../config';
 import { getForge } from '../forge';
 import { log } from '../log';
+import { send } from './forge-outbox';
 import { defineOp, type OpContext } from './registry';
 
 /** GitHub's X-Hub-Signature-256: "sha256=" and the hex HMAC of the raw body. */
@@ -20,11 +23,18 @@ export function verifyGithub(secret: string | undefined, raw: string, header: st
 
 type Payload = {
 	action?: string;
-	pull_request?: { number: number; head: { sha: string; ref: string } };
+	pull_request?: {
+		number: number;
+		head: { sha: string; ref: string; repo?: { full_name: string } | null };
+		/** I-251: what live needs to switch auto-merge on. */
+		base?: { ref: string };
+		draft?: boolean;
+		node_id?: string;
+	};
 	check_run?: { head_sha: string; pull_requests: { number: number; head: { ref: string } }[] };
 	check_suite?: { head_sha: string; pull_requests: { number: number; head: { ref: string } }[] };
 	sha?: string;
-	workflow_run?: { head_branch: string };
+	workflow_run?: { name?: string; head_branch: string };
 };
 
 /** The PRs an event touches, each with the head it names when the payload says. */
@@ -47,9 +57,13 @@ export async function touched(
 	return [];
 }
 
-/** Whether an event can move a promotion or a branch the reconcile pass watches. */
+/**
+ * Whether an event can move a promotion or a branch the reconcile pass watches. I-246: only a
+ * completed run of a workflow it heals; never its own, which woke the next run without end.
+ */
 export function wakesReconcile(event: string, p: Payload) {
-	if (event === 'workflow_run') return p.action === 'completed';
+	if (event === 'workflow_run')
+		return p.action === 'completed' && Object.hasOwn(HEALED_WORKFLOWS, p.workflow_run?.name ?? '');
 	const heads = [
 		p.pull_request?.head.ref,
 		...(p.check_run?.pull_requests ?? []).map((r) => r.head.ref),
@@ -85,8 +99,27 @@ export async function refresh(
 	return open.length;
 }
 
+/** I-246: a burst of deliveries wakes Reconcile once per window; the next window wakes it again. */
+export const WAKE_WINDOW_MS = 60_000;
+
+/** Claims this window's one wake: true for the first caller only (one row per window). */
+async function claimWake(ctx: OpContext, now: number) {
+	const [won] = await ctx.db.query(
+		`INSERT INTO github_delivery (id, event) VALUES ($1, 'reconcile-now')
+		 ON CONFLICT (id) DO NOTHING RETURNING id`,
+		[`reconcile-now:${Math.floor(now / WAKE_WINDOW_MS)}`]
+	);
+	return Boolean(won);
+}
+
 /** One delivery: once per id; the PRs it touches refreshed; a promotion's event wakes reconcile. */
-export async function applyDelivery(ctx: OpContext, id: string, event: string, p: Payload) {
+export async function applyDelivery(
+	ctx: OpContext,
+	id: string,
+	event: string,
+	p: Payload,
+	now = Date.now()
+) {
 	const [fresh] = await ctx.db.query(
 		`INSERT INTO github_delivery (id, event) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING RETURNING id`,
 		[id, event]
@@ -95,12 +128,33 @@ export async function applyDelivery(ctx: OpContext, id: string, event: string, p
 	const prs = await touched(ctx, event, p);
 	const closed = p.pull_request && p.action === 'closed' ? [p.pull_request.number] : [];
 	const refreshed = await refresh(ctx, prs, closed);
-	const wake = wakesReconcile(event, p);
+	const merging = await switchAutoMerge(ctx, event, p);
+	const wake = wakesReconcile(event, p) && (await claimWake(ctx, now));
 	if (wake)
 		await getForge()
 			?.dispatch?.('reconcile-now', {})
 			.catch((e: Error) => log('warn', 'github.reconcile_wake_failed', { error: e }));
-	return { refreshed, closed: closed.length, woke: wake };
+	return { refreshed, closed: closed.length, woke: wake, merging };
+}
+
+/** The pull_request actions after which a ready PR's auto-merge is switched on (again). */
+const MERGE_ON = ['opened', 'reopened', 'ready_for_review', 'synchronize'];
+
+/**
+ * I-251: a ready PR into main from this repository gets GitHub's auto-merge switched on by live,
+ * through the outbox, on each of these actions (a push can switch it off); GitHub merges once the
+ * required checks pass. Drafts, other bases and forks are left alone.
+ */
+export async function switchAutoMerge(ctx: OpContext, event: string, p: Payload) {
+	const pr = p.pull_request;
+	if (event !== 'pull_request' || !pr || !MERGE_ON.includes(p.action ?? '')) return false;
+	if (pr.draft || pr.base?.ref !== 'main' || !pr.node_id) return false;
+	if (pr.head.repo?.full_name !== config.github.repository) return false;
+	const sent = await send(ctx, {
+		kind: 'automerge',
+		pr: { number: pr.number, node: pr.node_id, head: pr.head.sha }
+	});
+	return sent !== 'none';
 }
 
 /** The fallback: every open intent's PR read again (one GitHub call), old deliveries dropped. */

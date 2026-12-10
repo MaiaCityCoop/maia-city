@@ -11,11 +11,13 @@
 	import { changeLine, describeCall } from './maia-calls.ts';
 	import { streamText, tidy } from './maia-stream.ts';
 	import VoiceInput from './VoiceInput.svelte';
+	import ChatImages from './ChatImages.svelte';
+	import { addImages, MAX_IMAGES, type Attached } from './maia-images';
 
 	/** ok is undefined while the step runs. */
 	type Step = { tool: string; input: string; ok?: boolean; changed?: string[] };
 	/** One message of the conversation kept on live (I-35), with her tool steps in summary. */
-	type Msg = { role: 'user' | 'assistant'; content: string; steps?: Step[] };
+	type Msg = { role: 'user' | 'assistant'; content: string; steps?: Step[]; images?: Attached[] };
 	type Reply = { reply: string; steps: Step[]; receipts: string[] };
 	type History = { messages: Msg[] };
 
@@ -26,10 +28,17 @@
 	$effect(() => {
 		op<History>('maia.history')
 			.then((h) => (messages = h.messages))
+			// no history yet (or not readable): the chat starts empty
 			.catch(() => {})
 			.finally(() => (loading = false));
 	});
 	let draft = $state('');
+	/** I-232: images stored for the message being written, sent with it by hash. */
+	let attached = $state<Attached[]>([]);
+	let picker: HTMLInputElement | undefined = $state();
+	const full = $derived(attached.length >= MAX_IMAGES);
+	const attach = async (files: Iterable<File>) =>
+		({ images: attached, error } = await addImages(attached, files));
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 	/** The answer being written: its text per model round, and which rounds are verified. */
@@ -69,12 +78,14 @@
 	}
 
 	/** Streams the answer; falls back to the plain op only if the stream never opened. */
-	async function ask(text: string): Promise<Reply> {
+	async function ask(text: string, sent: Attached[]): Promise<Reply> {
+		const images = sent.map((i) => i.hash);
+		const input = images.length ? { message: text, images } : { message: text };
 		try {
-			return await opStream<Reply>('maia.chat', { message: text }, onEvent);
+			return await opStream<Reply>('maia.chat', input, onEvent);
 		} catch (e) {
 			if (!(e instanceof ApiError) || e.code !== 'stream_unavailable') throw e;
-			return op<Reply>('maia.chat', { message: text });
+			return op<Reply>('maia.chat', input);
 		}
 	}
 
@@ -86,14 +97,16 @@
 	async function send() {
 		const text = draft.trim();
 		if (!text || busy) return;
-		messages = [...messages, { role: 'user', content: text }];
+		const images = attached;
+		messages = [...messages, { role: 'user', content: text, images }];
 		draft = '';
+		attached = [];
 		busy = true;
 		error = null;
 		rounds = [];
 		liveSteps = [];
 		try {
-			const r = await ask(text);
+			const r = await ask(text, images);
 			messages = [...messages, { role: 'assistant', content: r.reply, steps: r.steps }];
 		} catch (e) {
 			const said = chatError(e instanceof ApiError ? e.code.split(':')[0] : '');
@@ -102,6 +115,7 @@
 			if (said.keep) {
 				messages = messages.slice(0, -1);
 				draft = text;
+				attached = images;
 			}
 		} finally {
 			busy = false;
@@ -151,6 +165,7 @@
 		{/if}
 		{#each messages as m, i (i)}
 			<p class="msg {m.role}">{tidy(m.content)}</p>
+			{#if m.images?.length}<ChatImages images={m.images} />{/if}
 			{#if m.steps?.length}
 				{@render chips(m.steps)}
 			{/if}
@@ -183,14 +198,27 @@
 		{/if}
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 	</div>
+	<ChatImages bind:images={attached} removable />
 	<form onsubmit={(e) => (e.preventDefault(), send())}>
 		<textarea
 			bind:value={draft}
 			onkeydown={onKey}
+			onpaste={(e) => e.clipboardData?.files.length && attach(e.clipboardData.files)}
 			rows="2"
 			placeholder="Message avenMAIA"
 			aria-label="Message avenMAIA"></textarea>
 		<button type="submit" disabled={busy || !draft.trim()}>Send</button>
+		<!-- I-232: images go with the message (pasted ones too), stored first with blob.put. -->
+		<input
+			bind:this={picker}
+			type="file"
+			accept="image/png,image/jpeg,image/webp,image/gif"
+			multiple
+			hidden
+			aria-label="Attach images"
+			onchange={(e) => (attach(e.currentTarget.files ?? []), (e.currentTarget.value = ''))}
+		/>
+		<button type="button" disabled={busy || full} onclick={() => picker?.click()}>Image</button>
 		<!-- I-39: speech becomes the prompt, sent the same way as typed text. -->
 		<VoiceInput disabled={busy} onTranscript={(text) => ((draft = text), send())} />
 	</form>

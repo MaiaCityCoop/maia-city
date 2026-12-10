@@ -6,6 +6,9 @@ import { SignJWT } from 'jose';
 import type { PrCheck, PrFacts } from '../src/lib/waiting';
 import { CHECK } from './checks';
 import { config } from './config';
+import { API, gh } from './forge-http';
+import { pipelineMethods } from './forge-pipeline';
+import type { Action, Facts } from './reconcile';
 import { credential, egress } from './services';
 
 /** The required checks the judge posts; their names live in api/checks.ts (I-213). */
@@ -40,7 +43,22 @@ export type Forge = {
 	compare?(base: string, head: string): Promise<{ path: string; status: string }[]>;
 	/** I-228: one file's bytes at a commit. */
 	raw?(path: string, sha: string): Promise<Uint8Array>;
+	/**
+	 * I-251: switches GitHub's squash auto-merge on for a PR; one GitHub refuses because it is
+	 * already clean to merge is merged at the head live saw.
+	 */
+	autoMerge?(pr: AutoMerge): Promise<'enabled' | 'merged'>;
+	/** I-252: what the healing pass reads: branch heads, open PRs, recent workflow runs. */
+	pipelineFacts?(): Promise<Pick<Facts, 'branches' | 'prs' | 'runs'>>;
+	/** I-252: carries out one healing action (an alarm is live's to raise, not GitHub's). */
+	heal?(a: Exclude<Action, { do: 'alarm' }>): Promise<void>;
 };
+
+/** I-251: a PR live switches auto-merge on for: its number, GraphQL node id and head. */
+export type AutoMerge = { number: number; node: string; head: string };
+
+const AUTO_MERGE = `mutation($id: ID!) { enablePullRequestAutoMerge(input: { pullRequestId: $id,
+	mergeMethod: SQUASH }) { clientMutationId } }`;
 
 let installed: Forge | null = null;
 
@@ -57,22 +75,6 @@ export function getForge(): Forge | null {
 	if (!appId || !key) return null;
 	installed = appForge(appId, key, config.github.repository);
 	return installed;
-}
-
-const API = 'https://api.github.com';
-
-async function gh<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
-	const res = await egress('github', `${API}${path}`, {
-		...init,
-		headers: {
-			accept: 'application/vnd.github+json',
-			authorization: `Bearer ${token}`,
-			'x-github-api-version': '2022-11-28',
-			'content-type': 'application/json'
-		}
-	});
-	if (!res.ok) throw new Error(`github ${path}: ${res.status}`);
-	return (await res.json()) as T;
 }
 
 type Context =
@@ -109,8 +111,14 @@ function facts(p: Pull): PrFacts {
 	};
 }
 
-/** The App's installation token on the repository, asked for anew on each call. */
-function appToken(appId: string, pem: string, repo: string) {
+/** A token is asked for again this long before GitHub's expiry, so none expires mid-call. */
+const TOKEN_MARGIN_MS = 5 * 60_000;
+
+/**
+ * The App's installation token on the repository, kept until shortly before it expires (an hour):
+ * asking GitHub for a new one on every call doubled every write live made (I-249).
+ */
+export function appToken(appId: string, pem: string, repo: string) {
 	// App keys come as PKCS#1; node:crypto reads both PKCS#1 and PKCS#8.
 	const key = createPrivateKey(pem.replace(/\\n/g, '\n'));
 	const appJwt = () => {
@@ -122,12 +130,18 @@ function appToken(appId: string, pem: string, repo: string) {
 			.setExpirationTime(now + 540)
 			.sign(key);
 	};
+	let kept: { token: string; expires: number } | null = null;
 	return async () => {
+		if (kept && kept.expires - TOKEN_MARGIN_MS > Date.now()) return kept.token;
 		const jwt = await appJwt();
 		const inst = await gh<{ id: number }>(`/repos/${repo}/installation`, jwt);
-		const t = await gh<{ token: string }>(`/app/installations/${inst.id}/access_tokens`, jwt, {
-			method: 'POST'
-		});
+		const t = await gh<{ token: string; expires_at?: string }>(
+			`/app/installations/${inst.id}/access_tokens`,
+			jwt,
+			{ method: 'POST' }
+		);
+		const expires = t.expires_at ? Date.parse(t.expires_at) : Date.now() + 60 * 60_000;
+		kept = { token: t.token, expires };
 		return t.token;
 	};
 }
@@ -213,6 +227,25 @@ function appForge(appId: string, pem: string, repo: string): Forge {
 				await installationToken()
 			);
 			return { tree: c.tree.sha, parents: c.parents.map((p) => p.sha) };
+		},
+		...pipelineMethods(repo, installationToken),
+		async autoMerge(pr) {
+			const token = await installationToken();
+			const res = await gh<{ errors?: { message: string }[] }>('/graphql', token, {
+				method: 'POST',
+				body: JSON.stringify({ query: AUTO_MERGE, variables: { id: pr.node } })
+			});
+			if (!res.errors?.length) return 'enabled';
+			const why = res.errors.map((e) => e.message).join('; ');
+			// Auto-merge cannot wait for checks that already passed (clean, or unstable with a check
+			// still reporting, I-96): merge now, at the head seen.
+			if (!/(clean|unstable) status/i.test(why))
+				throw new Error(`github auto-merge #${pr.number}: ${why}`);
+			await gh(`/repos/${repo}/pulls/${pr.number}/merge`, token, {
+				method: 'PUT',
+				body: JSON.stringify({ merge_method: 'squash', sha: pr.head })
+			});
+			return 'merged';
 		},
 		async check(c) {
 			await gh(`/repos/${repo}/check-runs`, await installationToken(), {

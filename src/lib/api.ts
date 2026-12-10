@@ -138,6 +138,7 @@ export async function opStream<T>(
 		method: 'POST',
 		headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
 		body: JSON.stringify(input)
+		// no connection: answered below as a stream that did not open
 	}).catch(() => null);
 	const open = res?.ok && res.body && res.headers.get('content-type')?.includes('event-stream');
 	if (!res || !open)

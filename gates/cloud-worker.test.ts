@@ -9,8 +9,10 @@
 //     gone quiet) is labeled needs-fixing as the App, and the worker fires again to fix it; a person's
 //     question (needs-person) holds it; open-pr marks the draft ready when the worker is done;
 //   - an intent handed back after a red main or next asks for a fresh draft, so it is fixed forward;
+//   - a dispatch GitHub refuses waits in live's outbox and is sent again by its drain (I-249);
 //   - a draft that never opened is opened by the sweep: live trusts needs-fixing.yml from main, on its
-//     schedule or by hand, as the cloud runner, which may ask cloud.pending and nothing else.
+//     schedule, by hand or after a failed run (I-237), as the cloud runner, which may ask cloud.pending
+//     and cloud.prs and nothing else.
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import type { Forge } from '../api/forge';
@@ -88,7 +90,7 @@ test('a new delegation to Claude asks GitHub for the draft once, naming the inte
 	expect(sent).toHaveLength(2);
 });
 
-test('without the App nothing is asked; a refused dispatch is said and the delegation stands', async () => {
+test('without the App nothing is asked; a refused dispatch waits in the outbox and is sent later (I-249)', async () => {
 	const quiet = await idea('No App here');
 	await run('intent.delegate', { intent: quiet.id, to: 'claude' });
 	expect(sent).toHaveLength(0);
@@ -97,9 +99,20 @@ test('without the App nothing is asked; a refused dispatch is said and the deleg
 	setForge(recorder(true));
 	const i = await idea('Refused');
 	await run('intent.delegate', { intent: i.id, to: 'claude' });
-	expect(await titles(i.id)).toContain(`Cloud worker not started for ${i.name}`);
+	expect(await titles(i.id)).toContain(`Cloud worker for ${i.name} waits in the outbox`);
 	const { delegate_to } = (await run('intent.get', { intent: i.id })) as { delegate_to: string };
 	expect(delegate_to).toBe('claude');
+
+	// GitHub takes writes again: the drain sends the waiting dispatch, once.
+	sent.length = 0;
+	setForge(recorder());
+	await sql(`UPDATE forge_outbox SET not_before = now() WHERE sent_at IS NULL`);
+	const { drain } = await import('../api/ops/forge-outbox');
+	const { contextFor } = await import('../api/ops');
+	expect((await drain(contextFor(admin))).sent).toBe(1);
+	expect(sent).toEqual([
+		{ event: 'intent-delegated', payload: { intent: i.id, name: i.name, title: 'Refused' } }
+	]);
 });
 
 /** A gh stand-in: answers by command, records every command and every PR it opens. */
@@ -203,7 +216,7 @@ test('the workflows: live dispatch opens the draft, a PR that needs it is labele
 	expect(fix.on.workflow_run.workflows).toEqual(['CI', 'Gates']);
 	const [job] = Object.values(fix.jobs);
 	expect(job.if).toContain("conclusion == 'failure'");
-	expect(job.if).toContain("startsWith(github.event.workflow_run.head_branch, 'avenMAIA/')");
+	expect(job.if).toContain("workflow_run.event == 'pull_request'");
 	const checkout = job.steps.find((s) => s.uses?.startsWith('actions/checkout@')) as
 		(Step & { with?: Record<string, string> }) | undefined;
 	expect(checkout?.with?.ref).toBe('main');
@@ -214,7 +227,6 @@ test('the workflows: live dispatch opens the draft, a PR that needs it is labele
 
 const facts = (more: Partial<PrFacts>): PrFacts => ({
 	number: 9,
-	head: 'avenMAIA/i-216',
 	draft: false,
 	labels: [],
 	mergeable: 'clean',
@@ -222,6 +234,7 @@ const facts = (more: Partial<PrFacts>): PrFacts => ({
 	labeledAt: null,
 	checks: [{ name: 'ci', conclusion: 'success' }],
 	changesRequested: false,
+	intent: { name: 'I-216', held: false },
 	...more
 });
 
@@ -239,11 +252,11 @@ test('the sweep wakes the worker for every way a PR can need it, and only then',
 	const quiet = now + QUIET_MS;
 	expect(needs(facts({ draft: true }), quiet)).toBe('its worker went quiet');
 	expect(needs(facts({ draft: true }), now)).toBeNull();
-	// Held: a person's question, a label within the hour, another session's branch.
+	// Held: a person's question, a label within the hour, a PR live links to no intent (I-237).
 	const red = { checks: [{ name: 'ci', conclusion: 'failure' }] };
 	expect(needs(facts({ ...red, labels: ['needs-person'] }), now)).toBeNull();
 	expect(needs(facts({ ...red, labeledAt: '2026-12-09T10:00:00Z' }), now)).toBeNull();
-	expect(needs(facts({ ...red, head: 'claude/x' }), now)).toBeNull();
+	expect(needs(facts({ ...red, intent: null }), now)).toBeNull();
 });
 
 test('an intent handed back after a red main or next asks for a fresh draft', () => {
@@ -253,7 +266,7 @@ test('an intent handed back after a red main or next asks for a fresh draft', ()
 	expect(readFileSync('api/ops/claims.ts', 'utf8')).toMatch(/startWorker\(ctx, /);
 });
 
-test('live trusts the sweep from main, on its schedule or by hand, as the cloud runner only', async () => {
+test('live trusts the sweep from main, on its schedule, by hand or after a run, as the cloud runner only', async () => {
 	const { CI_AUDIENCE, CI_ISSUER, CI_CLOUD_WORKFLOW, useCiKeys, verifyCiToken } =
 		await import('../api/ci');
 	const { publicKey, privateKey } = await generateKeyPair('RS256');
@@ -281,7 +294,8 @@ test('live trusts the sweep from main, on its schedule or by hand, as the cloud 
 	);
 	expect((await verify({ event_name: 'schedule' })).runner).toBe('cloud');
 	expect((await verify({ event_name: 'workflow_dispatch' })).runner).toBe('cloud');
-	await expect(verify({ event_name: 'workflow_run' })).rejects.toThrow('untrusted: event');
+	// I-237: workflow_run always runs main's copy of the workflow; a failed run asks live too.
+	expect((await verify({ event_name: 'workflow_run' })).runner).toBe('cloud');
 	await expect(verify({ event_name: 'pull_request', ref: 'refs/pull/5/merge' })).rejects.toThrow();
 	await expect(verify({ event_name: 'schedule', ref: 'refs/heads/next' })).rejects.toThrow();
 });

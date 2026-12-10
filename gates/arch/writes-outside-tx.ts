@@ -1,8 +1,7 @@
 // I-181 (rule 12 of I-175): a mutation that writes more than once writes in one transaction, so a
 // failure halfway leaves nothing half done. Counts, in api/ops, mutation ops whose run sends two or
 // more writes (INSERT, UPDATE, DELETE) through ctx.db.query directly instead of inside tx(ctx, async
-// (q) => ...) (api/ops/brain-store.ts). Each op counts once. Ratchet: 4 on 2026-12-09 (brain.believe, todo.remove,
-// gate.define, release.sign), only falls.
+// (q) => ...) (api/ops/brain-store.ts). Each op counts once. 4 on 2026-12-09; locked at 0 by I-244.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 

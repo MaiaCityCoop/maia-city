@@ -6,6 +6,9 @@
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",
 		"properties": {
+			"ratchet": {
+				"type": "boolean"
+			},
 			"limit": {
 				"default": 100,
 				"type": "integer",
