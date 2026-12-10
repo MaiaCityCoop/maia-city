@@ -6,6 +6,9 @@ import { SignJWT } from 'jose';
 import type { PrCheck, PrFacts } from '../src/lib/waiting';
 import { CHECK } from './checks';
 import { config } from './config';
+import { API, gh } from './forge-http';
+import { pipelineMethods } from './forge-pipeline';
+import type { Action, Facts } from './reconcile';
 import { credential, egress } from './services';
 
 /** The required checks the judge posts; their names live in api/checks.ts (I-213). */
@@ -45,6 +48,10 @@ export type Forge = {
 	 * already clean to merge is merged at the head live saw.
 	 */
 	autoMerge?(pr: AutoMerge): Promise<'enabled' | 'merged'>;
+	/** I-252: what the healing pass reads: branch heads, open PRs, recent workflow runs. */
+	pipelineFacts?(): Promise<Pick<Facts, 'branches' | 'prs' | 'runs'>>;
+	/** I-252: carries out one healing action (an alarm is live's to raise, not GitHub's). */
+	heal?(a: Exclude<Action, { do: 'alarm' }>): Promise<void>;
 };
 
 /** I-251: a PR live switches auto-merge on for: its number, GraphQL node id and head. */
@@ -68,22 +75,6 @@ export function getForge(): Forge | null {
 	if (!appId || !key) return null;
 	installed = appForge(appId, key, config.github.repository);
 	return installed;
-}
-
-const API = 'https://api.github.com';
-
-async function gh<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
-	const res = await egress('github', `${API}${path}`, {
-		...init,
-		headers: {
-			accept: 'application/vnd.github+json',
-			authorization: `Bearer ${token}`,
-			'x-github-api-version': '2022-11-28',
-			'content-type': 'application/json'
-		}
-	});
-	if (!res.ok) throw new Error(`github ${path}: ${res.status}`);
-	return (await res.json()) as T;
 }
 
 type Context =
@@ -237,6 +228,7 @@ function appForge(appId: string, pem: string, repo: string): Forge {
 			);
 			return { tree: c.tree.sha, parents: c.parents.map((p) => p.sha) };
 		},
+		...pipelineMethods(repo, installationToken),
 		async autoMerge(pr) {
 			const token = await installationToken();
 			const res = await gh<{ errors?: { message: string }[] }>('/graphql', token, {
