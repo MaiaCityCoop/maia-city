@@ -4,40 +4,18 @@
 // merged, proposal, shipping or live refuses (open_work) the same list; a move back is free. A
 // todo no longer needed is dropped with a reason, which closes it; it is never removed once the
 // intent is being built.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import type { CiClaims } from '../api/ci';
+import type { User } from '../api/identity';
+import { b64, claims as ciClaims, gateDef, recordingForge } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let run: (name: string, input?: object) => Promise<any>;
-let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
-let stop = async () => {};
-type Check = { sha: string; name: string; conclusion: string; summary: string };
-const posted: Check[] = [];
-const person = { id: 'u-ow', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true } as const;
+const person: User = { id: 'u-ow', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
+const { forge, posted } = recordingForge();
+const { run, ci } = useLocal('gate-openwork', { as: person, forge });
 
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	stop = (
-		await startLocal({
-			dataDir: 'memory://',
-			apiUrl: 'http://localhost:0',
-			filesDir: `/tmp/maia-gate-openwork-${process.pid}`
-		})
-	).stop;
-	const ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, person as never);
-	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
-	const { setForge } = await import('../api/forge');
-	setForge({ check: async (c: Check) => void posted.push(c) } as never);
-});
-afterAll(() => stop());
-
-const pr = (n: number, sha: string): CiClaims => ({
-	sha,
-	ref: `refs/pull/${n}/merge`,
-	pr: n,
-	event: 'pull_request',
-	runId: `r${n}-${sha.slice(0, 4)}`
-});
+const pr = (n: number, sha: string): CiClaims =>
+	ciClaims.pr(n, sha, { runId: `r${n}-${sha.slice(0, 4)}` });
 
 /** A defined intent in working with one todo and one gate of its own, on PR n. */
 async function building(n: number, todo = 'Write it') {
@@ -48,13 +26,11 @@ async function building(n: number, todo = 'Write it') {
 	});
 	const t = await run('todo.add', { intent: id, title: todo });
 	const g = await run('gate.define', {
-		intent: id,
-		title: `works ${n}`,
-		runner: 'test',
-		strength: 'tested',
-		spec: { path: `gates/works-${n}.test.ts` },
-		rule: '== 1',
-		source: { base64: Buffer.from(`// works ${n}`).toString('base64') }
+		...gateDef(`gates/works-${n}.test.ts`, {
+			title: `works ${n}`,
+			source: { base64: b64(`// works ${n}`) }
+		}),
+		intent: id
 	});
 	await run('intent.move', { intent: id, state: 'defined' });
 	await run('intent.move', { intent: id, state: 'working' });
