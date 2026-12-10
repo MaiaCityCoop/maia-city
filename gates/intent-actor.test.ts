@@ -161,15 +161,13 @@ test('every transition, from the pure handler', () => {
 		'PR #12 needs its worker: it conflicts with main.'
 	);
 	expect(go('working', 'stalled', { ...wake, busy: true }).effects).toEqual([]);
-	const said = actors.decide(
-		a,
-		at('working', woken.data as object),
-		m('started', { ok: true, effect: 'fire:x' })
+	// The outbox traces a sent fire by its did (I-287): the start's and the wake's words.
+	expect((asked.effects[0]!.write as { did: string }).did).toBe(
+		'Cloud worker started for I-9: live fired its task'
 	);
-	expect([said.state, said.say]).toEqual([
-		'working',
+	expect((woken.effects[0]!.write as { did: string }).did).toBe(
 		'Cloud worker woken for I-9: PR #12, it conflicts with main'
-	]);
+	);
 	expect(go('working', 'landed', {}).state).toBe('done');
 	expect(go('done', 'hand_back', start).state).toBe('starting');
 	expect(go('done', 'hand_back', { ...start, waits: 'I-1' }).state).toBe('waiting');

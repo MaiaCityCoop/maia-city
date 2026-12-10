@@ -3,7 +3,7 @@
 // that never opened, the PR link, a stalled PR waking its worker, the hand-back after a red main or
 // next, and the merge. Every trigger is a message (worker.ts sends them); every start and wake is a
 // fire of the Maia cloud worker task through the outbox (I-285), whose answer comes back as
-// 'started'. The handler is pure: what it needs to know of the world (what the intent waits for,
+// 'started'; the outbox traces a sent fire with its did, naming the task that took it (I-287). The handler is pure: what it needs to know of the world (what the intent waits for,
 // whether this environment can fire, whether a session holds it or a fire already waits) comes in
 // the message.
 import * as z from 'zod';
@@ -21,18 +21,18 @@ const start = z.object({
 });
 const pr = z.number().int().positive();
 
-type Data = { name?: string; title?: string; pr?: number; wake?: { pr: number; why: string } };
+type Data = { name?: string; title?: string; pr?: number };
 
-/** The fire through the claudeTasks adapter; its answer comes back as 'started'. */
-const fire = (key: string, text: string): Effect => ({
+/** The fire through the claudeTasks adapter, did its trace once sent; its answer comes back as 'started'. */
+const fire = (key: string, text: string, did: string): Effect => ({
 	adapter: 'claudeTasks',
-	write: { kind: 'fire', intent: key, text },
+	write: { kind: 'fire', intent: key, text, did },
 	reply: 'started'
 });
 
 /** Starts the worker now, or waits for what the intent needs and says so. */
 function begin(key: string, data: Data, d: z.output<typeof start>): Result<Data> | void {
-	const next = { ...data, name: d.name, title: d.title, wake: undefined };
+	const next = { ...data, name: d.name, title: d.title };
 	if (d.waits)
 		return {
 			state: 'waiting',
@@ -46,7 +46,13 @@ function begin(key: string, data: Data, d: z.output<typeof start>): Result<Data>
 	return {
 		state: 'starting',
 		data: next,
-		effects: [fire(key, fireText({ id: key, ...d }))],
+		effects: [
+			fire(
+				key,
+				fireText({ id: key, ...d }),
+				`Cloud worker started for ${d.name}: live fired its task`
+			)
+		],
 		say: `Cloud worker for ${d.name} waits in the outbox`
 	};
 }
@@ -107,16 +113,9 @@ export const intentActor = defineActor({
 				return linked ? undefined : begin(key, data, { ...m.payload, waits: '' });
 			case 'withdraw':
 				return linked ? undefined : { state: 'idle' };
-			case 'started': {
-				const name = data.name ?? 'the intent';
-				if (data.wake)
-					return {
-						data: { ...data, wake: undefined },
-						say: `Cloud worker woken for ${name}: PR #${data.wake.pr}, ${data.wake.why}`
-					};
-				if (state !== 'starting') return;
-				return { state: 'started', say: `Cloud worker started for ${name}: live fired its task` };
-			}
+			case 'started':
+				// The outbox traced the fire it sent (its did); a wake's answer changes nothing here.
+				return state === 'starting' ? { state: 'started' } : undefined;
 			case 'linked':
 				return {
 					state: state === 'done' ? 'done' : 'working',
@@ -126,8 +125,14 @@ export const intentActor = defineActor({
 				const { name, pr, why } = m.payload;
 				if (!m.payload.fire || m.payload.busy) return;
 				return {
-					data: { ...data, name, wake: { pr, why } },
-					effects: [fire(key, wakeText({ id: key, name }, pr, why))],
+					data: { ...data, name },
+					effects: [
+						fire(
+							key,
+							wakeText({ id: key, name }, pr, why),
+							`Cloud worker woken for ${name}: PR #${pr}, ${why}`
+						)
+					],
 					say: `Cloud worker for ${name} waits in the outbox`
 				};
 			}
