@@ -3,7 +3,8 @@
 // served commit, plans with the same reconcile() the script used (api/reconcile.ts), and sends each
 // action through the outbox (I-249): merged by action, budgeted, retried, never a workflow woken to
 // do it. An alarm (a promotion that cannot merge) is logged where it is seen. Then every open PR's
-// facts are read again, in case a webhook delivery was lost (I-220).
+// facts are read again, in case a webhook delivery was lost (I-220), and swept for stalled work
+// (I-259): a PR that needs its worker is labeled, a delegation whose draft never opened fired again.
 import { BRANCHES, requiredOn } from '../checks';
 import { config, NEXT_API_URL } from '../config';
 import { getForge } from '../forge';
@@ -13,6 +14,7 @@ import { egress } from '../services';
 import { sendAll } from './forge-outbox';
 import { refreshOpen } from './github-events';
 import type { OpContext } from './registry';
+import { sweepAll } from './stall-sweep';
 
 /** How long a branch or PR settles before a missing run counts; how long a run may hang. */
 const GRACE_MS = 10 * 60_000;
@@ -50,5 +52,6 @@ export async function reconcileLive(ctx: OpContext) {
 		heals.map((action) => ({ kind: 'heal' as const, action }))
 	);
 	const refreshed = await refreshOpen(ctx);
-	return { planned: actions.length, sent, alarms: alarms.length, refreshed };
+	const swept = await sweepAll(ctx);
+	return { planned: actions.length, sent, alarms: alarms.length, refreshed, swept };
 }
