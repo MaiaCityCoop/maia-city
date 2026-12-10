@@ -11,6 +11,15 @@
 		"ci": ["ci-workflow"],
 		"billing": ["billing-runner"]
 	},
+	"systems": {
+		"accounts": ["system-accounts"],
+		"github": ["webhook-github"],
+		"polar": ["webhook-polar"],
+		"postmark": ["webhook-postmark"],
+		"release": ["system-release"],
+		"schedule": ["system-schedule"],
+		"zernio": ["webhook-zernio"]
+	},
 	"groups": {
 		"traveler": {
 			"description": "Everyone signed in: their own journey, membership and game"
@@ -31,6 +40,27 @@
 		},
 		"billing-runner": {
 			"description": "The billing sync workflow (I-133)"
+		},
+		"webhook-github": {
+			"description": "GitHub's webhook, by its verified signature (I-335)"
+		},
+		"webhook-polar": {
+			"description": "Polar's webhook, by its verified Standard Webhooks signature (I-335)"
+		},
+		"webhook-postmark": {
+			"description": "Postmark's webhooks, by the basic auth its sync set (I-335)"
+		},
+		"webhook-zernio": {
+			"description": "Zernio's webhook, by its verified signature (I-335)"
+		},
+		"system-schedule": {
+			"description": "Neon's schedule: runs the JOBS table, no oftener than each job's interval (I-335)"
+		},
+		"system-accounts": {
+			"description": "The account system, asking for a sign-in code mail (I-335)"
+		},
+		"system-release": {
+			"description": "The public release read, for the deploy and the promotion (I-335)"
 		}
 	}
 }

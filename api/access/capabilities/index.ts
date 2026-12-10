@@ -18,6 +18,7 @@ import gate from './gate.json';
 import harness from './harness.json';
 import identity from './identity.json';
 import intent from './intent.json';
+import job from './job.json';
 import maia from './maia.json';
 import mail from './mail.json';
 import mcp from './mcp.json';
@@ -37,6 +38,7 @@ import todo from './todo.json';
 import trace from './trace.json';
 import village from './village.json';
 import voice from './voice.json';
+import webhook from './webhook.json';
 
 export const AREAS: Record<string, Record<string, object>> = {
 	actor,
@@ -55,6 +57,7 @@ export const AREAS: Record<string, Record<string, object>> = {
 	harness,
 	identity,
 	intent,
+	job,
 	maia,
 	mail,
 	mcp,
@@ -73,5 +76,6 @@ export const AREAS: Record<string, Record<string, object>> = {
 	todo,
 	trace,
 	village,
-	voice
+	voice,
+	webhook
 };

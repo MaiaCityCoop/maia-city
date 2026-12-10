@@ -15,7 +15,7 @@
 	{#each steps as s, j (j)}
 		{#each describeCall(s.tool, s.input) as c, k (k)}
 			<span
-				class="chip"
+				class="chip text-xs radius-pill"
 				class:failed={s.ok === false}
 				class:running={s.ok === undefined}
 				title={c.detail}
@@ -24,7 +24,7 @@
 			</span>
 		{/each}
 		{#each intentsIn(s) as name (name)}
-			<button class="chip link" onclick={() => onIntent(name)}>{name}</button>
+			<button class="chip link text-xs" onclick={() => onIntent(name)}>{name}</button>
 		{/each}
 	{/each}
 </div>
@@ -37,9 +37,7 @@
 		margin: -0.2rem 3rem 0.5rem 0;
 	}
 	.chip {
-		font-size: 0.75rem;
 		padding: 0.1rem 0.5rem;
-		border-radius: 999px;
 		background: var(--card-2);
 		color: var(--muted);
 		border: 0;
