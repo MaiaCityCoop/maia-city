@@ -94,7 +94,7 @@
 			{/each}
 		</div>
 	{:else if !error}
-		<p>Loading…</p>
+		<p class="empty" role="status">Loading…</p>
 	{/if}
 </section>
 

@@ -154,7 +154,7 @@
 {:else if error}
 	<p class="error" role="alert">{error}</p>
 {:else}
-	<p>Loading…</p>
+	<p class="empty" role="status">Loading…</p>
 {/if}
 
 <style>

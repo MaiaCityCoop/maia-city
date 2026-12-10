@@ -1,6 +1,7 @@
 <script lang="ts">
 	import '@fontsource/dm-serif-display/400.css';
 	import '@fontsource-variable/dm-sans/index.css';
+	import '#lib/steps.css';
 	import favicon from '#lib/assets/singularity.svg';
 	import { resolve } from '$app/paths';
 	import { chrome } from '#lib/chrome.svelte.ts';
@@ -337,47 +338,6 @@
 	}
 	:global(.text-xl) {
 		font-size: var(--text-xl);
-	}
-	/* I-329: the night views' steps, the corners and the trackings, as classes like the type steps
-	   above: a component names a step in its markup and sets none of the three itself (G-353). */
-	:global(.text-2xs) {
-		font-size: var(--text-2xs);
-	}
-	:global(.text-2xl) {
-		font-size: var(--text-2xl);
-	}
-	:global(.text-3xl) {
-		font-size: var(--text-3xl);
-	}
-	:global(.text-display) {
-		font-size: var(--text-display);
-	}
-	:global(.radius-xs) {
-		border-radius: var(--radius-xs);
-	}
-	:global(.radius-sm) {
-		border-radius: var(--radius-sm);
-	}
-	:global(.radius-field) {
-		border-radius: var(--radius-field);
-	}
-	:global(.radius-lg) {
-		border-radius: var(--radius-lg);
-	}
-	:global(.radius-pill) {
-		border-radius: var(--radius-pill);
-	}
-	:global(.tracking-label) {
-		letter-spacing: var(--tracking-label);
-	}
-	:global(.tracking-button) {
-		letter-spacing: var(--tracking-button);
-	}
-	:global(.tracking-wide) {
-		letter-spacing: var(--tracking-wide);
-	}
-	:global(.tracking-tight) {
-		letter-spacing: var(--tracking-tight);
 	}
 	/* A link drawn as a button. */
 	:global(.btn) {
