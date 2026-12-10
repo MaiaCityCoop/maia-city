@@ -1,0 +1,6 @@
+{
+	"village.join": {
+		"description": "Join a village (citizens only; one mock village for now)",
+		"groups": ["traveler"]
+	}
+}
