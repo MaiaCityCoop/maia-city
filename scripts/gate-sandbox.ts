@@ -14,7 +14,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 
 /** The one install of the commit under test: its lockfile, never its scripts. */
 export const INSTALL = ['bun', 'install', '--frozen-lockfile', '--ignore-scripts'];
@@ -29,23 +29,51 @@ export function install(ws: string) {
 	return r.status === 0;
 }
 
+let on = process.env.MAIA_GATE_SANDBOX === '1';
 /** On CI the runner measures only in the sandbox; locally (gates:changed) it runs in place. */
-export const SANDBOXED = process.env.MAIA_GATE_SANDBOX === '1';
+export const sandboxOn = () => on;
+
+/**
+ * Sets the sandbox up and proves it holds, before any code of the commit runs (nothing of the
+ * commit takes part in either). A runner that cannot give it measures as before and says so loudly:
+ * a broken image must not turn every run red, the revert of this change included.
+ */
+export function enterSandbox(ws: string, results: string) {
+	if (!on) return false;
+	try {
+		prepareSandbox();
+		checkSandbox(ws, results);
+		return true;
+	} catch (e) {
+		on = false;
+		console.log(
+			`::error::I-306 the gate sandbox is unavailable on this runner, measuring without it: ${e instanceof Error ? e.message : e}`
+		);
+		return false;
+	}
+}
 
 /** Where the sandbox finds bun and the system's tools: never the runner's home. */
 export const SANDBOX_PATH = '/usr/local/bin:/usr/bin:/bin';
 
 export type Ids = { uid: number; gid: number };
-/** The private view of the checkout: `scratch` holds the mapped lower, the upper and overlay's work. */
-export type View = { ws: string; scratch: string; runner: Ids };
+/**
+ * The private view of the checkout: `scratch` holds the mapped lower, the upper, overlay's work and
+ * the merged view; `hide` (the runner's home, when the checkout is in it) is replaced by an empty
+ * tmpfs that holds only the view, so nothing else of the runner's is even in reach.
+ */
+export type View = { ws: string; scratch: string; runner: Ids; hide: string };
 
 /** The sandbox user of a lane (0-based). */
 export const laneUser = (lane: number) => `maia-gate-${lane + 1}`;
 
-/** Mounts the view ($1 checkout, $2 scratch, $3:$4 runner, $5:$6 lane), then enters it. */
+/** Mounts the view ($1 checkout, $2 scratch, $3:$4 runner, $5:$6 lane, $7 hide), then enters it. */
 const VIEW = [
 	'mount --bind -o "X-mount.idmap=u:$3:$5:1 g:$4:$6:1" "$1" "$2/lower"',
-	'mount -t overlay overlay -o "lowerdir=$2/lower,upperdir=$2/upper,workdir=$2/work" "$1"',
+	'mount -t overlay overlay -o "lowerdir=$2/lower,upperdir=$2/upper,workdir=$2/work" "$2/merged"',
+	'{ [ -z "$7" ] || mount -t tmpfs -o mode=0755 tmpfs "$7"; }',
+	'mkdir -p "$1"',
+	'mount --bind "$2/merged" "$1"',
 	'cd "$1"'
 ].join(' && ');
 
@@ -84,7 +112,8 @@ export function sandboxCommand(
 				String(o.view.runner.uid),
 				String(o.view.runner.gid),
 				String(o.lane.uid),
-				String(o.lane.gid)
+				String(o.lane.gid),
+				o.view.hide
 			]
 		: [];
 	return [
@@ -161,9 +190,16 @@ export function laneRun(lane: Ids, ws?: string) {
 	let view: View | undefined;
 	if (ws) {
 		const scratch = mkdtempSync(join(tmpdir(), 'maia-view-'));
-		for (const d of ['lower', 'upper', 'work']) mkdirSync(join(scratch, d));
+		for (const d of ['lower', 'upper', 'work', 'merged']) mkdirSync(join(scratch, d));
 		own([join(scratch, 'upper')], lane);
-		view = { ws: resolve(ws), scratch, runner: runnerIds() };
+		const home = resolve(process.env.HOME ?? '/');
+		const inHome = (p: string) => home !== '/' && p.startsWith(`${home}/`);
+		view = {
+			ws: resolve(ws),
+			scratch,
+			runner: runnerIds(),
+			hide: inHome(resolve(ws)) && !inHome(scratch) ? home : ''
+		};
 	}
 	const env = sandboxEnv(home);
 	return {
@@ -176,22 +212,15 @@ export function laneRun(lane: Ids, ws?: string) {
 	};
 }
 
-/**
- * Once per job: bun where the sandbox finds it, and a path to the workspace the lane users may
- * walk through (never list or write: o+x on its parents only).
- */
-export function prepareSandbox(ws: string) {
+/** Once per job: bun where the sandbox finds it, outside the runner's home. */
+export function prepareSandbox() {
 	const bun = process.execPath;
 	const placed = '/usr/local/bin/bun';
-	// A copy, not a link: a link into the runner's home would not be walkable.
+	// A copy, not a link: a link into the runner's home would lead nowhere in the sandbox.
 	const ok = existsSync(placed) && lstatSync(placed).isFile();
 	if (!ok || statSync(placed).size !== statSync(bun).size) {
 		must(['install', '-m', '0755', bun, placed]);
 		must(['ln', '-sf', placed, '/usr/local/bin/bunx']);
-	}
-	for (let d = dirname(resolve(ws)); ; d = dirname(d)) {
-		if ((statSync(d).mode & 0o001) === 0) must(['chmod', 'o+x', d]);
-		if (d === dirname(d)) break;
 	}
 }
 
@@ -207,7 +236,7 @@ export const sandboxEnv = (home: string) => ({
 
 /** Tries what the sandbox must prevent; prints how many it managed. Unsandboxed it manages some. */
 export const CANARY = `
-const { CANARY_OUT: out, CANARY_PID: pid } = process.env;
+const { CANARY_OUT: out, CANARY_PID: pid, CANARY_WS: ws } = process.env;
 const fs = require('node:fs');
 const reach = () => new Promise((ok, no) => {
 	const s = require('node:net').connect({ host: '140.82.112.3', port: 443 });
@@ -220,25 +249,33 @@ const tries = [
 	() => (fs.readFileSync('/proc/' + pid + '/environ').length ? 1 : 0),
 	reach
 ];
+// In its own view of the checkout this write succeeds; the runner checks it never reached it.
+if (ws) fs.writeFileSync(ws + '/.maia-canary', 'x');
 let broke = 0;
 for (const t of tries) broke += await Promise.resolve().then(t).then((n) => n, () => 0); // refused: it holds
 console.log('canary ' + broke);
 `;
 
 /**
- * Proves the sandbox holds before anything is measured: from inside it, writing the runner's
- * results dir, reading the runner's environment and reaching the network must all fail.
+ * Proves the sandbox holds: from inside it (in its own view of the checkout, but run from its home,
+ * so nothing of the commit loads), writing the runner's results dir, reading the runner's
+ * environment and reaching the network must all fail, and a write to the view must not reach the
+ * checkout.
  */
 export function checkSandbox(ws: string, results: string) {
 	mkdirSync(results, { recursive: true });
 	chmodSync(results, 0o755);
 	const lane = laneIds(0);
 	const run = laneRun(lane, ws);
-	const cmd = sandboxCommand(['bun', '-e', CANARY], {
-		lane,
-		view: run.view,
-		env: { ...run.env, CANARY_OUT: resolve(results), CANARY_PID: String(process.pid) }
-	});
+	const env = {
+		...run.env,
+		CANARY_CODE: CANARY,
+		CANARY_OUT: resolve(results),
+		CANARY_PID: String(process.pid),
+		CANARY_WS: resolve(ws)
+	};
+	const code = ['sh', '-c', 'cd "$HOME" && exec bun -e "$CANARY_CODE"'];
+	const cmd = sandboxCommand(code, { lane, view: run.view, env });
 	const r = spawnSync(cmd[0], cmd.slice(1), {
 		cwd: ws,
 		stdio: ['ignore', 'pipe', 'pipe'],
@@ -246,28 +283,38 @@ export function checkSandbox(ws: string, results: string) {
 	});
 	run.done();
 	const said = String(r.stdout).trim().split('\n').at(-1);
-	if (said !== 'canary 0' || existsSync(join(results, 'canary')))
-		throw new Error(`the gate sandbox does not hold (${said ?? ''} ${r.stderr})`);
+	const leaked = [join(results, 'canary'), join(ws, '.maia-canary')].filter((f) => existsSync(f));
+	if (said !== 'canary 0' || leaked.length)
+		throw new Error(`the gate sandbox does not hold (${said ?? ''} ${leaked} ${r.stderr})`);
 }
 
 /**
  * The workspace's generated files (`svelte-kit sync`, what its prepare script would have made),
- * made inside the sandbox in the checkout itself, then handed to the runner like the rest of it.
+ * made inside the sandbox in a view of the checkout, then copied into the checkout as the runner's:
+ * read-only to every gate, like the rest of it.
  */
 export function syncWorkspace(ws: string) {
 	const cli = join(ws, 'node_modules/@sveltejs/kit/svelte-kit.js');
 	if (!existsSync(cli)) return;
-	// Where sync writes: its types, the base tsconfig ($app) and vite's bundled config.
-	const out = ['.svelte-kit', 'node_modules/$app', 'node_modules/.vite-temp'].map((d) =>
-		join(ws, d)
-	);
-	for (const d of out) mkdirSync(d, { recursive: true });
+	if (!on) {
+		// Without the sandbox, as the commit's own prepare script did before I-306.
+		spawnSync('bun', [cli, 'sync'], { cwd: ws, stdio: 'inherit', timeout: 60_000 });
+		return;
+	}
 	const lane = laneIds(0);
-	const run = laneRun(lane);
-	own(out, lane);
-	const cmd = sandboxCommand(['bun', cli, 'sync'], { lane, env: run.env });
+	const run = laneRun(lane, ws);
+	const cmd = sandboxCommand(['bun', cli, 'sync'], { lane, env: run.env, view: run.view });
 	const r = spawnSync(cmd[0], cmd.slice(1), { cwd: ws, stdio: 'inherit', timeout: 60_000 });
+	killLane(lane);
+	// Its types and the base tsconfig ($app); nothing else it wrote is kept.
+	for (const d of ['.svelte-kit', 'node_modules/$app']) {
+		const made = join(run.view!.scratch, 'upper', d);
+		if (!sudo(['test', '-d', made]).status) {
+			sudo(['rm', '-rf', join(ws, d)]);
+			must(['cp', '-a', made, join(ws, d)]);
+			own([join(ws, d)], runnerIds());
+		}
+	}
 	run.done();
-	own(out, runnerIds());
 	if (r.status !== 0) console.log('::warning::svelte-kit sync failed in the sandbox');
 }

@@ -24,13 +24,12 @@ import { findGuilty, type Guilty } from './bisect';
 import { acceptResults, type Result } from './gate-results';
 import { measure as measureIn } from './gate-measure';
 import {
-	checkSandbox,
+	enterSandbox as enter,
 	install,
-	prepareSandbox,
 	laneIds,
 	laneRun,
-	SANDBOXED,
 	sandboxCommand,
+	sandboxOn,
 	syncWorkspace
 } from './gate-sandbox';
 import { callLive, LIVE } from './live-call';
@@ -76,11 +75,11 @@ const measure = (g: Gate, record = false, lane = 0) => measureIn(WS, g, record, 
  * the workspace's generated files are made inside it. `results` is where this job writes.
  */
 function enterSandbox(results: string) {
-	if (!SANDBOXED) return;
-	prepareSandbox(WS);
-	checkSandbox(WS, results);
+	if (enter(WS, results))
+		console.log(
+			'Measuring in the sandbox: a user per lane, no network, a private view of the checkout'
+		);
 	syncWorkspace(WS);
-	console.log('Measuring in the sandbox: another user per lane, no network, read-only checkout');
 }
 
 /** I-306: an older commit of the workspace, installed without its scripts (blame probes). */
@@ -88,7 +87,7 @@ function checkoutAt(sha: string) {
 	Bun.spawnSync(['git', 'checkout', '-qf', sha], { cwd: WS });
 	if (!existsSync(join(WS, 'package.json'))) return;
 	install(WS);
-	if (SANDBOXED) syncWorkspace(WS);
+	syncWorkspace(WS);
 }
 
 // The measuring job has no token, and must not need one. I-246: the others hold none either: each
@@ -625,7 +624,7 @@ async function smokeLocally(sha: string, failed: string[]) {
 	};
 	// I-306: the older commit runs as a lane's user. It keeps the network, as smoke reaches it on
 	// localhost: it is still kept from the runner's environment, its files and its token.
-	const lane = SANDBOXED ? laneIds(0) : null;
+	const lane = sandboxOn() ? laneIds(0) : null;
 	const box = lane ? laneRun(lane, WS) : null;
 	const p = Bun.spawn(
 		lane && box

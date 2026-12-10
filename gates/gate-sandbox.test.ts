@@ -69,7 +69,7 @@ test('no checkout the commit can read keeps a token in its git config', () => {
 
 test('the sandbox drops to another user and group, without network, in its own view', () => {
 	const strace = (c: string[]) => ['strace', '-o', '/t', ...c];
-	const view = { ws: '/w', scratch: '/s', runner: { uid: 1001, gid: 118 } };
+	const view = { ws: '/h/w', scratch: '/s', runner: { uid: 1001, gid: 118 }, hide: '/h' };
 	const lane = { uid: 4242, gid: 4343 };
 	const cmd = sandboxCommand(['bun', 'g.ts'], { lane, env: { PATH: '/bin' }, wrap: strace, view });
 	expect(cmd.slice(0, 6)).toEqual(['sudo', '-n', 'unshare', '--net', '--mount', '--']);
@@ -77,14 +77,17 @@ test('the sandbox drops to another user and group, without network, in its own v
 	// Loopback only, then the checkout mapped to the lane's user under a throwaway upper layer.
 	expect(script).toStartWith('ip link set lo up && mount --bind -o "X-mount.idmap=');
 	expect(script).toContain('mount -t overlay overlay');
+	// The runner's home is an empty tmpfs in there, holding only the view.
+	expect(script).toContain('mount -t tmpfs -o mode=0755 tmpfs "$7"');
 	expect(script).toEndWith('exec "$@"');
 	expect(cmd.slice(cmd.indexOf('sandbox') + 1, cmd.indexOf('strace'))).toEqual([
-		'/w',
+		'/h/w',
 		'/s',
 		'1001',
 		'118',
 		'4242',
-		'4343'
+		'4343',
+		'/h'
 	]);
 	const drop = cmd.indexOf('setpriv');
 	// strace runs as root, outside the drop: the user cannot touch what it records.

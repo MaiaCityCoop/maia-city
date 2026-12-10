@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, normalize, resolve } from 'node:path';
 import { readTrace, tracedCommand } from './gate-inputs';
 import { GATE_TIMEOUT_MS, readReport, testCommand, testFiles, testValue } from './gate-results';
-import { laneIds, laneRun, own, runnerIds, SANDBOXED, sandboxCommand } from './gate-sandbox';
+import { laneIds, laneRun, own, runnerIds, sandboxCommand, sandboxOn } from './gate-sandbox';
 
 const MAX_LOG = 1024 * 1024;
 
@@ -28,7 +28,7 @@ export async function run(
 ) {
 	const started = performance.now();
 	const traced = (c: string[]) => (trace ? tracedCommand(c, trace) : c);
-	const ids = SANDBOXED ? laneIds(lane) : null;
+	const ids = sandboxOn() ? laneIds(lane) : null;
 	const box = ids ? laneRun(ids, ws) : null;
 	if (ids) own(give, ids);
 	const p = Bun.spawn(
