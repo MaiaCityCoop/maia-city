@@ -3,39 +3,22 @@
 // merge costs, and how close every hard ceiling is, each number naming where it comes from. The
 // Dashboard's Throughput card names the nearest ceiling.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import type { CiClaims } from '../api/ci';
 import type { Forge } from '../api/forge';
-import type { User } from '../api/identity';
 import { throughputLines } from '../src/lib/throughput';
 import { activeGate } from '../test/helpers/active-gate';
+import { claims, gateDef, recordingForge } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let run: (name: string, input?: object) => Promise<any>;
-let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
-let sql: (q: string, p?: unknown[]) => Promise<unknown>;
-let setForge: (f: Forge | null) => void = () => {};
-let stop = async () => {};
-const person: User = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const { run, ci, sql, actors } = useLocal('gate-throughput');
+const person = actors.admin;
 const H = 3_600_000;
 
+let setForge: (f: Forge | null) => void = () => {};
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-throughput-${process.pid}`
-	});
-	stop = local.stop;
-	sql = (q, p = []) => local.adapters.db.pool.query(q, p);
-	const ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, person);
-	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
 	({ setForge } = await import('../api/forge'));
 	setForge(null);
 });
-afterAll(async () => {
-	setForge(null);
-	await stop();
-});
+afterAll(() => setForge(null));
 
 async function record(intent: string, kind: string, title: string, at: number) {
 	const id = crypto.randomUUID();
@@ -103,22 +86,11 @@ test('time in every stage, merges and lives per day, and workers at once, from t
 
 test('cost per merge: verdicts, CI minutes, worker minutes and fix rounds', async () => {
 	const now = Date.now();
-	const g = await activeGate(person, {
-		title: 'probe',
-		runner: 'test',
-		spec: { path: 'gates/probe.test.ts' },
-		rule: '== 1',
-		strength: 'tested',
-		scope: 'global',
-		source: { base64: Buffer.from('// probe').toString('base64') }
-	});
-	const pr: CiClaims = {
-		sha: 'c'.repeat(40),
-		ref: 'refs/pull/7/merge',
-		pr: 7,
-		event: 'pull_request',
-		runId: 'r7'
-	};
+	const g = await activeGate(
+		person,
+		gateDef('gates/probe.test.ts', { title: 'probe', scope: 'global' })
+	);
+	const pr = claims.pr(7, 'c'.repeat(40), { runId: 'r7' });
 	for (const v of [0, 1, 1, 1])
 		await ci('gate.report', { gate_id: g.id, def_hash: g.def_hash, value: v }, pr);
 	const c = await intent('C');
@@ -129,15 +101,15 @@ test('cost per merge: verdicts, CI minutes, worker minutes and fix rounds', asyn
 	await record(d, 'note', 'Claimed by Claude', now - 40 * 60_000);
 	await record(d, 'state', 'working -> merged', now - 30 * 60_000);
 	// GitHub's run timing, through the forge: 30 and 50 minutes, overlapping, one still running.
-	setForge({
-		check: async () => {},
-		pulls: async () => ({}),
-		runTimes: async () => [
-			{ id: 1, started: now - 60 * 60_000, ended: now - 30 * 60_000 },
-			{ id: 2, started: now - 55 * 60_000, ended: now - 5 * 60_000 },
-			{ id: 3, started: now - 50 * 60_000, ended: null }
-		]
-	});
+	setForge(
+		recordingForge({
+			runTimes: async () => [
+				{ id: 1, started: now - 60 * 60_000, ended: now - 30 * 60_000 },
+				{ id: 2, started: now - 55 * 60_000, ended: now - 5 * 60_000 },
+				{ id: 3, started: now - 50 * 60_000, ended: null }
+			]
+		}).forge
+	);
 	const m = await run('harness.metrics', { from: iso(now - H), to: iso(now + 60_000) });
 	setForge(null);
 	expect(m.cost_per_merge.merges).toBe(2);

@@ -1,9 +1,8 @@
 // The admin dashboard and artifact library: blobs and links read the same way.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import type { User } from '../api/identity';
+import { useLocal } from './helpers/local';
 
-let runOp: (name: string, input: unknown, user: User) => Promise<unknown>;
-let stop = async () => {};
 const admin: User = { id: 'u-admin', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
 const traveler: User = {
 	id: 'u-trav',
@@ -13,19 +12,8 @@ const traveler: User = {
 	agent: false
 };
 
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-library-${Date.now()}`
-	});
-	stop = local.stop;
-	({ runOp } = await import('../api/ops'));
-});
-afterAll(() => stop());
-
-const run = (name: string, input: object = {}, user = admin) => runOp(name, input, user) as any;
+const local = useLocal('library', { as: admin });
+const run = (name: string, input: object = {}, user = admin) => local.run(name, input, user);
 
 test('library lists blobs and links alike, with what references them', async () => {
 	const { id: intent } = await run('intent.create', { title: 'Library' });

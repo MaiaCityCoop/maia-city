@@ -1,9 +1,9 @@
 // The MCP as an agent sees it: search the catalog, execute JSON plans, roles enforced.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { beforeAll, expect, test } from 'bun:test';
 import type { User } from '../api/identity';
+import { useLocal } from './helpers/local';
 
 let handleMcp: (req: Request, user: User) => Promise<Response>;
-let stop = async () => {};
 const admin: User = { id: 'u-admin', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
 const traveler: User = {
 	id: 'u-trav',
@@ -13,17 +13,10 @@ const traveler: User = {
 	agent: true
 };
 
+useLocal('mcp', { as: admin });
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-mcp-${Date.now()}`
-	});
-	stop = local.stop;
 	({ handleMcp } = await import('../api/mcp'));
 });
-afterAll(() => stop());
 
 let nextId = 1;
 async function call(user: User, name: string, args: Record<string, unknown>) {
