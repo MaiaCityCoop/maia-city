@@ -4,6 +4,7 @@
 	import '@fontsource-variable/unbounded';
 	import '@fontsource/ibm-plex-mono/400.css';
 	import { authClient, SIGNIN, startHandoff } from './api';
+	import HexButton from './HexButton.svelte';
 
 	let { onSignedIn, mode = 'join' }: { onSignedIn: () => void; mode?: 'join' | 'signin' } =
 		$props();
@@ -42,7 +43,7 @@
 		<p class="note">
 			Your Maia City account lives on maia.city. Sign in there and you come straight back here.
 		</p>
-		<button type="button" class="primary" onclick={startHandoff}>Sign in on Maia City</button>
+		<HexButton onclick={startHandoff}>Sign in on Maia City</HexButton>
 	{:else}
 		<p class="kicker">{mode === 'join' ? 'THE WAITLIST' : 'WELCOME BACK'}</p>
 		<h2>
@@ -58,26 +59,22 @@
 			}}
 		>
 			<label for="founder-name">Your name</label>
-			<div class="row">
-				<input
-					id="founder-name"
-					bind:value={name}
-					placeholder="Your name"
-					required
-					maxlength="40"
-					autocomplete="nickname"
-				/>
-				<button type="submit" class="primary" disabled={busy || !name.trim()}>
-					Claim my place
-				</button>
-			</div>
+			<input
+				id="founder-name"
+				bind:value={name}
+				placeholder="Your name"
+				required
+				maxlength="40"
+				autocomplete="nickname"
+			/>
+			<HexButton type="submit" disabled={busy || !name.trim()}>Claim my place</HexButton>
 			<p class="note">No password, no email. Your device keeps your key.</p>
 		</form>
 
 		<div class="or"><span>ALREADY A FOUNDER?</span></div>
-		<button type="button" class="secondary" onclick={signIn} disabled={busy}>
+		<HexButton variant="secondary" onclick={signIn} disabled={busy}>
 			Sign in with this device
-		</button>
+		</HexButton>
 	{/if}
 
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -86,8 +83,6 @@
 <style>
 	.auth {
 		--gold: var(--glow);
-		--sunflower: #f39a1e;
-		--ground: var(--night);
 		display: flex;
 		flex-direction: column;
 		gap: 18px;
@@ -125,13 +120,9 @@
 		text-transform: uppercase;
 		color: color-mix(in srgb, var(--cream) 60%, transparent);
 	}
-	.row {
-		display: flex;
-		gap: 10px;
-	}
+	/* No flex: 1 here: along the form's column it would beat the height and squash the field. */
 	input {
-		flex: 1;
-		min-width: 0;
+		width: 100%;
 		height: 54px;
 		box-sizing: border-box;
 		padding: 0 22px;
@@ -150,42 +141,6 @@
 		outline: none;
 		border-color: var(--gold);
 		box-shadow: 0 0 0 4px color-mix(in srgb, var(--glow) 18%, transparent);
-	}
-	button {
-		height: 54px;
-		border-radius: 999px;
-		padding: 0 28px;
-		font-family: var(--display);
-		font-weight: 500;
-		font-size: 13px;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-		white-space: nowrap;
-		transition:
-			transform 0.15s,
-			filter 0.15s;
-	}
-	.primary {
-		border: 0;
-		background: var(--gold);
-		color: var(--ground);
-		box-shadow: 0 0 30px color-mix(in srgb, var(--glow) 30%, transparent);
-	}
-	.primary:hover:not(:disabled) {
-		transform: scale(1.03);
-		filter: brightness(1.06);
-	}
-	.secondary {
-		border: 1.5px solid color-mix(in srgb, var(--cream) 30%, transparent);
-		background: none;
-		color: var(--cream);
-	}
-	.secondary:hover:not(:disabled) {
-		border-color: var(--cream);
-	}
-	button:focus-visible {
-		outline: 2px solid var(--cream);
-		outline-offset: 3px;
 	}
 	.note {
 		margin: 0;
@@ -218,9 +173,6 @@
 		color: var(--coral);
 	}
 	@media (max-width: 560px) {
-		.row {
-			flex-direction: column;
-		}
 		h2 {
 			font-size: 28px;
 		}
