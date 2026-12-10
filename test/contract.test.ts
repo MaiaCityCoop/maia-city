@@ -39,7 +39,7 @@ async function observe(handle: LiveHandle, query: { sql: string; params: unknown
 				const { value, done } = await reader.read();
 				if (done) return;
 				buf += new TextDecoder().decode(value);
-				for (let i; (i = buf.indexOf('\n\n')) >= 0; buf = buf.slice(i + 2)) {
+				for (let i: number; (i = buf.indexOf('\n\n')) >= 0; buf = buf.slice(i + 2)) {
 					const line = buf.slice(0, i);
 					if (line.startsWith('data: ')) {
 						const m = JSON.parse(line.slice(6));
