@@ -63,7 +63,7 @@ test('a proposed change is measured on its PR only, applied at merge, undone whe
 	// Nobody is asked to approve it on the side.
 	expect((await run('decision.list')).gates).toBeUndefined();
 
-	const report = { gate_id: changed.id, def_hash: v2.def_hash, value: 1 };
+	const report = { gate_id: changed.id, def_hash: v2.def_hash, value: 1, sandboxed: true };
 	expect((await ci('gate.report', report, pr(7))).pass).toBe(true);
 	await expect(ci('gate.report', report, pr(8))).rejects.toThrow('stale_def');
 

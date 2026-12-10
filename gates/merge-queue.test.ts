@@ -79,7 +79,11 @@ test("a queue run plans the PR's own gates and never moves a baseline", async ()
 	const c = claims.pr(42, sha, { ref: queueRef, event: 'merge_group', runId: '9' });
 	const plan = (await runCi('gate.plan', {}, c)) as { gates: { gate_id: string }[] };
 	expect(plan.gates.map((x: { gate_id: string }) => x.gate_id)).toContain(g.id);
-	const v = (await runCi('gate.report', { gate_id: g.id, def_hash: g.def_hash, value: 2 }, c)) as {
+	const v = (await runCi(
+		'gate.report',
+		{ sandboxed: true, gate_id: g.id, def_hash: g.def_hash, value: 2 },
+		c
+	)) as {
 		pass: boolean;
 		tightened: boolean;
 	};

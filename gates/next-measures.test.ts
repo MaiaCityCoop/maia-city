@@ -29,14 +29,14 @@ test('a report from next is judged, but only main moves the baseline', async () 
 	);
 	const onNext = await ci(
 		'gate.report',
-		{ gate_id: g.id, def_hash: g.def_hash, value: 3 },
+		{ sandboxed: true, gate_id: g.id, def_hash: g.def_hash, value: 3 },
 		push('next', 'a'.repeat(40))
 	);
 	expect([onNext.pass, onNext.tightened]).toEqual([true, false]);
 	expect((await run('gate.get', { id: g.id })).baseline).toBeNull();
 	const onMain = await ci(
 		'gate.report',
-		{ gate_id: g.id, def_hash: g.def_hash, value: 4 },
+		{ sandboxed: true, gate_id: g.id, def_hash: g.def_hash, value: 4 },
 		push('main', 'b'.repeat(40))
 	);
 	expect(onMain.tightened).toBe(true);

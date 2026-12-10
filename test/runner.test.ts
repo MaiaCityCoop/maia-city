@@ -26,7 +26,21 @@ beforeAll(async () => {
 	(await import('../api/forge')).setForge(null);
 	const { CI_AUDIENCE, CI_ISSUER, CI_RUNNER_WORKFLOW, useCiKeys } = await import('../api/ci');
 	const app = (await import('../api/index')).app;
-	api = Bun.serve({ port: 0, fetch: (req) => app.fetch(req) });
+	// I-397: the judge takes only a sandboxed report, and this runner cannot enter the sandbox here
+	// (it needs CI's lane users). The stand-in API says so for it, unless a test asks otherwise.
+	api = Bun.serve({
+		port: 0,
+		fetch: async (req) => {
+			const path = new URL(req.url).pathname;
+			if (!sandboxStandIn || !/^\/ci\/gate\.reports?$/.test(path)) return app.fetch(req);
+			const body = await req.json();
+			const mark = (r: object) => ({ ...r, sandboxed: true });
+			const input = path.endsWith('s') ? { reports: body.reports.map(mark) } : mark(body);
+			return app.fetch(
+				new Request(req.url, { method: 'POST', headers: req.headers, body: JSON.stringify(input) })
+			);
+		}
+	});
 
 	// Stands in for GitHub's OIDC endpoint: a PR run of the pinned runner.
 	const { publicKey, privateKey } = await generateKeyPair('RS256');
@@ -58,6 +72,8 @@ afterAll(() => {
 });
 
 let runs = 0;
+/** Whether the stand-in API marks the runner's reports as sandboxed (I-397). */
+let sandboxStandIn = true;
 const src = (s: string) => ({ base64: b64(s) });
 const MEASURED = 'measured';
 
@@ -175,7 +191,11 @@ test('a red main blames the PR that broke it and hands its intent back (I-10)', 
 		shas.push(git(ws, 'rev-parse', 'HEAD'));
 	}
 	const push = (sha: string) => claims.main(sha, { runId: 'r' });
-	await ci('gate.report', { gate_id: g.id, def_hash: g.def_hash, value: 0 }, push(shas[0]));
+	await ci(
+		'gate.report',
+		{ gate_id: g.id, def_hash: g.def_hash, value: 0, sandboxed: true },
+		push(shas[0])
+	);
 
 	// The intent of #202 landed and is delivered.
 	const intent = await run('intent.create', {
@@ -209,4 +229,30 @@ test('a red main blames the PR that broke it and hands its intent back (I-10)', 
 	// The probes were not reported: main's only red verdict is the run's own.
 	const v = (await run('gate.get', { id: g.id })).verdicts;
 	expect(v.map((x: { commit_sha: string }) => x.commit_sha)).toEqual([shas[4], shas[0]]);
+}, 60_000);
+
+test('a runner that did not measure in the sandbox is refused by the judge (I-397)', async () => {
+	for (const g of await run('gate.list')) await retiredGate(admin, g.id);
+	oidc = { event_name: 'pull_request', ref: 'refs/pull/90/merge', sha: 'c'.repeat(40) };
+	const g = await activeGate(
+		admin,
+		gateDef('gates/unsandboxed.ts', {
+			title: 'Unsandboxed probe',
+			runner: 'metric',
+			scope: 'global',
+			rule: '== 0',
+			strength: MEASURED,
+			source: src('console.log(0)\n')
+		})
+	);
+	const ws = mkdtempSync(join(tmpdir(), 'maia-unsandboxed-'));
+	sandboxStandIn = false;
+	try {
+		const r = await runner(ws);
+		expect(r.out).toContain('unsandboxed');
+		expect(r.code).toBe(1);
+	} finally {
+		sandboxStandIn = true;
+	}
+	expect((await run('gate.get', { id: g.id })).verdicts).toEqual([]);
 }, 60_000);

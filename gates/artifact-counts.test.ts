@@ -74,7 +74,7 @@ test('the judge keeps a log only for a failing verdict, and the gate page opens 
 		})
 	);
 	const report = (value: number, log: string) =>
-		ci('gate.report', { gate_id: g.id, def_hash: g.def_hash, value, log });
+		ci('gate.report', { sandboxed: true, gate_id: g.id, def_hash: g.def_hash, value, log });
 	await report(1, 'all 3 tests passed');
 	await report(0, 'expected 1, got 0');
 	const { verdicts } = await run('gate.get', { id: g.id });

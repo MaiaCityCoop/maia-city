@@ -54,7 +54,7 @@ test('gate.library carries the trend: the last 20 values on main, oldest first',
 		source: { base64: Buffer.from('console.log(1)').toString('base64') }
 	});
 	const report = (value: number, claims: CiClaims) =>
-		runCiOp('gate.report', { gate_id: g.id, def_hash: g.def_hash, value }, claims);
+		runCiOp('gate.report', { sandboxed: true, gate_id: g.id, def_hash: g.def_hash, value }, claims);
 	for (let n = 1; n <= 22; n++) await report(100 - n, main(n));
 	await report(7, pr(5));
 	const lib = (await run('gate.library')) as {

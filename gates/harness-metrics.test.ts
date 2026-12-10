@@ -91,7 +91,7 @@ test('gate failure rate on PRs and on main, from the judge verdicts', async () =
 		runId: 'r2'
 	};
 	const report = (claims: CiClaims, value: number) =>
-		ci('gate.report', { gate_id: g.id, def_hash: g.def_hash, value }, claims);
+		ci('gate.report', { sandboxed: true, gate_id: g.id, def_hash: g.def_hash, value }, claims);
 	await report(pr, 1);
 	await report(pr, 0);
 	await report(main, 0);

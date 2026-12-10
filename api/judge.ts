@@ -27,6 +27,8 @@ export type Report = {
 	 * main, next or live. A reused verdict instead carries the input hash the judge already knows.
 	 */
 	inputs?: { files: string[] } | { hash: string };
+	/** I-380, I-397: main's runner measured it in the sandbox (I-306). */
+	sandboxed?: boolean;
 };
 
 /** The median: the middle value, or the mean of the two middle ones. */
@@ -77,7 +79,17 @@ async function baseValue(ctx: OpContext, ci: CiClaims, gate: string, def_hash: s
 	return row ? Number(row.value) : null;
 }
 
-export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
+/**
+ * Judges one report. I-397: `run` marks a report CI's runner sent (gate.report, gate.reports): it
+ * is refused unless it ran in the sandbox. Reports the judge makes itself (reuse, stage times) are
+ * not runs of a PR's code.
+ */
+export async function judgeReport(
+	ctx: OpContext,
+	ci: CiClaims,
+	r: Report,
+	{ run = false }: { run?: boolean } = {}
+) {
 	const [gate] = await ctx.db.query<{
 		id: string;
 		seq: string;
@@ -119,6 +131,7 @@ export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
 	};
 
 	if (!gate) throw new OpError(404, 'not_found');
+	if (run && r.sandboxed !== true) return reject('unsandboxed');
 	// I-14: this run may also be measuring a version its PR proposes.
 	const proposed =
 		ci.pr != null &&

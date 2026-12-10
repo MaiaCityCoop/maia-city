@@ -59,6 +59,7 @@ async function measureAll(claims: CiClaims, values: Record<string, number> = {},
 		await ci(
 			'gate.report',
 			{
+				sandboxed: true,
 				gate_id: g.gate_id,
 				def_hash: g.def_hash,
 				value: values[g.gate_id] ?? (g.rule.startsWith('==') ? 1 : metric)

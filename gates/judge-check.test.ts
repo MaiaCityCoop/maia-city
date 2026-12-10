@@ -23,7 +23,7 @@ async function gate(title: string) {
 	return g as { id: string; def_hash: string };
 }
 const report = (claims: CiClaims, g: { id: string; def_hash: string }, value: number) =>
-	ci('gate.report', { gate_id: g.id, def_hash: g.def_hash, value }, claims);
+	ci('gate.report', { sandboxed: true, gate_id: g.id, def_hash: g.def_hash, value }, claims);
 
 test('every planned gate reported and passing: the judge posts success on the head commit', async () => {
 	const a = await gate('alpha');

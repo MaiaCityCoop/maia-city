@@ -273,7 +273,9 @@ const report = z.object({
 	inputs: z
 		.object({ files: z.array(z.string().regex(/^[fdp]:[^\0]{1,1024}$/)).max(20_000) })
 		.strict()
-		.optional()
+		.optional(),
+	// I-397: whether main's runner measured it in the sandbox; the judge refuses one that did not.
+	sandboxed: z.boolean().optional()
 });
 /** A gate version's source by its hash, as base64; only hashes some version names (I-300: also gate.preview). */
 export async function sourceOf(ctx: OpContext, hash: string) {
@@ -288,7 +290,7 @@ async function judgeAll(ctx: OpContext, reports: z.infer<typeof report>[]) {
 	const results = [];
 	for (const r of reports)
 		results.push(
-			await judgeReport(ctx, ctx.ci!, r).then(
+			await judgeReport(ctx, ctx.ci!, r, { run: true }).then(
 				(verdict) => ({ gate_id: r.gate_id, verdict }),
 				(e: unknown) => {
 					if (!(e instanceof OpError)) throw e;
@@ -411,7 +413,7 @@ export const ciOps = [
 		description:
 			"Report one gate's measurement for the token's commit; the judge returns the verdict.",
 		input: report,
-		run: (ctx, r) => judgeReport(ctx, ctx.ci!, r)
+		run: (ctx, r) => judgeReport(ctx, ctx.ci!, r, { run: true })
 	}),
 	defineOp({
 		name: 'gate.reuse',

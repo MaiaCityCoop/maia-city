@@ -118,11 +118,11 @@ test('a push plan takes the version its commit carries; a PR keeps the locked ve
 	expect((await planned(sha('e'), 'r-pr', 'refs/pull/5/merge', 5))[v1.id]).toBe(v1.def_hash);
 
 	// The judge accepts the carried version a push run was planned with, and the run is green on it.
-	const report = (def_hash: string) => ({ gate_id: v1.id, def_hash, value: 1 });
+	const report = (def_hash: string) => ({ gate_id: v1.id, def_hash, value: 1, sandboxed: true });
 	expect((await ci('gate.report', report(v2.def_hash), sha('e'), 'r-e')).pass).toBe(true);
 	await ci(
 		'gate.report',
-		{ gate_id: liveOnly.id, def_hash: liveOnly.def_hash, value: 1 },
+		{ gate_id: liveOnly.id, def_hash: liveOnly.def_hash, value: 1, sandboxed: true },
 		sha('e'),
 		'r-e'
 	);

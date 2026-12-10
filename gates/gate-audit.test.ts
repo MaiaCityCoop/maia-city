@@ -86,7 +86,7 @@ test('every gate is told apart by what really measures it', async () => {
 
 	// Numbers come from main only, never from a PR run.
 	const target = plan.gates[0];
-	const report = { gate_id: target.gate_id, def_hash: target.def_hash };
+	const report = { gate_id: target.gate_id, def_hash: target.def_hash, sandboxed: true };
 	await ops.runCiOp('gate.report', { ...report, value: 1, ms: 40 }, claims);
 	const onPr = { ...claims, ref: 'refs/pull/9/merge', pr: 9, event: 'pull_request' };
 	await ops.runCiOp('gate.report', { ...report, value: 0, ms: 90 }, onPr);

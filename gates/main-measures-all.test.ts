@@ -63,7 +63,7 @@ test('every push to main and to next plans every active gate; a PR plans nothing
 });
 
 const report = (c: CiClaims, g: { id: string; def_hash: string }) =>
-	ci('gate.report', { gate_id: g.id, def_hash: g.def_hash, value: 1 }, c);
+	ci('gate.report', { sandboxed: true, gate_id: g.id, def_hash: g.def_hash, value: 1 }, c);
 const quality = async () => (await run('harness.metrics')).quality;
 
 test('a gate active but unmeasured on main for more than one merge is named and rises', async () => {

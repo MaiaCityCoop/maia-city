@@ -51,7 +51,7 @@ test('every I-309 target with its value, rule, met and source; first judge runs 
 		source: { base64: Buffer.from('// probe').toString('base64') }
 	})) as { id: string; def_hash: string };
 	const report = (value: number, claims: CiClaims) =>
-		ci('gate.report', { gate_id: g.id, def_hash: g.def_hash, value }, claims);
+		ci('gate.report', { sandboxed: true, gate_id: g.id, def_hash: g.def_hash, value }, claims);
 	// PR 21: its first judged commit failed, the fix passed. PR 22: green on its first run.
 	await report(0, pr(21, 'a1'));
 	await report(1, pr(21, 'a2'));

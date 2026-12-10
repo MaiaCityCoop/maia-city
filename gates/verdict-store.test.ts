@@ -107,7 +107,13 @@ async function gate(title: string, skill?: string): Promise<G> {
 const report = (claims: CiClaims, g: G, value: number, files?: string[]) =>
 	ci(
 		'gate.report',
-		{ gate_id: g.id, def_hash: g.def_hash, value, ...(files ? { inputs: { files } } : {}) },
+		{
+			sandboxed: true,
+			gate_id: g.id,
+			def_hash: g.def_hash,
+			value,
+			...(files ? { inputs: { files } } : {})
+		},
 		claims
 	);
 const missingOf = async (claims: CiClaims) =>

@@ -48,7 +48,7 @@ test('older commits keep the older version, and a pinned report is never stale',
 		[v1.id]: v2.def_hash,
 		[added.id]: added.def_hash
 	});
-	const report = (def_hash: string) => ({ gate_id: v1.id, def_hash, value: 1 });
+	const report = (def_hash: string) => ({ gate_id: v1.id, def_hash, value: 1, sandboxed: true });
 	expect((await ci('gate.report', report(v1.def_hash), sha('0'), 'r-old')).pass).toBe(true);
 
 	// A merge replaces the version while run r-b is still measuring.

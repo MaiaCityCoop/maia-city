@@ -74,7 +74,11 @@ test('a re-run measures a gate version proposed after the run planned', async ()
 	expect(versionOf(p2, i.gate)).toBe(v2);
 	const c2 = claims(961, 2);
 	for (const g of p2.gates)
-		await ci('gate.report', { gate_id: g.gate_id, def_hash: g.def_hash, value: 1 }, c2);
+		await ci(
+			'gate.report',
+			{ sandboxed: true, gate_id: g.gate_id, def_hash: g.def_hash, value: 1 },
+			c2
+		);
 	const f = await ci('gate.finish', { head_sha: 'e'.repeat(40) }, c2);
 	expect([f.failing, f.missing]).toEqual([[], []]);
 });

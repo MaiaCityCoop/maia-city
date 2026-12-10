@@ -44,7 +44,7 @@ test('the board and the detail page get the same counts for an intent', async ()
 	await gate('progress-open');
 	await ci(
 		'gate.report',
-		{ gate_id: green.id, def_hash: green.def_hash, value: 1 },
+		{ sandboxed: true, gate_id: green.id, def_hash: green.def_hash, value: 1 },
 		claims.main('e'.repeat(40), { runId: 'p1' })
 	);
 	const t1 = await run('todo.add', { intent: id, title: 'one' });

@@ -67,13 +67,13 @@ test('a PR run is planned, measured and judged; main tightens the ratchet', asyn
 	// On the PR: 1200 fails, 900 passes; the baseline does not move.
 	const fail = await ci(
 		'gate.report',
-		{ gate_id: metric.id, def_hash: metric.def_hash, value: 1200, log: 'too big' },
+		{ sandboxed: true, gate_id: metric.id, def_hash: metric.def_hash, value: 1200, log: 'too big' },
 		pr(61, sha('a'))
 	);
 	expect([fail.pass, fail.limit, fail.tightened]).toEqual([false, 1000, false]);
 	const ok = await ci(
 		'gate.report',
-		{ gate_id: metric.id, def_hash: metric.def_hash, value: 900 },
+		{ sandboxed: true, gate_id: metric.id, def_hash: metric.def_hash, value: 900 },
 		pr(61, sha('c'))
 	);
 	expect([ok.pass, ok.tightened]).toEqual([true, false]);
@@ -81,25 +81,25 @@ test('a PR run is planned, measured and judged; main tightens the ratchet', asyn
 	// On main: 900 passes and becomes the baseline; then 960 passes (5% slack), 1000 fails.
 	const first = await ci(
 		'gate.report',
-		{ gate_id: metric.id, def_hash: metric.def_hash, value: 900 },
+		{ sandboxed: true, gate_id: metric.id, def_hash: metric.def_hash, value: 900 },
 		main(sha('d'))
 	);
 	expect([first.pass, first.tightened]).toEqual([true, true]);
 	const slack = await ci(
 		'gate.report',
-		{ gate_id: metric.id, def_hash: metric.def_hash, value: 940 },
+		{ sandboxed: true, gate_id: metric.id, def_hash: metric.def_hash, value: 940 },
 		pr(61, sha('e'))
 	);
 	expect([slack.pass, slack.limit]).toEqual([true, 945]);
 	const over = await ci(
 		'gate.report',
-		{ gate_id: metric.id, def_hash: metric.def_hash, value: 950 },
+		{ sandboxed: true, gate_id: metric.id, def_hash: metric.def_hash, value: 950 },
 		pr(61, sha('f'))
 	);
 	expect(over.pass).toBe(false);
 	const worse = await ci(
 		'gate.report',
-		{ gate_id: metric.id, def_hash: metric.def_hash, value: 920 },
+		{ sandboxed: true, gate_id: metric.id, def_hash: metric.def_hash, value: 920 },
 		main(sha('0'))
 	);
 	expect([worse.pass, worse.tightened]).toEqual([true, false]);
@@ -125,7 +125,7 @@ const versioned = (src: string) =>
 test('stale versions, inactive gates and bad values are rejected, never judged', async () => {
 	const v1 = await run('gate.define', versioned('v1'));
 	const report = (def_hash: string, value = 1) =>
-		ci('gate.report', { gate_id: v1.id, def_hash, value }, pr(77, sha('1')));
+		ci('gate.report', { sandboxed: true, gate_id: v1.id, def_hash, value }, pr(77, sha('1')));
 	await expect(report(v1.def_hash)).rejects.toThrow('rejected: inactive');
 	await activeGate(admin, { id: v1.id, ...versioned('v1') });
 	const v2 = await activeGate(admin, { id: v1.id, ...versioned('v2') });

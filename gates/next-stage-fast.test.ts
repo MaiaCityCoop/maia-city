@@ -47,7 +47,9 @@ type Planned = { gate_id: string; def_hash: string; name: string; runner: string
 const plan = async (c: CiClaims) => (await ci('gate.plan', {}, c)).gates as Planned[];
 const report = (c: CiClaims, gates: Planned[]) =>
 	Promise.all(
-		gates.map((g) => ci('gate.report', { gate_id: g.gate_id, def_hash: g.def_hash, value: 1 }, c))
+		gates.map((g) =>
+			ci('gate.report', { sandboxed: true, gate_id: g.gate_id, def_hash: g.def_hash, value: 1 }, c)
+		)
 	);
 
 test('one new gate: next reuses every other gate of the tree and measures only the new one', async () => {

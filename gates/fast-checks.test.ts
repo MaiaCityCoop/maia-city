@@ -39,7 +39,7 @@ test('many sources and reports travel in one call each', async () => {
 	const plan = await ci('gate.plan', {});
 	const hashes = plan.gates.map((g: any) => g.source_hash);
 	expect(Object.keys((await ci('gate.sources', { hashes })).sources).sort()).toEqual(hashes.sort());
-	const report = (g: any) => ({ gate_id: g.id, def_hash: g.def_hash, value: 1 });
+	const report = (g: any) => ({ gate_id: g.id, def_hash: g.def_hash, value: 1, sandboxed: true });
 	const { results } = await ci('gate.reports', {
 		reports: [report(gates[0]), { ...report(gates[1]), def_hash: 'f'.repeat(64) }]
 	});

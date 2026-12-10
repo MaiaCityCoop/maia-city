@@ -92,7 +92,7 @@ test('cost per merge: verdicts, CI minutes, worker minutes and fix rounds', asyn
 	);
 	const pr = claims.pr(7, 'c'.repeat(40), { runId: 'r7' });
 	for (const v of [0, 1, 1, 1])
-		await ci('gate.report', { gate_id: g.id, def_hash: g.def_hash, value: v }, pr);
+		await ci('gate.report', { sandboxed: true, gate_id: g.id, def_hash: g.def_hash, value: v }, pr);
 	const c = await intent('C');
 	await record(c, 'note', 'Claimed by Claude', now - 50 * 60_000);
 	await record(c, 'note', 'Fix round 1: lint', now - 30 * 60_000);
