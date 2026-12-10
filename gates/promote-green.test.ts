@@ -97,9 +97,10 @@ test('it leaves a fresh, pending or non-promotion PR alone', () => {
 test('both the promote step and the watchdog land through the one merge step', () => {
 	expect(readFileSync('scripts/promote-run.ts', 'utf8')).toMatch(/landPr\(/);
 	// I-319: the watchdog is live's healing pass: it reads each PR's merge state with the one PR
-	// snapshot and lands a green promotion as a merge commit.
+	// snapshot and lands a green promotion as a merge commit, through live's one merge (I-321).
 	expect(readFileSync('api/forge.ts', 'utf8')).toMatch(/mergeStateStatus/);
 	expect(readFileSync('api/forge-pipeline.ts', 'utf8')).toMatch(
-		/do === 'land'[\s\S]*merge_method: 'merge'/
+		/do === 'land'[\s\S]*mergePr\([^)]*method: 'merge'/
 	);
+	expect(readFileSync('api/forge-http.ts', 'utf8')).toMatch(/merge_method: how\.method/);
 });
