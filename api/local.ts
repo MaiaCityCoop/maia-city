@@ -66,8 +66,7 @@ export async function startLocal(opts: {
 	await socket.start();
 	process.env.DATABASE_URL = `postgresql://postgres@${socket.getServerConn()}/postgres?sslmode=disable`;
 
-	const { setAdapters, getAdapters } = await import('./adapters');
-	const { pgliteAdapters } = await import('./adapters/pglite');
+	const { setAdapters, getAdapters, pgliteAdapters } = await import('./adapters');
 	setAdapters(
 		pgliteAdapters({
 			pglite,

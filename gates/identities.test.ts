@@ -1,6 +1,6 @@
 // G (I-189) Identities. Who made something is an identity (a human, an agent or a coop) that speaks
 // from accounts on any platform (a YouTube channel, an X or Instagram profile, a website, its Maia
-// City account). One rule turns a link into an account (src/lib/accounts.ts); an account belongs to
+// City account). One rule turns a link into an account (api/shared/accounts.ts); an account belongs to
 // one identity; an artifact points at the account it came from (ref rel 'author'), so clustering
 // (link, move, merge) carries what an account made. Every member is an identity; the coop and its
 // agent are seeded. Only admins (and avenMAIA for an admin) see or change identities. Network is faked.
@@ -8,7 +8,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { User } from '../api/identity';
 import type { Fetched } from '../api/extract/net';
-import { accountOf } from '../src/lib/accounts';
+import { accountOf } from '../api/shared';
 import { useLocal } from '../test/helpers/local';
 
 const admin: User = {

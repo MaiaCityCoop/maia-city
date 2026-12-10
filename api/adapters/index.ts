@@ -25,5 +25,7 @@ export function getAdapters(): Adapters {
 	return current;
 }
 
+/** I-374: local runs (api/local.ts) install these; the deployed API never calls them. */
+export { pgliteAdapters } from './pglite';
 export type { Adapters, Database, FileStore, LiveHandle, LiveQueries, LiveQuery } from './types';
 export { assertDeployed } from './boot';

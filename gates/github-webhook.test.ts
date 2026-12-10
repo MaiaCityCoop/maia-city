@@ -9,7 +9,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import type { PrFacts } from '../src/lib/waiting';
+import type { PrFacts } from '../api/shared';
 import type { User } from '../api/identity';
 import { SECRETS } from '../api/services/registry';
 import { recordingForge } from '../test/helpers/fixtures';
