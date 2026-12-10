@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { chatError } from './maia-errors';
 	import Icon from './Icon.svelte';
-	import Logo from './Logo.svelte';
 	// Talk to avenMAIA (I-30). The one deliberate text input in the app (G-5 allows exactly this
 	// file): everything she does goes through maia.chat, as you, marked as agent avenMAIA.
 	// Her work streams (I-33): steps as they start and end, text as she writes it, unverified
@@ -13,6 +12,9 @@
 	import { streamText, tidy } from './maia-stream.ts';
 	import VoiceInput from './VoiceInput.svelte';
 	import ChatImages from './ChatImages.svelte';
+	import ChatThinking from './ChatThinking.svelte';
+	import Logo from './Logo.svelte';
+	import { sendsOnEnter } from './chat-keys';
 	import { addImages, MAX_IMAGES, type Attached } from './maia-images';
 
 	/** ok is undefined while the step runs. */
@@ -37,6 +39,16 @@
 	/** I-232: images stored for the message being written, sent with it by hash. */
 	let attached = $state<Attached[]>([]);
 	let picker: HTMLInputElement | undefined = $state();
+	let field: HTMLTextAreaElement | undefined = $state();
+	/** I-283: the composer is one row until there is something in it. */
+	const open = $derived(draft !== '' || attached.length > 0);
+	/** The field grows with its lines; its max-height caps it, then it scrolls. */
+	$effect(() => {
+		void draft;
+		if (!field) return;
+		field.style.height = 'auto';
+		field.style.height = `${field.scrollHeight}px`;
+	});
 	const full = $derived(attached.length >= MAX_IMAGES);
 	const attach = async (files: Iterable<File>) =>
 		({ images: attached, error } = await addImages(attached, files));
@@ -53,14 +65,6 @@
 	$effect(() => {
 		void [messages.length, liveText, liveSteps.length, busy, error, loading];
 		log?.scrollTo({ top: log.scrollHeight });
-	});
-	/** Seconds since the question was sent, while avenMAIA works. */
-	let waited = $state(0);
-	$effect(() => {
-		if (!busy) return;
-		waited = 0;
-		const tick = setInterval(() => (waited += 1), 1000);
-		return () => clearInterval(tick);
 	});
 
 	/** Applies one streamed event to the answer being written. */
@@ -121,7 +125,7 @@
 	}
 
 	function onKey(e: KeyboardEvent) {
-		if (e.key === 'Enter' && !e.shiftKey) {
+		if (sendsOnEnter(e, matchMedia('(pointer: coarse)').matches)) {
 			e.preventDefault();
 			send();
 		}
@@ -159,31 +163,24 @@
 		{/if}
 		{#if busy}
 			<div class="msg assistant thinking" role="status" aria-live="polite">
-				<Logo size={22} class="spark" />
-				<span>
-					avenMAIA is thinking<span class="dots"><i>.</i><i>.</i><i>.</i></span>
-					<small>
-						{waited < 4
-							? 'asking the attested model'
-							: waited < 15
-								? 'working on the board and verifying the answer'
-								: 'still working, longer requests take up to a minute'} · {waited} s
-					</small>
-				</span>
+				<Logo size={22} class="spark" /><ChatThinking />
 			</div>
 		{/if}
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 	</div>
-	<ChatImages bind:images={attached} removable />
-	<form onsubmit={(e) => (e.preventDefault(), send())}>
+	<!-- I-283: one composer, after the Claude app's (Samuel, 2026-12-10): idle, one pill row of
+	     attach, the field and voice and send; with text or images it grows into a card, the images
+	     at its top, the field across it, the buttons in a row below. The log scrolls above it. -->
+	<form class="composer" class:open onsubmit={(e) => (e.preventDefault(), send())}>
+		<ChatImages bind:images={attached} removable />
 		<textarea
+			bind:this={field}
 			bind:value={draft}
 			onkeydown={onKey}
 			onpaste={(e) => e.clipboardData?.files.length && attach(e.clipboardData.files)}
-			rows="2"
+			rows="1"
 			placeholder="Message avenMAIA"
 			aria-label="Message avenMAIA"></textarea>
-		<button type="submit" disabled={busy || !draft.trim()}>Send</button>
 		<!-- I-232: images go with the message (pasted ones too), stored first with blob.put. -->
 		<input
 			bind:this={picker}
@@ -194,12 +191,24 @@
 			aria-label="Attach images"
 			onchange={(e) => (attach(e.currentTarget.files ?? []), (e.currentTarget.value = ''))}
 		/>
-		<button type="button" disabled={busy || full} onclick={() => picker?.click()}>Image</button>
+		<button
+			type="button"
+			class="tool add"
+			aria-label="Attach image"
+			disabled={busy || full}
+			onclick={() => picker?.click()}
+		>
+			<Icon name="plus" size={20} />
+		</button>
 		<!-- I-39: speech becomes the prompt, sent the same way as typed text. -->
 		<VoiceInput disabled={busy} onTranscript={(text) => ((draft = text), send())} />
+		<button type="submit" class="tool send" aria-label="Send" disabled={busy || !draft.trim()}>
+			<Icon name="arrow-up" size={20} />
+		</button>
 	</form>
-	<!-- I-235: no header; the chat is closed by the one close tab, a half circle at its bottom centre. -->
-	<button class="control close-tab down" aria-label="Close" onclick={onClose}>
+	<!-- I-235: no header; the chat is closed by the one close tab, a half circle at its bottom centre.
+	     I-283: the card's own, a bulge of its outline in its colour, not a dark control. -->
+	<button class="close-tab down" aria-label="Close" onclick={onClose}>
 		<Icon name="x" size={16} />
 	</button>
 </div>
@@ -214,8 +223,10 @@
 	.chat {
 		position: fixed;
 		left: 50%;
-		/* I-235: lower, its close tab just clear of the pill's star; a little larger than 36rem x 40rem. */
-		bottom: calc(var(--pill-safe) + 5.25rem);
+		/* I-235: a little larger than 36rem x 40rem. I-283: its lowest edge, the close tab's, keeps the
+		   bar's own gap (0.5rem) above the pill, which stands 0.5rem plus its height off the bottom;
+		   the tab is half the pill's height. */
+		bottom: calc(var(--pill-safe) + 1rem + var(--pill-height) * 1.5);
 		transform: translateX(-50%);
 		width: min(40rem, calc(100vw - 2rem));
 		max-height: min(76vh, 44rem);
@@ -241,9 +252,15 @@
 		top: 100%;
 		left: 50%;
 		transform: translateX(-50%);
+		background: var(--card);
+		color: var(--navy);
+		box-shadow: var(--shadow);
+		/* its shadow is cut where it joins the card, so the two read as one outline */
+		clip-path: inset(0 -2rem -2rem -2rem);
 	}
 	.log {
 		flex: 1;
+		min-height: 0;
 		overflow-y: auto;
 		padding: 0.8rem 1rem 0;
 	}
@@ -268,14 +285,8 @@
 		display: flex;
 		align-items: center;
 		gap: 0.6rem;
-		color: var(--navy);
 	}
-	.thinking small {
-		display: block;
-		color: var(--muted);
-		font-size: 0.78rem;
-	}
-	:global(.spark) {
+	.thinking :global(.spark) {
 		flex: none;
 		animation: spark 1.6s ease-in-out infinite;
 	}
@@ -290,30 +301,9 @@
 			opacity: 1;
 		}
 	}
-	.dots i {
-		font-style: normal;
-		animation: dot 1.2s infinite;
-	}
-	.dots i:nth-child(2) {
-		animation-delay: 0.2s;
-	}
-	.dots i:nth-child(3) {
-		animation-delay: 0.4s;
-	}
-	@keyframes dot {
-		0%,
-		80%,
-		100% {
-			opacity: 0.15;
-		}
-		40% {
-			opacity: 1;
-		}
-	}
 	@media (prefers-reduced-motion: reduce) {
 		.chat,
-		:global(.spark),
-		.dots i {
+		.thinking :global(.spark) {
 			animation: none;
 		}
 	}
@@ -334,21 +324,72 @@
 		color: var(--muted);
 		font-size: 0.75rem;
 	}
-	form {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.5rem;
-		padding: 0.8rem 1rem 1rem;
+	/* I-283: one rounded container on the card's raised surface; the log above it may shrink, it may not. */
+	.composer {
+		flex: none;
+		display: grid;
+		grid-template-columns: auto 1fr auto auto;
+		grid-template-areas: 'add field voice send';
+		align-items: end;
+		gap: 0.15rem;
+		margin: 0.6rem 0.75rem 0.75rem;
+		padding: 0.2rem;
+		border: 1px solid var(--line);
+		border-radius: 1.5rem;
+		background: var(--card-2);
+	}
+	.composer:focus-within {
+		border-color: var(--navy);
+	}
+	.composer.open {
+		grid-template-areas:
+			'images images images images'
+			'field field field field'
+			'add . voice send';
+	}
+	.composer :global(.images) {
+		grid-area: images;
+		padding: 0.4rem 0.4rem 0;
+	}
+	.composer :global(.voice) {
+		grid-area: voice;
+	}
+	.composer :global(.voice-error) {
+		grid-column: 1 / -1;
+		padding: 0 0.6rem 0.4rem;
 	}
 	textarea {
-		flex: 1;
+		grid-area: field;
+		box-sizing: border-box;
+		width: 100%;
+		min-width: 0;
+		max-height: 10rem;
+		overflow-y: auto;
 		resize: none;
 		font: inherit;
-		padding: 0.5rem 0.7rem;
-		border-radius: var(--radius-sm);
-		border: 1px solid var(--line);
-		background: var(--bg);
+		line-height: 1.4;
+		padding: 0.65rem 0.4rem;
+		border: 0;
+		outline: none;
+		background: transparent;
 		color: var(--text);
+	}
+	/* Round icon buttons, a 44 px tap target each. */
+	.tool {
+		width: 2.75rem;
+		height: 2.75rem;
+		padding: 0;
+		display: grid;
+		place-items: center;
+	}
+	.add {
+		grid-area: add;
+		border-color: transparent;
+		background: transparent;
+		color: var(--navy);
+	}
+	.send {
+		grid-area: send;
 	}
 	.error {
 		color: var(--red);

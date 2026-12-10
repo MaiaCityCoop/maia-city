@@ -19,6 +19,7 @@ import { ciOps, stateOps } from './ci';
 import { duplicateOps } from './duplicates';
 import { gateFromBranchOps } from './gate-from-branch';
 import { gateOps } from './gates';
+import { previewOps } from './gate-preview';
 import { harnessOps } from './harness';
 import { claimOps } from './claims';
 import { contentOps } from './content';
@@ -67,6 +68,7 @@ export const ops: (Op & { capability: string })[] = [
 	...traceOps,
 	...claimOps,
 	...gateOps,
+	...previewOps,
 	...gateFromBranchOps,
 	...rulesOps,
 	...workerOps,
