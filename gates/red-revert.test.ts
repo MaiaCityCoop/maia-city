@@ -7,7 +7,8 @@
 // (scripts/revert.ts skips while the branch exists). A run still going, a dropped run (re-run as
 // before), a green revert and any other PR are left as they are.
 import { expect, test } from 'bun:test';
-import { dropArgs, reconcile, type Facts } from '../scripts/reconcile';
+import { readFileSync } from 'node:fs';
+import { dropNote, reconcile, type Facts } from '../api/reconcile';
 
 const MIN = 60_000;
 const now = 1_000 * MIN;
@@ -77,13 +78,15 @@ test('a green, running or dropped-run revert and any other red PR are left as be
 });
 
 test('dropping closes the PR with a note naming the intent, and deletes its branch', () => {
-	const red = dropArgs({ do: 'drop', pr: 461, branch: 'revert/I-184', why: 'red' }, 'o/r');
-	expect(red.slice(0, 6)).toEqual(['pr', 'close', '461', '--repo', 'o/r', '--delete-branch']);
-	const note = red[red.indexOf('--comment') + 1];
+	// I-319: live's healing pass drops it (api/forge-pipeline.ts): note, close, branch deleted.
+	const heal = readFileSync('api/forge-pipeline.ts', 'utf8');
+	expect(heal).toMatch(
+		/body: dropNote\(a\)[\s\S]*state: 'closed'[\s\S]*git\/refs\/heads\/\$\{a\.branch\}/
+	);
+	const note = dropNote({ do: 'drop', pr: 461, branch: 'revert/I-184', why: 'red' });
 	expect(note).toMatch(/own checks failed/);
 	expect(note).toMatch(/I-184 is back in working/);
-	const dirty = dropArgs({ do: 'drop', pr: 7, branch: 'revert/pr-453', why: 'conflict' }, 'o/r');
-	const said = dirty[dirty.indexOf('--comment') + 1];
+	const said = dropNote({ do: 'drop', pr: 7, branch: 'revert/pr-453', why: 'conflict' });
 	expect(said).toMatch(/conflicts with main/);
 	expect(said).not.toMatch(/I-\d+ is back/);
 });

@@ -98,7 +98,7 @@ export const SECRETS = {
 		owners: ['api/cloud-worker.ts'],
 		hosts: ['api.anthropic.com'],
 		description:
-			"Fires the cloud worker's scheduled task (its API trigger token, I-250): live only; without it a delegation is dispatched to GitHub instead."
+			"Fires the cloud worker's scheduled task (its API trigger token, I-250): live only; without it this environment starts no cloud worker."
 	},
 	cloudWorkerFire2: {
 		env: 'MAIA_CLOUD_WORKER_FIRE_TOKEN_2',

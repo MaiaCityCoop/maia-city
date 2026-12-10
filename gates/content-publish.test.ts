@@ -9,20 +9,18 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { User } from '../api/identity';
+import { useLocal } from '../test/helpers/local';
 
-let run: (name: string, input: object, user?: User) => Promise<any>;
 let zernio: any;
 let app: any;
-let sql: (q: string, p?: unknown[]) => Promise<any[]>;
 let POSTS = '';
-let stop = async () => {};
 const person: User = { id: 'u-sam', name: 'Sam', role: 'admin', liveRole: 'admin', agent: false };
 const agent: User = { ...person, agent: true, session: 'mcp-content' };
 const SECRET = 'test-webhook-secret';
 const realFetch = globalThis.fetch;
 const outgoing: string[] = [];
 
-beforeAll(async () => {
+beforeAll(() => {
 	delete process.env.ZERNIO_API_KEY;
 	process.env.ZERNIO_WEBHOOK_SECRET = SECRET;
 	// Nothing in this file may reach Zernio: any call to it fails the test.
@@ -31,24 +29,15 @@ beforeAll(async () => {
 		if (/zernio\.com/.test(href)) outgoing.push(href);
 		return realFetch(url as never, init);
 	}) as typeof fetch;
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-content-publish-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input, user = agent) => ops.runOp(name, input, user);
+});
+const { run, sql } = useLocal('gate-content-publish', { as: agent });
+beforeAll(async () => {
 	zernio = await import('../api/zernio');
 	app = (await import('../api/index')).app;
 	({ POSTS } = await import('../api/ops/content'));
-	sql = (q, p = []) =>
-		import('../api/adapters').then(({ getAdapters }) => getAdapters().db.query(q, p));
 });
-afterAll(async () => {
+afterAll(() => {
 	globalThis.fetch = realFetch;
-	await stop();
 });
 
 /** A story with one X text post, drafted by an agent, submitted, and approved by a person. */
