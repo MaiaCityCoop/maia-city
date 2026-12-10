@@ -9,6 +9,8 @@
 // I-261: a row names its adapter (github, claudeTasks), whose budget it spends, and an actor's
 // effect names the message its answer comes back as (reply); the actor engine drains it each minute.
 // I-262: mail goes through here too (the postmark adapter); a send's answer carries Postmark's id.
+// I-264: so do Zernio's writes (a post's publish, read, reschedule, cancel), whose answer is Zernio's
+// word on the post, and a post's link to its live URL, a write to our own store.
 // I-267: Polar's writes (billing's sync, reconcile, a customer's state, invoices) and the brain's
 // upkeep cycle go through here too, each adapter under its own budget, sent with the context.
 import { type Adapter, adapterOf } from '../actors';
@@ -19,6 +21,7 @@ import type { Action } from '../reconcile';
 import { canonical } from '../gates';
 import { log } from '../log';
 import { deliverMail, type MailWrite } from '../mail';
+import { getPublisher, type PublishInput } from '../zernio';
 import type { OpContext } from './registry';
 import { polarReady } from './billing';
 import type { PolarWrite } from './billing-events';
@@ -32,6 +35,8 @@ const SERVICE: Record<Adapter, { perMinute: number; perHour: number }> = {
 	claudeTasks: { perMinute: 10, perHour: config.cloudWorker.firesPerHour },
 	// Postmark allows far more; this only keeps a loop from mailing thousands.
 	postmark: { perMinute: 120, perHour: 2000 },
+	zernio: { perMinute: 30, perHour: 600 },
+	stories: { perMinute: 600, perHour: 36_000 },
 	polar: { perMinute: 30, perHour: 600 },
 	brain: { perMinute: 2, perHour: 12 }
 };
@@ -60,10 +65,23 @@ export type Write =
 	| { kind: 'label'; pr: number; label: string }
 	/** I-262: one mail of a flow, sent once (its id is its mail actor's key). */
 	| { kind: 'mail'; mail: MailWrite }
+	/** I-264: a post to Zernio, keyed by our post id (its Idempotency-Key and externalId). */
+	| { kind: 'publish'; post: string; input: PublishInput }
+	| { kind: 'read'; post: string; externalId: string }
+	| { kind: 'reschedule'; post: string; externalId: string; scheduledFor: string; timezone: string }
+	| { kind: 'cancel'; post: string; externalId: string }
+	/** I-264: a posted post's live URL as an artifact the post points at (our own store). */
+	| { kind: 'link'; post: string; platform: string; url: string }
 	/** I-267: one write to Polar, made by the billing actor. */
 	| PolarWrite
 	/** I-267: one cycle of the brain's upkeep (it runs only what is due). */
 	| { kind: 'upkeep' };
+
+/** The writes that are about one post: one unsent write of each kind per post. */
+const POST_WRITES = ['publish', 'read', 'reschedule', 'cancel', 'link'] as const;
+type PostWrite = Extract<Write, { kind: (typeof POST_WRITES)[number] }>;
+const isPostWrite = (w: Write): w is PostWrite =>
+	(POST_WRITES as readonly string[]).includes(w.kind);
 
 /** sent: the service has it; queued: it waits in the outbox; none: no forge here (tests, next). */
 export type Sent = 'sent' | 'queued' | 'none';
@@ -81,6 +99,7 @@ export function keyOf(w: Write): string {
 	if (w.kind === 'check') return `check:${w.check.sha}:${w.check.name}`;
 	if (w.kind === 'fire') return `fire:${w.intent}`;
 	if (w.kind === 'mail') return `mail:${w.mail.id}`;
+	if (isPostWrite(w)) return `${w.kind}:${w.post}`;
 	if (w.kind === 'polar')
 		return `polar:${w.op}${'user' in w ? `:${w.user}` : 'order' in w ? `:${w.order}` : ''}`;
 	if (w.kind === 'upkeep') return 'upkeep:brain';
@@ -93,18 +112,9 @@ export function keyOf(w: Write): string {
 type Row = { id: string; kind: Write['kind']; body: Write; attempts: number; seq: number };
 
 const serviceOf = adapterOf;
-/**
- * Whether this environment can send to the service at all (live only, or a test's recorder). Mail
- * always can: without a token it stays in the process (api/mail).
- */
-const REACHABLE: Record<Service, () => boolean> = {
-	github: () => !!getForge(),
-	claudeTasks: () => !!getFire(),
-	postmark: () => true,
-	polar: polarReady,
-	brain: () => true
-};
-const reachable = (s: Service) => REACHABLE[s]();
+/** Whether this environment can send to the service at all; mail, posts and upkeep always can. */
+const reachable = (s: Service) =>
+	s === 'claudeTasks' ? !!getFire() : s === 'github' ? !!getForge() : s !== 'polar' || polarReady();
 
 /**
  * Who an effect's answer goes to: an actor instance and the message type it comes back as. I-275:
@@ -201,9 +211,32 @@ const backoffS = (attempts: number) => Math.min(30 * 2 ** (attempts - 1), MAX_BA
 /** The service said slow down: the rest of this drain waits too. */
 const throttled = (e: Error) => /: (403|429)\b/.test(e.message);
 
+/** I-264: a post's link, once: the artifact is made only while the post points at none. */
+async function link(ctx: OpContext, w: Extract<Write, { kind: 'link' }>) {
+	await ctx.db.query(
+		`WITH a AS (
+		   INSERT INTO artifact (id, kind, title, url, created_by)
+		   SELECT gen_random_uuid(), 'other', $2, $3, 'zernio' FROM content_post
+		   WHERE id = $1 AND artifact_id IS NULL RETURNING id)
+		 UPDATE content_post p SET artifact_id = a.id, updated_at = now() FROM a WHERE p.id = $1`,
+		[w.post, `${w.platform} post`, w.url]
+	);
+}
+
+/** I-264: a post's write to Zernio; its answer (a Publication) goes back to the post actor. */
+async function deliverPost(ctx: OpContext, w: PostWrite): Promise<unknown> {
+	if (w.kind === 'link') return link(ctx, w);
+	const zernio = getPublisher();
+	if (w.kind === 'publish') return zernio.publish(w.input);
+	if (w.kind === 'read') return zernio.read(w.externalId);
+	if (w.kind === 'reschedule') return zernio.reschedule(w.externalId, w.scheduledFor, w.timezone);
+	return zernio.cancel(w.externalId);
+}
+
 /** Sends one write; an object it answers rides on the reply to the actor that asked (I-262). */
 async function deliver(ctx: OpContext, w: Write): Promise<unknown> {
 	if (w.kind === 'mail') return deliverMail(w.mail);
+	if (isPostWrite(w)) return deliverPost(ctx, w);
 	// Loaded at call time: billing's webhook sends the billing actor messages (actors -> outbox), so a
 	// static import of billing-events would close an import cycle (I-183).
 	if (w.kind === 'polar') return (await import('./billing-events')).polarWrite(ctx, w);

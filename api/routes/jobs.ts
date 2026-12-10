@@ -4,12 +4,12 @@
 import { Hono } from 'hono';
 import type { User } from '../identity';
 import { contextFor } from '../ops';
-import { reconcile } from '../ops/content-publish';
 import { run as runActors } from '../ops/actors';
 import { keepTicks } from '../ops/actor-ticks';
 import { refreshOpen } from '../ops/github-events';
 import { reconcileLive } from '../ops/reconcile-live';
 import { logRun } from '../ops/job-runs';
+import { backfillThumbnails } from '../ops/thumbnails';
 
 /** The schedule acts as no one: not an agent, not a person who could switch a paid job on. */
 const SCHEDULE: User = {
@@ -30,11 +30,6 @@ jobs.use('*', async (c, next) => {
 	await logRun(contextFor(SCHEDULE), { path: c.req.path, started, ended: new Date(), ok });
 });
 
-// I-128: posts Zernio holds are read back, in case a webhook was missed; counts out.
-jobs.on(['GET', 'POST'], '/content-reconcile', async (c) =>
-	c.json(await reconcile(contextFor(SCHEDULE)))
-);
-
 // I-220: every open PR's state read again, in case a GitHub delivery was lost; called by the
 // reconcile pass each run. Counts out.
 jobs.on(['GET', 'POST'], '/pr-facts', async (c) => c.json(await refreshOpen(contextFor(SCHEDULE))));
@@ -51,4 +46,9 @@ jobs.on(['GET', 'POST'], '/actors', async (c) => {
 // I-252: the healing pass, from live: re-runs, cancels and starts what the pipeline misses; counts out.
 jobs.on(['GET', 'POST'], '/reconcile', async (c) =>
 	c.json(await reconcileLive(contextFor(SCHEDULE)))
+);
+
+// I-284: image artifacts stored without a thumbnail get theirs, a few each pass; counts out.
+jobs.on(['GET', 'POST'], '/thumbnails', async (c) =>
+	c.json(await backfillThumbnails(contextFor(SCHEDULE)))
 );

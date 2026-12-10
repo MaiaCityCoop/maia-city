@@ -1,7 +1,7 @@
 // I-200: the one place that decides which MCP server is live Maia City. The mod opens no
 // connection of its own: it uses the live MCP the session already has (the account's Maia City
 // connector, or any server that answers as live), so the agent and the mod share one sign-in, one
-// set of tools and one MCP session (the wake keys on it, I-109). A server is recognised by what
+// set of tools and one MCP session. A server is recognised by what
 // its search answers (env "live", api/mcp.ts), never by its name: the name is chosen per account
 // and spelled per app (an id in the desktop app, claude_ai_<name> in the CLI).
 // No claude-code imports: the gate (gates/mod-live-server.test.ts) runs this under bun test.
