@@ -13,7 +13,11 @@
 		{#each rows.filter((r) => r.value !== '' && r.value !== null) as r (r.label)}
 			<dt>{r.label}</dt>
 			<dd>
-				{#if typeof r.value === 'function'}{@render r.value()}{:else}{r.value}{/if}
+				{#if typeof r.value === 'function'}
+					{@render r.value()}
+				{:else}
+					{r.value}
+				{/if}
 			</dd>
 		{/each}
 	</dl>
