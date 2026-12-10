@@ -240,7 +240,9 @@ export const releaseOps = [
 			const live = r.challenge_expires && new Date(r.challenge_expires).getTime() > Date.now();
 			if (!r.challenge || r.challenge_user !== ctx.user.id || !live)
 				throw new OpError(400, 'no_challenge: ask for a new one');
-			const v = await verifyPasskey(ctx, r.challenge, response);
+			const v = await verifyPasskey(ctx, r.challenge, response, {
+				expectedOrigin: config.signOrigins
+			});
 			const key = v.key;
 			// I-244: the passkey counter moves only with the signature; already_signed rolls both back.
 			const done = await tx(ctx, async (q) => {

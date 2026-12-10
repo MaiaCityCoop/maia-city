@@ -6,6 +6,7 @@ import { defineOp, OpError, type OpContext } from './registry';
 import { may, roleGroups } from '../access';
 import { offsetOf, paged, PAGING } from './page';
 import { getAdapters } from '../adapters';
+import { config } from '../config';
 import { tx } from './brain-store';
 import { CHALLENGE_MS, passkeyOptions, verifyPasskey } from './passkey';
 
@@ -153,7 +154,8 @@ async function stepUp(
 			)
 		: [];
 	if (!c || !challenge) throw new OpError(400, 'no_challenge: ask for a new one');
-	const v = await verifyPasskey(ctx, challenge, response);
+	// Granting access is signed from live's own page only, as a release is (I-304).
+	const v = await verifyPasskey(ctx, challenge, response, { expectedOrigin: config.signOrigins });
 	// The challenge is spent once, with the passkey's counter.
 	await tx(ctx, async (q) => {
 		const spent = await q('DELETE FROM role_step_up WHERE challenge = $1 RETURNING challenge', [

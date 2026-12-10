@@ -53,14 +53,16 @@ export async function passkeyOptions(ctx: OpContext, challenge: string) {
 export async function verifyPasskey(
 	ctx: OpContext,
 	challenge: string,
-	response: Record<string, unknown>
+	response: Record<string, unknown>,
+	/** The pages the ceremony may come from; each caller names its own (I-304). */
+	{ expectedOrigin }: { expectedOrigin: string[] }
 ) {
 	const [key] = await passkeysOf(ctx, ctx.user.id, String(response.id ?? ''));
 	if (!key) throw new OpError(401, 'not_your_passkey');
 	const v = await verifyAuthenticationResponse({
 		response: response as never,
 		expectedChallenge: challenge,
-		expectedOrigin: config.signOrigins,
+		expectedOrigin,
 		expectedRPID: config.rpID,
 		credential: {
 			id: key.credentialID,
