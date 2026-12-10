@@ -1,0 +1,121 @@
+// I-291: the Proposal review at a glance. One compact card per intent the release carries: what
+// needs attention (a loosened or retired gate) stands out and comes first; everything else is
+// quiet and one tap away. The rules for the card live here; SignRelease.svelte only draws them.
+
+export type GateChange = {
+	name: string;
+	title: string;
+	change: 'new' | 'changed' | 'retired';
+	rule?: string | null;
+	prev_rule?: string | null;
+	loosens?: boolean;
+};
+
+export type ReleaseIntent = {
+	id: string;
+	name: string;
+	title: string;
+	pr_number: number | null;
+	principles?: string | null;
+	gates: GateChange[];
+	/** null: the merge's paths could not be read; the card leaves areas out. */
+	areas?: string[] | null;
+	quiet?: boolean;
+	numbers?: { fix_rounds: number; reverts: number; idea_to_proposal_s: number };
+};
+
+/** The button's words: how many intents it signs and how many of them loosen a gate. */
+export function signLabel(intents: ReleaseIntent[]): string {
+	const loose = intents.filter(loosensAny).length;
+	const base = `Sign ${intents.length} for live`;
+	return loose ? `${base}, ${loose} loosen${loose === 1 ? 's' : ''} a gate` : base;
+}
+
+export const loosensAny = (i: ReleaseIntent) => i.gates.some((g) => g.loosens);
+
+/** Intents that loosen a gate first, otherwise the release's own order. */
+export function cardOrder(intents: ReleaseIntent[]): ReleaseIntent[] {
+	return [...intents].sort((a, b) => Number(loosensAny(b)) - Number(loosensAny(a)));
+}
+
+const GROUP = { new: 1, changed: 2, retired: 2 } as const;
+
+/** Gate changes for the details: loosening first, then new, then changed (and kept retirements). */
+export function gateOrder(gates: GateChange[]): GateChange[] {
+	const rank = (g: GateChange) => (g.loosens ? 0 : GROUP[g.change]);
+	return [...gates].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+}
+
+/** One line per gate change: "G-52 retired, was == 1", "G-44 changed, == 1 to <= 2". */
+export function gateLine(g: GateChange): string {
+	if (g.change === 'retired') return `${g.name} retired, was ${g.prev_rule ?? '?'}`;
+	if (g.change === 'new') return `${g.name} new${g.rule ? `, ${g.rule}` : ''}`;
+	const rule =
+		g.prev_rule && g.prev_rule !== g.rule ? `${g.prev_rule} to ${g.rule}` : (g.rule ?? '');
+	return `${g.name} changed${rule ? `, ${rule}` : ''}`;
+}
+
+/** The chip row: loosens (red), the count of gate changes, then the risk areas; unknown areas left out. */
+export function chips(i: ReleaseIntent): { text: string; loud?: boolean }[] {
+	const out: { text: string; loud?: boolean }[] = [];
+	if (loosensAny(i)) out.push({ text: 'loosens', loud: true });
+	if (i.gates.length)
+		out.push({ text: `${i.gates.length} gate${i.gates.length === 1 ? '' : 's'}` });
+	if (i.quiet) out.push({ text: 'tests only' });
+	for (const a of i.areas ?? []) out.push({ text: a });
+	return out;
+}
+
+const hours = (s: number) =>
+	s < 86400 ? `${Math.max(1, Math.round(s / 3600))} h` : `${Math.round(s / 86400)} d`;
+
+/** The muted numbers line: fix rounds, reverts, time from idea. */
+export function numbersLine(i: ReleaseIntent): string {
+	const n = i.numbers;
+	if (!n) return '';
+	const plural = (k: number, w: string) => `${k} ${w}${k === 1 ? '' : 's'}`;
+	return [
+		plural(n.fix_rounds, 'fix round'),
+		plural(n.reverts, 'revert'),
+		`${hours(n.idea_to_proposal_s)} from idea`
+	].join(' · ');
+}
+
+export type Principle = { label: string; text: string };
+
+/** The four labels a First principles section answers (G-51), with the words that name each. */
+const LABELS: [string, RegExp][] = [
+	['Cuts', /\bcuts?\b/i],
+	['Unifies', /\bunif(y|ies)\b/i],
+	['Rebuilds', /\brebuil(d|ds|t)\b|verified ground/i],
+	['Leaves out', /\bleaves? out\b|on purpose/i]
+];
+
+/** Bullet or heading marks and a leading "What it cuts:" style label, removed. */
+function body(line: string): string {
+	const t = line.replace(/^\s*(?:[-*+]|\d+\.)\s+/, '').replace(/\*\*/g, '');
+	const colon = t.indexOf(':');
+	return colon >= 0 && colon < 40 && LABELS.some(([, re]) => re.test(t.slice(0, colon)))
+		? t.slice(colon + 1).trim()
+		: t.trim();
+}
+
+/**
+ * The First principles as short labelled lines (Cuts, Unifies, Rebuilds, Leaves out). Each line of
+ * the section goes to the first label its opening words name; a line naming none continues the one
+ * before. Text before any label keeps no label.
+ */
+export function principleLines(text: string | null | undefined): Principle[] {
+	if (!text) return [];
+	const out: Principle[] = [];
+	for (const raw of text.split('\n')) {
+		if (!raw.trim()) continue;
+		const head = raw.replace(/\*\*/g, '').slice(0, 40);
+		const label = LABELS.find(([, re]) => re.test(head))?.[0];
+		const last = out[out.length - 1];
+		if (label && !out.some((p) => p.label === label)) out.push({ label, text: body(raw) });
+		else if (last) last.text = `${last.text} ${body(raw)}`;
+		else out.push({ label: '', text: body(raw) });
+	}
+	return out;
+}

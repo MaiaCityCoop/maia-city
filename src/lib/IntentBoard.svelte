@@ -48,6 +48,9 @@
 		localStorage.setItem(LIVE_KEY, open ? 'open' : 'closed');
 	};
 
+	/** I-291: the intents the pending release's review shows as its own cards. */
+	let carried = $state<string[]>([]);
+
 	/** Cards per column (I-43, I-58): delegated ideas under Waiting, claimed ones under Define. */
 	const inColumn = (col: Column) =>
 		board.intents.filter((i) => columnOf(i, !!board.claimOf(i.id, now)) === col);
@@ -127,8 +130,10 @@
 						{/if}
 					</header>
 					<!-- I-77: the sign button spans the column, between its title and its cards. -->
-					{#if s === 'proposal'}<div class="sign-row"><SignRelease /></div>{/if}
-					{#each inColumn(s) as i (i.id)}
+					{#if s === 'proposal'}<div class="sign-row">
+							<SignRelease bind:carried {onOpen} />
+						</div>{/if}
+					{#each inColumn(s).filter((i) => !carried.includes(i.id)) as i (i.id)}
 						{@const c = board.claimOf(i.id, now)}
 						<button
 							class="card"
