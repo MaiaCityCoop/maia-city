@@ -35,11 +35,16 @@ test('one failing part never blanks another', async () => {
 	const p = await loadProfile({
 		getSession: () => ok({ user: account }),
 		listUserPasskeys: () => refused('INTERNAL', 'Passkeys are down'),
-		listSessions: () => ok([{}, {}])
+		listSessions: () =>
+			ok([
+				{ id: 's1', token: 't1' },
+				{ id: 's2', token: 't2' }
+			])
 	});
 	expect(p.account).toEqual(account);
 	expect(p.keys).toEqual({ ok: false, stepUp: false, error: 'Passkeys are down' });
-	expect(p.sessions).toEqual({ ok: true, data: 2 });
+	// I-377: the session part is one row per device, not a count.
+	expect(p.sessions.ok && p.sessions.data.map((d) => d.id)).toEqual(['s1', 's2']);
 });
 
 test('freshness refusals are recognised by code, other errors are not', () => {
