@@ -31,6 +31,7 @@ if (import.meta.main) {
 	const base = process.env.PROVENANCE_API_URL ?? API[branch];
 	const health = (await fetch(`${base}/health`, { signal: AbortSignal.timeout(10_000) })
 		.then((r) => (r.ok ? r.json() : null))
+		// An unreachable or garbled /health is evidence missing: it fails just below, named.
 		.catch(() => null)) as Health | null;
 	if (!health || typeof health !== 'object')
 		fail(`${branch} did not answer /health at ${base}: nothing to check`);
