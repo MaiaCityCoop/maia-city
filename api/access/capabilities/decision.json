@@ -1,0 +1,6 @@
+{
+	"decision.list": {
+		"description": "What waits for a person",
+		"groups": ["admin"]
+	}
+}

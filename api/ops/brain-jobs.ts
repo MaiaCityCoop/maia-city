@@ -5,7 +5,7 @@
 // agent, so everything it writes is signed by it and guarded like any write.
 import * as z from 'zod';
 import { author, sessionOf, tx, type Q } from './brain-store';
-import { defineOp, OpError, type OpContext } from './registry';
+import { defineOp, type OpContext, one } from './registry';
 
 /** I-123, I-218: dreaming is always on and runs only in Claude sessions, one at a time. */
 export const DREAM = { everyHours: 4, per24h: 6, leaseMinutes: 30 } as const;
@@ -125,11 +125,12 @@ export const brainJobOps = [
 			'End a dream this Claude session took with brain.dream_claim, so the lease frees and the 4-hour wait starts (I-123).',
 		input: z.object({ dream: z.uuid() }),
 		run: async (ctx, i) => {
-			const [row] = await ctx.db.query<{ id: string }>(
-				`UPDATE brain_dream SET finished_at = now() WHERE id = $1 AND finished_at IS NULL RETURNING id`,
-				[i.dream]
+			const row = await one(
+				ctx.db.query<{ id: string }>(
+					`UPDATE brain_dream SET finished_at = now() WHERE id = $1 AND finished_at IS NULL RETURNING id`,
+					[i.dream]
+				)
 			);
-			if (!row) throw new OpError(404, 'not_found');
 			return { dream: row.id };
 		}
 	})

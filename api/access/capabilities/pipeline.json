@@ -1,0 +1,6 @@
+{
+	"pipeline.health": {
+		"description": "The pipeline watcher's last reading of every signal, its threshold and value (I-271)",
+		"groups": ["admin"]
+	}
+}

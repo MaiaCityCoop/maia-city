@@ -1,0 +1,6 @@
+{
+	"mcp.use": {
+		"description": "Connect an agent to the MCP server (search and execute)",
+		"groups": ["admin"]
+	}
+}

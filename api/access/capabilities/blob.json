@@ -1,0 +1,14 @@
+{
+	"blob.put": {
+		"description": "Store bytes (base64, max 5 MB) by their BLAKE3 hash, computed here",
+		"groups": ["admin"]
+	},
+	"blob.text": {
+		"description": "The contents of a text blob (Markdown, text, JSON, code; up to 256 KB), by hash",
+		"groups": ["admin"]
+	},
+	"blob.url": {
+		"description": "A 60-second download link for a blob, by its BLAKE3 hash",
+		"groups": ["admin"]
+	}
+}
