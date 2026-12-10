@@ -44,6 +44,17 @@ runs:
     - name: Deploy services (neon.ts)
       shell: bash
       run: MAIA_COMMIT=${{ github.sha }} bunx neon@latest deploy --project-id "$NEON_PROJECT_ID" --branch "${{ inputs.neon-branch }}" --env .env.deploy --no-env-pull -y
+    # I-242: the moment neon deploy completed, as a commit status the next stage's runner reads:
+    # from here to the first /health that serves this commit is Neon's switch, not our time.
+    # Only marks; a failed mark never fails the deploy.
+    - name: Mark Neon's deploy done
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        gh api -X POST "repos/${{ github.repository }}/statuses/${{ github.sha }}" \
+          -f state=success -f context=neon/deployed -f description="neon deploy completed" > /dev/null \
+          || echo "::warning::could not mark neon/deployed"
     # I-95: done only when /health serves this very commit, checked every 2 s (up to 3 minutes).
     # I-160: Neon keeps the old version answering 10-115 s after a deploy completes. Each probe
     # has its own 3 s limit and runs in the background, so a slow answer never delays the next

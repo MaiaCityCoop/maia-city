@@ -6,6 +6,9 @@
 // a refused write (403, 429, a network error) waits with backoff and is sent again, never lost.
 // I-250: fires of the cloud worker's scheduled task go through here too, under the task's own
 // budget and pause; a write to one service never waits for the other.
+// I-261: a row names its adapter (github, claudeTasks), whose budget it spends, and an actor's
+// effect names the message its answer comes back as (reply); the actor engine drains it each minute.
+import { type Adapter, adapterOf } from '../actors';
 import { getFire } from '../cloud-worker';
 import { config } from '../config';
 import { type AutoMerge, type Check, getForge } from '../forge';
@@ -16,12 +19,12 @@ import type { OpContext } from './registry';
 
 /** GitHub's sends per window, below its secondary limits (80 a minute, 500 an hour). */
 export const BUDGET = { perMinute: 60, perHour: 400 };
-/** The services writes go to, each with the kinds it takes and its budget. */
-const SERVICE = {
-	github: { kinds: ['check', 'dispatch', 'automerge', 'heal'], ...BUDGET },
-	task: { kinds: ['fire'], perMinute: 10, perHour: config.cloudWorker.firesPerHour }
-} as const;
-type Service = keyof typeof SERVICE;
+/** Each adapter's budget; which kinds go through which adapter is declared in api/actors. */
+const SERVICE: Record<Adapter, { perMinute: number; perHour: number }> = {
+	github: BUDGET,
+	claudeTasks: { perMinute: 10, perHour: config.cloudWorker.firesPerHour }
+};
+type Service = Adapter;
 /** How long a row a drain took stays its own before another drain may take it. */
 const LEASE_S = 60;
 /** The longest wait before a refused write is tried again. */
@@ -65,18 +68,49 @@ export function keyOf(w: Write): string {
 
 type Row = { id: string; kind: Write['kind']; body: Write; attempts: number; seq: number };
 
-const serviceOf = (kind: Write['kind']): Service => (kind === 'fire' ? 'task' : 'github');
+const serviceOf = adapterOf;
 /** Whether this environment can send to the service at all (live only, or a test's recorder). */
-const reachable = (s: Service) => (s === 'task' ? !!getFire() : !!getForge());
+const reachable = (s: Service) => (s === 'claudeTasks' ? !!getFire() : !!getForge());
+
+/** Who an effect's answer goes to: an actor instance and the message type it comes back as. */
+export type Reply = { kind: string; key: string; type: string };
+
+/** A statement, on the pool or inside a transaction (the actor engine commits effects with its step). */
+export type Exec = (sql: string, params?: unknown[]) => Promise<unknown>;
+
+/**
+ * Records writes in one statement, without sending: unsent duplicates merge (the newest body wins, a
+ * reply is kept). Writes to a service this environment cannot reach are left out; says which were kept.
+ */
+export async function enqueue(q: Exec, writes: { write: Write; reply?: Reply }[]) {
+	const ws = writes.filter((w) => reachable(serviceOf(w.write.kind)));
+	if (!ws.length) return ws;
+	await q(
+		`INSERT INTO forge_outbox (key, kind, adapter, body, reply)
+		 SELECT k, kind, adapter, body, reply
+		 FROM unnest($1::text[], $2::text[], $3::text[], $4::jsonb[], $5::jsonb[])
+		   AS u(k, kind, adapter, body, reply)
+		 ON CONFLICT (key) WHERE sent_at IS NULL
+		 DO UPDATE SET body = excluded.body, reply = coalesce(excluded.reply, forge_outbox.reply)`,
+		[
+			ws.map((w) => keyOf(w.write)),
+			ws.map((w) => w.write.kind),
+			ws.map((w) => serviceOf(w.write.kind)),
+			ws.map((w) => JSON.stringify(w.write)),
+			ws.map((w) => (w.reply ? JSON.stringify(w.reply) : null))
+		]
+	);
+	return ws;
+}
 
 /** Records the write and sends what the budget allows now. */
 export async function send(ctx: OpContext, w: Write): Promise<Sent> {
 	if (!reachable(serviceOf(w.kind))) return 'none';
 	const [row] = await ctx.db.query<{ id: string }>(
-		`INSERT INTO forge_outbox (key, kind, body) VALUES ($1, $2, $3::jsonb)
+		`INSERT INTO forge_outbox (key, kind, adapter, body) VALUES ($1, $2, $3, $4::jsonb)
 		 ON CONFLICT (key) WHERE sent_at IS NULL DO UPDATE SET body = excluded.body
 		 RETURNING id`,
-		[keyOf(w), w.kind, JSON.stringify(w)]
+		[keyOf(w), w.kind, serviceOf(w.kind), JSON.stringify(w)]
 	);
 	await drain(ctx);
 	const [after] = await ctx.db.query<{ sent: boolean }>(
@@ -91,15 +125,11 @@ export async function send(ctx: OpContext, w: Write): Promise<Sent> {
  * budget allows. Says how many were recorded; none where the service cannot be reached.
  */
 export async function sendAll(ctx: OpContext, writes: Write[]): Promise<number> {
-	const ws = writes.filter((w) => reachable(serviceOf(w.kind)));
-	if (!ws.length) return 0;
-	await ctx.db.query(
-		`INSERT INTO forge_outbox (key, kind, body)
-		 SELECT k, kind, body FROM unnest($1::text[], $2::text[], $3::jsonb[]) AS u(k, kind, body)
-		 ON CONFLICT (key) WHERE sent_at IS NULL DO UPDATE SET body = excluded.body`,
-		[ws.map(keyOf), ws.map((w) => w.kind), ws.map((w) => JSON.stringify(w))]
+	const ws = await enqueue(
+		(sql, params) => ctx.db.query(sql, params),
+		writes.map((write) => ({ write }))
 	);
-	await drain(ctx);
+	if (ws.length) await drain(ctx);
 	return ws.length;
 }
 
@@ -113,8 +143,8 @@ async function room(ctx: OpContext, s: Service): Promise<number> {
 		        count(*) FILTER (WHERE sent_at > now() - interval '1 hour')::int AS hour,
 		        bool_or(sent_at IS NULL AND not_before > now() AND error ~ ': (403|429)') AS throttled
 		 FROM forge_outbox
-		 WHERE kind = ANY($1::text[]) AND (sent_at IS NULL OR sent_at > now() - interval '1 hour')`,
-		[SERVICE[s].kinds]
+		 WHERE adapter = $1 AND (sent_at IS NULL OR sent_at > now() - interval '1 hour')`,
+		[s]
 	);
 	if (n?.throttled) return 0;
 	const { perMinute, perHour } = SERVICE[s];
@@ -188,15 +218,21 @@ async function deliverAll(rows: Row[]) {
 
 /**
  * What a drain did, in two statements. A sent row whose body changed on the way (a newer write
- * merged in) stays unsent: it goes next. A failed row waits its backoff; one that only waited
- * behind a refusal keeps its attempt count.
+ * merged in) stays unsent: it goes next. A sent row an actor is waiting on answers it with a message
+ * (I-261). A failed row waits its backoff; one that only waited behind a refusal keeps its attempt
+ * count.
  */
 async function record(ctx: OpContext, sent: Row[], failed: Failed[]) {
 	if (sent.length)
 		await ctx.db.query(
-			`UPDATE forge_outbox o SET sent_at = now(), error = NULL
-			 FROM unnest($1::uuid[], $2::jsonb[]) AS s(id, body)
-			 WHERE o.id = s.id AND o.body = s.body`,
+			`WITH done AS (
+			   UPDATE forge_outbox o SET sent_at = now(), error = NULL
+			   FROM unnest($1::uuid[], $2::jsonb[]) AS s(id, body)
+			   WHERE o.id = s.id AND o.body = s.body
+			   RETURNING o.key, o.reply)
+			 INSERT INTO actor_message (kind, key, type, payload)
+			 SELECT reply->>'kind', reply->>'key', reply->>'type', jsonb_build_object('ok', true, 'effect', key)
+			 FROM done WHERE reply IS NOT NULL`,
 			[sent.map((r) => r.id), sent.map((r) => JSON.stringify(r.body))]
 		);
 	if (failed.length)
@@ -219,10 +255,10 @@ async function drainService(ctx: OpContext, s: Service, max: number) {
 		? await ctx.db.query<Row>(
 				`UPDATE forge_outbox SET not_before = now() + make_interval(secs => $2)
 				 WHERE id IN (SELECT id FROM forge_outbox
-				              WHERE sent_at IS NULL AND not_before <= now() AND kind = ANY($3::text[])
+				              WHERE sent_at IS NULL AND not_before <= now() AND adapter = $3
 				              ORDER BY seq LIMIT $1 FOR UPDATE SKIP LOCKED)
 				 RETURNING id, kind, body, attempts, seq::float8 AS seq`,
-				[n, LEASE_S, SERVICE[s].kinds]
+				[n, LEASE_S, s]
 			)
 		: [];
 	// RETURNING keeps no order: oldest first, as they were taken.
@@ -238,7 +274,7 @@ async function drainService(ctx: OpContext, s: Service, max: number) {
  */
 export async function drain(ctx: OpContext, max = 20) {
 	const github = await drainService(ctx, 'github', max);
-	const task = await drainService(ctx, 'task', max);
+	const task = await drainService(ctx, 'claudeTasks', max);
 	const [left] = await ctx.db.query<{ n: number }>(
 		'SELECT count(*)::int AS n FROM forge_outbox WHERE sent_at IS NULL'
 	);
@@ -249,7 +285,7 @@ export async function drain(ctx: OpContext, max = 20) {
 	};
 }
 
-/** The drain on Neon's schedule: sends what waits, and forgets sent rows older than a day. */
+/** The drain of the engine's pass on Neon's schedule: sends what waits, forgets sent rows after a day. */
 export async function drainJob(ctx: OpContext) {
 	const done = await drain(ctx, BUDGET.perMinute);
 	await ctx.db.query(`DELETE FROM forge_outbox WHERE sent_at < now() - interval '1 day'`);
