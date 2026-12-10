@@ -16,6 +16,9 @@ const byPost = (w: ZernioWrite) => `${w.kind}:${w.post}`;
 
 export const zernio = adapter<ZernioWrite>({
 	budget: { perMinute: 30, perHour: 600 },
+	// I-399: off live the fake publishes; live has only the real one.
+	reachable: async () => (await import('../zernio')).zernioReachable(),
+	needs: "Zernio's key",
 	kinds: {
 		publish: { key: byPost, deliver: async (_ctx, w) => (await publisher()).publish(w.input) },
 		read: { key: byPost, deliver: async (_ctx, w) => (await publisher()).read(w.externalId) },

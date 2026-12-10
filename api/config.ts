@@ -67,6 +67,10 @@ export function deployedProblems(): string[] {
 export const config = {
 	/** Environment name: the Neon branch (live, next), or localhost for PGlite runs. */
 	env,
+	/** I-399: live, where an outbox write that cannot be sent is an error, never dropped. */
+	get isLive(): boolean {
+		return this.env === 'live';
+	},
 	apiUrl: self,
 	isAccountSystem,
 	/** Where accounts live. Everyone verifies JWTs against its JWKS. */

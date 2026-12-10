@@ -333,6 +333,12 @@ export function setPublisher(p: Publisher | null) {
 	installed = p;
 }
 
+/**
+ * I-399: whether the outbox may send to Zernio here: with its key, or off live (the fake, or
+ * next's unconfigured publisher, whose error waits and retries).
+ */
+export const zernioReachable = () => !!credential('zernio') || !config.isLive;
+
 /** I-382: without the key off PGlite (next) every call is an error naming it, never a fake. */
 function unconfigured(): Publisher {
 	const no = async (): Promise<never> => {

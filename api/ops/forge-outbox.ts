@@ -15,6 +15,8 @@
 // upkeep cycle go through here too, each adapter under its own budget, sent with the context.
 // I-325: each adapter is one file under api/outbox/ that declares its kinds (key, delivery), budget
 // and reach; this engine names none of them, so a new kind touches only its adapter's file.
+// I-399: on live a write to an adapter it cannot reach fails closed: the caller gets an error and the
+// trace says which adapter and what it needs. Off live (tests, next, local) such a write is left out.
 // I-402: a failure stops only its own write. A throttled service pauses its lane; a refused write
 // (a missing permission, a 404 that holds) parks for an hour and the rest goes on; the merge path
 // (kinds marked first) is taken before upkeep (api/outbox/failure.ts says which failure is which).
@@ -29,7 +31,9 @@ import {
 	outboxAdapter,
 	type Write
 } from '../outbox';
+import { config } from '../config';
 import { log } from '../log';
+import { appendTrace } from './intents';
 import type { OpContext } from './registry';
 import { alone } from './tx';
 
@@ -44,7 +48,7 @@ const MAX_BACKOFF_S = 15 * 60;
 /** I-402: how long a refused write parks before it is tried again (a permission granted meanwhile). */
 const PARK_S = 60 * 60;
 
-/** sent: the service has it; queued: it waits in the outbox; none: no forge here (tests, next). */
+/** sent: the service has it; queued: it waits in the outbox; none: no forge here (off live only). */
 export type Sent = 'sent' | 'queued' | 'none';
 
 /** Two unsent writes with the same key are one: the newest body wins. */
@@ -56,6 +60,63 @@ const serviceOf = adapterOf;
 /** Whether this environment can send to the service at all. */
 const reachable = async (ctx: Pick<OpContext, 'forge'>, s: Service) =>
 	(await outboxAdapter(s).reachable?.(ctx)) ?? true;
+
+/** I-399: a write live cannot send, refused instead of dropped. */
+export class Unreachable extends Error {
+	constructor(readonly adapters: Map<Service, string>) {
+		const why = [...adapters].map(([s, needs]) => `${s} needs ${needs}`).join('; ');
+		super(`adapter_unreachable: ${why}`);
+	}
+}
+
+/**
+ * I-399: the adapters of these writes this environment cannot reach, with what each needs; on live
+ * any is an error (Unreachable), off live they are only left out.
+ */
+async function unreachable(
+	ctx: Pick<OpContext, 'forge'>,
+	writes: Write[]
+): Promise<Map<Service, string>> {
+	const out = new Map<Service, string>();
+	for (const s of new Set(writes.map((w) => serviceOf(w.kind))))
+		if (!(await reachable(ctx, s))) out.set(s, outboxAdapter(s).needs ?? 'its credentials');
+	return out;
+}
+
+/**
+ * I-399: an actor's step whose effects live cannot send fails instead (it waits and is tried again,
+ * its step record says why), so no adapter drops them; off live it stands.
+ */
+export async function failClosed<R extends { outcome: string; effects?: { write: Write }[] }>(
+	ctx: Pick<OpContext, 'forge'>,
+	r: R
+): Promise<R | { outcome: 'failed'; error: string }> {
+	if (r.outcome !== 'ok' || !config.isLive) return r;
+	const out = await unreachable(
+		ctx,
+		r.effects!.map((e) => e.write)
+	);
+	return out.size ? { outcome: 'failed', error: new Unreachable(out).message } : r;
+}
+
+/** Whether these writes may be recorded: false off live where one cannot be reached; on live a trace and an error. */
+async function mayRecord(ctx: OpContext, writes: Write[]): Promise<boolean> {
+	const out = await unreachable(ctx, writes);
+	if (!out.size) return true;
+	if (!config.isLive) return false;
+	const err = new Unreachable(out);
+	log('error', 'outbox.unreachable', { kinds: writes.map((w) => w.kind), error: err.message });
+	for (const [s, needs] of out)
+		await appendTrace(ctx, {
+			about: [],
+			kind: 'note',
+			outcome: 'fail',
+			subject: `outbox:${s}`,
+			title: `A write to ${s} was refused: live cannot reach it`,
+			description: `${writes.map((w) => w.kind).join(', ')}: ${s} needs ${needs}.`
+		});
+	throw err;
+}
 /** A service's sends per window. */
 const budgetOf = async (s: Service) => {
 	const b = outboxAdapter(s).budget;
@@ -80,17 +141,20 @@ export type Exec = (sql: string, params?: unknown[]) => Promise<unknown>;
 
 /**
  * Records writes in one statement, without sending: unsent duplicates merge (the newest body wins, a
- * reply is kept). Writes to a service this environment cannot reach are left out; says which were kept.
+ * reply is kept). Writes to a service this environment cannot reach are left out off live and an
+ * error on live (I-399); says which were kept.
  */
 export async function enqueue(
 	ctx: Pick<OpContext, 'forge'>,
 	q: Exec,
 	writes: { write: Write; reply?: Reply }[]
 ) {
-	const can = new Map<Service, boolean>();
-	for (const s of new Set(writes.map((w) => serviceOf(w.write.kind))))
-		can.set(s, await reachable(ctx, s));
-	const ws = writes.filter((w) => can.get(serviceOf(w.write.kind)));
+	const out = await unreachable(
+		ctx,
+		writes.map((w) => w.write)
+	);
+	if (out.size && config.isLive) throw new Unreachable(out);
+	const ws = writes.filter((w) => !out.has(serviceOf(w.write.kind)));
 	if (!ws.length) return ws;
 	await q(
 		`INSERT INTO forge_outbox (key, kind, adapter, body, reply)
@@ -112,7 +176,7 @@ export async function enqueue(
 
 /** Records the write and sends what the budget allows now. */
 export async function send(ctx: OpContext, w: Write): Promise<Sent> {
-	if (!(await reachable(ctx, serviceOf(w.kind)))) return 'none';
+	if (!(await mayRecord(ctx, [w]))) return 'none';
 	const [row] = await ctx.db.query<{ id: string }>(
 		`INSERT INTO forge_outbox (key, kind, adapter, body) VALUES ($1, $2, $3, $4::jsonb)
 		 ON CONFLICT (key) WHERE sent_at IS NULL DO UPDATE SET body = excluded.body
@@ -132,6 +196,7 @@ export async function send(ctx: OpContext, w: Write): Promise<Sent> {
  * budget allows. Says how many were recorded; none where the service cannot be reached.
  */
 export async function sendAll(ctx: OpContext, writes: Write[]): Promise<number> {
+	await mayRecord(ctx, writes); // off live, enqueue leaves out what cannot be reached
 	const ws = await enqueue(
 		ctx,
 		(sql, params) => ctx.db.query(sql, params),

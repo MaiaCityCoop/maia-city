@@ -47,6 +47,7 @@ const forge = (ctx: Pick<OpContext, 'forge'>) => {
 export const github = adapter<GithubWrite>({
 	budget: BUDGET,
 	reachable: async (ctx) => !!ctx.forge,
+	needs: "the GitHub App's id and key",
 	kinds: {
 		check: {
 			first: true,
