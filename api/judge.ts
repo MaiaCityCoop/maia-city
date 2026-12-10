@@ -283,18 +283,40 @@ export async function applyGateChanges(ctx: OpContext, pr: number) {
 	return changes.map((c) => c.name);
 }
 
-/** Puts back what an intent's merge replaced; its proposals stay for the next PR. */
+/**
+ * Puts back what an intent's merge replaced; its proposals stay for the next PR. I-296: where a
+ * later merge put its own version on top, that one stays, and its undo now leads to what this one
+ * replaced. Only a gate that still holds this intent's version goes back.
+ */
 export async function restoreGateChanges(ctx: OpContext, intent: string) {
 	const changes = await ctx.db.query<{
 		gate_id: string;
+		def_hash: string | null;
 		prev_def_hash: string | null;
 		prev_state: string;
 	}>(
-		`SELECT gate_id, prev_def_hash, prev_state FROM gate_change
+		`SELECT gate_id, def_hash, prev_def_hash, prev_state FROM gate_change
 		 WHERE intent_id = $1 AND applied_at IS NOT NULL`,
 		[intent]
 	);
-	for (const c of changes) await setVersion(ctx, c.gate_id, c.prev_def_hash, c.prev_state);
+	for (const c of changes) {
+		// What this merge left on the gate: a retirement keeps the version it had.
+		const left = [c.def_hash ?? c.prev_def_hash, c.def_hash ? 'active' : 'retired'];
+		const later = await ctx.db.query(
+			`UPDATE gate_change SET prev_def_hash = $3, prev_state = $4
+			 WHERE gate_id = $1 AND intent_id <> $2 AND applied_at IS NOT NULL
+			   AND prev_def_hash IS NOT DISTINCT FROM $5 AND prev_state = $6
+			 RETURNING intent_id`,
+			[c.gate_id, intent, c.prev_def_hash, c.prev_state, ...left]
+		);
+		if (later.length) continue;
+		const [still] = await ctx.db.query(
+			`SELECT 1 FROM gate g
+			 WHERE g.id = $1 AND g.def_hash IS NOT DISTINCT FROM $2 AND g.state = $3`,
+			[c.gate_id, ...left]
+		);
+		if (still) await setVersion(ctx, c.gate_id, c.prev_def_hash, c.prev_state);
+	}
 	await ctx.db.query('UPDATE gate_change SET applied_at = NULL WHERE intent_id = $1', [intent]);
 }
 
