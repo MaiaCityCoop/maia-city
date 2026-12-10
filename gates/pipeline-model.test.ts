@@ -23,7 +23,7 @@ function config(cfg: string) {
 	const constants = Object.fromEntries(
 		[...block('CONSTANTS').matchAll(/^\s*(\w+)\s*=\s*(.+?)\s*$/gm)].map((m) => [m[1], m[2]])
 	);
-	const names = `${block('INVARIANTS')}\n${block('PROPERTIES')}`.match(/\w+/g) ?? [];
+	const names = `${block('INVARIANTS')}\n${block('PROPERTIES')}`.match(/\w+/g) ?? ([] as string[]);
 	return { constants, names };
 }
 
