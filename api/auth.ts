@@ -3,8 +3,9 @@ import { betterAuth } from 'better-auth';
 import { emailOTP, jwt } from 'better-auth/plugins';
 import { passkey } from '@better-auth/passkey';
 import { mcp } from '@better-auth/mcp';
-import { APIError } from 'better-auth/api';
-import { config, JWT_AUDIENCE, LOCAL_API_URL, NEXT_API_URL } from './config';
+import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
+import { config, LOCAL_API_URL, NEXT_API_URL } from './config';
+import { clientDataOrigin, FOREIGN_SESSION_PATHS, sessionAudience } from './audience';
 import { getAdapters } from './adapters';
 import { handoff } from './handoff';
 import { isLastAdmin } from './ops/members';
@@ -46,6 +47,30 @@ const MCP_RESOURCES = [...new Set([config.mcpUrl, `${NEXT_API_URL}/mcp`, `${LOCA
 
 const secret = requiredCredential('auth');
 
+/**
+ * I-304: a new session is bound to the environment whose page made it. A passkey sign-in tells it
+ * by the origin the authenticator signed; the hand-off passes 'local' itself. Anything else makes
+ * no session.
+ */
+function bindSession(session: Record<string, unknown>, body: unknown) {
+	const audience =
+		typeof session.audience === 'string'
+			? session.audience
+			: sessionAudience(clientDataOrigin(body), {
+					origin: config.appOrigin,
+					audience: config.audience
+				});
+	if (!audience) throw new APIError('FORBIDDEN', { message: 'Sign in from a Maia City page' });
+	return { data: { ...session, audience } };
+}
+
+/** I-304: a token only ever carries the audience its session was bound to at sign-in. */
+function tokenAudience(session: Record<string, unknown>): string {
+	if (typeof session.audience === 'string' && session.audience.startsWith('maia-city:'))
+		return session.audience;
+	throw new APIError('UNAUTHORIZED', { message: 'session_unbound: sign in again' });
+}
+
 export const auth = betterAuth({
 	appName: 'Maia City',
 	baseURL: config.apiUrl,
@@ -60,10 +85,25 @@ export const auth = betterAuth({
 		];
 	},
 	emailAndPassword: { enabled: false },
+	// I-304: the environment a session was made for (see bindSession).
+	session: { additionalFields: { audience: { type: 'string', required: false, input: false } } },
+	// I-304: a session made on another environment's page may only learn who it is, get its own
+	// token, hand off to localhost and sign out: nothing that acts on the account or grants access.
+	hooks: {
+		before: createAuthMiddleware(async (ctx) => {
+			if (FOREIGN_SESSION_PATHS.has(ctx.path)) return;
+			const s = await getSessionFromCtx(ctx);
+			if (s && (s.session as { audience?: unknown }).audience !== config.audience)
+				throw new APIError('FORBIDDEN', { message: 'session_foreign: sign in on this page' });
+		})
+	},
 	// I-236: the profile page. Deleting needs a session younger than a day (Better Auth's freshAge).
 	user: { deleteUser: { enabled: true, beforeDelete: refuseLastAdmin } },
 	// I-236: a name typed on the profile page is cleaned like a new account's.
 	databaseHooks: {
+		session: {
+			create: { before: async (session, ctx) => bindSession(session, ctx?.body) }
+		},
 		user: {
 			update: {
 				before: async (user) => ({
@@ -101,11 +141,13 @@ export const auth = betterAuth({
 			storeOTP: 'hashed'
 		}),
 		jwt({
+			// I-304: tokens come from /token only, each for its session's audience.
+			disableSettingJwtHeader: true,
 			jwt: {
 				issuer: config.apiUrl,
-				audience: JWT_AUDIENCE,
 				expirationTime: '15m',
-				definePayload: async ({ user }) => ({
+				definePayload: async ({ user, session }) => ({
+					aud: tokenAudience(session),
 					name: user.name,
 					role: await accountRole(user.id),
 					...emailClaims(user)
