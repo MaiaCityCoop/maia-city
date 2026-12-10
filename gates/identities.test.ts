@@ -9,11 +9,8 @@ import { readFileSync } from 'node:fs';
 import type { User } from '../api/identity';
 import type { Fetched } from '../api/extract/net';
 import { accountOf } from '../src/lib/accounts';
+import { useLocal } from '../test/helpers/local';
 
-let run: (name: string, input?: object, user?: User) => Promise<any>;
-let sql: (q: string, p?: unknown[]) => Promise<any[]>;
-let script: (q: string) => Promise<unknown>;
-let stop = async () => {};
 const admin: User = {
 	id: 'u-id-admin',
 	name: 'Ada',
@@ -28,6 +25,8 @@ const traveler: User = {
 	role: 'traveler',
 	liveRole: 'traveler'
 };
+const { run, sql, ctx } = useLocal('identities', { as: admin });
+const script = (q: string) => ctx.db.pool.query(q);
 
 const answers = new Map<string, Fetched>();
 const ok = (url: string, contentType: string, body: string) =>
@@ -36,18 +35,6 @@ const oembed = (id: string) =>
 	`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${id}`)}`;
 
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-identities-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input = {}, user = admin) => ops.runOp(name, input, user);
-	const { getAdapters } = await import('../api/adapters');
-	sql = (q, p = []) => getAdapters().db.query(q, p);
-	script = (q) => getAdapters().db.pool.query(q);
 	// Two videos of one channel, its handle written in two cases; a page of a site.
 	for (const [id, url] of [
 		['aaaaaaaaaaa', 'https://www.youtube.com/@ByDegrees'],
@@ -83,7 +70,6 @@ beforeAll(async () => {
 afterAll(async () => {
 	(await import('../api/ai')).setAiGateway(null);
 	(await import('../api/extract/net')).setGet(null);
-	await stop();
 });
 
 const named = async (name: string) =>
