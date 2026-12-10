@@ -42,16 +42,16 @@ afterAll(() => {
 
 /** A story with one X text post, drafted by an agent, submitted, and approved by a person. */
 async function approvedPost(text: string, scheduled_at: string | null = '2027-01-15T10:00:00Z') {
-	const { id: story } = await run('content.create_story', { title: `Story ${text}` });
-	const { id: post } = await run('content.draft', {
+	const { id: story } = await run('stories.create_story', { title: `Story ${text}` });
+	const { id: post } = await run('stories.draft', {
 		story,
 		platform: 'x',
 		type: 'text',
 		content: { text },
 		...(scheduled_at ? { scheduled_at } : {})
 	});
-	await run('content.submit', { post });
-	await run('content.approve', { post }, person);
+	await run('stories.submit', { post });
+	await run('stories.approve', { post }, person);
 	return post as string;
 }
 const row = async (id: string) =>
@@ -91,17 +91,17 @@ test('without the live key the publisher is the fake, and it never reaches Zerni
 test('only an approved post is sent, once, scheduled at Zernio', async () => {
 	const fake = zernio.fakePublisher();
 	zernio.setPublisher(fake);
-	const { id: story } = await run('content.create_story', { title: 'Not approved' });
-	const { id: draft } = await run('content.draft', {
+	const { id: story } = await run('stories.create_story', { title: 'Not approved' });
+	const { id: draft } = await run('stories.draft', {
 		story,
 		platform: 'x',
 		type: 'text',
 		content: { text: 'Still a draft.' }
 	});
-	await expect(run('content.publish', { post: draft })).rejects.toThrow('wrong_state: draft');
+	await expect(run('stories.publish', { post: draft })).rejects.toThrow('wrong_state: draft');
 
 	const post = await approvedPost('Day 2: scheduled through Zernio.');
-	const out = await run('content.publish', { post });
+	const out = await run('stories.publish', { post });
 	expect(out.state).toBe('scheduled');
 	const r = await row(post);
 	expect(r.state).toBe('scheduled');
@@ -112,7 +112,7 @@ test('only an approved post is sent, once, scheduled at Zernio', async () => {
 		scheduledFor: '2027-01-15T10:00:00.000Z'
 	});
 	// Sent twice: refused here, and the key keeps Zernio to one post either way.
-	await expect(run('content.publish', { post })).rejects.toThrow('wrong_state: scheduled');
+	await expect(run('stories.publish', { post })).rejects.toThrow('wrong_state: scheduled');
 	await fake.publish({ ...fake.posts.get(r.external_id), key: post });
 	expect(fake.posts.size).toBe(1);
 });
@@ -121,12 +121,12 @@ test('reschedule and cancel go through Zernio', async () => {
 	const fake = zernio.fakePublisher();
 	zernio.setPublisher(fake);
 	const post = await approvedPost('Day 3: moved, then taken back.');
-	await run('content.publish', { post });
+	await run('stories.publish', { post });
 	const id = (await row(post)).external_id;
-	await run('content.reschedule', { post, scheduled_at: '2027-02-01T09:30:00+01:00' });
+	await run('stories.reschedule', { post, scheduled_at: '2027-02-01T09:30:00+01:00' });
 	expect(fake.posts.get(id).scheduledFor).toBe('2027-02-01T08:30:00.000Z');
 	expect(new Date((await row(post)).scheduled_at).toISOString()).toBe('2027-02-01T08:30:00.000Z');
-	await run('content.cancel', { post });
+	await run('stories.cancel', { post });
 	expect(fake.posts.get(id).status).toBe('cancelled');
 	expect(await row(post)).toMatchObject({ state: 'approved', external_id: null });
 });
@@ -135,7 +135,7 @@ test('a signed webhook sets posted and links the URL as an artifact; others chan
 	const fake = zernio.fakePublisher();
 	zernio.setPublisher(fake);
 	const post = await approvedPost('Day 4: it went out.');
-	await run('content.publish', { post });
+	await run('stories.publish', { post });
 	const externalId = (await row(post)).external_id;
 	const url = 'https://x.com/maiacity/status/1';
 	const body = JSON.stringify({
@@ -167,8 +167,8 @@ test('the reconcile poll brings back what a missed webhook would have said', asy
 	zernio.setPublisher(fake);
 	const ok = await approvedPost('Day 5: published, webhook lost.');
 	const bad = await approvedPost('Day 5: failed, webhook lost.');
-	await run('content.publish', { post: ok });
-	await run('content.publish', { post: bad });
+	await run('stories.publish', { post: ok });
+	await run('stories.publish', { post: bad });
 	Object.assign(fake.posts.get((await row(ok)).external_id), {
 		status: 'published',
 		url: 'https://x.com/maiacity/status/2'
@@ -177,7 +177,7 @@ test('the reconcile poll brings back what a missed webhook would have said', asy
 		status: 'failed',
 		error: 'duplicate content'
 	});
-	const out = await run('content.reconcile', {});
+	const out = await run('stories.reconcile', {});
 	expect(out.checked).toBeGreaterThanOrEqual(2);
 	expect(await row(ok)).toMatchObject({ state: 'posted', url: 'https://x.com/maiacity/status/2' });
 	expect(await row(bad)).toMatchObject({ state: 'failed', error: 'duplicate content' });
