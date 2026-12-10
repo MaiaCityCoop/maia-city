@@ -134,13 +134,7 @@
 </script>
 
 <!-- A click on the backdrop closes the chat; out of the tab order, as Escape and the close tab are the keyboard's. -->
-<button
-	type="button"
-	class="backdrop"
-	aria-label="Close the chat"
-	tabindex="-1"
-	onclick={onClose}
-></button>
+<button type="button" class="backdrop" aria-label="Close" tabindex="-1" onclick={onClose}></button>
 <div class="chat card" role="dialog" aria-label="avenMAIA" aria-modal="true" tabindex="-1">
 	<div class="log" bind:this={log}>
 		{#if loading}
@@ -170,11 +164,10 @@
 			<ChatSteps steps={liveSteps} {onIntent} />
 		{/if}
 		{#if busy && liveText}
-			<!-- The bubble keeps white-space, so it holds the text alone (I-360: a formatter lays an
-			     {#if} on lines of its own); the note sits under it, like the line of what changed. -->
+			<!-- pre-wrap: the bubble holds the text alone; its note goes under it (I-360). -->
 			<p class="msg assistant streaming radius-sm" class:unverified>{liveText}</p>
 			{#if unverified}
-				<small class="pending text-xs">unverified, checking the receipt</small>
+				<p class="pending text-xs">unverified, checking the receipt</p>
 			{/if}
 		{/if}
 		{#if busy}
@@ -208,10 +201,7 @@
 			multiple
 			hidden
 			aria-label="Attach images"
-			onchange={(e) => {
-				attach(e.currentTarget.files ?? []);
-				e.currentTarget.value = '';
-			}}
+			onchange={(e) => (attach(e.currentTarget.files ?? []), (e.currentTarget.value = ''))}
 		/>
 		<button
 			type="button"
@@ -237,11 +227,9 @@
 
 <style>
 	.backdrop {
+		all: unset;
 		position: fixed;
 		inset: 0;
-		border: 0;
-		padding: 0;
-		cursor: default;
 		background: color-mix(in srgb, var(--ink) 25%, transparent);
 		z-index: var(--z-modal);
 	}
@@ -331,20 +319,17 @@
 			animation: none;
 		}
 	}
-	.changed {
+	.changed,
+	.pending {
 		margin: -0.2rem 3rem 0.6rem 0;
 		color: var(--green);
 	}
-	.changed.none {
+	.changed.none,
+	.pending {
 		color: var(--muted);
 	}
 	.streaming.unverified {
 		opacity: 0.7;
-	}
-	.pending {
-		display: block;
-		margin: -0.2rem 3rem 0.6rem 0;
-		color: var(--muted);
 	}
 	/* I-283: one rounded container on the card's raised surface; the log above it may shrink, it may not. */
 	.composer {
