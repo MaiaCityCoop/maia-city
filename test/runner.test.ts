@@ -5,33 +5,23 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose';
-import type { CiClaims } from '../api/ci';
-import type { User } from '../api/identity';
 import { activeGate, retiredGate } from './helpers/active-gate';
+import { b64, claims, gateDef } from './helpers/fixtures';
+import { useLocal } from './helpers/local';
 
-let runOp: (name: string, input: unknown, user: User) => Promise<unknown>;
-let stop = async () => {};
+// A person: retiring gates and swapping their tests is a person's decision (I-53).
+const { run, ci, actors } = useLocal('runner');
+const admin = actors.admin;
 let api: ReturnType<typeof Bun.serve>;
 let tokens: ReturnType<typeof Bun.serve>;
-let runCiOp: (name: string, input: unknown, ci: CiClaims) => Promise<unknown>;
 /** What the stand-in OIDC endpoint signs: a PR run unless a test says otherwise. */
-let claims: Record<string, string> = {
+let oidc: Record<string, string> = {
 	event_name: 'pull_request',
 	ref: 'refs/pull/90/merge',
 	sha: 'b'.repeat(40)
 };
-// A person: retiring gates and swapping their tests is a person's decision (I-53).
-const admin: User = { id: 'u-admin', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
 
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-runner-${Date.now()}`
-	});
-	stop = local.stop;
-	({ runOp, runCiOp } = await import('../api/ops'));
 	// Test files share one process: no forge left over from another file.
 	(await import('../api/forge')).setForge(null);
 	const { CI_AUDIENCE, CI_ISSUER, CI_RUNNER_WORKFLOW, useCiKeys } = await import('../api/ci');
@@ -49,7 +39,7 @@ beforeAll(async () => {
 				value: await new SignJWT({
 					repository: 'MaiaCityCoop/maia.city',
 					job_workflow_ref: CI_RUNNER_WORKFLOW,
-					...claims,
+					...oidc,
 					// Each runner process is its own run: the judge pins a plan per run (I-76).
 					run_id: String(++runs)
 				})
@@ -62,15 +52,14 @@ beforeAll(async () => {
 			})
 	});
 });
-afterAll(async () => {
+afterAll(() => {
 	api?.stop(true);
 	tokens?.stop(true);
-	await stop();
 });
 
 let runs = 0;
-const run = (name: string, input: object = {}) => runOp(name, input, admin) as any;
-const b64 = (s: string) => ({ base64: Buffer.from(s).toString('base64') });
+const src = (s: string) => ({ base64: b64(s) });
+const MEASURED = 'measured';
 
 /** Async, so this process's API can answer the runner while it runs. */
 async function runner(ws: string, env: Record<string, string> = {}) {
@@ -96,23 +85,23 @@ async function runner(ws: string, env: Record<string, string> = {}) {
 test('the runner judges a PR with the locked sources, not the workspace copies', async () => {
 	const intent = await run('intent.create', { title: 'Runner' });
 	await run('intent.update', { intent: intent.id, pr_number: 90 });
-	const t = await activeGate(admin, {
-		title: 'Truth holds',
-		runner: 'test',
-		spec: { path: 'gates/truth.test.ts' },
-		rule: '== 1',
-		strength: 'tested',
-		scope: 'global',
-		source: b64(`import { test, expect } from 'bun:test';\ntest('t', () => expect(1).toBe(1));\n`)
-	});
-	const m = await activeGate(admin, {
-		title: 'Small number',
-		runner: 'metric',
-		spec: { path: 'gates/size.ts' },
-		rule: '<= 50',
-		strength: 'measured',
-		source: b64('console.log(42)\n')
-	});
+	await activeGate(
+		admin,
+		gateDef('gates/truth.test.ts', {
+			title: 'Truth holds',
+			scope: 'global',
+			source: src(`import { test, expect } from 'bun:test';\ntest('t', () => expect(1).toBe(1));\n`)
+		})
+	);
+	const small = (rule: string) =>
+		gateDef('gates/size.ts', {
+			title: 'Small number',
+			runner: 'metric',
+			rule,
+			strength: MEASURED,
+			source: src('console.log(42)\n')
+		});
+	const m = await activeGate(admin, small('<= 50'));
 	await run('intent.require', { intent: intent.id, gate: m.id });
 
 	// The PR tries to weaken both gates in its workspace: the runner must ignore that.
@@ -136,15 +125,7 @@ test('the runner judges a PR with the locked sources, not the workspace copies',
 	expect(g.verdicts[0].commit_sha).toBe('b'.repeat(40));
 
 	// A stricter version that 42 does not meet: the runner exits 1.
-	const strict = await activeGate(admin, {
-		id: m.id,
-		title: 'Small number',
-		runner: 'metric',
-		spec: { path: 'gates/size.ts' },
-		rule: '<= 40',
-		strength: 'measured',
-		source: b64('console.log(42)\n')
-	});
+	await activeGate(admin, { ...small('<= 40'), id: m.id });
 	const r2 = await runner(ws);
 	expect(r2.out).toContain('FAIL  G-');
 	expect(r2.code).toBe(1);
@@ -168,17 +149,19 @@ const git = (dir: string, ...args: string[]) =>
 test('a red main blames the PR that broke it and hands its intent back (I-10)', async () => {
 	// Earlier tests' gates stay active; retire them so only this gate decides.
 	for (const g of await run('gate.list')) await retiredGate(admin, g.id);
-	const g = await activeGate(admin, {
-		title: 'Nothing broken',
-		runner: 'metric',
-		scope: 'global',
-		spec: { path: 'gates/broken.ts' },
-		rule: '== 0',
-		strength: 'measured',
-		source: b64(
-			"import { existsSync } from 'node:fs';\nconsole.log(existsSync('broken') ? 1 : 0);\n"
-		)
-	});
+	const g = await activeGate(
+		admin,
+		gateDef('gates/broken.ts', {
+			title: 'Nothing broken',
+			runner: 'metric',
+			scope: 'global',
+			rule: '== 0',
+			strength: MEASURED,
+			source: src(
+				"import { existsSync } from 'node:fs';\nconsole.log(existsSync('broken') ? 1 : 0);\n"
+			)
+		})
+	);
 
 	// main: a green start, then PRs #201..#204, where #202 breaks the gate.
 	const ws = mkdtempSync(join(tmpdir(), 'maia-red-'));
@@ -191,14 +174,8 @@ test('a red main blames the PR that broke it and hands its intent back (I-10)', 
 		git(ws, 'commit', '-qm', n === 200 ? 'Start' : `Change ${n} (#${n})`);
 		shas.push(git(ws, 'rev-parse', 'HEAD'));
 	}
-	const push = (sha: string): CiClaims => ({
-		sha,
-		ref: 'refs/heads/main',
-		pr: null,
-		event: 'push',
-		runId: 'r'
-	});
-	await runCiOp('gate.report', { gate_id: g.id, def_hash: g.def_hash, value: 0 }, push(shas[0]));
+	const push = (sha: string) => claims.main(sha, { runId: 'r' });
+	await ci('gate.report', { gate_id: g.id, def_hash: g.def_hash, value: 0 }, push(shas[0]));
 
 	// The intent of #202 landed and is delivered.
 	const intent = await run('intent.create', {
@@ -210,9 +187,9 @@ test('a red main blames the PR that broke it and hands its intent back (I-10)', 
 	await run('intent.require', { intent: intent.id, gate: g.id });
 	await run('intent.move', { intent: intent.id, state: 'working' });
 	await run('intent.update', { intent: intent.id, pr_number: 202 });
-	await runCiOp('state.merged', { pr: 202 }, push(shas[2]));
+	await ci('state.merged', { pr: 202 }, push(shas[2]));
 
-	claims = { event_name: 'push', ref: 'refs/heads/main', sha: shas[4] };
+	oidc = { event_name: 'push', ref: 'refs/heads/main', sha: shas[4] };
 	const outputs = join(mkdtempSync(join(tmpdir(), 'maia-out-')), 'github_output');
 	writeFileSync(outputs, '');
 	const r = await runner(ws, {
