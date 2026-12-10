@@ -1,33 +1,14 @@
 // G-13 (I-9, I-78) merged, proposal and live follow git: the runner reports pushes, the judge
 // moves. On next an intent stays merged while next checks it (next_at); it moves to proposal only
 // when next is green (state.propose), and to live when live serves it.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
+import { b64, claims, gateDef } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let runOp: (name: string, input: unknown, user: any) => Promise<any>;
-let runCiOp: (name: string, input: unknown, ci: any) => Promise<any>;
-let stop = async () => {};
-const admin = { id: 'u-admin', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const { run, ci: runCiOp } = useLocal('gate-states');
 
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-states-${process.pid}`
-	});
-	stop = local.stop;
-	({ runOp, runCiOp } = await import('../api/ops'));
-});
-afterAll(() => stop());
-
-const push = (branch: string, sha: string) => ({
-	sha,
-	ref: `refs/heads/${branch}`,
-	pr: null,
-	event: 'push',
-	runId: 'r'
-});
-const run = (name: string, input: object) => runOp(name, input, admin);
+const push = (branch: 'main' | 'next' | 'live', sha: string) =>
+	claims.main(sha, { branch, runId: 'r' });
 
 async function workingIntent(pr: number) {
 	const { id } = await run('intent.create', {
@@ -36,14 +17,10 @@ async function workingIntent(pr: number) {
 		research: 'r'
 	});
 	await run('todo.add', { intent: id, title: 't' });
-	const g = await run('gate.define', {
-		title: `gate ${pr}`,
-		runner: 'test',
-		spec: { path: `gates/s${pr}.test.ts` },
-		rule: '== 1',
-		strength: 'tested',
-		source: { base64: Buffer.from(`s${pr}`).toString('base64') }
-	});
+	const g = await run(
+		'gate.define',
+		gateDef(`gates/s${pr}.test.ts`, { title: `gate ${pr}`, source: { base64: b64(`s${pr}`) } })
+	);
 	await run('intent.require', { intent: id, gate: g.id });
 	await run('intent.move', { intent: id, state: 'working' });
 	await run('intent.update', { intent: id, pr_number: pr });
@@ -85,10 +62,6 @@ test('unknown PRs and shas change nothing; only CI may report', async () => {
 	expect(r.moved).toEqual([]);
 	await expect(run('state.merged', { pr: 1 })).rejects.toThrow('forbidden');
 	await expect(
-		runCiOp(
-			'state.merged',
-			{ pr: 1 },
-			{ sha: 'a'.repeat(40), ref: 'refs/pull/1/merge', pr: 1, event: 'pull_request', runId: 'r' }
-		)
+		runCiOp('state.merged', { pr: 1 }, claims.pr(1, 'a'.repeat(40), { runId: 'r' }))
 	).rejects.toThrow();
 });

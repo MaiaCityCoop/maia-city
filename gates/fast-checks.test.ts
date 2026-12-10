@@ -1,40 +1,25 @@
 // I-96: PR checks stop waiting on one call per gate and on jobs that run one after another, and
 // a promotion refused with 'unstable status' still lands.
-import { afterAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { landPr } from '../scripts/promote';
+import { activeGate } from '../test/helpers/active-gate';
+import { b64, claims, gateDef } from '../test/helpers/fixtures';
+import { actors, useLocal } from '../test/helpers/local';
 
-let stop = async () => {};
-afterAll(() => stop());
+const { ci: runCi } = useLocal('fast', { as: actors.agent });
 
 const yaml = (p: string) => Bun.YAML.parse(readFileSync(p, 'utf8')) as any;
 
 test('many sources and reports travel in one call each', async () => {
-	const { startLocal } = await import('../api/local');
-	const filesDir = `/tmp/maia-fast-${process.pid}`;
-	stop = (await startLocal({ dataDir: 'memory://', apiUrl: 'http://localhost:0', filesDir })).stop;
-	const ops: any = await import('../api/ops');
-	const { activeGate } = await import('../test/helpers/active-gate');
-	const admin = { id: 'u-f', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
 	const gate = (title: string) =>
-		activeGate(admin, {
-			title,
-			runner: 'test',
-			spec: { path: 'gates/x.test.ts' },
-			rule: '== 1',
-			strength: 'tested',
-			scope: 'global',
-			source: { base64: Buffer.from(title).toString('base64') }
-		});
+		activeGate(
+			actors.agent,
+			gateDef('gates/x.test.ts', { title, scope: 'global', source: { base64: b64(title) } })
+		);
 	const gates = [await gate('one'), await gate('two')];
-	const claims = {
-		sha: 'a'.repeat(40),
-		ref: 'refs/heads/main',
-		pr: null,
-		event: 'push',
-		runId: '1'
-	};
-	const ci = (name: string, input: object): any => ops.runCiOp(name, input, claims);
+	const main = claims.main('a'.repeat(40), { runId: '1' });
+	const ci = (name: string, input: object): any => runCi(name, input, main);
 
 	const plan = await ci('gate.plan', {});
 	const hashes = plan.gates.map((g: any) => g.source_hash);
