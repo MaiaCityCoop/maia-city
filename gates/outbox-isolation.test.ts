@@ -14,7 +14,13 @@ import type { Check, Forge } from '../api/forge';
 import type { User } from '../api/identity';
 import type { OpContext } from '../api/ops/registry';
 
-const admin: User = { id: 'u-isolate', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const admin: User = {
+	id: 'u-isolate',
+	name: 'Ada',
+	role: 'admin',
+	liveRole: 'admin',
+	agent: false
+};
 let ctx: OpContext;
 let sql: (q: string, p?: unknown[]) => Promise<any[]>;
 let stop = async () => {};

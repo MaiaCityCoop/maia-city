@@ -17,7 +17,8 @@ export async function githubError(path: string, res: Response): Promise<Error> {
 		.json()
 		.then((b) => String((b as { message?: unknown })?.message ?? ''))
 		.catch(() => '');
-	if (res.status !== 403) return new Error(`github ${path}: ${res.status}${message ? ` ${message}` : ''}`);
+	if (res.status !== 403)
+		return new Error(`github ${path}: ${res.status}${message ? ` ${message}` : ''}`);
 	const limited =
 		res.headers.has('retry-after') ||
 		res.headers.get('x-ratelimit-remaining') === '0' ||
