@@ -64,11 +64,11 @@ test('the reporter keeps only planned gates, one finite value each', async () =>
 		{ gate_id: 'g2', def_hash: 'h2' }
 	];
 	const kept = acceptResults(plan, [
-		{ gate_id: 'g1', def_hash: 'h1', value: 1, ms: 5, log: '' },
-		{ gate_id: 'g1', def_hash: 'h1', value: 0, ms: 5, log: '' },
-		{ gate_id: 'g2', def_hash: 'stale', value: 1, ms: 5, log: '' },
-		{ gate_id: 'g3', def_hash: 'h3', value: 1, ms: 5, log: '' },
-		{ gate_id: 'g2', def_hash: 'h2', value: Number.NaN, ms: 5, log: '' }
+		{ gate_id: 'g1', def_hash: 'h1', value: 1, ms: 5, log: '', sandboxed: true },
+		{ gate_id: 'g1', def_hash: 'h1', value: 0, ms: 5, log: '', sandboxed: true },
+		{ gate_id: 'g2', def_hash: 'stale', value: 1, ms: 5, log: '', sandboxed: true },
+		{ gate_id: 'g3', def_hash: 'h3', value: 1, ms: 5, log: '', sandboxed: true },
+		{ gate_id: 'g2', def_hash: 'h2', value: Number.NaN, ms: 5, log: '', sandboxed: true }
 	]);
 	expect(kept.map((r) => [r.gate_id, r.value])).toEqual([['g1', 1]]);
 });
