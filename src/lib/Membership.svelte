@@ -2,7 +2,7 @@
 	// I-135: your membership, self-served here: subscribe, see where it stands, cancel at the end of
 	// the period or keep it, change plan, and what you paid for with its invoice. Buttons
 	// only (G-5); Polar is reached only through the billing.* ops, never its portal.
-	import { errorText, op } from './data.svelte';
+	import { action, op } from './data.svelte';
 	import * as b from './billing-view';
 
 	let { onGame, onJourney }: { onGame: () => void; onJourney: () => void } = $props();
@@ -12,11 +12,13 @@
 	let onboarding = $state<b.Onboarding | null>(null);
 	const step = $derived(onboarding && b.nextStep(onboarding, new Date()));
 	let orders = $state<b.Order[]>([]);
-	let error = $state<string | null>(null);
-	let busy = $state(false);
-	const fail = (e: unknown) => (error = errorText(e));
-
-	const loadMembership = () => op<b.Membership>('billing.membership').then((r) => (m = r), fail);
+	// I-329: the loads and each change are actions (data.svelte.ts); the page shows the last error.
+	const load = action(() =>
+		Promise.all([
+			op<b.Membership>('billing.membership').then((r) => (m = r)),
+			op<b.Onboarding>('onboarding.status').then((r) => (onboarding = r))
+		])
+	);
 	/** Orders live in Polar; where it is not set up they are simply left out. */
 	const loadOrders = () =>
 		op<{ orders: b.Order[] }>('billing.orders').then(
@@ -24,42 +26,33 @@
 			() => {}
 		);
 	$effect(() => {
-		loadMembership();
+		load.run();
 		loadOrders();
-		op<b.Onboarding>('onboarding.status').then((r) => (onboarding = r), fail);
 	});
 
-	async function act(a: b.Action) {
-		busy = true;
-		error = null;
-		try {
-			if (a.kind === 'subscribe') {
-				const { url } = await op<{ url: string }>('billing.checkout', {
-					product: a.plan.id,
-					origin: location.origin
-				});
-				location.assign(url);
-				return;
-			}
-			if (a.kind === 'cancel') m = await op<b.Membership>('billing.cancel');
-			if (a.kind === 'resume') m = await op<b.Membership>('billing.resume');
-			if (a.kind === 'change')
-				m = await op<b.Membership>('billing.change_plan', { product: a.plan.id });
-		} catch (e) {
-			fail(e);
-		} finally {
-			busy = false;
+	const change = action(async (a: b.Action) => {
+		if (a.kind === 'subscribe') {
+			const { url } = await op<{ url: string }>('billing.checkout', {
+				product: a.plan.id,
+				origin: location.origin
+			});
+			location.assign(url);
+			return;
 		}
-	}
+		if (a.kind === 'cancel') m = await op<b.Membership>('billing.cancel');
+		if (a.kind === 'resume') m = await op<b.Membership>('billing.resume');
+		if (a.kind === 'change')
+			m = await op<b.Membership>('billing.change_plan', { product: a.plan.id });
+	});
+	const act = (a: b.Action) => change.run(a);
+	const busy = $derived(change.busy);
 
-	async function download(order: string) {
-		try {
-			const { url } = await op<{ url: string }>('billing.invoice', { order });
-			open(url, '_blank', 'noopener');
-		} catch (e) {
-			fail(e);
-		}
-	}
+	const invoice = action(async (order: string) => {
+		const { url } = await op<{ url: string }>('billing.invoice', { order });
+		open(url, '_blank', 'noopener');
+	});
+	const download = (order: string) => invoice.run(order);
+	const error = $derived(change.error ?? invoice.error ?? load.error);
 
 	const label = (a: b.Action) =>
 		a.kind === 'subscribe'
@@ -71,12 +64,12 @@
 					: `Change to ${a.plan.name}`;
 </script>
 
-<section class="membership" aria-label="Membership">
+<section class="membership card" aria-label="Membership">
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if m}
-		<h2>{b.standing(m)}</h2>
+		<h2 class="text-2xl">{b.standing(m)}</h2>
 		{#if m.subscription?.amount != null && m.subscription.currency}
-			<p class="meta">
+			<p class="meta text-sm">
 				{m.subscription.product} · {b.money(
 					m.subscription.amount,
 					m.subscription.currency,
@@ -86,7 +79,7 @@
 		{/if}
 		{#if !m.citizen && step}
 			<!-- I-159: your level and the one step before you can pay. -->
-			<p class="meta">Level {step.level}. {step.text}</p>
+			<p class="meta text-sm">Level {step.level}. {step.text}</p>
 		{/if}
 		<div class="actions">
 			<!-- I-136: a citizen goes on to the game. -->
@@ -106,14 +99,14 @@
 </section>
 
 {#if orders.length}
-	<section class="part" aria-label="Payments">
+	<section class="part card" aria-label="Payments">
 		<h3 class="eyebrow">Payments</h3>
 		<ul>
 			{#each orders as o (o.id)}
 				<li>
 					<span>{b.orderLine(o)}</span>
 					{#if o.invoice}
-						<button class="small" onclick={() => download(o.id)}>Invoice</button>
+						<button class="text-sm" onclick={() => download(o.id)}>Invoice</button>
 					{/if}
 				</li>
 			{/each}
@@ -127,22 +120,17 @@
 		max-width: 40rem;
 		margin: 0 auto 0.8rem;
 		padding: 1.4rem 1.5rem;
-		border-radius: var(--radius);
-		background: var(--card);
-		box-shadow: var(--shadow);
 	}
 	.membership {
 		margin-top: 1.5rem;
 	}
 	h2 {
 		margin: 0.3rem 0 0.4rem;
-		font-size: clamp(1.4rem, 3vw, 1.9rem);
 		line-height: 1.15;
 		overflow-wrap: anywhere;
 	}
 	.meta {
 		color: var(--muted);
-		font-size: 0.85rem;
 	}
 	.actions {
 		display: flex;
@@ -169,11 +157,5 @@
 		padding: 0.35rem 0;
 		border-top: 1px solid var(--line);
 		overflow-wrap: anywhere;
-	}
-	.small {
-		font-size: 0.8rem;
-	}
-	.error {
-		color: var(--red);
 	}
 </style>

@@ -36,7 +36,8 @@
 	});
 </script>
 
-<AuthCard title="Sign in to connect an agent" error={step.error}>
+<AuthCard error={step.error}>
+	<h1 class="text-xl">Sign in to connect an agent</h1>
 	<p>An app such as Claude asked to use Maia City on your behalf.</p>
 	{#if loading}
 		<p>Loading…</p>

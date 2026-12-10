@@ -31,7 +31,8 @@
 	});
 </script>
 
-<AuthCard title="{app} wants to act as {you ?? 'you'}" error={answer.error}>
+<AuthCard error={answer.error}>
+	<h1 class="text-xl">{app} wants to act as {you ?? 'you'}</h1>
 	<p>
 		It will use the Maia City MCP with your role in each environment. MCP is only open to admins.
 		You can revoke this at any time by signing out everywhere.

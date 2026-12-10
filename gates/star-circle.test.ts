@@ -65,7 +65,7 @@ test('the logo fills the button edge to edge, square', async () => {
 	expect(body).toMatch(/<img[^>]*singularity\.svg/);
 	expect(body).toMatch(/style="[^"]*width: 100%;[^"]*height: 100%/);
 	const pill = read('src/lib/NavPill.svelte');
-	expect(pill).toMatch(/class="star"[\s\S]*?<Logo size="100%" \/>/);
+	expect(pill).toMatch(/class="star radius-pill"[\s\S]*?<Logo size="100%" \/>/);
 });
 
 test('nothing light shows inside the gold ring', () => {
@@ -75,7 +75,11 @@ test('nothing light shows inside the gold ring', () => {
 	const layout = read('src/routes/+layout.svelte');
 	expect(layout.match(/--logo-disc:\s*(#[0-9a-fA-F]{6});/)?.[1]?.toLowerCase()).toBe(disc);
 	expect(get('overflow')).toBe('hidden');
-	expect(get('border-radius')).toBe('50%');
+	// I-329: round by the global radius-pill class (G-353: no component writes a radius).
+	expect(read('src/lib/NavPill.svelte')).toContain('class="star radius-pill"');
+	expect(read('src/routes/+layout.svelte')).toMatch(
+		/--radius-pill: 999px;[\s\S]*:global\(\.radius-pill\) \{\s*border-radius: var\(--radius-pill\);/
+	);
 	expect(get('border')).toBe('2px solid var(--amber)');
 });
 
