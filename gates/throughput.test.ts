@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { CiClaims } from '../api/ci';
 import type { Forge } from '../api/forge';
+import type { User } from '../api/identity';
 import { throughputLines } from '../src/lib/throughput';
 import { activeGate } from '../test/helpers/active-gate';
 
@@ -13,7 +14,7 @@ let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
 let sql: (q: string, p?: unknown[]) => Promise<unknown>;
 let setForge: (f: Forge | null) => void = () => {};
 let stop = async () => {};
-const person = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const person: User = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
 const H = 3_600_000;
 
 beforeAll(async () => {
