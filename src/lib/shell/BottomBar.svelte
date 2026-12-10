@@ -5,6 +5,8 @@
 	// and only when the view has that aside. Every round button shares the pill's height and its
 	// distance from the bottom. I-235: every button is the one dark control (+layout.svelte); an open
 	// drawer's button stays dark and becomes its close tab, sliding out to the drawer's edge.
+	// I-257: while a drawer is open (a phone or tablet) the pill is hidden, so nothing covers the
+	// close tab or the drawer, and back hides where it would sit on the open drawer.
 	import type { Snippet } from 'svelte';
 	import { BACK } from '../back';
 	import Icon from '../Icon.svelte';
@@ -16,7 +18,7 @@
 	const toggle = (side: 'left' | 'right') => (shell.drawer = shell.drawer === side ? null : side);
 </script>
 
-<div class="bar">
+<div class="bar" data-drawer={shell.drawer}>
 	<div class="edge start">
 		{#if s.left}
 			{@const t = drawerToggle('left', shell.drawer)}
@@ -104,6 +106,18 @@
 	@media (prefers-reduced-motion: reduce) {
 		.toggle.close-tab {
 			transition: none;
+		}
+	}
+	/* I-257: an open drawer takes the bar's place: its close tab, and back only beside the drawer. */
+	@media (max-width: 1023px) {
+		.bar[data-drawer] .center {
+			visibility: hidden;
+		}
+		/* back hides where it would sit on the drawer: on the left one, and on the right one when it
+		   stands second, after the left aside's button */
+		.bar[data-drawer='left'] .start > :not(.toggle),
+		.bar[data-drawer='right'] .start > .toggle ~ * {
+			visibility: hidden;
 		}
 	}
 	/* A wide screen shows the asides beside the content: no buttons for them. */
