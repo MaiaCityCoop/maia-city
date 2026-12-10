@@ -5,8 +5,6 @@
 // site serves.
 import { API, REPO, verify, WORKFLOW, type Health, type Statement } from '../api/provenance';
 
-export * from '../api/provenance';
-
 /** The statements GitHub holds for a digest, decoded from their DSSE envelopes. */
 function attestations(digest: string): Statement[] {
 	const p = Bun.spawnSync(['gh', 'api', `repos/${REPO}/attestations/sha256:${digest}`]);

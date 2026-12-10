@@ -6,7 +6,8 @@
 // I-254: live runs the pass every 10 minutes (the pipeline actor, I-266) and the workflow is gone; this
 // script stays as a manual tool: `GH_TOKEN=<token> bun scripts/reconcile.ts`. No package imports.
 import { landPr, tools } from './gh';
-import { API as HEALTH } from './provenance';
+import { API as HEALTH } from '../api/provenance';
+import { REPOSITORY } from '../api/urls';
 import { BRANCHES, HEALED_WORKFLOWS, requiredOn } from '../api/checks';
 import {
 	dropNote,
@@ -28,7 +29,7 @@ export function dropArgs(a: Extract<Action, { do: 'drop' }>, repo: string): stri
 
 // --- The job: gather the facts, act on them ----------------------------------------------
 
-const REPO = process.env.GITHUB_REPOSITORY ?? 'MaiaCityCoop/maia.city';
+const REPO = process.env.GITHUB_REPOSITORY ?? REPOSITORY;
 const FILE = WORKFLOW_FILE;
 const BY_NAME: Record<string, Workflow> = HEALED_WORKFLOWS;
 

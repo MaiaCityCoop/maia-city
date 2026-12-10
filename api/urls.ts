@@ -1,6 +1,9 @@
 // The fixed public addresses, free of runtime env so CI scripts can import them too (I-132).
 // api/config.ts re-exports them.
 
+/** I-318: the repository, declared once; api and scripts import it. */
+export const REPOSITORY = 'MaiaCityCoop/maia.city';
+
 /** live only. */
 export const LIVE_ORIGIN = 'https://maia.city';
 /** next at /, main at /main/, PR previews at /pr-N/. */

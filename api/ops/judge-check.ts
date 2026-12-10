@@ -4,6 +4,7 @@
 // 0 not reported, 1 open'). Now every change to an intent's todos posts the check again from the
 // PR's last finished run: same plan and verdicts, the open work as it stands now.
 import type { CiClaims } from '../ci';
+import { IS_OPEN } from '../intent-lifecycle';
 import type { OpContext } from './registry';
 
 type LastRun = { run_id: string; commit_sha: string; ref: string; pr: number; head_sha: string };
@@ -13,7 +14,7 @@ async function lastRun(ctx: OpContext, intent: string) {
 	const [row] = await ctx.db.query<LastRun>(
 		`SELECT p.run_id, p.commit_sha, p.ref, p.pr, p.head_sha FROM run_plan p
 		 JOIN intent i ON i.pr_number = p.pr
-		 WHERE i.id = $1 AND i.state <> 'archived' AND p.head_sha IS NOT NULL
+		 WHERE i.id = $1 AND ${IS_OPEN('i.state')} AND p.head_sha IS NOT NULL
 		 ORDER BY p.finished_at DESC LIMIT 1`,
 		[intent]
 	);
