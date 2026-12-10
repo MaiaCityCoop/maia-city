@@ -76,8 +76,9 @@ export type Forge = {
 /** I-319: an open PR as the pass plans from it; facts is its snapshot, absent on a planted PR. */
 export type OpenPr = Facts['prs'][number] & { facts?: PrFacts };
 
-/** I-274: one workflow run's timing, in ms since the epoch; ended is null while it runs. */
-export type RunTime = { id: number; started: number; ended: number | null };
+/** I-274: one workflow run's timing, in ms since the epoch; ended is null while it runs. I-273: queued
+ * holds each of its jobs' runner wait in ms, read only for the newest completed runs (JOB_SAMPLE). */
+export type RunTime = { id: number; started: number; ended: number | null; queued?: number[] };
 
 /** I-251: a PR live switches auto-merge on for: its number, GraphQL node id and head. */
 export type AutoMerge = { number: number; node: string; head: string };
