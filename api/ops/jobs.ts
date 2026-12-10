@@ -7,7 +7,6 @@ import { keepTicks } from './actor-ticks';
 import { refreshOpen } from './github-events';
 import { reconcileLive } from './reconcile-live';
 import { defineOp, type OpContext } from './registry';
-import { backfillThumbnails } from './thumbnails';
 import { watch } from './watch';
 
 const job = (name: string, description: string, run: (ctx: OpContext) => Promise<unknown>) =>
@@ -31,11 +30,6 @@ export const jobOps = [
 		'job.reconcile',
 		'I-252: the healing pass: re-runs, cancels and starts what the pipeline misses.',
 		reconcileLive
-	),
-	job(
-		'job.thumbnails',
-		'I-284: image artifacts stored without a thumbnail get theirs, a few each pass.',
-		(ctx) => backfillThumbnails(ctx)
 	),
 	job(
 		'job.watch',
