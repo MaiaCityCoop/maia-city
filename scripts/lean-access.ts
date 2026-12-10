@@ -7,19 +7,18 @@
 //   bun scripts/lean-access.ts     writes the file
 import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import capabilitiesJson from '../api/access/capabilities.json';
-import groupsJson from '../api/access/groups.json';
-import { effective, may } from '../api/access';
+import { accessFiles, effective, may } from '../api/access';
 import type { User } from '../api/identity';
 
 type Cap = { humanOnly?: boolean; grantsAccess?: boolean; clients?: string[] };
 type Group = { agent?: boolean; includes?: string[]; grants: string[] };
-const CAPS = capabilitiesJson.capabilities as Record<string, Cap>;
-const SPEC = groupsJson as {
+const FILES = accessFiles();
+const CAPS: Record<string, Cap> = FILES.capabilities;
+const SPEC: {
 	roles: Record<string, string[]>;
 	clients: Record<string, string[]>;
 	groups: Record<string, Group>;
-};
+} = FILES.groups;
 
 export const DATA_FILE = resolve(import.meta.dir, '..', 'lean', 'Ladder', 'AccessData.lean');
 

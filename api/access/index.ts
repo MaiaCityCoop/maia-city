@@ -162,6 +162,9 @@ export function checkOp<O extends Op>(op: O): O & { capability: string } {
 	return { ...op, capability };
 }
 
+/** I-349: the two files as they are, for the Lean model's generator (scripts/lean-access.ts). */
+export const accessFiles = () => ({ capabilities: CAPS, groups: SPEC });
+
 /** The effective grants, group by capability: test/golden/access/matrix.json. */
 export function matrix(): Record<string, string[]> {
 	return Object.fromEntries(
