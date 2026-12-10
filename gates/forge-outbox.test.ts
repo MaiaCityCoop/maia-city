@@ -8,6 +8,7 @@
 //   - the drain forgets sent rows after a day;
 //   - the App's installation token is asked for once, not before every call.
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
+import { useNetwork } from '../api/services/transport';
 import { generateKeyPairSync } from 'node:crypto';
 import type { Check, Forge } from '../api/forge';
 import type { User } from '../api/identity';
@@ -148,15 +149,14 @@ test('the App asks GitHub for its installation token once, not before every call
 	});
 	const asked: string[] = [];
 	let expiresIn = 60 * 60_000;
-	const real = globalThis.fetch;
-	globalThis.fetch = (async (url: string | URL) => {
+	useNetwork(async (url: string | URL) => {
 		const u = String(url);
 		asked.push(u);
 		const body = u.endsWith('/installation')
 			? { id: 7 }
 			: { token: `t${asked.length}`, expires_at: new Date(Date.now() + expiresIn).toISOString() };
 		return new Response(JSON.stringify(body), { status: 200 });
-	}) as typeof fetch;
+	});
 	try {
 		const token = appToken('1', privateKey, 'o/r');
 		const first = await token();
@@ -170,6 +170,6 @@ test('the App asks GitHub for its installation token once, not before every call
 		await fresh();
 		expect(asked.filter((u) => u.endsWith('/access_tokens'))).toHaveLength(3);
 	} finally {
-		globalThis.fetch = real;
+		useNetwork(null);
 	}
 });

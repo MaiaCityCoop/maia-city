@@ -1,5 +1,6 @@
 // The outbox's cloud worker adapter (I-250): fires of the worker's scheduled tasks, under the
 // tasks' own budget and pause; a write to GitHub never waits for it.
+import { CAPACITY } from '../capacity';
 import { adapter } from './adapter';
 
 /** I-250, I-285: a fire naming the intent it starts or wakes; I-287: did is its trace title. */
@@ -8,10 +9,10 @@ export type FireWrite = { kind: 'fire'; intent: string; text: string; did?: stri
 const tasks = () => import('../ops/fire-tasks');
 
 export const claudeTasks = adapter<FireWrite>({
-	budget: async () => ({
-		perMinute: 10,
-		perHour: (await import('../config')).config.cloudWorker.firesPerHour
-	}),
+	budget: {
+		perMinute: CAPACITY.cloudWorker.firesPerMinute,
+		perHour: CAPACITY.cloudWorker.firesPerHour
+	},
 	reachable: async () => !!(await import('../cloud-worker')).getFire(),
 	needs: "a worker task's fire token",
 	alone: true,

@@ -6,6 +6,7 @@
 // live environment only: everywhere else the publisher is a fake that cannot publish, and nothing
 // here may reach zernio.com. The real client speaks API v2, checked against a stub here.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { useNetwork } from '../api/services/transport';
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { User } from '../api/identity';
@@ -17,18 +18,18 @@ let POSTS = '';
 const person: User = { id: 'u-sam', name: 'Sam', role: 'admin', liveRole: 'admin', agent: false };
 const agent: User = { ...person, agent: true, session: 'mcp-content' };
 const SECRET = 'test-webhook-secret';
-const realFetch = globalThis.fetch;
 const outgoing: string[] = [];
+/** Nothing in this file may reach a third party: every egress call is recorded and refused. */
+const guard = async (url: URL) => {
+	outgoing.push(url.href);
+	throw new Error(`no network in this gate: ${url.href}`);
+};
 
 beforeAll(() => {
 	delete process.env.ZERNIO_API_KEY;
 	process.env.ZERNIO_WEBHOOK_SECRET = SECRET;
 	// Nothing in this file may reach Zernio: any call to it fails the test.
-	globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
-		const href = String(url instanceof Request ? url.url : url);
-		if (/zernio\.com/.test(href)) outgoing.push(href);
-		return realFetch(url as never, init);
-	}) as typeof fetch;
+	useNetwork(guard);
 });
 const { run, sql } = useLocal('gate-content-publish', { as: agent });
 beforeAll(async () => {
@@ -37,7 +38,7 @@ beforeAll(async () => {
 	({ POSTS } = await import('../api/ops/content'));
 });
 afterAll(() => {
-	globalThis.fetch = realFetch;
+	useNetwork(null);
 });
 
 /** A story with one X text post, drafted by an agent, submitted, and approved by a person. */
@@ -199,14 +200,13 @@ test("a second platform is a connection, not a schema change; the signature chec
 });
 
 test('the real client speaks API v2: idempotency key, PATCH, unwrapped posts, typed errors', async () => {
-	// A stub on a host that cannot exist: the real client's requests, and nothing reaches Zernio.
-	const base = 'https://zernio.invalid/v2';
+	// A stub network on Zernio's own host: the real client's requests, and nothing reaches Zernio.
+	const base = 'https://api.zernio.com/v2';
 	const seen: { method: string; path: string; key: string | null; body: unknown }[] = [];
 	const leg = { platform: 'twitter', status: 'scheduled', platformPostUrl: null, error: null };
-	const stubbed = globalThis.fetch;
-	globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+	useNetwork(async (url, init) => {
 		const href = String(url);
-		if (!href.startsWith(base)) return stubbed(url as never, init);
+		if (!href.startsWith(base)) return guard(url);
 		const path = href.slice(base.length);
 		const method = init?.method ?? 'GET';
 		seen.push({
@@ -236,7 +236,7 @@ test('the real client speaks API v2: idempotency key, PATCH, unwrapped posts, ty
 				platforms: [{ ...leg, status: 'failed', error: { message: 'duplicate content' } }]
 			});
 		return json({ error: { code: 'post_not_found', message: 'No post.' } }, 404);
-	}) as typeof fetch;
+	});
 	try {
 		const real = zernio.zernioPublisher('test-key', base);
 		expect(real.real).toBe(true);
@@ -274,7 +274,7 @@ test('the real client speaks API v2: idempotency key, PATCH, unwrapped posts, ty
 		expect(seen.at(-1)).toMatchObject({ method: 'DELETE', path: '/posts/zp-1' });
 		await expect(real.read('zp-2')).rejects.toThrow('404 post_not_found');
 	} finally {
-		globalThis.fetch = stubbed;
+		useNetwork(guard);
 	}
 	expect(outgoing).toEqual([]);
 });
