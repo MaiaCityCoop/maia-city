@@ -3,7 +3,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { secureHeaders } from 'hono/secure-headers';
 import { getAdapters } from './adapters';
-import { verifyCiToken } from './ci';
+import { githubCiKeys, verifyCiToken } from './ci';
 import { config } from './config';
 import { relayRequest, relayResponse } from './cookie-relay';
 import { requireUser, resolveAgent, type AppEnv } from './identity';
@@ -173,8 +173,10 @@ app.route('/webhooks/polar', polarWebhook);
 app.route('/webhooks/postmark', postmarkWebhook);
 
 // The gate runner: GitHub Actions OIDC tokens only (see api/ci.ts), never a browser or an agent.
+// I-410: the keys come with the request (app.fetch(req, { ciKeys }) in tests), GitHub's otherwise.
 app.post('/ci/:name', async (c) => {
-	const ci = await verifyCiToken(c.req.header('authorization'));
+	const keys = (c.env as AppEnv['Bindings'] | undefined)?.ciKeys ?? githubCiKeys;
+	const ci = await verifyCiToken(c.req.header('authorization'), keys);
 	return c.json(await runCiOp(c.req.param('name'), await c.req.json().catch(() => ({})), ci));
 });
 

@@ -1,7 +1,15 @@
 // G-1 The judge accepts only trusted reports. A gate source: stored on live by hash.
 import { beforeAll, expect, test } from 'bun:test';
-import { createLocalJWKSet, exportJWK, exportSPKI, generateKeyPair, SignJWT, type JWK } from 'jose';
-import { CI_AUDIENCE, CI_ISSUER, CI_RUNNER_WORKFLOW, useCiKeys, verifyCiToken } from '../api/ci';
+import {
+	createLocalJWKSet,
+	exportJWK,
+	exportSPKI,
+	generateKeyPair,
+	SignJWT,
+	type JWK,
+	type JWTVerifyGetKey
+} from 'jose';
+import { CI_AUDIENCE, CI_ISSUER, CI_RUNNER_WORKFLOW, verifyCiToken } from '../api/ci';
 import { claims as ciClaims } from '../test/helpers/fixtures';
 
 type Key = Awaited<ReturnType<typeof generateKeyPair>>['privateKey'] | Uint8Array;
@@ -10,11 +18,12 @@ let sign: (claims: Record<string, unknown>, opts?: Opts) => Promise<string>;
 /** I-383: keys an attacker can hold: another RSA pair, and the trusted public key's own bytes. */
 let otherKey: Key;
 let publicPem: Uint8Array;
+let keys: JWTVerifyGetKey;
 
 beforeAll(async () => {
 	const { publicKey, privateKey } = await generateKeyPair('RS256', { extractable: true });
 	const jwk: JWK = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256' };
-	useCiKeys(createLocalJWKSet({ keys: [jwk] }));
+	keys = createLocalJWKSet({ keys: [jwk] });
 	otherKey = (await generateKeyPair('RS256')).privateKey;
 	publicPem = new TextEncoder().encode(await exportSPKI(publicKey));
 	const now = Math.floor(Date.now() / 1000);
@@ -40,7 +49,7 @@ const good = {
 	run_id: '1'
 };
 const verify = async (claims: Record<string, unknown>, opts?: Opts) =>
-	verifyCiToken(`Bearer ${await sign(claims, opts)}`);
+	verifyCiToken(`Bearer ${await sign(claims, opts)}`, keys);
 
 test('a run of the pinned runner on a PR or on main is trusted, with commit and PR from the token', async () => {
 	expect(await verify(good)).toEqual(ciClaims.pr(61, sha, { runId: '1' }));
@@ -49,8 +58,8 @@ test('a run of the pinned runner on a PR or on main is trusted, with commit and 
 
 test('everything else is refused', async () => {
 	const refused: (() => Promise<unknown>)[] = [
-		() => verifyCiToken(undefined),
-		() => verifyCiToken('Bearer not-a-token'),
+		() => verifyCiToken(undefined, keys),
+		() => verifyCiToken('Bearer not-a-token', keys),
 		() => verify(good, { iss: 'https://evil.example' }),
 		() => verify(good, { aud: 'someone-else' }),
 		() => verify({ ...good, repository: 'someone/fork' }),
@@ -84,7 +93,7 @@ test('I-383: a token is trusted only for its signature by a trusted key, its alg
 		['not yet valid', () => verify(good, { nbf: now + 600 })],
 		[
 			'alg none, no signature',
-			() => verifyCiToken(`Bearer ${b64({ alg: 'none', kid: 'k1' })}.${b64(payload)}.`)
+			() => verifyCiToken(`Bearer ${b64({ alg: 'none', kid: 'k1' })}.${b64(payload)}.`, keys)
 		],
 		[
 			'HS256 keyed with the trusted public key (algorithm confusion)',
@@ -94,7 +103,7 @@ test('I-383: a token is trusted only for its signature by a trusted key, its alg
 			'the trusted signature moved onto other claims',
 			async () => {
 				const [h, , sig] = (await sign(good)).split('.');
-				return verifyCiToken(`Bearer ${h}.${b64({ ...payload, run_id: '2' })}.${sig}`);
+				return verifyCiToken(`Bearer ${h}.${b64({ ...payload, run_id: '2' })}.${sig}`, keys);
 			}
 		]
 	];

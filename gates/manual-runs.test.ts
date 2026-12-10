@@ -5,14 +5,22 @@
 // branch from the ref. A dispatch on any other ref is refused.
 import { beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose';
-import { CI_AUDIENCE, CI_ISSUER, CI_RUNNER_WORKFLOW, useCiKeys, verifyCiToken } from '../api/ci';
+import {
+	createLocalJWKSet,
+	exportJWK,
+	generateKeyPair,
+	SignJWT,
+	type JWK,
+	type JWTVerifyGetKey
+} from 'jose';
+import { CI_AUDIENCE, CI_ISSUER, CI_RUNNER_WORKFLOW, verifyCiToken } from '../api/ci';
 
 let sign: (claims: Record<string, unknown>) => Promise<string>;
+let keys: JWTVerifyGetKey;
 beforeAll(async () => {
 	const { publicKey, privateKey } = await generateKeyPair('RS256');
 	const jwk: JWK = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256' };
-	useCiKeys(createLocalJWKSet({ keys: [jwk] }));
+	keys = createLocalJWKSet({ keys: [jwk] });
 	sign = (claims) =>
 		new SignJWT(claims)
 			.setProtectedHeader({ alg: 'RS256', kid: 'k1' })
@@ -32,7 +40,7 @@ const run = (event_name: string, ref: string) => ({
 	sha,
 	run_id: '7'
 });
-const verify = async (c: Record<string, unknown>) => verifyCiToken(`Bearer ${await sign(c)}`);
+const verify = async (c: Record<string, unknown>) => verifyCiToken(`Bearer ${await sign(c)}`, keys);
 const on = (file: string) =>
 	(
 		Bun.YAML.parse(

@@ -21,7 +21,7 @@ const BRANCH = 'avenMAIA/i-live-opens-prs';
 type Opened = { branch: string; title: string; body: string; draft: boolean };
 
 async function fakeGithub(opened: Opened[]) {
-	const forge: Forge = {
+	const forge: Partial<Forge> = {
 		check: async () => {},
 		pulls: async () => ({}),
 		openPr: async (o) => {

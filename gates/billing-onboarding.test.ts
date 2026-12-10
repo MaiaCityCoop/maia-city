@@ -245,7 +245,9 @@ test('one mail module; every mail through a named flow; Postmark only with a ser
 	}
 	expect(Object.keys(FLOWS).sort()).toEqual(['email-code', 'invite', 'level-2']);
 	const m = readFileSync('api/mail/index.ts', 'utf8');
-	expect(m).toMatch(/from 'postmark'/);
+	// I-398: one POST to Postmark's API through egress, never its SDK.
+	expect(m).toMatch(/egress\('postmark', 'https:\/\/api\.postmarkapp\.com\/email'/);
+	expect(m).not.toMatch(/from 'postmark'/);
 	expect(m).toMatch(/POSTMARK_SERVER_TOKEN|config\.mail/);
 	expect(readFileSync('api/mail/templates.ts', 'utf8')).toMatch(/otp[\s\S]*level2[\s\S]*invite/);
 });
