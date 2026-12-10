@@ -5,37 +5,20 @@
 // Not counted: SvelteKit's route files (+page, +layout, +server and their exports), and an export
 // whose doc comment begins with "kept:" and says why (a name a pinned gate version imports).
 // Delete what is dead instead. Must be 0.
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { files, report, text } from './lib';
 
-const walk = (dir: string): string[] => {
-	try {
-		return readdirSync(dir).flatMap((f) => {
-			if (f === 'node_modules' || f.startsWith('.')) return [];
-			const p = join(dir, f);
-			return statSync(p).isDirectory() ? walk(p) : [p];
-		});
-	} catch {
-		return []; // a folder this checkout does not have holds nothing dead
-	}
-};
-const read = (f: string) => {
-	try {
-		return statSync(f).isFile() ? readFileSync(f, 'utf8') : '';
-	} catch {
-		return ''; // an optional config this checkout does not have names nothing
-	}
-};
-
-const code = ['api', 'src', 'scripts', 'mods', 'gates', 'test', 'e2e', 'db']
-	.flatMap(walk)
-	.map((f) => f.replaceAll('\\', '/'))
-	.filter((f) => /\.(ts|tsx|svelte|js|json)$/.test(f));
-const config = ['package.json', 'svelte.config.js', 'vite.config.ts', 'playwright.config.ts']
-	.concat(walk('.github').map((f) => f.replaceAll('\\', '/')))
-	.filter((f) => read(f));
-const text = new Map([...code, ...config].map((f) => [f, read(f)]));
-const elsewhere = (f: string, re: RegExp) => [...text].some(([g, t]) => g !== f && re.test(t));
+const code = files('api', 'src', 'scripts', 'mods', 'gates', 'test', 'e2e', 'db').filter((f) =>
+	/\.(ts|tsx|svelte|js|json)$/.test(f)
+);
+const config = files(
+	'package.json',
+	'svelte.config.js',
+	'vite.config.ts',
+	'playwright.config.ts',
+	'.github'
+).filter((f) => text(f));
+const texts = new Map([...code, ...config].map((f) => [f, text(f)]));
+const elsewhere = (f: string, re: RegExp) => [...texts].some(([g, t]) => g !== f && re.test(t));
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const sources = code.filter(
@@ -47,15 +30,14 @@ const sources = code.filter(
 		!/^src\/(app|hooks\.[\w]+)\./.test(f)
 );
 
-let count = 0;
+const found: string[] = [];
 for (const f of sources) {
-	const src = text.get(f) ?? '';
+	const src = texts.get(f) ?? '';
 	const stem = f.replace(/\.(ts|tsx|svelte)$/, '').replace(/\/index$/, '');
 	const base = stem.split('/').pop() ?? stem;
 	const named = new RegExp(`['"\`/]${esc(base)}(\\.(ts|tsx|svelte|js))?['"\`]|${esc(stem)}`);
 	if (!elsewhere(f, named)) {
-		count++;
-		console.error(`${f} is reached from nowhere: delete it, or import or run it (I-208).`);
+		found.push(`${f} is reached from nowhere: delete it, or import or run it (I-208).`);
 		continue;
 	}
 	for (const m of src.matchAll(
@@ -66,10 +48,9 @@ for (const f of sources) {
 		const word = new RegExp(`\\b${esc(name)}\\b`, 'g');
 		if (elsewhere(f, new RegExp(`\\b${esc(name)}\\b`)) || (src.match(word)?.length ?? 0) > 1)
 			continue;
-		count++;
-		console.error(
+		found.push(
 			`${f}:${src.slice(0, m.index).split('\n').length + (m[1]?.split('\n').length ?? 1) - 1} exports ${name}, which nothing uses: delete it, or say why in a "kept:" doc comment (I-208).`
 		);
 	}
 }
-console.log(count);
+report(found);

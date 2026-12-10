@@ -27,16 +27,23 @@ type Plan = {
 	/** I-241: the PR's proposed gate changes this plan was made from (absent on older plans). */
 	proposed?: string[];
 	gates: Planned[];
-	/** I-240: on a PR, the main commit its merge commit sits on (first parent), or null. */
+	/**
+	 * I-240: on a PR, the main commit its merge commit sits on (first parent); I-353: on a push to
+	 * main, the commit's own first parent. null when unknown.
+	 */
 	base?: string | null;
 };
 
-/** I-240: the main commit a PR's merge commit was made on, asked of GitHub once per run. */
+/**
+ * The main commit a change sits on, asked of GitHub once per run: a PR's merge commit's first parent
+ * (I-240), or a main commit's own first parent (I-353). Other pushes have none.
+ */
 async function mergeBase(ci: CiClaims): Promise<string | null> {
-	if (ci.event !== 'pull_request') return null;
+	const onMain = ci.event === 'push' && ci.ref === 'refs/heads/main';
+	if (ci.event !== 'pull_request' && !onMain) return null;
 	const c = await getForge()
 		?.commit?.(ci.sha)
-		// Unreadable: no base, so the baseline judges the PR as before.
+		// Unreadable: no base, so the baseline judges the change as before.
 		.catch(() => null);
 	return c?.parents[0] ?? null;
 }

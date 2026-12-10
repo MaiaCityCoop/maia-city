@@ -2,30 +2,17 @@
 // import the UI (src), the agent mods (mods) or the operator scripts (scripts), which all build on it.
 // Counts every import (static, dynamic or type) in api of a file under src, mods or scripts. Move the
 // shared code into api and let the higher layer import it from there. A ratchet: it only falls.
-import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, normalize } from 'node:path';
-
-const walk = (dir: string): string[] => {
-	try {
-		return readdirSync(dir).flatMap((f) => {
-			if (f === 'node_modules' || f.startsWith('.')) return [];
-			const p = join(dir, f);
-			return statSync(p).isDirectory() ? walk(p) : [p];
-		});
-	} catch {
-		return []; // a folder this checkout does not have imports nothing
-	}
-};
+import { files, report, text } from './lib';
 
 const SPEC =
 	/\bfrom\s*['"]([^'"]+)['"]|^\s*import\s*['"]([^'"]+)['"]|\bimport\(\s*['"]([^'"]+)['"]\s*\)/gm;
 const HIGHER = ['src/', 'mods/', 'scripts/'];
 
-let count = 0;
-for (const f of walk('api')) {
-	const path = f.replaceAll('\\', '/');
+const found: string[] = [];
+for (const path of files('api')) {
 	if (!/\.(ts|js)$/.test(path) || path.endsWith('.test.ts')) continue;
-	readFileSync(f, 'utf8')
+	text(path)
 		.split('\n')
 		.forEach((line, i) => {
 			for (const m of line.matchAll(SPEC)) {
@@ -36,11 +23,10 @@ for (const f of walk('api')) {
 						? normalize(join(dirname(path), spec)).replaceAll('\\', '/')
 						: '';
 				if (!HIGHER.some((h) => to.startsWith(h))) continue;
-				count++;
-				console.error(
+				found.push(
 					`${path}:${i + 1} imports ${to} from a higher layer: move the shared code into api and import it from there (I-183).`
 				);
 			}
 		});
 }
-console.log(count);
+report(found);
