@@ -1,14 +1,15 @@
 // I-331 (slice 2 of I-311): every measure in gates/arch lists and reads the repository through
 // gates/arch/lib.ts, and the measures of one shape (a pattern that may appear only in its allowed
 // files) are rows of one table there, OUTSIDE, run by outside(name). Pins:
-//   - no measure in gates/arch but lib.ts lists files itself (readdirSync, ls-files, new Glob);
+//   - no measure git tracks in gates/arch but lib.ts lists files itself (readdirSync, ls-files,
+//     new Glob);
 //   - each row of OUTSIDE has its gate file, gates/arch/<name>.ts, and that file runs its row and
 //     nothing else, so every gate keeps its name and spec.path;
 //   - outside() counts a pattern on a code line of a file it reads, and not in an allowed file, a
 //     test, a comment line or a file of another kind; a row that counts matches counts each one;
 //   - G-352's measure (gates/arch/test-setup-copies.ts) does not count itself.
 import { expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
@@ -17,9 +18,15 @@ const ARCH = join(ROOT, 'gates/arch');
 const LIB = join(ARCH, 'lib.ts');
 
 test('no measure in gates/arch lists files itself', () => {
-	const own = readdirSync(ARCH)
-		.filter((f) => f.endsWith('.ts') && f !== 'lib.ts')
-		.filter((f) => /readdirSync|ls-files|new Glob/.test(readFileSync(join(ARCH, f), 'utf8')));
+	// Only the files git tracks: the gates workspace also holds sources written from live.
+	const tracked = Bun.spawnSync(['git', 'ls-files', 'gates/arch'], { cwd: ROOT })
+		.stdout.toString()
+		.split('\n')
+		.filter((f) => f.endsWith('.ts') && f !== 'gates/arch/lib.ts');
+	expect(tracked.length).toBeGreaterThan(40);
+	const own = tracked.filter((f) =>
+		/readdirSync|ls-files|new Glob/.test(readFileSync(join(ROOT, f), 'utf8'))
+	);
 	expect(own).toEqual([]);
 });
 
