@@ -8,8 +8,7 @@
 // hand, nothing posts it there, and every release to live stalled for 40 minutes.
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { DIR, drift, generated, type Ruleset } from '../api/rulesets';
-
-export * from '../api/rulesets';
+import { REPOSITORY } from '../api/urls';
 
 /** The rulesets as the repository says they are, with the file each comes from. */
 export function desired(dir = DIR): (Ruleset & { file: string })[] {
@@ -21,7 +20,7 @@ export function desired(dir = DIR): (Ruleset & { file: string })[] {
 
 // --- The check: GitHub's rulesets against the files ----------------------------------------
 
-const REPO = process.env.GITHUB_REPOSITORY ?? 'MaiaCityCoop/maia.city';
+const REPO = process.env.GITHUB_REPOSITORY ?? REPOSITORY;
 
 function gh(args: string[]) {
 	const p = Bun.spawnSync(['gh', ...args]);
