@@ -1,8 +1,8 @@
 // G (I-139) The app is called Stories, and every view in the nav has its Dashboard card. Samuel
 // 2026-12-08: "Not content". Wherever a person or agent sees it, the stories app is 'Stories': the
 // nav, the back button, the Dashboard card, the route (?v=stories; an old ?v=content link still
-// lands there) and the MCP operations (stories.*; the content.* names stay as aliases for one
-// release, each saying which name replaces it). The Dashboard has a card for every view the nav
+// lands there) and the MCP operations (stories.*; I-386: the content.* aliases, kept for a
+// release after the rename, are gone). The Dashboard has a card for every view the nav
 // offers, so a new view cannot ship without one; the Stories card counts stories by column and the
 // posts that are live.
 // I-143: #325 landed as a merge commit, so this gate never activated; it is proposed again and
@@ -75,7 +75,7 @@ test('no view shows the word Content to a person', () => {
 	}
 });
 
-test('the MCP operations are stories.*; content.* are aliases for one release', async () => {
+test('the MCP operations are stories.*, under one name each', async () => {
 	const { ops } = await import('../api/ops');
 	const stories = ops.filter((o) => o.name.startsWith('stories.'));
 	const names = stories.map((o) => o.name).sort();
@@ -83,26 +83,15 @@ test('the MCP operations are stories.*; content.* are aliases for one release', 
 		expect(names).toContain(n);
 	for (const n of ['stories.publish', 'stories.reschedule', 'stories.cancel', 'stories.reconcile'])
 		expect(names).toContain(n);
-	for (const op of stories) {
-		expect(op.description, op.name).not.toMatch(CONTENT);
-		const alias = ops.find((o) => o.name === op.name.replace(/^stories\./, 'content.'));
-		expect(alias, `content alias of ${op.name}`).toBeDefined();
-		expect(alias!.description.startsWith(`Old name of ${op.name}`)).toBe(true);
-		expect(alias!.run).toBe(op.run);
-		expect(alias!.input).toBe(op.input);
-		// I-173: an alias needs the same capability as the op it names.
-		expect([alias!.kind, alias!.capability]).toEqual([op.kind, op.capability]);
-	}
-	expect(ops.filter((o) => o.name.startsWith('content.')).length).toBe(stories.length);
-	// An alias runs the same op.
-	await run('stories.create_story', { title: 'Through the new name' });
-	await run('content.create_story', { title: 'Through the old name' });
+	for (const op of stories) expect(op.description, op.name).not.toMatch(CONTENT);
+	expect(ops.filter((o) => o.name.startsWith('content.'))).toEqual([]);
+	await expect(run('content.stories', {}, person)).rejects.toThrow();
+	await run('stories.create_story', { title: 'Through the one name' });
+	await run('stories.create_story', { title: 'And again' });
 	const viaNew = await run('stories.stories', {}, person);
-	const viaOld = await run('content.stories', {}, person);
-	expect(viaOld).toEqual(viaNew);
 	expect(viaNew.stories.map((s: { title: string }) => s.title).sort()).toEqual([
-		'Through the new name',
-		'Through the old name'
+		'And again',
+		'Through the one name'
 	]);
 });
 
@@ -117,7 +106,7 @@ test('the Stories card counts stories by column and the posts that are live', as
 	await run('stories.submit', { post });
 	const s = await run('dashboard.summary', {}, person);
 	expect(Object.keys(s.stories.columns)).toEqual([...COLUMNS]);
-	// Two stories without posts (the alias test) and this one in Approval.
+	// Two stories without posts (the one-name test) and this one in Approval.
 	expect(s.stories.columns.story).toBe(2);
 	expect(s.stories.columns.approval).toBe(1);
 	expect(s.stories.posted).toBe(0);
