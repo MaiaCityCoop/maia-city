@@ -9,12 +9,12 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
 import { citizenshipOf, verifyWebhook } from '../api/billing/polar-events';
+import { useLocal } from '../test/helpers/local';
 
 const SECRET = 'polar_whs_test_secret';
 const PRODUCT = 'prod_citizen';
 let app: any;
-let sql: (q: string, p?: unknown[]) => Promise<any[]>;
-let stop = async () => {};
+const { sql } = useLocal('billing');
 const states: Record<string, any> = {};
 let failing = new Set<string>();
 
@@ -57,16 +57,6 @@ const citizen = async (user: string) =>
 const isCitizen = async (user: string) => ['active', 'trialing'].includes(await citizen(user));
 
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	stop = (
-		await startLocal({
-			dataDir: 'memory://',
-			apiUrl: 'http://localhost:0',
-			filesDir: `/tmp/maia-billing-${process.pid}`
-		})
-	).stop;
-	const { getAdapters } = await import('../api/adapters');
-	sql = (q, p = []) => getAdapters().db.query(q, p);
 	app = (await import('../api/index')).app;
 	const { setPolar } = await import('../api/billing/polar');
 	// The fake answers as the 2026-10 SDK does: snake_case, the external id positional.
@@ -95,7 +85,6 @@ beforeAll(async () => {
 });
 afterAll(async () => {
 	(await import('../api/billing/polar')).setPolar(null as never);
-	await stop();
 });
 
 test('the signature law: raw body, the stored secret, five minutes', () => {

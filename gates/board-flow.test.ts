@@ -2,25 +2,13 @@
 // agent claims it; claimed, it sits under Define while the agent defines it; from the moment it
 // builds it is Working: the claim holder's move to defined goes on to working, and an open PR
 // always means working. Seen 2026-12-07: I-50 to I-55 sat in Define with their PRs open.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
+import { gateDef } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let runOp: (name: string, input: unknown, user: any) => Promise<any>;
-let stop = async () => {};
 const ada = { id: 'u-flow-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
 const bob = { id: 'u-flow-bob', name: 'Bob', role: 'admin', liveRole: 'admin', agent: false };
-const run = (name: string, input: unknown, user = ada) => runOp(name, input, user);
-
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-board-flow-${process.pid}`
-	});
-	stop = local.stop;
-	({ runOp } = await import('../api/ops'));
-});
-afterAll(() => stop());
+const { run } = useLocal('gate-board-flow', { as: ada });
 
 const state = async (id: string) => (await run('intent.get', { intent: id })).state;
 const moves = async (id: string) =>
@@ -31,14 +19,7 @@ const moves = async (id: string) =>
 /** An idea with everything intent.move needs to leave idea. */
 async function readyIdea(title: string) {
 	const i = await run('intent.create', { title });
-	const gate = await run('gate.define', {
-		title: `${title} gate`,
-		runner: 'test',
-		strength: 'tested',
-		spec: { path: 'gates/x.test.ts' },
-		rule: '== 1',
-		source: { base64: 'eA==' }
-	});
+	const gate = await run('gate.define', gateDef('gates/x.test.ts', { title: `${title} gate` }));
 	await run('intent.require', { intent: i.id, gate: gate.id });
 	await run('intent.update', {
 		intent: i.id,

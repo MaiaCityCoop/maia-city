@@ -37,38 +37,56 @@ export type Local = {
 	actors: typeof actors;
 };
 
+type Options = {
+	as?: User;
+	forge?: Forge;
+	env?: Record<string, string>;
+	log?: (m: string) => void;
+};
+
 /**
- * Starts a fresh local environment for this file. `as` is the actor ops run as (admin when left
- * out), `forge` is installed after the start (and before each test it is handed back), `env` is
- * set before anything reads the config.
+ * Starts a fresh local environment now, outside bun:test (a measure script), and hands back what
+ * useLocal hands back plus stop. `as` is the actor ops run as (admin when left out), `forge` is
+ * installed after the start, `env` is set before anything reads the config.
  */
-export function useLocal(
+export async function startTestLocal(
 	tag: string,
-	opts: { as?: User; forge?: Forge; env?: Record<string, string> } = {}
-): Local {
-	const as = opts.as ?? actors.admin;
-	let ops: typeof import('../../api/ops');
-	let context: OpContext | undefined;
-	let stop = async () => {};
-	beforeAll(async () => {
-		for (const [k, v] of Object.entries(opts.env ?? {})) process.env[k] = v;
-		const { startLocal } = await import('../../api/local');
-		stop = (
-			await startLocal({
-				dataDir: 'memory://',
-				apiUrl: 'http://localhost:0',
-				filesDir: `/tmp/maia-${tag}-${process.pid}`
-			})
-		).stop;
-		ops = await import('../../api/ops');
-		context = ops.contextFor(as);
-		if (opts.forge) (await import('../../api/forge')).setForge(opts.forge);
+	opts: Options = {}
+): Promise<Local & { stop: () => Promise<void> }> {
+	for (const [k, v] of Object.entries(opts.env ?? {})) process.env[k] = v;
+	const { startLocal } = await import('../../api/local');
+	const { stop } = await startLocal({
+		dataDir: 'memory://',
+		apiUrl: 'http://localhost:0',
+		filesDir: `/tmp/maia-${tag}-${process.pid}`,
+		log: opts.log
 	});
-	afterAll(() => stop());
-	const real = () => {
-		if (!context) throw new Error('useLocal: ctx is ready only inside tests and hooks');
-		return context;
+	const ops = await import('../../api/ops');
+	const as = opts.as ?? actors.admin;
+	const ctx = ops.contextFor(as);
+	if (opts.forge) (await import('../../api/forge')).setForge(opts.forge);
+	return {
+		run: (name, input = {}, user = as) => ops.runOp(name, input, user),
+		ci: (name, input = {}, with_ = claims.main()) => ops.runCiOp(name, input, with_),
+		sql: (q, p = []) => ctx.db.query(q, p),
+		ctx,
+		actors,
+		stop
 	};
+}
+
+/** Starts a fresh local environment for this file's tests (startTestLocal in beforeAll). */
+export function useLocal(tag: string, opts: Options = {}): Local {
+	let local: (Local & { stop: () => Promise<void> }) | undefined;
+	beforeAll(async () => {
+		local = await startTestLocal(tag, opts);
+	});
+	afterAll(() => local?.stop());
+	const ready = () => {
+		if (!local) throw new Error('useLocal: ready only inside tests and hooks');
+		return local;
+	};
+	const real = () => ready().ctx;
 	const ctx = new Proxy({} as OpContext, {
 		get: (_, key) => Reflect.get(real(), key),
 		has: (_, key) => Reflect.has(real(), key),
@@ -79,9 +97,9 @@ export function useLocal(
 		}
 	});
 	return {
-		run: (name, input = {}, user = as) => ops.runOp(name, input, user),
-		ci: (name, input = {}, with_ = claims.main()) => ops.runCiOp(name, input, with_),
-		sql: (q, p = []) => ctx.db.query(q, p),
+		run: (name, input, user) => ready().run(name, input, user),
+		ci: (name, input, with_) => ready().ci(name, input, with_),
+		sql: (q, p) => ready().sql(q, p),
 		ctx,
 		actors
 	};
