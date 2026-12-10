@@ -2,11 +2,10 @@
 // 149 intents intent.list answered 125,650 characters through the MCP, over the engine's limit on
 // a tool result, so the maia mod's $.mcp.call got a "result exceeds maximum allowed tokens" note
 // (isError false) instead of JSON; refresh failed silently and no idle worker claimed I-160 or
-// I-161. The mod now reads intent.queue: the free intents, at most 20 of each kind, without
-// descriptions; and a read that answers no JSON is said on the status line. I-260: each intent's
-// needs are what it still waits for, from its intent.needs links.
-import { expect, mock, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+// I-161. intent.queue answers the free intents, at most 20 of each kind, without descriptions.
+// I-260: each intent's needs are what it still waits for, from its intent.needs links. I-217: the
+// mod no longer reads the board; cloud workers and live's sweep do.
+import { expect, test } from 'bun:test';
 import { useBrain } from '../test/helpers/brain';
 
 const { run, sql } = useBrain('worker-queue');
@@ -82,62 +81,4 @@ test('the queue leaves out claimed, PR and waiting intents, and answers the held
 	expect(listed).toContain(free);
 	for (const id of [claimed, withPr, asked]) expect(listed).not.toContain(id);
 	expect(q.held).toMatchObject({ id: withPr, state: 'idea', pr_number: 77 });
-});
-
-type F = (...a: any[]) => any;
-
-test('the mod reads intent.queue and says on the status line when a read answers no JSON', async () => {
-	const src = readFileSync(new URL('../mods/maia/hooks/register.tsx', import.meta.url), 'utf8');
-	expect(src).not.toMatch(/op: 'intent\.list'/);
-	expect(src).toMatch(/op: 'intent\.queue'/);
-
-	mock.module('claude-code', () => ({
-		atom: (_: unknown, value: unknown) => ({ value }),
-		read: async (_: unknown, a: { value: unknown }) => a.value,
-		update: async (_: unknown, a: { value: unknown }, f: F) => void (a.value = f(a.value))
-	}));
-	mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: () => null, Fragment: 'f' }));
-	const hooks: Record<string, F> = {};
-	(await import('../mods/maia/hooks/register?queue' as string)).register(
-		(event: string, a: object | F, b?: F) => {
-			hooks[b ? `${event} ${JSON.stringify(a)}` : event] = b ?? (a as F);
-			return { catch: () => {} };
-		}
-	);
-	const status: (string | undefined)[] = [];
-	let tooLarge = true;
-	let poll: F = () => {};
-	const $ = {
-		// I-200: the session's live MCP, found by what its search answers.
-		tool: { list: async () => [{ name: 'mcp__live__search' }, { name: 'mcp__live__execute' }] },
-		mcp: {
-			call: async (_: string, tool: string) => ({
-				content: [
-					tool === 'search'
-						? { type: 'text', text: JSON.stringify({ env: 'live', operations: [] }) }
-						: {
-								type: 'text',
-								text: tooLarge
-									? 'Error: result (125,650 characters across 3,139 lines) exceeds maximum allowed tokens.'
-									: JSON.stringify({
-											results: [{ ok: true, result: { intents: [], pending: [] } }]
-										})
-							}
-				],
-				isError: false
-			})
-		},
-		fs: { exists: async () => false },
-		clock: { every: (ms: number, f: F) => ms === 60_000 && (poll = f) },
-		command: { register: async () => {} },
-		ui: { status: (s?: string) => void status.push(s), toast: () => {} },
-		prompt: { submit: async () => {} }
-	};
-	await hooks['session.start']($, { cwd: '/w' }, (e: unknown) => e);
-	await new Promise((r) => setTimeout(r, 30));
-	expect(status.at(-1)).toMatch(/^maia: board unreadable: intent\.queue answered no JSON/);
-	tooLarge = false;
-	poll();
-	await new Promise((r) => setTimeout(r, 30));
-	expect(status.at(-1)).toBeUndefined();
 });

@@ -133,8 +133,9 @@ test('a failing PR verdict lands in the trace naming its commit, without an arti
 	expect(await count()).toBe(before);
 });
 
-test('the maia mod records a PR on the intent, not as an artifact', () => {
+test('a PR is linked on the intent by its branch, never kept as an artifact (I-217)', () => {
+	// The maia mod recorded PRs until I-217; live links them by branch (I-204), so nothing makes a PR artifact.
 	const src = readFileSync(new URL('../mods/maia/hooks/register.tsx', import.meta.url), 'utf8');
-	expect(src).toMatch(/op: 'intent\.update', input: \{ intent: held\.intent, pr_number/);
 	expect(src).not.toMatch(/kind: 'pr'/);
+	expect(src).not.toMatch(/pr_number/);
 });

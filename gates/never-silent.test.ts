@@ -6,7 +6,6 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { CiClaims } from '../api/ci';
-import { boardOf } from '../mods/maia/hooks/board';
 
 let run: (name: string, input?: object) => Promise<any>;
 let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
@@ -36,6 +35,9 @@ const push = (branch: string): CiClaims => ({
 });
 const row = async (id: string) =>
 	(await run('intent.list')).find((x: { id: string }) => x.id === id);
+/** I-217: whether a worker is offered it, as the queue live's cloud workers and the sweep read says. */
+const offered = async (id: string) =>
+	(await run('intent.queue')).intents.some((x: { id: string }) => x.id === id);
 const trace = async (id: string) =>
 	(await run('intent.get', { intent: id })).trace as { kind: string; title: string }[];
 
@@ -46,7 +48,7 @@ test('a red main clears the old PR and hands the intent back to a worker', async
 	expect(r.moved.length).toBe(1);
 	const after = await row(i.id);
 	expect([after.state, after.pr_number, after.delegate_to]).toEqual(['working', null, 'claude']);
-	expect(boardOf([{ ...after, claim_agent: null }]).delegated.map((x) => x.id)).toEqual([i.id]);
+	expect(await offered(i.id)).toBe(true);
 	expect((await trace(i.id)).some((t) => /PR #501/.test(t.title) && /clear/i.test(t.title))).toBe(
 		true
 	);
@@ -67,7 +69,7 @@ test('an intent that needs a decision says so, and workers leave it alone', asyn
 	await run('intent.ask', { intent: i.id, question: 'May G-12 accept guideline-only text?' });
 	const asked = await row(i.id);
 	expect(asked.needs_decision).toBe('May G-12 accept guideline-only text?');
-	expect(boardOf([{ ...asked, claim_agent: null }]).delegated).toEqual([]);
+	expect(await offered(i.id)).toBe(false);
 	const t = await trace(i.id);
 	expect(t[0].kind).toBe('blocked');
 	expect(t[0].title).toMatch(/G-12/);
@@ -75,7 +77,7 @@ test('an intent that needs a decision says so, and workers leave it alone', asyn
 	await run('intent.decide', { intent: i.id, decision: 'Yes, define a new G-12 version.' });
 	const decided = await row(i.id);
 	expect(decided.needs_decision).toBeNull();
-	expect(boardOf([{ ...decided, claim_agent: null }]).delegated.map((x) => x.id)).toEqual([i.id]);
+	expect(await offered(i.id)).toBe(true);
 	expect((await trace(i.id))[0].kind).toBe('decided');
 });
 
