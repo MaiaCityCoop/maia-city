@@ -1,7 +1,7 @@
 // I-61: every card with an open PR says why it waits. I-220: what it waits on is stored as GitHub's
 // webhook (or the reconcile pass's refresh) reports it, and the board follows it live.
 import { expect, test } from 'bun:test';
-import type { PrCheck, PrFacts } from '../src/lib/waiting';
+import type { PrCheck, PrFacts } from '../api/shared';
 import { useLocal } from '../test/helpers/local';
 
 const { run, ctx } = useLocal('waiting');
@@ -14,7 +14,7 @@ const pr: PrFacts = { conflict: false, review: false, queued: false, checks: gre
 const check = (state: PrCheck['state']): PrCheck[] => [{ name: 'ci', state }, ...green.slice(1)];
 
 test('each blocker is named, and no open PR is without a reason', async () => {
-	const { waitingReason } = await import('../src/lib/waiting');
+	const { waitingReason } = await import('../api/shared');
 	const cases: [any, RegExp][] = [
 		[{ ...pr, conflict: true }, /merge conflict/],
 		[{ ...pr, review: true }, /person.*approv/],

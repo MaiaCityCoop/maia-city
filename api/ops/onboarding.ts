@@ -6,7 +6,7 @@
 import * as z from 'zod';
 import { config } from '../config';
 import { startMail } from '../mail';
-import { inviteValid, levelOf } from '../onboarding/levels';
+import { inviteValid, levelOf } from '../onboarding';
 import { CITIZEN_SQL } from './citizen';
 import { audit, emailOf } from './members';
 import { ensureMemberIdentity } from './identities';

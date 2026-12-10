@@ -8,7 +8,9 @@
 
 <main class="auth-card">
 	{@render children()}
-	{#if error}<p class="error" role="alert">{error}</p>{/if}
+	{#if error}
+		<p class="error" role="alert">{error}</p>
+	{/if}
 </main>
 
 <style>

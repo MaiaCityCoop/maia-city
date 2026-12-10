@@ -39,7 +39,9 @@
 		</button>
 		<button type="button" onclick={onCancel} disabled={save.busy}>Cancel</button>
 	</span>
-	{#if save.error}<p class="error" role="alert">{save.error}</p>{/if}
+	{#if save.error}
+		<p class="error" role="alert">{save.error}</p>
+	{/if}
 </form>
 
 <style>

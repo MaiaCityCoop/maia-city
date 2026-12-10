@@ -1,12 +1,11 @@
 // I-146: the one way Maia City sends mail, always through a named flow (./flows). I-262: a flow is
 // an actor (./actors); startMail is its trigger and the only way in. The actor's effect comes back
-// here through the postmark adapter of the one outbox (deliverMail): Postmark's official client
-// where a server token is set (live and next, put there by CI at deploy); everywhere else an
+// here through the postmark adapter of the one outbox (deliverMail): one POST to Postmark's HTTP API
+// through egress (I-398) where a server token is set (live and next, put there by CI at deploy); everywhere else an
 // in-process outbox that never leaves the process, which tests read. Templates are code
 // (./templates). Never logs an address or a body. I-148: every mail sent is also kept in this
 // environment's mail_message, its one-time code redacted where config.mail.keepCodes is off (live).
 import { timingSafeEqual } from 'node:crypto';
-import { ServerClient } from 'postmark';
 import { getAdapters } from '../adapters';
 import { config, isPglite } from '../config';
 import { recordSent } from '../ops/mail';
@@ -14,10 +13,13 @@ import type { OpContext } from '../ops/registry';
 import { kindOf } from './actors';
 
 export { kindOf };
+/** I-374: the flows and templates, for the mail.flows op. */
+export { FLOWS, type FlowName, type FlowValues } from './flows';
+export { templates, type TemplateName, type Templates } from './templates';
 import { FLOWS, type FlowName, type FlowValues } from './flows';
 import { templates, type TemplateName, type Templates } from './templates';
-import { credential, SECRETS } from '../services';
-import { postmarkWebhookAuth } from './webhook';
+import { credential, egress, SECRETS } from '../services';
+import { postmarkWebhookAuth } from '../postmark-webhook';
 
 export type Sent = {
 	to: string;
@@ -37,7 +39,6 @@ export type MailWrite = {
 };
 
 const box: Sent[] = [];
-let client: ServerClient | null = null;
 
 /** What was sent without Postmark (tests, local), oldest first. */
 export const outbox = () => box;
@@ -82,10 +83,27 @@ export async function startMail<F extends FlowName>(
 }
 
 /** Whether Postmark refused this mail for good (an address it will not take): no retry helps. */
-const final = (e: unknown) => {
-	const status = (e as { statusCode?: number }).statusCode ?? 0;
-	return status >= 400 && status < 500 && status !== 429;
-};
+const final = (status: number) => status >= 400 && status < 500 && status !== 429;
+
+/** Sends one mail through Postmark's /email; answers its id, or its answer when it refused. */
+async function postmarkSend(
+	token: string,
+	mail: Record<string, unknown>
+): Promise<{ id: string } | { refused: string }> {
+	const res = await egress('postmark', 'https://api.postmarkapp.com/email', {
+		method: 'POST',
+		headers: {
+			accept: 'application/json',
+			'content-type': 'application/json',
+			'x-postmark-server-token': token
+		},
+		body: JSON.stringify(mail)
+	});
+	const body = (await res.json().catch(() => ({}))) as { MessageID?: string; Message?: string };
+	if (res.ok && body.MessageID) return { id: body.MessageID };
+	if (final(res.status)) return { refused: String(body.Message ?? `postmark ${res.status}`) };
+	throw new Error(`postmark ${res.status}`);
+}
 
 /**
  * The postmark adapter: sends one mail and keeps its copy (by its id, so a retry keeps one row).
@@ -122,24 +140,21 @@ export async function deliverMail(
 		await keep(null);
 		return { postmark_id: null };
 	}
-	client ??= new ServerClient(token);
-	try {
-		const sent = await client.sendEmail({
-			From: config.mail.from,
-			To: w.to,
-			Subject: subject,
-			TextBody: text,
-			MessageStream: flow.stream,
-			Tag: flowName,
-			TrackOpens: false
-		});
-		await keep(sent.MessageID);
-		return { postmark_id: sent.MessageID };
-	} catch (e) {
-		if (!final(e)) throw e;
-		await keep(null);
-		return { postmark_id: null, rejected: (e as Error).message.slice(0, 200) };
+	const sent = await postmarkSend(token, {
+		From: config.mail.from,
+		To: w.to,
+		Subject: subject,
+		TextBody: text,
+		MessageStream: flow.stream,
+		Tag: flowName,
+		TrackOpens: false
+	});
+	if ('id' in sent) {
+		await keep(sent.id);
+		return { postmark_id: sent.id };
 	}
+	await keep(null);
+	return { postmark_id: null, rejected: sent.refused.slice(0, 200) };
 }
 
 /**

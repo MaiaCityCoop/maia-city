@@ -19,14 +19,23 @@ import { SERVICES, type ServiceName } from './registry';
 
 export { SERVICES, type ServiceName } from './registry';
 
-/** Hosts under the reserved .invalid domain never resolve: tests point clients at them. */
-const TEST_HOST = /\.invalid$/;
+/** Carries one allowed request: the real network, or the one a test injected. */
+export type Network = (url: URL, init: RequestInit) => Promise<Response>;
 
-/** Whether the service may reach this URL. */
+/** The runtime's own fetch, taken once: a test that swaps the global later changes nothing here. */
+const nativeFetch: typeof fetch = fetch.bind(globalThis);
+
+/** I-398: the network a test injected; it answers every host the allow-lists let through. */
+let injected: Network | null = null;
+
+/** Tests only: answer every egress call with this network (null restores the real one). */
+export function useNetwork(network: Network | null) {
+	injected = network;
+}
+
+/** Whether the service may reach this URL. No host passes by its name alone (I-398). */
 export function allowed(service: ServiceName, url: URL): boolean {
 	const { hosts } = SERVICES[service];
-	// A data: URL carries its bytes inline: nothing leaves the process.
-	if (url.protocol === 'data:' || TEST_HOST.test(url.hostname)) return true;
 	if (hosts === 'public') return url.protocol === 'https:' || url.protocol === 'http:';
 	return (
 		url.protocol === 'https:' &&
@@ -124,13 +133,16 @@ function dialOnce(url: URL, init: RequestInit, signal: AbortSignal): Promise<Res
 
 /** A request to a public URL: redirects followed by hand (unless 'manual'), each hop checked. */
 async function dialPublic(url: URL, init: RequestInit, signal: AbortSignal): Promise<Response> {
-	const fetchHop = (u: URL, i: RequestInit) =>
-		// A test host (.invalid) or a data: URL is answered by the test's fetch: nothing is dialled.
-		u.protocol === 'data:' || TEST_HOST.test(u.hostname)
-			? globalThis.fetch(u, { ...i, redirect: 'manual', signal })
-			: dialOnce(u, i, signal).catch((e) => {
-					throw e instanceof Stop ? e : e instanceof NotPublic ? new Stop(e) : e;
-				});
+	const fetchHop = (u: URL, i: RequestInit) => {
+		// An injected network answers each hop; the hop's URL is still checked before it is asked.
+		if (injected) {
+			assertPublicUrl(u);
+			return injected(u, { ...i, redirect: 'manual', signal });
+		}
+		return dialOnce(u, i, signal).catch((e) => {
+			throw e instanceof Stop ? e : e instanceof NotPublic ? new Stop(e) : e;
+		});
+	};
 	let hop = url;
 	let hopInit = init;
 	for (let n = 0; ; n++) {
@@ -178,11 +190,12 @@ export async function egress(
 				if (init.signal?.aborted) throw new Stop(init.signal.reason);
 				const timeout = AbortSignal.timeout(timeoutMs);
 				const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
-				// Read at call time, so a test that swaps globalThis.fetch is seen.
 				const res =
 					hosts === 'public'
-						? await dialPublic(target, init, signal)
-						: await globalThis.fetch(target, { ...init, signal });
+						? await dialPublic(target, init, signal).catch((e) => {
+								throw e instanceof NotPublic ? new Stop(e) : e;
+							})
+						: await (injected ?? nativeFetch)(target, { ...init, signal });
 				if (retryable(res.status) && attempt < tries) {
 					wait = retryAfterMs(res);
 					await res.body?.cancel();

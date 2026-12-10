@@ -5,25 +5,24 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { allowed, egress, egressStats } from '../api/services/transport';
+import { allowed, egress, egressStats, useNetwork } from '../api/services/transport';
 
 const ROOT = resolve(import.meta.dir, '..');
-const realFetch = globalThis.fetch;
 afterEach(() => {
-	globalThis.fetch = realFetch;
+	useNetwork(null);
 });
 
 /** A fake network answering with the given statuses in turn; records each request. */
 function network(...statuses: number[]) {
 	const seen: { url: string; method: string; auth: string | null }[] = [];
-	globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+	useNetwork(async (url, init) => {
 		seen.push({
 			url: String(url),
-			method: init?.method ?? 'GET',
-			auth: new Headers(init?.headers).get('authorization')
+			method: init.method ?? 'GET',
+			auth: new Headers(init.headers).get('authorization')
 		});
 		return new Response('{}', { status: statuses.shift() ?? 200 });
-	}) as typeof fetch;
+	});
 	return seen;
 }
 
@@ -36,8 +35,8 @@ describe('egress(): the one way out', () => {
 		await expect(egress('github', 'http://api.github.com/x')).rejects.toThrow('may not call');
 		expect(seen).toEqual([]);
 		expect(allowed('github', new URL('https://api.github.com/repos/a/b'))).toBe(true);
-		expect(allowed('zernio', new URL('https://zernio.invalid/v2/posts'))).toBe(true);
-		expect(allowed('polarFiles', new URL('data:application/pdf;base64,JVBERg=='))).toBe(true);
+		expect(allowed('zernio', new URL('https://zernio.invalid/v2/posts'))).toBe(false);
+		expect(allowed('polarFiles', new URL('data:application/pdf;base64,JVBERg=='))).toBe(false);
 		expect(allowed('web', new URL('https://example.org/a'))).toBe(true);
 	});
 
@@ -70,10 +69,12 @@ describe('egress(): the one way out', () => {
 	});
 
 	test("a caller's abort ends the call, and the attempt is counted as failed", async () => {
-		globalThis.fetch = ((_: unknown, init?: RequestInit) =>
-			new Promise((_, reject) =>
-				init?.signal?.addEventListener('abort', () => reject(init.signal?.reason))
-			)) as typeof fetch;
+		useNetwork(
+			(_, init) =>
+				new Promise((_, reject) =>
+					init.signal?.addEventListener('abort', () => reject(init.signal?.reason))
+				)
+		);
 		const before = egressStats().supadata?.failures ?? 0;
 		const stop = new AbortController();
 		const call = egress('supadata', 'https://api.supadata.ai/v1/transcript', {

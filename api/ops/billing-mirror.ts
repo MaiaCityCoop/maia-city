@@ -2,7 +2,7 @@
 // older event arriving late changes nothing; the webhook applies what it is told, and the
 // backfill (billing.sync, the reconcile) re-reads Polar's lists and heals what was missed.
 import type { Polar } from '@polar-sh/sdk/2026-10';
-import { kindOf, rowOf, type Kind } from '../billing/mirror';
+import { kindOf, rowOf, type Kind } from '../billing';
 import type { Q } from './brain-store';
 import { storeBlob } from './intents';
 import { egress } from '../services';

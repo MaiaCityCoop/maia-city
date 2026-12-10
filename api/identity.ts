@@ -1,4 +1,4 @@
-import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { createRemoteJWKSet, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
 import type { MiddlewareHandler } from 'hono';
 import { config } from './config';
 import { getAdapters } from './adapters';
@@ -23,7 +23,14 @@ export type User = {
 	/** I-146: the verified email live's token carries (level 2); null without one. */
 	email?: string | null;
 };
-export type AppEnv = { Variables: { user: User } };
+/**
+ * I-410: Bindings are what the caller of app.fetch hands in. Deployed, nobody hands any; a test
+ * passes the key set its CI tokens are signed with.
+ */
+export type AppEnv = {
+	Bindings: { ciKeys?: JWTVerifyGetKey };
+	Variables: { user: User };
+};
 
 const jwks = createRemoteJWKSet(new URL(`${config.authUrl}/api/auth/jwks`), {
 	cacheMaxAge: 10 * 60_000
@@ -41,15 +48,36 @@ export const resolveUser = (authorization: string | undefined) =>
 export const resolveAgent = (authorization: string | undefined) =>
 	resolve(authorization, config.mcpUrl);
 
-async function resolve(authorization: string | undefined, audience: string): Promise<User | null> {
-	const token = authorization?.startsWith('Bearer ') ? authorization.slice(7) : null;
-	if (!token) return null;
-	let claims: Awaited<ReturnType<typeof jwtVerify>>['payload'];
+/**
+ * I-383: the one check every session and agent token passes. Live's signature by a key of its JWKS,
+ * with the algorithm pinned (Better Auth's jwt plugin signs EdDSA; api/auth.ts sets no other), so
+ * alg none, an HMAC signed with a public key or any other algorithm is refused; live's issuer; this
+ * audience only; and the time claims (exp, nbf, iat) as jose checks them. Null for anything else.
+ */
+export const SESSION_TOKEN_ALGS = ['EdDSA'];
+export async function verifyToken(
+	token: string,
+	audience: string,
+	keys: JWTVerifyGetKey = jwks,
+	issuer: string = config.authUrl
+): Promise<JWTPayload | null> {
 	try {
-		({ payload: claims } = await jwtVerify(token, jwks, { issuer: config.authUrl, audience }));
+		const { payload } = await jwtVerify(token, keys, {
+			issuer,
+			audience,
+			algorithms: SESSION_TOKEN_ALGS
+		});
+		return payload;
 	} catch {
 		return null;
 	}
+}
+
+async function resolve(authorization: string | undefined, audience: string): Promise<User | null> {
+	const token = authorization?.startsWith('Bearer ') ? authorization.slice(7) : null;
+	if (!token) return null;
+	const claims = await verifyToken(token, audience);
+	if (!claims) return null;
 	const id = String(claims.sub);
 	const name = String(claims.name ?? 'Traveler').slice(0, 40);
 	const email =

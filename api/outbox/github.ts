@@ -1,13 +1,14 @@
 // The outbox's GitHub adapter (I-249): checks, workflow dispatches, auto-merge (I-251) and the
 // healing pass's actions (I-252), intent PRs (I-299) and reverts (I-321), under GitHub's limits for content-creating requests.
+import { CAPACITY } from '../capacity';
 import type { AutoMerge, Check, PrWrite } from '../forge';
 import type { RevertWrite } from '../forge-revert';
 import { canonical } from '../gates';
 import type { Action } from '../reconcile';
 import { adapter } from './adapter';
 
-/** GitHub's sends per window, below its secondary limits (80 a minute, 500 an hour). */
-export const BUDGET = { perMinute: 60, perHour: 400 };
+/** GitHub's sends per window, below its secondary limits (api/capacity.ts, I-368). */
+export const BUDGET = CAPACITY.github.writes;
 
 type Heal = Exclude<Action, { do: 'alarm' }>;
 export type GithubWrite =
@@ -47,6 +48,7 @@ export const github = adapter<GithubWrite>({
 	reachable: async () => !!(await import('../forge')).getForge(),
 	kinds: {
 		check: {
+			first: true,
 			key: (w) => `check:${w.check.sha}:${w.check.name}`,
 			deliver: async (_ctx, w) => (await forge()).check(w.check)
 		},
@@ -59,6 +61,7 @@ export const github = adapter<GithubWrite>({
 			}
 		},
 		automerge: {
+			first: true,
 			key: (w) => `automerge:${w.pr.number}`,
 			deliver: async (_ctx, w) => {
 				const f = await forge();
@@ -75,6 +78,7 @@ export const github = adapter<GithubWrite>({
 			}
 		},
 		pr: {
+			first: true,
 			key: (w) => `pr:${w.branch}`,
 			deliver: async (_ctx, w) => {
 				const f = await forge();

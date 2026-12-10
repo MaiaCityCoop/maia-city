@@ -5,6 +5,9 @@
 // code, G-34), and the outbox (api/ops/forge-outbox.ts) is its only way out.
 import * as z from 'zod';
 import { type AdapterName, adapterOf, OUTBOX, type Write } from '../outbox';
+import { type Story, storyFaults } from './story';
+
+export type { Story } from './story';
 
 /**
  * The ports an effect may go through: each sends its kinds of outbox write under its own budget.
@@ -69,6 +72,8 @@ export type Actor<D = unknown, M extends Messages = Messages> = {
 	 * comes at once when that commit changes. The actor declares the `tick` message itself.
 	 */
 	tick?: { every_s: number; deploy?: boolean };
+	/** I-369: the flow told as a round trip: who acts, the steps in time order, the loops back. */
+	story?: Story;
 	handle: (state: ActorState<D>, message: Message<M>) => Result<D> | void;
 };
 
@@ -90,6 +95,8 @@ export function registerActor<D, M extends Messages>(a: Actor<D, M>) {
 			throw new Error(`actor ${a.kind}: transition ${from} -> ${to} names an undeclared state`);
 	if (!a.states.includes(a.initial)) throw new Error(`actor ${a.kind}: undeclared initial state`);
 	if (a.tick && !a.messages.tick) throw new Error(`actor ${a.kind}: ticks without a tick message`);
+	const faults = a.story ? storyFaults(a, a.story) : [];
+	if (faults.length) throw new Error(faults.join('; '));
 	registry.set(a.kind, {
 		...a,
 		handle: (st, m) => a.handle(st as ActorState<D>, m as Message<M>)
@@ -110,7 +117,8 @@ export const declarations = () =>
 			Object.entries(a.messages).map(([t, s]) => [t, z.toJSONSchema(s, { io: 'input' })])
 		),
 		effects: [...a.effects],
-		tick: a.tick ?? null
+		tick: a.tick ?? null,
+		story: a.story ?? null
 	}));
 
 /** I-267: the kinds that tick, and how often. */

@@ -3,37 +3,16 @@
 // lived only in a trace record. A red main or next now clears the old PR and hands the intent
 // back to a worker; an intent that needs a person's decision carries the question on its card
 // (intent.ask), workers leave it alone, and intent.decide answers it.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import type { CiClaims } from '../api/ci';
 import type { User } from '../api/identity';
+import { claims } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let run: (name: string, input?: object) => Promise<any>;
-let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
-let stop = async () => {};
 const admin: User = { id: 'u-admin', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
+const { run, ci } = useLocal('gate-silent', { as: admin });
 
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-silent-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, admin);
-	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
-});
-afterAll(() => stop());
-
-const push = (branch: string): CiClaims => ({
-	sha: 'c'.repeat(40),
-	ref: `refs/heads/${branch}`,
-	pr: null,
-	event: 'push',
-	runId: 'r1'
-});
+const push = (branch: 'main' | 'next') => claims.main('c'.repeat(40), { branch, runId: 'r1' });
 const row = async (id: string) =>
 	(await run('intent.list')).find((x: { id: string }) => x.id === id);
 /** I-217: whether a worker is offered it, as the queue live's cloud workers and the sweep read says. */
