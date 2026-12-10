@@ -5,7 +5,7 @@
 // followed by correlation, and the messages that still wait, with why.
 import * as z from 'zod';
 import { ADAPTERS, actorKind, declarations } from '../actors';
-import { SERVICE } from './forge-outbox';
+import { outboxAdapter } from '../outbox';
 import { pageOf, paged, PAGING } from './page';
 import { defineOp, OpError, type OpContext } from './registry';
 
@@ -130,13 +130,19 @@ export async function outbox(ctx: OpContext) {
 	const rows = await ctx.db.query<{ adapter: string; n: number }>(
 		`SELECT adapter, count(*)::int AS n FROM forge_outbox WHERE sent_at IS NULL GROUP BY adapter`
 	);
-	const adapters = (Object.keys(ADAPTERS) as (keyof typeof ADAPTERS)[]).map((adapter) => ({
-		adapter,
-		writes: [...ADAPTERS[adapter]],
-		perMinute: SERVICE[adapter].perMinute,
-		perHour: SERVICE[adapter].perHour,
-		waiting: rows.find((r) => r.adapter === adapter)?.n ?? 0
-	}));
+	const adapters = await Promise.all(
+		(Object.keys(ADAPTERS) as (keyof typeof ADAPTERS)[]).map(async (adapter) => {
+			const b = outboxAdapter(adapter).budget;
+			const { perMinute, perHour } = typeof b === 'function' ? await b() : b;
+			return {
+				adapter,
+				writes: [...ADAPTERS[adapter]],
+				perMinute,
+				perHour,
+				waiting: rows.find((r) => r.adapter === adapter)?.n ?? 0
+			};
+		})
+	);
 	return { waiting: adapters.reduce((n, a) => n + a.waiting, 0), adapters };
 }
 

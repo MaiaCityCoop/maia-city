@@ -2,18 +2,19 @@
 // .github/workflows (GitHub's default is 6 hours, which held the queue on 2026-12-07). A job that
 // calls a reusable workflow (uses:) takes its timeouts from that workflow's own jobs, so it is
 // not counted. Prints the count; the rule is == 0.
-import { readdirSync, readFileSync } from 'node:fs';
+import { files, report, text } from './lib';
 
+const found: string[] = [];
 const DIR = '.github/workflows';
-let missing = 0;
-for (const f of readdirSync(DIR).filter((f) => /\.ya?ml$/.test(f))) {
-	const wf = Bun.YAML.parse(readFileSync(`${DIR}/${f}`, 'utf8')) as {
+for (const path of files(DIR)) {
+	const f = path.slice(DIR.length + 1);
+	if (!/^[^/]+\.ya?ml$/.test(f)) continue;
+	const wf = Bun.YAML.parse(text(path)) as {
 		jobs?: Record<string, { uses?: string; 'timeout-minutes'?: unknown }>;
 	};
 	for (const [name, job] of Object.entries(wf?.jobs ?? {})) {
 		if (job.uses || job['timeout-minutes'] !== undefined) continue;
-		missing++;
-		console.error(`${f}: job ${name} has no timeout-minutes`);
+		found.push(`${f}: job ${name} has no timeout-minutes`);
 	}
 }
-console.log(missing);
+report(found);
