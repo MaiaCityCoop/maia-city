@@ -2,6 +2,20 @@ name: Deploy environment
 description: Migrate + deploy the API to a Neon branch (next or live), then build the app for it.
 inputs:
   neon-branch: { required: true, description: 'Neon branch name: next or live' }
+  # I-381: secrets come in as inputs, so only the steps below that name them see them: the Neon
+  # key the two neon steps, the function's secrets (empty outside live) only the neon deploy.
+  NEON_API_KEY: { required: true, description: 'Neon API key, for env pull and deploy' }
+  BETTER_AUTH_SECRET: { required: false, default: '', description: 'Function secret (neon.ts)' }
+  REDPILL_API_KEY: { required: false, default: '', description: 'Function secret (neon.ts)' }
+  MAIA_BOT_APP_ID: { required: false, default: '', description: 'Function secret (neon.ts)' }
+  MAIA_BOT_PRIVATE_KEY: { required: false, default: '', description: 'Function secret (neon.ts)' }
+  ZERNIO_API_KEY: { required: false, default: '', description: 'Function secret (neon.ts)' }
+  ZERNIO_WEBHOOK_SECRET: { required: false, default: '', description: 'Function secret (neon.ts)' }
+  MAIA_GITHUB_WEBHOOK_SECRET: { required: false, default: '', description: 'Function secret (neon.ts)' }
+  MAIA_CLOUD_WORKER_FIRE_TOKEN: { required: false, default: '', description: 'Function secret (neon.ts)' }
+  MAIA_CLOUD_WORKER_FIRE_TOKEN_2: { required: false, default: '', description: 'Function secret (neon.ts)' }
+  MAIA_CLOUD_WORKER_FIRE_TOKEN_3: { required: false, default: '', description: 'Function secret (neon.ts)' }
+  SUPADATA_API_KEY: { required: false, default: '', description: 'Function secret (neon.ts)' }
 outputs:
   api-url: { description: 'Deployed API URL', value: '${{ steps.env.outputs.api }}' }
 runs:
@@ -13,9 +27,11 @@ runs:
     - id: env
       name: Install and pull branch env
       shell: bash
+      env:
+        NEON_API_KEY: ${{ inputs.NEON_API_KEY }}
       run: |
         bun install --frozen-lockfile > install.log 2>&1 & install=$!
-        bunx neon@latest env pull --project-id "$NEON_PROJECT_ID" --branch "${{ inputs.neon-branch }}" \
+        bunx neon@9.15.3 env pull --project-id "$NEON_PROJECT_ID" --branch "${{ inputs.neon-branch }}" \
           --services postgres,realtime,functions --file .env.deploy
         wait "$install" || { cat install.log; exit 1; }
         set -a; . ./.env.deploy; set +a
@@ -25,6 +41,10 @@ runs:
         echo "realtime=$NEON_REALTIME_URL" >> "$GITHUB_OUTPUT"
     - name: Migrate and bundle
       shell: bash
+      env:
+        # I-382: a migration opens live's database only when every secret live requires is set
+        # (api/adapters/boot.ts); ZERNIO_API_KEY is the one of those not already job-wide.
+        ZERNIO_API_KEY: ${{ inputs.ZERNIO_API_KEY }}
       # Numbered migrations; the seed fills an empty board outside live.
       run: |
         bun --env-file=.env.deploy api/migrate.ts & migrate=$!
@@ -38,12 +58,26 @@ runs:
     # I-219: the API bundle is attested to this commit and workflow before it is deployed, so what
     # serves can be traced to the code that built it (Sigstore, GitHub artifact attestations).
     - name: Attest the API bundle
-      uses: actions/attest-build-provenance@v2
+      uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
       with:
         subject-path: dist/fn/index.mjs
+    # neon.ts reads the function's secrets from this step's env; no other step is given them.
     - name: Deploy services (neon.ts)
       shell: bash
-      run: MAIA_COMMIT=${{ github.sha }} bunx neon@latest deploy --project-id "$NEON_PROJECT_ID" --branch "${{ inputs.neon-branch }}" --env .env.deploy --no-env-pull -y
+      env:
+        NEON_API_KEY: ${{ inputs.NEON_API_KEY }}
+        BETTER_AUTH_SECRET: ${{ inputs.BETTER_AUTH_SECRET }}
+        REDPILL_API_KEY: ${{ inputs.REDPILL_API_KEY }}
+        MAIA_BOT_APP_ID: ${{ inputs.MAIA_BOT_APP_ID }}
+        MAIA_BOT_PRIVATE_KEY: ${{ inputs.MAIA_BOT_PRIVATE_KEY }}
+        ZERNIO_API_KEY: ${{ inputs.ZERNIO_API_KEY }}
+        ZERNIO_WEBHOOK_SECRET: ${{ inputs.ZERNIO_WEBHOOK_SECRET }}
+        MAIA_GITHUB_WEBHOOK_SECRET: ${{ inputs.MAIA_GITHUB_WEBHOOK_SECRET }}
+        MAIA_CLOUD_WORKER_FIRE_TOKEN: ${{ inputs.MAIA_CLOUD_WORKER_FIRE_TOKEN }}
+        MAIA_CLOUD_WORKER_FIRE_TOKEN_2: ${{ inputs.MAIA_CLOUD_WORKER_FIRE_TOKEN_2 }}
+        MAIA_CLOUD_WORKER_FIRE_TOKEN_3: ${{ inputs.MAIA_CLOUD_WORKER_FIRE_TOKEN_3 }}
+        SUPADATA_API_KEY: ${{ inputs.SUPADATA_API_KEY }}
+      run: MAIA_COMMIT=${{ github.sha }} bunx neon@9.15.3 deploy --project-id "$NEON_PROJECT_ID" --branch "${{ inputs.neon-branch }}" --env .env.deploy --no-env-pull -y
     # I-242: the moment neon deploy completed, as a commit status the next stage's runner reads:
     # from here to the first /health that serves this commit is Neon's switch, not our time.
     # Only marks; a failed mark never fails the deploy.
@@ -90,6 +124,6 @@ runs:
         (cd build && find . -type f ! -name build-manifest.txt -print0 | sort -z | xargs -0 sha256sum) > build-manifest.txt
         cp build-manifest.txt build/build-manifest.txt
     - name: Attest the site
-      uses: actions/attest-build-provenance@v2
+      uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
       with:
         subject-path: build-manifest.txt
