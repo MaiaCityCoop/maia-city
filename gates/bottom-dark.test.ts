@@ -1,7 +1,7 @@
 // I-235: the bottom of the screen is one brand-dark control area (Samuel, 2026-12-09). Every
 // button of the bottom bar and the nav pill is a navy control with light icons, drawn by the one
-// `.control` style in +layout.svelte. An open aside's toggle stays dark and becomes that drawer's
-// close tab: a half circle that slides with the drawer's edge. The avenMAIA chat (from I-231) has no
+// `.control` style in +layout.svelte. An open aside's toggle stays dark and shows an x in its own
+// place, the drawer's outer corner (I-292, gates/drawer-corner.test.ts). The avenMAIA chat (from I-231) has no
 // header, is closed by the same half-circle tab at its bottom centre, sits closer to the bar, is a
 // little larger, and keeps the newest message in view through one scroll rule. Read from the
 // sources; the contrast is computed from the tokens.
@@ -59,43 +59,33 @@ test('the bar and the pill use it; the light translucent card look is gone', () 
 	expect(decl(rule(pill, '.account'), 'background')).toBe('var(--card)');
 });
 
-test('one close-tab shape: a half circle, for both drawers and the chat', () => {
-	for (const side of ['down', 'left', 'right']) {
-		const r = rule(layout, `:global(.close-tab.${side})`);
-		expect(decl(r, 'border-radius')).toMatch(/999px/);
-	}
+test('the close-tab shape: a half circle under the chat', () => {
+	expect(decl(rule(layout, ':global(.close-tab.down)'), 'border-radius')).toMatch(/999px/);
 	// I-283: the chat's tab is the card's own (its colour), so it is not a dark control; its look
 	// and place are held by gates/chat-phone.test.ts.
 	expect(chat).toMatch(/<button class="close-tab down" aria-label="Close" onclick=\{onClose\}>/);
 });
 
-test("each aside's button is a dark control, and its drawer's close tab while open", () => {
+test("each aside's button is a dark control, open or closed", () => {
 	for (const side of ['left', 'right'] as const) {
 		const other = side === 'left' ? 'right' : 'left';
-		for (const open of [null, other] as const) {
+		for (const open of [null, other, side] as const) {
 			const t = drawerToggle(side, open);
 			expect(t.class.split(' ')).toEqual(['round', 'control', 'toggle']);
-			expect(t.icon).toBe(`panel-${side}`);
+			expect(t.icon).toBe(open === side ? 'x' : `panel-${side}`);
 		}
-		const tab = drawerToggle(side, side);
-		// The tab bulges out of the drawer's free edge, away from the side it opened from.
-		expect(tab.class.split(' ')).toEqual(['round', 'control', 'toggle', 'close-tab', other]);
-		expect(tab.icon).toBe('x');
 		expect(bar).toContain(`{@const t = drawerToggle('${side}', shell.drawer)}`);
 	}
 	expect(bar.match(/class=\{t\.class\}/g)?.length).toBe(2);
 });
 
-test("an open drawer's toggle slides with the drawer's edge", () => {
+test("an open drawer's toggle stays in place: no slide to the drawer's inner edge", () => {
 	// I-257 made it a little wider (gates/drawer-phone.test.ts holds its size).
 	expect(layout).toMatch(/--drawer-width: min\([\d.]+rem, \d+vw\);/);
 	expect(decl(rule(shell, '.side'), 'width') ?? shell).toContain('var(--drawer-width)');
-	const open = rule(bar, '.toggle.close-tab');
-	expect(decl(open, 'transition')).toMatch(/transform/);
-	expect(bar).toMatch(/\.start \.toggle\.close-tab \{[^}]*translateX\(calc\(var\(--drawer-width\)/);
-	expect(bar).toMatch(
-		/\.end \.toggle\.close-tab \{[^}]*translateX\(calc\(-1 \* var\(--drawer-width\)/
-	);
+	const style = bar.slice(bar.indexOf('<style>'));
+	expect(style).not.toContain('translateX');
+	expect(style).not.toContain('close-tab');
 });
 
 test('the chat has no header, sits lower and is a little larger', () => {
