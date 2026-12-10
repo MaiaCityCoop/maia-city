@@ -41,7 +41,8 @@ function run(env: Record<string, string | undefined>, code: string) {
 }
 
 const BOOT = "await import('./api/fn.ts'); console.log('MARK:booted');";
-const OPEN_DB = "(await import('./api/adapters/index.ts')).getAdapters(); console.log('MARK:opened');";
+const OPEN_DB =
+	"(await import('./api/adapters/index.ts')).getAdapters(); console.log('MARK:opened');";
 
 test('a complete live environment boots, and so does next without the live-only keys', () => {
 	for (const env of [LIVE, NEXT]) {

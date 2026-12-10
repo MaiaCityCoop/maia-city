@@ -16,7 +16,7 @@ import { kindOf } from './actors';
 export { kindOf };
 import { FLOWS, type FlowName, type FlowValues } from './flows';
 import { templates, type TemplateName, type Templates } from './templates';
-import { credential } from '../services';
+import { credential, SECRETS } from '../services';
 import { postmarkWebhookAuth } from './webhook';
 
 export type Sent = {
@@ -116,7 +116,7 @@ export async function deliverMail(
 	// I-382: off PGlite a mail without Postmark is an error (the outbox retries it), never kept
 	// in the process and reported delivered.
 	if (!token && !isPglite)
-		throw new Error(`POSTMARK_SERVER_TOKEN is not set on ${config.env}: mail cannot be sent`);
+		throw new Error(`${SECRETS.postmark.env} is not set on ${config.env}: mail cannot be sent`);
 	if (!token) {
 		box.push({ to: w.to, flow: flowName, template, subject, text });
 		await keep(null);

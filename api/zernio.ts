@@ -7,7 +7,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import * as z from 'zod';
 import { config, isPglite } from './config';
 import { retry } from './retry';
-import { credential, egress } from './services';
+import { credential, egress, SECRETS } from './services';
 
 /** Zernio's status of a post, and of one platform target in it (openapi-v2.json Post, *PostLeg). */
 export type ZernioStatus =
@@ -391,7 +391,9 @@ export function setPublisher(p: Publisher | null) {
  */
 function unconfigured(): Publisher {
 	const refuse = async (): Promise<never> => {
-		throw new Error(`ZERNIO_API_KEY is not set on ${config.env}: Zernio is not configured here`);
+		throw new Error(
+			`${SECRETS.zernio.env} is not set on ${config.env}: Zernio is not configured here`
+		);
 	};
 	return {
 		real: false,

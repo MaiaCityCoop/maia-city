@@ -69,7 +69,7 @@ export const SECRETS = {
 	},
 	postmark: {
 		env: 'POSTMARK_SERVER_TOKEN',
-		owners: ['api/mail/index.ts'],
+		owners: ['api/mail/index.ts', 'scripts/bundle-smoke.mjs'],
 		hosts: ['api.postmarkapp.com'],
 		live: 'required',
 		description: "Postmark's server token; its webhooks authenticate with a pair derived from it."
@@ -88,7 +88,7 @@ export const SECRETS = {
 	},
 	zernio: {
 		env: 'ZERNIO_API_KEY',
-		owners: ['api/zernio.ts', 'scripts/zernio-webhook.ts'],
+		owners: ['api/zernio.ts', 'scripts/zernio-webhook.ts', 'scripts/bundle-smoke.mjs'],
 		hosts: ['api.zernio.com'],
 		live: 'required',
 		description:
