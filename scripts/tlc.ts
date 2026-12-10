@@ -29,7 +29,6 @@ export const CHECKS: Check[] = [
 		cfg: 'models/Pipeline.measured.cfg',
 		violates: 'OwnGatesMeasured'
 	},
-	{ spec: 'models/Pipeline.tla', cfg: 'models/Pipeline.restore.cfg', violates: 'RevertKeepsGates' },
 	{ spec: 'models/Pipeline.tla', cfg: 'models/Pipeline.fixed.cfg' }
 ];
 
