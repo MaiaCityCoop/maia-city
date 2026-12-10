@@ -64,7 +64,7 @@
 	</button>
 	<button
 		bind:this={star}
-		class="star radius-pill"
+		class="star"
 		aria-label={onMaia ? 'Talk to avenMAIA' : 'avenMAIA (admins only)'}
 		title={onMaia ? undefined : 'avenMAIA is for admins for now'}
 		disabled={!onMaia}
@@ -142,7 +142,8 @@
 		height: 3.68rem;
 		/* I-290: the circle is the button's, not the picture's. The logo's disc is not quite round
 		   and stops short of its viewBox, so the button never shrinks into an oval, is filled
-		   with the disc's own navy and clips the logo to the ring: no light rim inside the gold. */
+		   with the disc's own navy and clips the logo to the ring: no light rim inside the gold.
+		   I-329: it is round by the global button's pill radius (+layout.svelte), not its own. */
 		aspect-ratio: 1;
 		flex: none;
 		overflow: hidden;
