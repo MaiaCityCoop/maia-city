@@ -1,4 +1,11 @@
-import { LIVE_API_URL, NEXT_API_URL, ZERNIO_WEBHOOK_URL } from './urls';
+import { audienceFor, isLocalOrigin, passkeyOriginsFor, signOriginsFor } from './audience';
+import {
+	LIVE_API_URL,
+	LIVE_ORIGIN,
+	NEXT_API_URL,
+	STAGING_ORIGIN,
+	ZERNIO_WEBHOOK_URL
+} from './urls';
 
 /**
  * One codebase, two modes:
@@ -7,18 +14,11 @@ import { LIVE_API_URL, NEXT_API_URL, ZERNIO_WEBHOOK_URL } from './urls';
  *  - environment (next, main, preview/*, localhost): no accounts of its own;
  *    trusts JWTs from the account system and keeps only its own roles + data.
  */
-/** live only. */
-export const LIVE_ORIGIN = 'https://maia.city';
-/** next at /, main at /main/, PR previews at /pr-N/. */
-export const STAGING_ORIGIN = 'https://next.maia.city';
 /** Passkeys are bound to maia.city, so they work on maia.city and next.maia.city. */
 export const RP_ID = 'maia.city';
-export { LIVE_API_URL, NEXT_API_URL };
-export const JWT_AUDIENCE = 'maia-city';
+export { LIVE_API_URL, LIVE_ORIGIN, NEXT_API_URL, STAGING_ORIGIN };
 /** Local environment API (bun run dev:api) and its MCP. */
 export const LOCAL_API_URL = 'http://localhost:8787';
-
-const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1):\d{2,5}$/;
 
 /**
  * I-188: the one reader of the environment (G-217). Secrets are not read here but through
@@ -61,10 +61,14 @@ export const config = {
 		origin === process.env.APP_ORIGIN ||
 		(isAccountSystem
 			? origin === LIVE_ORIGIN ||
-				(path.startsWith('/api/auth/') && (origin === STAGING_ORIGIN || LOCAL_ORIGIN.test(origin)))
-			: origin === STAGING_ORIGIN || (isLocal && LOCAL_ORIGIN.test(origin))),
-	/** Pages where passkey ceremonies run (localhost only in local tests). */
-	passkeyOrigins: process.env.APP_ORIGIN ? [process.env.APP_ORIGIN] : [LIVE_ORIGIN, STAGING_ORIGIN],
+				(path.startsWith('/api/auth/') && (origin === STAGING_ORIGIN || isLocalOrigin(origin)))
+			: origin === STAGING_ORIGIN || (isLocal && isLocalOrigin(origin))),
+	/** Pages where sign-in passkey ceremonies run (localhost only in local tests). */
+	passkeyOrigins: passkeyOriginsFor(process.env.APP_ORIGIN),
+	/** I-304: the one page a release signature may come from: live's own. */
+	signOrigins: signOriginsFor(process.env.APP_ORIGIN),
+	/** I-304: the audience this environment's browser tokens must carry; no other is accepted. */
+	audience: audienceFor(env),
 	rpID: process.env.RP_ID ?? RP_ID,
 	/** The live app, where agents sign in (/login/) and approve access (/consent/). */
 	appOrigin: process.env.APP_ORIGIN ?? LIVE_ORIGIN,
@@ -200,4 +204,4 @@ export const config = {
 	strictInvariants: process.env.NODE_ENV === 'test'
 };
 
-export const isLocalOrigin = (origin: string) => LOCAL_ORIGIN.test(origin);
+export { isLocalOrigin };

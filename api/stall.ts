@@ -6,6 +6,12 @@ export const PERSON = 'needs-person';
 /** A worker silent this long on a draft is gone; one woken this recently is left alone. */
 export const QUIET_MS = 60 * 60_000;
 const FAILED = ['failure', 'timed_out', 'cancelled', 'action_required'];
+/** needs()'s reasons other than a failed check (that one names the check), for whoever sorts them. */
+export const WHY = {
+	conflict: 'it conflicts with main',
+	review: 'a review asked for changes',
+	quiet: 'its worker went quiet'
+} as const;
 
 /** What the sweep knows of one PR. */
 export type PrFacts = {
@@ -49,9 +55,9 @@ export function needs(pr: PrFacts, now: number): string | null {
 	const red = pr.checks.filter((c) => FAILED.includes(c.conclusion ?? ''));
 	const failed = red.find((c) => !openWorkOnly(c));
 	if (failed) return `${failed.name} ${failed.conclusion}`;
-	if (pr.mergeable === 'dirty') return 'it conflicts with main';
-	if (pr.changesRequested) return 'a review asked for changes';
+	if (pr.mergeable === 'dirty') return WHY.conflict;
+	if (pr.changesRequested) return WHY.review;
 	const waits = pr.draft || red.length > 0;
-	if (waits && now - Date.parse(pr.pushedAt) > QUIET_MS) return 'its worker went quiet';
+	if (waits && now - Date.parse(pr.pushedAt) > QUIET_MS) return WHY.quiet;
 	return null;
 }

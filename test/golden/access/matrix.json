@@ -118,6 +118,7 @@
 		"onboarding.invite.self",
 		"onboarding.invite.without_citizenship",
 		"onboarding.status",
+		"pipeline.health",
 		"ref.add",
 		"ref.remove",
 		"release.challenge",
