@@ -120,6 +120,7 @@
 		"onboarding.invite.without_citizenship",
 		"onboarding.status",
 		"outside.unfenced",
+		"pipeline.health",
 		"ref.add",
 		"ref.remove",
 		"release.challenge",

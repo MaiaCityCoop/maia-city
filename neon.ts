@@ -88,6 +88,14 @@ export default defineConfig({
 			cron: '*/10 * * * *',
 			functionPath: '/jobs/reconcile'
 		},
+		// I-271: the pipeline watch, between the healing passes: every signal measured, a crossed one
+		// traced and the watcher fired.
+		watch: {
+			type: 'schedule',
+			function: 'api',
+			cron: '5-59/10 * * * *',
+			functionPath: '/jobs/watch'
+		},
 		// I-284: image artifacts stored before thumbnails existed get theirs, a few each pass.
 		thumbnails: {
 			type: 'schedule',

@@ -10,6 +10,7 @@ import { refreshOpen } from '../ops/github-events';
 import { reconcileLive } from '../ops/reconcile-live';
 import { logRun } from '../ops/job-runs';
 import { backfillThumbnails } from '../ops/thumbnails';
+import { watch } from '../ops/watch';
 
 /** The schedule acts as no one: not an agent, not a person who could switch a paid job on. */
 const SCHEDULE: User = {
@@ -47,6 +48,9 @@ jobs.on(['GET', 'POST'], '/actors', async (c) => {
 jobs.on(['GET', 'POST'], '/reconcile', async (c) =>
 	c.json(await reconcileLive(contextFor(SCHEDULE)))
 );
+
+// I-271: the pipeline watch: every signal measured, a crossed one traced and the watcher fired.
+jobs.on(['GET', 'POST'], '/watch', async (c) => c.json(await watch(contextFor(SCHEDULE))));
 
 // I-284: image artifacts stored without a thumbnail get theirs, a few each pass; counts out.
 jobs.on(['GET', 'POST'], '/thumbnails', async (c) =>

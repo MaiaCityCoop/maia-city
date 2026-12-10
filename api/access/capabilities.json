@@ -252,6 +252,9 @@
 		"harness.metrics": {
 			"description": "How the harness itself performs in a window (default the last 7 days; from and to as ISO times)"
 		},
+		"pipeline.health": {
+			"description": "The pipeline watcher's last reading of every signal, its threshold and value (I-271)"
+		},
 		"identity.create": {
 			"description": "Add an identity with its account links (I-189)"
 		},
