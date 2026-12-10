@@ -64,7 +64,7 @@ export const SECRETS = {
 	},
 	postmark: {
 		env: 'POSTMARK_SERVER_TOKEN',
-		owners: ['api/mail/index.ts', 'api/routes/postmark.ts'],
+		owners: ['api/mail/index.ts'],
 		hosts: ['api.postmarkapp.com'],
 		description: "Postmark's server token; its webhooks authenticate with a pair derived from it."
 	},
@@ -88,7 +88,7 @@ export const SECRETS = {
 	},
 	githubWebhook: {
 		env: 'MAIA_GITHUB_WEBHOOK_SECRET',
-		owners: ['api/routes/github.ts'],
+		owners: ['api/inbound.ts'],
 		hosts: [],
 		description:
 			"Checks the signature of the avenMAIA App's webhook (I-220): live only; without it every delivery is refused."
@@ -116,7 +116,7 @@ export const SECRETS = {
 	},
 	zernioWebhook: {
 		env: 'ZERNIO_WEBHOOK_SECRET',
-		owners: ['api/routes/zernio.ts', 'scripts/zernio-webhook.ts'],
+		owners: ['api/inbound.ts', 'scripts/zernio-webhook.ts'],
 		hosts: ['api.zernio.com'],
 		description:
 			"Checks Zernio's webhook signature; CI hands it to Zernio once, when it registers the webhook."

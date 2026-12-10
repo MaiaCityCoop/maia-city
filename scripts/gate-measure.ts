@@ -1,16 +1,21 @@
 // How one gate is measured (I-268): the one copy, shared by CI's gate runner and the local
 // `bun run gates:changed`. A run gets a clean environment, the gate's 60 s limit and a test
-// gate its own bunfig and JUnit report (I-92); a metric prints its number as its last line.
+// gate its own bunfig and JUnit report (I-92); a metric prints its number as its last line; a
+// proof gate (I-209) builds its Lean package, 1 with no sorry.
 // I-239: with `trace`, the run goes under strace and the answer says what it read (its manifest).
 import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, normalize, resolve } from 'node:path';
 import { readTrace, tracedCommand } from './gate-inputs';
 import { GATE_TIMEOUT_MS, readReport, testCommand, testFiles, testValue } from './gate-results';
+import { proofValue } from './lean';
 
 const MAX_LOG = 1024 * 1024;
 
-export type Measurable = { runner: 'test' | 'metric'; spec: { path: string; name?: string } };
+export type Measurable = {
+	runner: 'test' | 'metric' | 'proof';
+	spec: { path: string; name?: string };
+};
 
 /** Runs a command in the workspace with nothing from CI in its environment; traced into `trace`. */
 export async function run(ws: string, cmd: string[], trace?: string) {
@@ -63,6 +68,16 @@ export async function measure(ws: string, g: Measurable, record = false) {
 		const r = await run(ws, testCommand(g.spec, files), trace);
 		const value = testValue(r.code, readReport(files), g.spec);
 		return { value, ms: r.ms, log: r.log, inputs: recorded(ws, g, trace) };
+	}
+	// I-209: a proof gate builds the Lean package at spec.path; 1 only with no sorry.
+	if (g.runner === 'proof') {
+		const r = await run(ws, ['lake', '--dir', g.spec.path, 'build'], trace);
+		return {
+			value: proofValue(r.code, r.log),
+			ms: r.ms,
+			log: r.log,
+			inputs: recorded(ws, g, trace)
+		};
 	}
 	const r = await run(ws, ['bun', g.spec.path], trace);
 	const last = r.out.trim().split('\n').at(-1)?.trim() ?? '';

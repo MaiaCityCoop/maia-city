@@ -3,10 +3,11 @@
 // stayed without the brain and no session was briefed. Claude Code reinstalls a plugin when its
 // version changes, so: when this change touches mods/maia, its version is higher than main's.
 // I-297: the change is measured from the main commit it was made on (scripts/change-base.ts), so a
-// mod change main made meanwhile never turns a PR red.
+// mod change main made meanwhile never turns a PR red. I-301: a change that exactly undoes a commit
+// main holds (scripts/change-base.ts revertedBy) may lower the version: a revert can always land.
 import { expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { changeBase } from '../scripts/change-base';
+import { changeBase, revertedBy } from '../scripts/change-base';
 
 const MOD = 'mods/maia';
 const MANIFEST = `${MOD}/.claude-plugin/plugin.json`;
@@ -30,6 +31,7 @@ const versionAt = (ref: string) =>
 
 test("a change to the mod carries a higher version than main's where the change began", () => {
 	const base = changeBase();
+	if (revertedBy('.', base)) return;
 	const changed = git('diff', '--name-only', base, 'HEAD', '--', MOD, `:!${MANIFEST}`).out;
 	const here = semver(JSON.parse(git('show', `HEAD:${MANIFEST}`).out).version);
 	const there = semver(versionAt(base));
