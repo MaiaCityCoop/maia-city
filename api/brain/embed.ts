@@ -17,18 +17,12 @@ export function setEmbedder(e: Embedder | null) {
 	installed = e;
 }
 
-let configured: () => Embedder | null = () => null;
-
-/** How to make the environment's own embedder (from config), used when none is installed. */
-export function configureEmbedder(make: () => Embedder | null) {
-	configured = make;
-}
-
-/** The installed embedder, else the configured hosted one, else null (words only). */
-export function getEmbedder(): Embedder | null {
-	if (installed === undefined) installed = configured();
-	return installed;
-}
+/**
+ * The embedder a test installed (null: none), or undefined when none was. I-401: this file makes
+ * no embedder of its own; the brain makes the environment's where it uses it (brainEmbedder in
+ * api/ops/brain-recall.ts) and passes it to embedAll.
+ */
+export const installedEmbedder = (): Embedder | null | undefined => installed;
 
 /** The vectors a model gives for these texts, as one name: the model and its size. */
 export const modelTag = (model: string, dims: number) => `${model}@${dims}`;
@@ -69,14 +63,15 @@ export const unit = (v: number[]) => {
 };
 
 /**
- * Embeds texts in batches within the budget. Returns one vector (or null when unusable) per
+ * Embeds texts in batches within the budget, with the given embedder (by default the one a test
+ * installed). Returns one vector (or null when unusable) per
  * text, or null when there is no embedder or it failed or ran out of time: never throws.
  */
 export async function embedAll(
 	texts: string[],
-	budgetMs: number = EMBED.budgetMs
+	budgetMs: number = EMBED.budgetMs,
+	e: Embedder | null = installed ?? null
 ): Promise<{ model: string; vectors: (number[] | null)[] } | null> {
-	const e = getEmbedder();
 	if (!e || !texts.length) return null;
 	const deadline = Date.now() + budgetMs;
 	const vectors: (number[] | null)[] = [];

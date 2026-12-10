@@ -16,9 +16,8 @@ import {
 } from '../brain/consolidate';
 import { decayStep, livedHours } from '../brain/laws';
 import type { Memory } from '../brain/types';
-import { getEmbedder } from '../brain/embed';
 import { askPass } from './brain-ask';
-import { indexPending, INDEX } from './brain-recall';
+import { brainEmbedder, indexPending, INDEX } from './brain-recall';
 import { tx, type Q, M_MEMORY_ROW } from './brain-store';
 import { defineOp, OpError, type OpContext } from './registry';
 import { offsetOf, paged, PAGING } from './page';
@@ -140,7 +139,7 @@ const coLink = (q: Q, a: string, b: string, strength: number, formedBy: string) 
  * Without an embedder, nothing.
  */
 async function meaningLinks(q: Q, rows: Row[]) {
-	const model = getEmbedder()?.model;
+	const model = brainEmbedder()?.model;
 	if (!model || !rows.length) return 0;
 	await indexPending(q, INDEX.upkeep);
 	// I-244: every row's nearest in one statement. Each row keeps its first new partners in order,
