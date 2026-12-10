@@ -179,6 +179,20 @@ async function afterSigning(ctx: OpContext, r: Release) {
 
 export const releaseOps = [
 	defineOp({
+		name: 'release.status',
+		kind: 'query',
+		description:
+			'I-11: the signed release covering a next commit (sha), or the newest signed one; public, for the deploy and the promotion.',
+		input: z.object({
+			sha: z
+				.string()
+				.regex(/^[0-9a-f]{40}$/)
+				.nullable()
+				.default(null)
+		}),
+		run: (ctx, { sha }) => releaseStatus(ctx, sha)
+	}),
+	defineOp({
 		name: 'release.pending',
 		kind: 'query',
 		description:
