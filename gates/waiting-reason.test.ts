@@ -1,7 +1,7 @@
 // I-61: every card with an open PR says why it waits. I-220: what it waits on is stored as GitHub's
 // webhook (or the reconcile pass's refresh) reports it, and the board follows it live.
 import { afterAll, expect, test } from 'bun:test';
-import type { PrCheck, PrFacts } from '../src/lib/waiting';
+import type { PrCheck, PrFacts } from '../api/shared';
 
 let stop = async () => {};
 afterAll(() => stop());
