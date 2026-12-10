@@ -1,7 +1,9 @@
 {
 	"admin": [
+		"actor.flows",
 		"actor.get",
 		"actor.kinds",
+		"actor.route",
 		"actor.send",
 		"app.boot",
 		"artifact.add",
