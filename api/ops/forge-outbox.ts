@@ -16,6 +16,7 @@
 // I-325: each adapter is one file under api/outbox/ that declares its kinds (key, delivery), budget
 // and reach; this engine names none of them, so a new kind touches only its adapter's file.
 import {
+	BUDGET,
 	type AdapterName,
 	adapterOf,
 	kindSpec,
@@ -28,7 +29,6 @@ import { throttled } from './fire-tasks';
 import type { OpContext } from './registry';
 
 export type { Write };
-import { BUDGET } from '../outbox/github';
 
 export { BUDGET };
 type Service = AdapterName;

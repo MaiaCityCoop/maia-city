@@ -10,6 +10,9 @@ import { postmark } from './postmark';
 import { stories } from './stories';
 import { zernio } from './zernio';
 
+export { BUDGET } from './github';
+export type { FireWrite } from './claude-tasks';
+
 export const OUTBOX = { github, claudeTasks, postmark, zernio, stories, polar, brain };
 
 export type AdapterName = keyof typeof OUTBOX;
