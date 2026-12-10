@@ -61,9 +61,15 @@
 </script>
 
 <section class="flows" aria-label="Flows" aria-busy={flows.loading}>
-	{#if flows.error}<p class="error" role="alert">{flows.error}</p>{/if}
-	{#if lanes === null && !flows.error}<p role="status">Loading…</p>{/if}
-	{#if lanes && !lanes.length}<p class="meta">No actor flow is declared yet.</p>{/if}
+	{#if flows.error}
+		<p class="error" role="alert">{flows.error}</p>
+	{/if}
+	{#if lanes === null && !flows.error}
+		<p role="status">Loading…</p>
+	{/if}
+	{#if lanes && !lanes.length}
+		<p class="meta">No actor flow is declared yet.</p>
+	{/if}
 	{#if lanes?.length}
 		<Canvas {graph} {lit} {selected} onSelect={select} />
 	{/if}
@@ -90,18 +96,23 @@
 		]}
 	/>
 	<AsideSection heading="Pick a subject to light its route">
-		{#if routed.error}<p class="error" role="alert">{routed.error}</p>{/if}
-		{#if picked && !route && !routed.error}<p class="meta" role="status">Reading {picked}…</p>{/if}
+		{#if routed.error}
+			<p class="error" role="alert">{routed.error}</p>
+		{/if}
+		{#if picked && !route && !routed.error}
+			<p class="meta" role="status">Reading {picked}…</p>
+		{/if}
 		{#if route}
 			<p class="meta">
-				{route.subject.slice(0, 24)} is in <strong>{route.state}</strong>; {route.steps.length} steps,
+				{route.subject.slice(0, 24)} is in <strong>{route.state}</strong>;
+				{route.steps.length} steps,
 				{route.waiting.length} waiting.
 			</p>
 		{/if}
 		<div class="picks">
 			{#each drawn as l (l.kind)}
 				{#each l.subjects as s (s.subject)}
-					<button aria-pressed={picked === s.subject} onclick={() => pick(s.subject)}>
+					<button type="button" aria-pressed={picked === s.subject} onclick={() => pick(s.subject)}>
 						{flow === 'all' ? `${l.kind} ` : ''}{s.key.slice(0, 8)} · {s.state}
 					</button>
 				{/each}
