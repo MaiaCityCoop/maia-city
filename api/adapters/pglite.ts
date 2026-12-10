@@ -7,7 +7,7 @@ import pg from 'pg';
 import type { PGlite } from '@electric-sql/pglite';
 import type { LiveNamespace } from '@electric-sql/pglite/live';
 import type { Adapters, FileStore, LiveQueries, LiveQuery } from './types';
-import { pgDatabase } from './pg';
+import { pgDatabase, timestampParsers } from './pg';
 
 type LivePGlite = PGlite & { live: LiveNamespace };
 
@@ -130,16 +130,20 @@ export function pgliteAdapters(opts: {
 }): Adapters {
 	const { pool } = pgDatabase(new pg.Pool({ connectionString: opts.databaseUrl, max: 4 }));
 	return {
-		// Ops query the instance directly so its live queries see every write;
+		// Ops query the instance directly so its live queries see every write, with pg's timestamp
+		// parsers (I-334): a row has one shape everywhere;
 		// the socket pool serves Better Auth and the migrator.
 		db: {
 			pool,
-			query: async (sql, params) => (await opts.pglite.query(sql, params as never[])).rows as never,
+			query: async (sql, params) =>
+				(await opts.pglite.query(sql, params as never[], { parsers: timestampParsers }))
+					.rows as never,
 			// I-289: PGlite runs one transaction at a time; other queries wait until it ends.
 			transaction: (fn) =>
 				opts.pglite.transaction((tx) =>
 					fn({
-						query: async (sql, params) => (await tx.query(sql, params as never[])).rows as never
+						query: async (sql, params) =>
+							(await tx.query(sql, params as never[], { parsers: timestampParsers })).rows as never
 					})
 				)
 		},
