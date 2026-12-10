@@ -1,5 +1,6 @@
 // I-60: a lost push is made good by starting the run again. CI and the gates can be started by
-// hand (workflow_dispatch) and run on a schedule, and the judge trusts such a run of the pinned
+// hand (workflow_dispatch); their nightly run is dispatched too, by live's nightly actor (I-320),
+// not a schedule of their own. The judge trusts such a run of the pinned
 // runner exactly like the push it stands in for: on main, next and live only, PR null, the
 // branch from the ref. A dispatch on any other ref is refused.
 import { beforeAll, expect, test } from 'bun:test';
@@ -41,12 +42,11 @@ const on = (file: string) =>
 		}
 	).on;
 
-test('CI and the gates can be started by hand and run on a schedule', () => {
+test('CI and the gates can be started by hand, and keep no schedule of their own', () => {
 	for (const file of ['ci.yml', 'gates.yml']) {
 		const triggers = on(file);
 		expect(Object.keys(triggers)).toContain('workflow_dispatch');
-		const schedule = triggers.schedule as { cron: string }[] | undefined;
-		expect(schedule?.length ?? 0).toBeGreaterThan(0);
+		expect(Object.keys(triggers)).not.toContain('schedule');
 	}
 });
 

@@ -86,6 +86,32 @@
 				{ label: 'Waiting', value: ad.waiting }
 			];
 		if (n.type === 'outbox') return [...base, { label: 'Waiting', value: outbox.waiting }];
+		// I-369: a story's step: what it is, what starts it, the states behind it and its plumbing.
+		if (n.type === 'step') {
+			const st = (n.states ?? []).map((s) => lane?.numbers.states.find((x) => x.state === s));
+			return [
+				...base,
+				{ label: 'Detail', value: n.sub },
+				{ label: 'Starts on', value: n.start ?? '' },
+				{
+					label: 'States',
+					value: n.states?.length
+						? st.map((x) => (x ? `${x.state} (${x.instances})` : '')).join(', ')
+						: 'none: read from the trace'
+				},
+				{
+					label: 'Last step',
+					value: n.states?.length
+						? when(
+								st
+									.map((x) => x?.last ?? null)
+									.reduce((a, b) => (!a ? b : !b ? a : a > b ? a : b), null)
+							)
+						: ''
+				},
+				{ label: 'Through', value: n.note ?? '' }
+			];
+		}
 		return base;
 	});
 
@@ -101,6 +127,7 @@
 			if (!n.kind || !s.subject.startsWith(`${n.kind}:`)) return false;
 			if (n.type === 'state') return s.from === n.name || s.to === n.name;
 			if (n.type === 'trigger') return s.type === n.name;
+			if (n.type === 'step') return !!n.states?.some((x) => x === s.from || x === s.to);
 			return n.type === 'actor';
 		})
 	);
@@ -142,7 +169,9 @@
 		<ol>
 			{#each steps as s, i (i)}
 				<li class:bad={s.outcome !== 'ok'}>
-					<strong>{s.type}</strong>, {s.from} &rarr; {s.to}{#if s.outcome !== 'ok'}&nbsp;· {s.outcome}{/if}
+					<strong>{s.type}</strong>, {s.from} &rarr; {s.to}{#if s.outcome !== 'ok'}
+						&nbsp;· {s.outcome}
+					{/if}
 				</li>
 			{/each}
 		</ol>
@@ -155,10 +184,10 @@
 		<p><strong>{mail.mail.subject}</strong></p>
 		<pre>{mail.mail.text}</pre>
 		<p class="meta">
-			{mail.numbers.total} sent · {mail.numbers.delivered} delivered · {mail.numbers.opened} opened ·
-			{mail.numbers.bounced} bounced · {mail.numbers.failed} failed · last {when(
-				mail.numbers.last_sent
-			)}
+			{mail.numbers.total} sent · {mail.numbers.delivered} delivered · {mail.numbers.opened} opened
+			·
+			{mail.numbers.bounced} bounced · {mail.numbers.failed} failed · last
+			{when(mail.numbers.last_sent)}
 		</p>
 	</AsideSection>
 {/if}
@@ -187,6 +216,6 @@
 		max-height: 14rem;
 		overflow: auto;
 		white-space: pre-wrap;
-		font: 0.8rem/1.4 var(--sans);
+		font: 0.8rem / 1.4 var(--sans);
 	}
 </style>

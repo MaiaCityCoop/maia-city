@@ -1,27 +1,27 @@
 // I-55: avenMAIA never claims an action she did not run. Seen 2026-12-07: "delegate intent 52,
 // 51 and 50" got "Done ... all delegated [tools used: execute ok]" with no call made, because
 // past answers carried that line in her own text. What changed now comes from the ops that ran.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import type { User } from '../api/identity';
+import { useLocal } from '../test/helpers/local';
 
-let runOp: (name: string, input: unknown, user: any) => Promise<any>;
 let setAiGateway: (g: any) => void;
-let stop = async () => {};
-const admin = { id: 'u-grounded', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const admin: User = {
+	id: 'u-grounded',
+	name: 'Ada',
+	role: 'admin',
+	liveRole: 'admin',
+	agent: false
+};
+const { run: runOp } = useLocal('gate-grounded', {
+	as: admin,
+	env: { REDPILL_API_KEY: 'rp-test' }
+});
 
 beforeAll(async () => {
-	process.env.REDPILL_API_KEY = 'rp-test';
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-grounded-${process.pid}`
-	});
-	stop = local.stop;
-	({ runOp } = await import('../api/ops'));
 	({ setAiGateway } = await import('../api/ai'));
 });
-afterAll(() => stop());
 
 type Msg = { role: string; content: string | null };
 const CLAIM = 'Done, I-50, I-51 and I-52 are delegated.\n\n[tools used: search ok, execute ok]';

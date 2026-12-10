@@ -1,44 +1,35 @@
 // I-106: a card never moves backwards unless its commits were reverted.
-import { afterAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { User } from '../api/identity';
+import { claims } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let stop = async () => {};
-afterAll(() => stop());
+const admin: User = { id: 'u-a', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
+const { run, ci, sql } = useLocal('forward', { as: admin });
 
 test('a stale report moves nothing back, and a demoted card is restored', async () => {
-	const { startLocal } = await import('../api/local');
-	const filesDir = `/tmp/maia-forward-${process.pid}`;
-	stop = (await startLocal({ dataDir: 'memory://', apiUrl: 'http://localhost:0', filesDir })).stop;
-	const ops: any = await import('../api/ops');
-	const db = (await import('../api/adapters')).getAdapters().db;
-	const admin = { id: 'u-a', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
-	const claims = {
-		sha: 'b'.repeat(40),
-		ref: 'refs/heads/main',
-		pr: null,
-		event: 'push',
-		runId: '1'
-	};
+	const main = claims.main('b'.repeat(40), { runId: '1' });
 	const cards = ['live', 'shipping', 'proposal', 'merged'];
 	const names: string[] = [];
 	for (const state of cards) {
-		const { id } = await ops.runOp('intent.create', { title: state }, admin);
-		const [row] = await db.query('UPDATE intent SET state = $2 WHERE id = $1 RETURNING seq', [
+		const { id } = await run('intent.create', { title: state });
+		const [row] = await sql('UPDATE intent SET state = $2 WHERE id = $1 RETURNING seq', [
 			id,
 			state
 		]);
 		names.push(`I-${(row as any).seq}`);
 	}
 	const sync = (next: boolean, live: boolean) =>
-		ops.runCiOp(
+		ci(
 			'state.sync',
 			{ intents: names.map((name) => ({ name, sha: 'c'.repeat(40), next, live })), reverted: [] },
-			claims
+			main
 		);
 	const states = async () => {
-		const rows = await db.query(`SELECT 'I-' || seq AS name, state FROM intent ORDER BY seq`);
+		const rows = await sql(`SELECT 'I-' || seq AS name, state FROM intent ORDER BY seq`);
 		return rows.filter((r: any) => names.includes(r.name)).map((r: any) => r.state);
 	};
 	await sync(false, false);

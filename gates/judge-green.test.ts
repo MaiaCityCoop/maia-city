@@ -5,45 +5,19 @@
 // change to the intent's todos posts it again from the PR's last finished run, so a PR whose gates
 // pass and whose work is closed reads pass, and a todo added later turns it red again. Against a
 // local API with a fake forge (no network).
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 
 import type { CiClaims } from '../api/ci';
 import type { User } from '../api/identity';
+import { claims as ciClaims, recordingForge } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-type Check = { sha: string; name: string; conclusion: string; title: string };
-const checks: Check[] = [];
-let run: (name: string, input: object, user: User) => Promise<any>;
-let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
-let stop = async () => {};
+const { forge, posted: checks } = recordingForge();
 const person: User = { id: 'u-judge', name: 'Sam', role: 'admin', liveRole: 'admin', agent: false };
+const { run, ci } = useLocal('judge-green', { as: person, forge });
 
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-judge-green-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input, user) => ops.runOp(name, input, user);
-	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
-	const { setForge } = await import('../api/forge');
-	setForge({
-		check: async (c: Check) => void checks.push(c),
-		pulls: async () => ({}),
-		dispatch: async () => {}
-	});
-});
-afterAll(() => stop());
-
-const pr = (n: number, run: string): CiClaims => ({
-	sha: `${n}`.padStart(40, 'a'),
-	ref: `refs/pull/${n}/merge`,
-	pr: n,
-	event: 'pull_request',
-	runId: run
-});
+const pr = (n: number, run: string): CiClaims =>
+	ciClaims.pr(n, `${n}`.padStart(40, 'a'), { runId: run });
 const HEAD = (n: number) => `${n}`.padStart(40, 'b');
 const last = (n: number) => checks.filter((c) => c.sha === HEAD(n)).at(-1);
 

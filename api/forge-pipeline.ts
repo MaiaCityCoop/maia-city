@@ -1,41 +1,13 @@
-// I-252: the healing pass's GitHub side. pipelineFacts reads what the pass decides from (branch
-// heads, open PRs with merge state and passed checks, the last 200 workflow runs); heal carries out
+// I-252: the healing pass's GitHub side. branchesAndRuns reads what the pass decides from beside
+// the open PRs (branch heads, the last 200 workflow runs; api/forge.ts reads the PRs); heal carries out
 // one action as the App. I-255: it also reads the rulesets and attestations live checks itself. Live sends every heal through the outbox (api/ops/forge-outbox.ts).
 import { HEALED_WORKFLOWS } from './checks';
 import type { Forge, RunTime } from './forge';
-import { API, gh, ghWrite } from './forge-http';
+import { API, gh, ghWrite, githubError, mergePr } from './forge-http';
 import { StatementSchema, type Statement } from './provenance';
 import { dropNote, type Action, type Run, WORKFLOW_FILE } from './reconcile';
 import type { Ruleset } from './rulesets';
 import { egress } from './services';
-
-type Context =
-	| { name: string; status?: string; conclusion: string | null }
-	| { context: string; state: string };
-
-/** I-252: the open PRs as the healing pass reads them (one GraphQL call). */
-const OPEN_PRS = `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {
-	pullRequests(states: OPEN, first: 100) { nodes { number headRefOid updatedAt createdAt baseRefName
-	headRefName mergeStateStatus commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100)
-	{ nodes { ... on CheckRun { name conclusion } ... on StatusContext { context state } } } } } } } } } } }`;
-
-type OpenPr = {
-	number: number;
-	headRefOid: string;
-	updatedAt: string;
-	createdAt: string;
-	baseRefName: string;
-	headRefName: string;
-	mergeStateStatus: string;
-	commits: {
-		nodes: { commit: { statusCheckRollup: { contexts: { nodes: Context[] } } | null } }[];
-	};
-};
-
-const passedChecks = (p: OpenPr) =>
-	(p.commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? [])
-		.filter((c) => ('context' in c ? c.state : c.conclusion) === 'SUCCESS')
-		.map((c) => ('context' in c ? c.context : c.name));
 
 const BY_NAME: Record<string, Run['workflow']> = HEALED_WORKFLOWS;
 
@@ -48,8 +20,11 @@ type ApiRun = {
 	created_at: string;
 };
 
-/** The facts the healing pass reads: branch heads, open PRs and the last 200 workflow runs. */
-async function readFacts(repo: string, token: string) {
+/**
+ * The facts the healing pass reads beside the open PRs (api/forge.ts reads those, with the one PR
+ * snapshot, I-319): branch heads and the last 200 workflow runs.
+ */
+export async function branchesAndRuns(repo: string, token: string) {
 	const branches = await Promise.all(
 		(['main', 'next', 'live'] as const).map(async (name) => {
 			const c = await gh<{ sha: string; commit: { committer: { date: string } } }>(
@@ -59,22 +34,6 @@ async function readFacts(repo: string, token: string) {
 			return { name, sha: c.sha, at: Date.parse(c.commit.committer.date) };
 		})
 	);
-	const [owner, name] = repo.split('/');
-	const open = await gh<{ data?: { repository: { pullRequests: { nodes: OpenPr[] } } } }>(
-		'/graphql',
-		token,
-		{ method: 'POST', body: JSON.stringify({ query: OPEN_PRS, variables: { owner, name } }) }
-	);
-	const prs = (open.data?.repository.pullRequests.nodes ?? []).map((p) => ({
-		number: p.number,
-		sha: p.headRefOid,
-		at: Date.parse(p.updatedAt),
-		base: p.baseRefName,
-		head: p.headRefName,
-		state: p.mergeStateStatus,
-		opened: Date.parse(p.createdAt),
-		passed: passedChecks(p)
-	}));
 	const pages = await Promise.all(
 		[1, 2].map((page) =>
 			gh<{ workflow_runs: ApiRun[] }>(
@@ -94,7 +53,7 @@ async function readFacts(repo: string, token: string) {
 			conclusion: r.conclusion,
 			created: Date.parse(r.created_at)
 		}));
-	return { branches, prs, runs };
+	return { branches, runs };
 }
 
 /** Carries out one healing action as the App. */
@@ -119,7 +78,7 @@ async function healOne(repo: string, token: string, a: Exclude<Action, { do: 'al
 	if (a.do === 'land') {
 		// I-163: a green promotion that missed its auto-merge lands as a merge commit.
 		const p = await gh<{ head: { ref: string } }>(`${r}/pulls/${a.pr}`, token);
-		await ghWrite(`${r}/pulls/${a.pr}/merge`, token, 'PUT', { merge_method: 'merge' });
+		await mergePr(repo, token, a.pr, { method: 'merge' });
 		return ghWrite(`${r}/git/refs/heads/${p.head.ref}`, token, 'DELETE');
 	}
 	// I-203: a revert that can never land is closed with a note and its branch deleted.
@@ -147,7 +106,42 @@ async function readRunTimes(repo: string, token: string, since: number): Promise
 			});
 		if (workflow_runs.length < 100) break;
 	}
-	return out.filter((r) => r.started >= since);
+	const runs = out.filter((r) => r.started >= since);
+	// I-273: the runner queue, from the jobs of the newest completed runs only (one request each).
+	const sample = new Set(sampleRuns(runs));
+	await Promise.all(
+		runs
+			.filter((r) => sample.has(r.id))
+			.map(async (r) => {
+				const { jobs } = await gh<{ jobs: Job[] }>(
+					`/repos/${repo}/actions/runs/${r.id}/jobs?per_page=100`,
+					token
+				);
+				r.queued = jobQueues(jobs);
+			})
+	);
+	return runs;
+}
+
+/** I-273: how many of the newest completed runs have their jobs read for the runner queue. */
+export const JOB_SAMPLE = 20;
+
+/** I-273: the ids of the newest completed runs, newest first, at most JOB_SAMPLE. */
+export function sampleRuns(runs: RunTime[]): number[] {
+	return runs
+		.filter((r) => r.ended !== null)
+		.sort((a, b) => b.ended! - a.ended!)
+		.slice(0, JOB_SAMPLE)
+		.map((r) => r.id);
+}
+
+type Job = { created_at: string; started_at: string | null; conclusion: string | null };
+
+/** I-273: each job's wait for a runner in ms, created to started; a skipped or unstarted job has none. */
+export function jobQueues(jobs: Job[]): number[] {
+	return jobs
+		.filter((j) => j.started_at && j.conclusion !== 'skipped')
+		.map((j) => Math.max(0, Date.parse(j.started_at!) - Date.parse(j.created_at)));
 }
 
 /** I-255: GitHub's rulesets on the repository, each read whole (the list leaves out the rules). */
@@ -167,7 +161,7 @@ async function readAttestations(repo: string, token: string, digest: string) {
 	});
 	// GitHub answers 404 when it holds none: no attestation, which verify names.
 	if (res.status === 404) return [];
-	if (!res.ok) throw new Error(`github attestations: ${res.status}`);
+	if (!res.ok) throw await githubError('attestations', res);
 	const body = (await res.json()) as {
 		attestations: { bundle: { dsseEnvelope: { payload: string } } }[];
 	};
@@ -183,9 +177,8 @@ async function readAttestations(repo: string, token: string, digest: string) {
 export function pipelineMethods(
 	repo: string,
 	installationToken: () => Promise<string>
-): Pick<Required<Forge>, 'pipelineFacts' | 'heal' | 'rulesets' | 'attestations' | 'runTimes'> {
+): Pick<Required<Forge>, 'heal' | 'rulesets' | 'attestations' | 'runTimes'> {
 	return {
-		pipelineFacts: async () => readFacts(repo, await installationToken()),
 		heal: async (a) => healOne(repo, await installationToken(), a),
 		rulesets: async () => readRulesets(repo, await installationToken()),
 		attestations: async (digest) => readAttestations(repo, await installationToken(), digest),

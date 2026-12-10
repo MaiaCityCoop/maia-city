@@ -13,45 +13,21 @@
 //     send waits, and the adapter's answer comes back to the actor as a message;
 //   - declarations are plain data (the view of I-258 draws them);
 //   - one Neon schedule, /jobs/actors every minute, delivers due messages and drains the outbox.
-import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { afterEach, beforeAll, expect, test } from 'bun:test';
 import * as z from 'zod';
-import type { Check, Forge } from '../api/forge';
-import type { User } from '../api/identity';
-import type { OpContext } from '../api/ops/registry';
+import type { Forge } from '../api/forge';
+import { recordingForge } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-const admin: User = { id: 'u-actors', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
-let ctx: OpContext;
-let sql: (q: string, p?: unknown[]) => Promise<any[]>;
-let stop = async () => {};
+const { run, sql, ctx } = useLocal('gate-actors');
 let setForge: (f: Forge | null) => void = () => {};
 let engine: typeof import('../api/ops/actors');
-let runOp: typeof import('../api/ops').runOp;
 
-const posted: Check[] = [];
-let refuse = false;
-const recorder: Forge = {
-	check: async (c) => {
-		posted.push(c);
-		if (refuse) throw new Error('github /repos/o/r/check-runs: 403');
-	},
-	pulls: async () => ({})
-};
+const { forge: recorder, posted, refuse } = recordingForge();
 
 type Data = { seen: number[]; replies: number };
 
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-actors-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	ctx = ops.contextFor(admin);
-	runOp = ops.runOp;
-	sql = (q, p = []) => ctx.db.query(q, p);
 	({ setForge } = await import('../api/forge'));
 	setForge(null);
 	engine = await import('../api/ops/actors');
@@ -122,14 +98,13 @@ beforeAll(async () => {
 });
 afterEach(async () => {
 	posted.length = 0;
-	refuse = false;
+	refuse(null);
 	setForge(null);
 	await sql("DELETE FROM trace WHERE kind = 'step'");
 	await sql('DELETE FROM actor_message');
 	await sql('DELETE FROM actor');
 	await sql('DELETE FROM forge_outbox');
 });
-afterAll(() => stop());
 
 const K = 'gate-counter';
 const to = (key: string, type: string, payload: unknown = {}) =>
@@ -235,7 +210,7 @@ test('an undeclared transition, message or adapter is refused and commits nothin
 
 test('an effect names its adapter, goes through the one outbox, and its answer comes back', async () => {
 	setForge(recorder);
-	refuse = true;
+	refuse('github /repos/o/r/check-runs: 403');
 	await to('j', 'judge', { sha: 's1' });
 	await to('j', 'judge', { sha: 's1' });
 	await engine.run(ctx, { budgetMs: 10_000 });
@@ -248,7 +223,7 @@ test('an effect names its adapter, goes through the one outbox, and its answer c
 	expect(steps[0]!.effects).toEqual([
 		expect.objectContaining({ adapter: 'github', key: 'check:s1:maia judge' })
 	]);
-	refuse = false;
+	refuse(null);
 	await sql('UPDATE forge_outbox SET not_before = now() WHERE sent_at IS NULL');
 	posted.length = 0;
 	await engine.run(ctx, { budgetMs: 10_000 });
@@ -258,24 +233,26 @@ test('an effect names its adapter, goes through the one outbox, and its answer c
 });
 
 test('declarations are plain data, and the ops read an actor and send it a message', async () => {
-	const kinds = (await runOp('actor.kinds', {}, admin)) as any[];
+	const kinds = (await run('actor.kinds', {})) as any[];
 	const decl = kinds.find((k) => k.kind === K);
 	expect(JSON.parse(JSON.stringify(decl))).toEqual(decl);
 	expect(decl.states).toEqual(['idle', 'counting', 'done']);
 	expect(decl.transitions).toContainEqual(['idle', 'counting']);
 	expect(decl.effects).toEqual(['github']);
 	expect(decl.messages.add.properties.n.type).toBe('number');
-	await runOp('actor.send', { kind: K, key: 'k', type: 'add', payload: { n: 4 } }, admin);
-	const got = (await runOp('actor.get', { kind: K, key: 'k' }, admin)) as any;
+	await run('actor.send', { kind: K, key: 'k', type: 'add', payload: { n: 4 } });
+	const got = (await run('actor.get', { kind: K, key: 'k' })) as any;
 	expect(got.data.seen).toEqual([4]);
 	expect(got.steps[0].outcome).toBe('ok');
 });
 
 test('one Neon schedule runs the engine every minute and drains the outbox', async () => {
-	const neon = readFileSync('neon.ts', 'utf8');
-	expect(neon).toMatch(/cron: '\* \* \* \* \*',\s*functionPath: '\/jobs\/actors'/);
+	// I-335: neon.ts schedules the JOBS table (api/jobs.ts).
+	const { JOBS } = await import('../api/jobs');
+	expect(JOBS['/jobs/actors']?.cron).toBe('* * * * *');
+	expect((await import('../neon')).default.triggers?.actors?.functionPath).toBe('/jobs/actors');
 	// The outbox has one drain: the engine's pass, not a schedule of its own.
-	expect(neon).not.toContain('/jobs/forge-outbox');
+	expect(Object.keys(JOBS)).not.toContain('/jobs/forge-outbox');
 	const { jobs } = await import('../api/routes/jobs');
 	await to('s', 'add', { n: 1 });
 	const r = await (await jobs.request('/actors', { method: 'POST' })).json();

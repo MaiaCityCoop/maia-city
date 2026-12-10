@@ -14,7 +14,6 @@ const SUBJECTS = 10;
 /** The most steps a route answers: its newest. */
 const ROUTE_STEPS = 200;
 
-const iso = (v: string | Date | null) => (v instanceof Date ? v.toISOString() : v);
 const later = (a: string | null, b: string | null) => (!a ? b : !b ? a : a > b ? a : b);
 
 type StepCount = {
@@ -23,10 +22,16 @@ type StepCount = {
 	to: string;
 	ok: boolean;
 	n: number;
-	last: string | Date;
+	last: string;
 };
 type StateCount = { kind: string; state: string | null; n: number };
-type Subject = { kind: string; key: string; state: string; updated_at: string | Date };
+type Subject = {
+	kind: string;
+	key: string;
+	state: string;
+	updated_at: string;
+	label: string | null;
+};
 
 /** Everything the lanes of these kinds count, in four queries whatever the number of kinds. */
 async function counts(ctx: OpContext, kinds: string[]) {
@@ -50,8 +55,18 @@ async function counts(ctx: OpContext, kinds: string[]) {
 			 GROUP BY m.kind, a.state`,
 			[kinds]
 		),
+		// I-369: a subject is named by what it is about: an intent by I-xxx and its title, a post by
+		// its platform and its story's title; a kind with nothing to name it by keeps its key.
 		ctx.db.query<Subject>(
-			`SELECT kind, key, state, updated_at FROM (
+			`SELECT kind, key, state, updated_at,
+			        CASE kind
+			          WHEN 'intent' THEN (SELECT 'I-' || i.seq || ' ' || i.title FROM intent i
+			                              WHERE i.id::text = s.key)
+			          WHEN 'post' THEN (SELECT p.platform || ': ' || st.title
+			                            FROM content_post p JOIN content_story st ON st.id = p.story_id
+			                            WHERE p.id::text = s.key)
+			        END AS label
+			 FROM (
 			   SELECT kind, key, state, updated_at,
 			          row_number() OVER (PARTITION BY kind ORDER BY updated_at DESC, key) AS rn
 			   FROM actor WHERE kind = ANY($1::text[])) s
@@ -81,7 +96,7 @@ function numbersOf(d: Declaration, c: Counts) {
 			handled: from.filter((s) => s.ok).reduce((n, s) => n + s.n, 0),
 			failed: from.filter((s) => !s.ok).reduce((n, s) => n + s.n, 0),
 			waiting: sum(c.waiting, state),
-			last: touched.map((s) => iso(s.last)).reduce(later, null)
+			last: touched.map((s) => s.last).reduce(later, null)
 		};
 	});
 	const edges = steps
@@ -110,14 +125,16 @@ export async function flows(ctx: OpContext, limit: number, cursor?: string) {
 		transitions: d.transitions,
 		messages: Object.keys(d.messages),
 		effects: d.effects,
+		story: d.story,
 		numbers: numbersOf(d, c),
 		subjects: c.subjects
 			.filter((s) => s.kind === d.kind)
 			.map((s) => ({
 				subject: `${s.kind}:${s.key}`,
 				key: s.key,
+				label: s.label,
 				state: s.state,
-				at: iso(s.updated_at)
+				at: s.updated_at
 			}))
 	}));
 }
@@ -154,7 +171,7 @@ type RouteStep = {
 	outcome: string;
 	error: string | null;
 	attempt: number;
-	at: string | Date;
+	at: string;
 	message: string;
 	caused_by: string | null;
 	correlation: string;
@@ -162,8 +179,8 @@ type RouteStep = {
 type Waiting = {
 	subject: string;
 	type: string;
-	deliver_at: string | Date;
-	retry_at: string | Date | null;
+	deliver_at: string;
+	retry_at: string | null;
 	attempts: number;
 	error: string | null;
 	timer: boolean;
@@ -212,15 +229,15 @@ export async function route(ctx: OpContext, subject: string) {
 	return {
 		subject,
 		state: row?.state ?? actor.initial,
-		steps: steps.reverse().map((s) => ({ ...s, at: iso(s.at) })),
+		steps: steps.reverse(),
 		waiting: waiting.map((w) => ({
 			subject: w.subject,
 			type: w.type,
 			why: why(w),
 			attempts: w.attempts,
 			error: w.error,
-			deliver_at: iso(w.deliver_at),
-			retry_at: iso(w.retry_at)
+			deliver_at: w.deliver_at,
+			retry_at: w.retry_at
 		}))
 	};
 }
@@ -230,7 +247,7 @@ export const actorFlowOps = [
 		name: 'actor.flows',
 		kind: 'query',
 		description:
-			'Every actor flow as the flow view draws it (I-263, I-317): one lane per declared actor kind with its states, transitions, the messages it accepts, its tick (every_s, or null) and the adapters its effects go through; numbers per state from the one trace and the inbox (instances in it now, handled, failed, waiting, last step) and per transition (taken); and its newest subjects; and the outbox: per adapter the writes it sends, its budget (perMinute, perHour) and the rows still waiting. Flows change in code, never here.' +
+			'Every actor flow as the flow view draws it (I-263, I-317): one lane per declared actor kind with its states, transitions, the messages it accepts, its tick (every_s, or null) and the adapters its effects go through; its story (I-369: lanes, steps in time order with what starts each and the states and adapter behind it, loops back; null when the kind tells none); numbers per state from the one trace and the inbox (instances in it now, handled, failed, waiting, last step) and per transition (taken); and its newest subjects, each with a label (I-xxx and title for an intent, platform and title for a post, else null); and the outbox: per adapter the writes it sends, its budget (perMinute, perHour) and the rows still waiting. Flows change in code, never here.' +
 			PAGING(50),
 		input: z.object(paged(50, 100)),
 		run: async (ctx, i) => ({

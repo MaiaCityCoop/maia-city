@@ -1,13 +1,17 @@
 // I-61: every card with an open PR says why it waits. I-220: what it waits on is stored as GitHub's
 // webhook (or the reconcile pass's refresh) reports it, and the board follows it live.
-import { afterAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
+import type { PrCheck, PrFacts } from '../src/lib/waiting';
+import { useLocal } from '../test/helpers/local';
 
-let stop = async () => {};
-afterAll(() => stop());
+const { run, ctx } = useLocal('waiting');
 
-const green = ['ci', 'gates / gates', 'maia judge'].map((name) => ({ name, state: 'passed' }));
-const pr = { conflict: false, review: false, queued: false, checks: green };
-const check = (state: string) => [{ name: 'ci', state }, ...green.slice(1)];
+const green: PrCheck[] = ['ci', 'gates / gates', 'maia judge'].map((name) => ({
+	name,
+	state: 'passed'
+}));
+const pr: PrFacts = { conflict: false, review: false, queued: false, checks: green };
+const check = (state: PrCheck['state']): PrCheck[] => [{ name: 'ci', state }, ...green.slice(1)];
 
 test('each blocker is named, and no open PR is without a reason', async () => {
 	const { waitingReason } = await import('../src/lib/waiting');
@@ -26,30 +30,25 @@ test('each blocker is named, and no open PR is without a reason', async () => {
 });
 
 test('live keeps the facts of every open PR, and the card shows the reason', async () => {
-	const { startLocal } = await import('../api/local');
-	const filesDir = `/tmp/maia-waiting-${process.pid}`;
-	stop = (await startLocal({ dataDir: 'memory://', apiUrl: 'http://localhost:0', filesDir })).stop;
-	const ops: any = await import('../api/ops');
 	const { setForge } = (await import('../api/forge')) as any;
-	const admin = { id: 'u-a', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
-	const run = (name: string, input: object = {}): any => ops.runOp(name, input, admin);
 
 	const open = await run('intent.create', { title: 'Open' });
 	await run('intent.update', { intent: open.id, pr_number: 7 });
 	await run('intent.create', { title: 'No PR' });
-	const asked: number[][] = [];
+	let asked = 0;
 	setForge({
-		pulls: async (n: number[]) => {
-			asked.push(n);
-			return { 7: { ...pr, conflict: true } };
+		// I-319: the fallback reads every open PR's snapshot in one call.
+		openPulls: async () => {
+			asked++;
+			return [{ number: 7, sha: 'f'.repeat(40), at: 0, facts: { ...pr, conflict: true } }];
 		}
 	});
 	// Read from GitHub once (here the refresh; on live mostly the webhook), then from the table.
 	const { refreshOpen } = await import('../api/ops/github-events');
-	await refreshOpen(ops.contextFor(admin));
-	expect(asked).toEqual([[7]]);
+	await refreshOpen(ctx);
+	expect(asked).toBe(1);
 	const status = await run('intent.pr_status');
-	expect(asked).toEqual([[7]]);
+	expect(asked).toBe(1);
 	expect(status[open.id]).toMatchObject({ conflict: true });
 	expect(Object.keys(status)).toEqual([open.id]);
 	setForge(null);

@@ -128,10 +128,14 @@
 	}
 </script>
 
-{#if error}<p class="error" role="alert">{error}</p>{/if}
+{#if error}
+	<p class="error" role="alert">{error}</p>
+{/if}
 
 {#if g}
-	{#if g.description}<p class="desc">{g.description}</p>{/if}
+	{#if g.description}
+		<p class="desc">{g.description}</p>
+	{/if}
 
 	{#if !isGuide}
 		<section class="numbers" data-pass={latest?.pass ?? null}>
@@ -139,13 +143,13 @@
 				<div class="figure latest">
 					<span class="label">Latest</span>
 					<span class="big">{formatValue(latest?.value)}</span>
-					{#if latest}<small>
-							{latest.pr_number ? `PR #${latest.pr_number}` : 'main'} · {latest.commit_sha.slice(
-								0,
-								7
-							)}
+					{#if latest}
+						<small>
+							{latest.pr_number ? `PR #${latest.pr_number}` : 'main'} ·
+							{latest.commit_sha.slice(0, 7)}
 							· {ago(latest.at)}
-						</small>{/if}
+						</small>
+					{/if}
 				</div>
 				<div class="figure">
 					<span class="label">Limit</span>
@@ -167,11 +171,14 @@
 					preserveAspectRatio="none"
 					aria-label={`Value on main over ${onMain.length} commits, with its limit`}
 				>
-					{#if trend.limit}<polyline class="limit-line" points={trend.limit.points} />{/if}
+					{#if trend.limit}
+						<polyline class="limit-line" points={trend.limit.points} />
+					{/if}
 					<polyline class="value-line" points={trend.value.points} />
 				</svg>
 				<p class="legend">
-					<span class="key value"></span> value <span class="key limit"></span> limit · last {onMain.length}
+					<span class="key value"></span> value <span class="key limit"></span> limit · last
+					{onMain.length}
 					runs on main
 				</p>
 			{:else}
@@ -207,12 +214,14 @@
 							<span class="when">
 								{ago(v.at)} · {v.judge}
 								{#if v.log_hash}
-									<button class="log" onclick={() => openLog(v.id, v.log_hash!)}>
+									<button type="button" class="log" onclick={() => openLog(v.id, v.log_hash!)}>
 										{log?.id === v.id ? 'Hide log' : 'Log'}
 									</button>
 								{/if}
 							</span>
-							{#if log?.id === v.id}<pre class="runlog">{log.text}</pre>{/if}
+							{#if log?.id === v.id}
+								<pre class="runlog">{log.text}</pre>
+							{/if}
 						</li>
 					{:else}
 						<li class="empty">Not measured yet.</li>
@@ -269,7 +278,7 @@
 			<ul class="intents">
 				{#each g.required_by as i (i.id)}
 					<li>
-						<button class="link" onclick={() => onIntent(i.name)}>
+						<button type="button" class="link" onclick={() => onIntent(i.name)}>
 							<span class="tag">{i.name}</span>{i.title}
 						</button>
 					</li>

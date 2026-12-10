@@ -24,10 +24,10 @@ const step = (src: string, name: string) => {
 };
 
 test('the function bundle ships without an inline source map', () => {
-	const build = read('scripts/build-fn.mjs');
+	const build = read('scripts/build-fn.ts');
 	expect(build).not.toMatch(/sourcemap:\s*(true|'inline'|'both'|'linked'|'external')/);
 	// Build it as the deploy does, and look at what would be uploaded.
-	const r = Bun.spawnSync(['bun', 'scripts/build-fn.mjs'], {
+	const r = Bun.spawnSync(['bun', 'scripts/build-fn.ts'], {
 		cwd: new URL('..', import.meta.url).pathname
 	});
 	expect(r.exitCode, r.stderr.toString()).toBe(0);

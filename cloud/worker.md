@@ -61,6 +61,11 @@ its branch.
    any code (I-300): research, a goal with "## First principles" and "## Touches", todos, at least
    one gate written as a failing test and proposed with `gate.define` on the intent, then
    `intent.move` it to defined. The board then shows what is being built while it is built.
+   When you split an intent into slices, set `intent.needs` (and a goal's "## Builds on") only
+   where the slice calls, imports, extends or removes code that is not on main yet (I-367): a
+   fake, a fixture or a helper another slice creates. A need is never for touching the same files:
+   slices that only share files run in parallel and merge origin/main when they conflict, and live
+   heals a conflict in minutes.
 5. Build it once it is defined; a `trace.append` at each checkpoint. Screenshots and files worth
    keeping go on the intent with `bun scripts/session-files.ts` and `artifact.from_branch`
    (CLAUDE.md, I-281). Before pushing: commit everything, then merge origin/main into the branch

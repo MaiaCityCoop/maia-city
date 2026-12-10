@@ -32,11 +32,20 @@ let actors: typeof import('../api/actors');
 const fired: string[] = [];
 const github = new Map<number, object>();
 const fire: Fire = async (text) => void fired.push(text);
+/** Every open PR as GitHub holds it, read just now (so the pass plans nothing for it). */
+const openPrs = () =>
+	[...github].map(([number, facts]) => ({
+		number,
+		sha: 'f'.repeat(40),
+		at: Date.now(),
+		facts: facts as never
+	}));
 const forge: Forge = {
 	check: async () => {},
 	pulls: async (ns) =>
 		Object.fromEntries(ns.filter((n) => github.has(n)).map((n) => [n, github.get(n)!])) as never,
-	pipelineFacts: async () => ({ branches: [], prs: [], runs: [] }),
+	// I-319: the pass reads every open PR with its snapshot and stores them in pr_facts.
+	pipelineFacts: async () => ({ branches: [], prs: openPrs(), runs: [] }),
 	heal: async () => {},
 	dispatch: async () => {}
 };

@@ -49,7 +49,22 @@ export function litOf(g: Graph, route: Route | null): Lit {
 		add(lit.edges, `in:${k}:${s.type}`);
 		if (s.from !== s.to) add(lit.edges, `move:${k}:${s.from}>${s.to}`);
 	}
-	const here = `state:${kindOf(route.subject)}:${route.state}`;
+	// I-369: a story's steps light by the states they stand for; an arrow lights between two lit steps.
+	const steps = g.nodes.filter((n) => n.type === 'step' && n.states?.length);
+	const stepOf = (kind: string, state: string) =>
+		steps.find((n) => n.kind === kind && n.states!.includes(state));
+	for (const s of route.steps) {
+		const k = kindOf(s.subject);
+		for (const st of [s.from, s.to]) {
+			const n = stepOf(k, st);
+			if (n) lit.nodes.add(n.id);
+		}
+	}
+	for (const e of g.edges)
+		if (e.id.startsWith('next:') && lit.nodes.has(e.from) && lit.nodes.has(e.to))
+			lit.edges.add(e.id);
+	const rest = stepOf(kindOf(route.subject), route.state);
+	const here = rest?.id ?? `state:${kindOf(route.subject)}:${route.state}`;
 	if (has.has(here)) {
 		lit.here = here;
 		lit.nodes.add(here);

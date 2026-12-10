@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { errorText } from './data.svelte';
+	import { action } from './data.svelte';
+	import { stopwatch } from './stopwatch.svelte';
 	import Icon from './Icon.svelte';
 	// Voice input for the avenMAIA chat (I-39). Press to record, press again to stop: the audio
 	// goes to POST /api/voice/transcribe (the larger Qwen ASR on RedPill, receipt verified) and
@@ -21,19 +22,35 @@
 		empty_audio: 'Nothing was recorded.'
 	};
 
-	let phase = $state<'idle' | 'recording' | 'transcribing'>('idle');
-	let seconds = $state(0);
-	let error = $state<string | null>(null);
+	// I-329: the transcription is an action (data.svelte.ts) and the seconds a stopwatch.
+	const clock = stopwatch();
+	let recording = $state(false);
+	let micError = $state<string | null>(null);
 	let recorder: MediaRecorder | undefined;
-	let tick: ReturnType<typeof setInterval> | undefined;
+
+	const transcribe = action(async (audio: Blob) => {
+		const res = await api('/api/voice/transcribe', {
+			method: 'POST',
+			headers: { 'content-type': audio.type.split(';')[0] || 'audio/webm' },
+			body: audio
+		});
+		const body = (await res.json().catch(() => ({}))) as { text?: string; error?: string };
+		if (!res.ok)
+			throw new Error(ERRORS[body.error ?? ''] ?? `Transcription failed (${res.status}).`);
+		const text = body.text?.trim() ?? '';
+		if (!text) throw new Error('No speech was recognised.');
+		onTranscript(text);
+	});
+	const error = $derived(recording ? null : (micError ?? transcribe.error));
+	const phase = $derived(recording ? 'recording' : transcribe.busy ? 'transcribing' : 'idle');
 
 	async function start() {
-		error = null;
+		micError = null;
 		let stream: MediaStream;
 		try {
 			stream = await navigator.mediaDevices.getUserMedia({ audio: true });
 		} catch {
-			error = 'The microphone is not available or was not allowed.';
+			micError = 'The microphone is not available or was not allowed.';
 			return;
 		}
 		const chunks: Blob[] = [];
@@ -41,44 +58,20 @@
 		recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
 		recorder.onstop = () => {
 			stream.getTracks().forEach((t) => t.stop());
-			void transcribe(new Blob(chunks, { type: recorder?.mimeType || 'audio/webm' }));
+			recording = false;
+			void transcribe.run(new Blob(chunks, { type: recorder?.mimeType || 'audio/webm' }));
 		};
 		recorder.start();
-		phase = 'recording';
-		seconds = 0;
-		tick = setInterval(() => ++seconds >= MAX_SECONDS && stop(), 1000);
+		recording = true;
+		clock.start((n) => n >= MAX_SECONDS && stop());
 	}
 
 	function stop() {
-		clearInterval(tick);
+		clock.stop();
 		if (recorder?.state === 'recording') recorder.stop();
 	}
 
-	async function transcribe(audio: Blob) {
-		phase = 'transcribing';
-		try {
-			const res = await api('/api/voice/transcribe', {
-				method: 'POST',
-				headers: { 'content-type': audio.type.split(';')[0] || 'audio/webm' },
-				body: audio
-			});
-			const body = (await res.json().catch(() => ({}))) as { text?: string; error?: string };
-			if (!res.ok)
-				throw new Error(ERRORS[body.error ?? ''] ?? `Transcription failed (${res.status}).`);
-			const text = body.text?.trim() ?? '';
-			if (text) onTranscript(text);
-			else error = 'No speech was recognised.';
-		} catch (e) {
-			error = errorText(e);
-		} finally {
-			phase = 'idle';
-		}
-	}
-
-	$effect(() => () => {
-		clearInterval(tick);
-		if (recorder?.state === 'recording') recorder.stop();
-	});
+	$effect(() => stop);
 </script>
 
 <button
@@ -94,9 +87,13 @@
 >
 	<!-- I-283: an icon; while recording, the seconds beside it. -->
 	<Icon name={phase === 'recording' ? 'recording' : 'mic'} size={20} />
-	{#if phase === 'recording'}<span>{seconds} s</span>{/if}
+	{#if phase === 'recording'}
+		<span>{clock.seconds} s</span>
+	{/if}
 </button>
-{#if error}<p class="voice-error" role="alert">{error}</p>{/if}
+{#if error}
+	<p class="voice-error text-sm" role="alert">{error}</p>
+{/if}
 
 <style>
 	/* I-283: round, a 44 px tap target; wider only while it counts the seconds. */
@@ -119,6 +116,5 @@
 		flex-basis: 100%;
 		margin: 0;
 		color: var(--red);
-		font-size: 0.8rem;
 	}
 </style>

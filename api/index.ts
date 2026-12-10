@@ -7,9 +7,7 @@ import { verifyCiToken } from './ci';
 import { config } from './config';
 import { relayRequest, relayResponse } from './cookie-relay';
 import { requireUser, resolveAgent, type AppEnv } from './identity';
-import { systemPrincipal } from './principal';
-import { contextFor, OpError, runCiOp } from './ops';
-import { releaseStatus } from './ops/release';
+import { OpError, runCiOp, runSystem } from './ops';
 import { MAX_AUDIO_BYTES, voiceRoutes } from './routes/voice';
 import { jobs } from './routes/jobs';
 import { polarWebhook } from './routes/polar';
@@ -110,14 +108,23 @@ if (accounts) {
 
 // PGlite only: live-query streams and signed file downloads (capability URLs, no JWT).
 // I-11: whether a signed release covers a next commit; public, the deploy and the promotion read it.
-const releaseReader = () => systemPrincipal('release', 'release', true);
+// I-335: the op release.status, run as the release reader's declared principal.
 app.get('/release/signed', async (c) =>
-	c.json(await releaseStatus(contextFor(releaseReader()), null))
+	c.json((await runSystem('release', 'release.status', { sha: null })) as never)
 );
 app.get('/release/:sha', async (c) => {
 	const sha = c.req.param('sha');
 	if (!/^[0-9a-f]{40}$/.test(sha)) return c.json({ error: 'bad_sha' }, 400);
-	return c.json(await releaseStatus(contextFor(releaseReader()), sha));
+	return c.json((await runSystem('release', 'release.status', { sha })) as never);
+});
+
+// I-319: one PR's snapshot (pr_facts), public as the repository is; scripts/wait-pr.ts reads it
+// instead of asking GitHub. The op pipeline.pr, run as the PR reader's declared principal.
+app.get('/pr/:number', async (c) => {
+	const pr = Number(c.req.param('number'));
+	if (!Number.isInteger(pr) || pr <= 0) return c.json({ error: 'bad_input' }, 400);
+	const row = await runSystem('prs', 'pipeline.pr', { pr });
+	return row ? c.json(row as never) : c.json({ error: 'not_found' }, 404);
 });
 
 app.get('/live/:id', (c) => {

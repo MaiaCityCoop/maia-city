@@ -5,7 +5,10 @@
 	import '@fontsource/ibm-plex-mono/500.css';
 	import { resolve } from '$app/paths';
 	import { chrome } from './chrome.svelte';
+	import HexButton from './HexButton.svelte';
+	import { roundedPoly } from './hex';
 	import Icon, { type IconName } from './Icon.svelte';
+	import { socialLayout } from './landing-socials';
 	import sceneUrl from './assets/dawn-scene.svg?url';
 
 	let { onJoin, onSignIn }: { onJoin: () => void; onSignIn: () => void } = $props();
@@ -33,24 +36,6 @@
 	];
 	const shown = socials.filter((s): s is Social & { href: string } => s.href !== null);
 
-	/** A closed polygon with every corner rounded by k px (a quadratic curve through the corner). */
-	function roundedPoly(pts: number[][], k: number): string {
-		const along = (p: number[], q: number[]) => {
-			const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
-			const t = Math.min(k / len, 0.5);
-			return `${(p[0] + (q[0] - p[0]) * t).toFixed(2)} ${(p[1] + (q[1] - p[1]) * t).toFixed(2)}`;
-		};
-		return (
-			pts
-				.map((p, i) => {
-					const prev = pts[(i + pts.length - 1) % pts.length];
-					const next = pts[(i + 1) % pts.length];
-					return `${i ? 'L' : 'M'}${along(p, prev)} Q${p[0].toFixed(2)} ${p[1].toFixed(2)} ${along(p, next)}`;
-				})
-				.join(' ') + ' Z'
-		);
-	}
-
 	/*
 	 * One hexagon grid for everything under the horizon: flat side down, R from centre to corner.
 	 * Neighbouring columns are 1.5 R apart and odd columns sit half a row lower. The grid is
@@ -61,7 +46,6 @@
 	const COL = 1.5 * R;
 	const GAP = 2.5;
 	const r = R - GAP; // a tile's drawn corner radius, leaving a gap to its neighbours
-	const s60 = Math.sqrt(3) / 2;
 	const mod2 = (n: number) => ((n % 2) + 2) % 2;
 	/** A tile, centred on 0 0. */
 	const tilePath = roundedPoly(
@@ -72,45 +56,20 @@
 		6
 	);
 	/** The button: the cells two columns left and right of centre, joined into one long tile. */
-	const ctaPath = roundedPoly(
-		[
-			[-(3 * R + r), 0],
-			[-(3 * R + r / 2), -r * s60],
-			[3 * R + r / 2, -r * s60],
-			[3 * R + r, 0],
-			[3 * R + r / 2, r * s60],
-			[-(3 * R + r / 2), r * s60]
-		],
-		8
-	);
 	const CTA_W = 8 * R;
 
 	let landing = $state<HTMLElement>();
 	let gridEl = $state<HTMLElement>();
-	let ctaEl = $state<HTMLElement>();
+	let ctaEl = $state<HTMLButtonElement>();
 	let socialEl = $state<HTMLElement>();
 	let gridW = $state(1440);
 	let gridH = $state(450);
 	/** The button's centre, in the grid layer's coordinates. */
 	let origin = $state({ x: 720, y: 300 });
-	/*
-	 * The social links: a triangle of five grid cells pointing up, as wide as the button.
-	 * Each cell is [column, row] from the apex column's base cell; odd columns sit half a row
-	 * lower, so the anchor column must be even. Wide screens: right of the button, the base on
-	 * the button's row. Narrow screens: under the button.
-	 */
-	const TRIANGLE = [
-		[-2, 0],
-		[-1, -0.5],
-		[0, -1],
-		[1, -0.5],
-		[2, 0]
-	];
-	const TRI_W = 4 * COL + 2 * R;
-	const TRI_H = 2 * ROW;
-	const socialLeft = (i: number) => (TRIANGLE[i][0] + 2) * COL;
-	const socialTop = (i: number) => (TRIANGLE[i][1] + 1) * ROW;
-	/** How far the triangle moves to sit on grid cells. */
+	/* The social links (landing-socials.ts): tiles of the grid, as wide as the button. Wide
+	 * screens: right of the button, the base on the button's row. Narrow screens: above it. */
+	const social = socialLayout(R, COL, ROW);
+	/** How far the socials move to sit on grid cells. */
 	let snap = $state({ x: 0, y: 0 });
 
 	const hexes = $derived.by(() => {
@@ -136,11 +95,11 @@
 		origin = { x: cx - g.left, y: cy - g.top };
 		if (!socialEl) return;
 		const n = socialEl.getBoundingClientRect();
-		const left = n.left - snap.x; // where the triangle sits before snapping
+		const left = n.left - snap.x; // where the socials sit before snapping
 		const top = n.top - snap.y;
-		// The anchor: the base cell under the apex, 2 columns in and 1.5 rows down.
-		const ax = left + 2 * COL + R;
-		const ay = top + 1.5 * ROW;
+		// The anchor: the centre of the middle column's base cell.
+		const ax = left + social.anchor.x;
+		const ay = top + social.anchor.y;
 		const wide = !matchMedia('(max-width: 1000px)').matches;
 		// Wide: snap towards the centre so it never pokes past the page margin, base on the
 		// button's row. Narrow: the nearest even column and row.
@@ -179,7 +138,7 @@
 		<!-- Static, trusted asset: the approved Dawn scene (night city, singularity, solarpunk city). -->
 		{@html scene}
 	</div>
-	<p class="worlds" aria-hidden="true">
+	<p class="worlds text-xs" aria-hidden="true">
 		<span>You work to survive.</span><span>Robots work. We own them.</span>
 	</p>
 
@@ -202,13 +161,15 @@
 
 	<div class="ground">
 		<div class="spread">
-			<h1>We build the world<br /><span>after the<br />singularity.</span></h1>
+			<h1 class="text-display tracking-tight">
+				We build the world<br /><span>after the<br />singularity.</span>
+			</h1>
 			<div class="rule" aria-hidden="true"></div>
 			<div class="pitch">
-				<p class="lead">
+				<p class="lead text-2xl tracking-tight">
 					One solarpunk city at a time.<br /><span>First in game, then for real.</span>
 				</p>
-				<p class="sub">
+				<p class="sub text-sm">
 					Maia City is the world’s first civilization-scale builder game, where you own the future
 					and get paid living in a food forest city.
 				</p>
@@ -218,32 +179,21 @@
 		<div class="actions">
 			<div class="corner">
 				<p class="brand">
-					<span class="name">Maia City</span><span class="tag">Capital of Abundance</span>
+					<span class="name text-md">Maia City</span
+					><span class="tag text-2xs tracking-label"> Capital of Abundance </span>
 				</p>
-				<nav class="legal" aria-label="Account and legal">
+				<nav class="legal text-xs tracking-button" aria-label="Account and legal">
 					<a href={resolve('site-notice/')}>Site notice</a>
 					<a href={resolve('privacy-policy/')}>Privacy</a>
-					<button type="button" class="pill" onclick={onSignIn}>Sign in</button>
+					<button type="button" class="pill tracking-button" onclick={onSignIn}>Sign in</button>
 				</nav>
 			</div>
-			<button
-				type="button"
-				class="cta"
-				style="width: {CTA_W}px; height: {ROW}px"
-				onclick={onJoin}
-				bind:this={ctaEl}
-			>
-				<svg class="cta-shape" viewBox="{-CTA_W / 2} {-ROW / 2} {CTA_W} {ROW}" aria-hidden="true">
-					<path class="ring" d={ctaPath} /><path class="fill" d={ctaPath} />
-				</svg>
-				<span>Join the waitlist</span>
-			</button>
 			{#if shown.length}
 				<nav
 					class="socials"
 					aria-label="Social media"
 					bind:this={socialEl}
-					style="width: {TRI_W}px; height: {TRI_H}px; transform: translate({snap.x}px, {snap.y}px)"
+					style="width: {social.width}px; height: {social.height}px; transform: translate({snap.x}px, {snap.y}px)"
 				>
 					{#each shown as s, i (s.name)}
 						<a
@@ -251,7 +201,7 @@
 							aria-label="Maia City on {s.name}"
 							target="_blank"
 							rel="noopener"
-							style="left: {socialLeft(i)}px; top: {socialTop(i)}px; width: {2 *
+							style="left: {social.left(i)}px; top: {social.top(i)}px; width: {2 *
 								R}px; height: {ROW}px"
 						>
 							<svg class="social-shape" viewBox="{-R} {-ROW / 2} {2 * R} {ROW}" aria-hidden="true">
@@ -262,6 +212,9 @@
 					{/each}
 				</nav>
 			{/if}
+			<HexButton ripple width={CTA_W} height={ROW} inset={GAP} onclick={onJoin} bind:el={ctaEl}>
+				Join the waitlist
+			</HexButton>
 		</div>
 	</div>
 </main>
@@ -312,13 +265,9 @@
 	}
 	.name {
 		font-weight: 600;
-		font-size: 15px;
-		letter-spacing: 0.02em;
 	}
 	.tag {
 		font-weight: 300;
-		font-size: 9px;
-		letter-spacing: 0.16em;
 		text-transform: uppercase;
 		color: var(--gold);
 	}
@@ -383,9 +332,7 @@
 		font-family: inherit;
 		color: var(--cream);
 		font-weight: 800;
-		font-size: 46px;
 		line-height: 0.95;
-		letter-spacing: -0.045em;
 	}
 	h1 span,
 	.lead span {
@@ -408,15 +355,12 @@
 	.lead {
 		margin: 0;
 		font-weight: 700;
-		font-size: 29px;
 		line-height: 1.08;
-		letter-spacing: -0.03em;
 	}
 	.sub {
 		margin: 0;
 		max-width: 470px;
 		font-family: var(--mono);
-		font-size: 13px;
 		line-height: 1.65;
 		opacity: 0.72;
 	}
@@ -428,83 +372,10 @@
 		align-items: center;
 		padding-top: 26px;
 	}
-	.cta {
-		position: relative;
-		display: grid;
-		place-items: center;
-		padding: 0;
-		border: 0;
-		background: none;
-		color: var(--ground);
-		font-family: var(--display);
-		font-weight: 500;
-		font-size: 14px;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-		white-space: nowrap;
-		transition: transform 0.15s;
-	}
-	.cta span {
-		position: relative;
-	}
-	.cta-shape {
-		position: absolute;
-		inset: 0;
-		width: 100%;
-		height: 100%;
-		overflow: visible;
-	}
-	.cta-shape .fill {
-		fill: var(--gold);
-		filter: drop-shadow(0 0 16px color-mix(in srgb, var(--glow) 35%, transparent));
-		transition: fill 0.15s;
-	}
-	/* A hexagon ring that keeps rippling out of the button. */
-	.cta-shape .ring {
-		fill: none;
-		stroke: var(--gold);
-		stroke-width: 2;
-		transform-box: fill-box;
-		transform-origin: center;
-		animation: ripple 2.2s ease-out infinite;
-	}
-	@keyframes ripple {
-		0% {
-			opacity: 0.75;
-			transform: scale(1);
-		}
-		70%,
-		100% {
-			opacity: 0;
-			transform: scale(1.12, 1.5);
-		}
-	}
-	.cta:hover {
-		transform: scale(1.04);
-	}
-	.cta:hover .fill {
-		fill: var(--glow-soft);
-	}
-	.cta:focus-visible {
-		outline: none;
-	}
-	.cta:focus-visible .fill {
-		stroke: var(--cream);
-		stroke-width: 2.5;
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.cta-shape .ring {
-			animation: none;
-			opacity: 0;
-		}
-	}
-
 	.legal {
 		display: flex;
 		gap: 18px;
 		font-family: var(--mono);
-		font-size: 11px;
-		letter-spacing: 0.08em;
 		text-transform: uppercase;
 	}
 	.legal a,
@@ -514,7 +385,6 @@
 		background: none;
 		color: color-mix(in srgb, var(--cream) 55%, transparent);
 		font: inherit;
-		letter-spacing: inherit;
 		text-transform: inherit;
 		text-decoration: none;
 	}
@@ -529,7 +399,6 @@
 		height: 26px;
 		padding: 0 12px;
 		border: 1.5px solid color-mix(in srgb, var(--cream) 35%, transparent);
-		border-radius: 999px;
 		color: var(--cream);
 	}
 	.legal .pill:hover {
@@ -591,22 +460,21 @@
 			display: flex;
 			flex-direction: column;
 		}
-		/* The whole scene at full width, both worlds in view, cropped to the band between the
-		   captions (y 120) and the singularity's label (y 580) of the 1440 x 900 plan. */
+		/* The whole scene at full width, both worlds in view, cropped from the top of the sky
+		   (y 0) to under the singularity's label (y 580) of the 1440 x 900 plan. */
 		.sky {
 			position: relative;
 			inset: auto;
-			aspect-ratio: 1440 / 460;
+			aspect-ratio: 1440 / 580;
 			overflow: hidden;
 		}
 		.sky :global(.dawn-scene) {
 			height: auto;
 			aspect-ratio: 1440 / 900;
-			margin-top: calc(-120 / 1440 * 100%);
 		}
-		/* The horizon sits at y 450 of the plan, 330 below the crop's top edge. */
+		/* The horizon sits at y 450 of the plan, 450 below the crop's top edge. */
 		.hexgrid {
-			top: calc(100vw * 330 / 1440 + 2px);
+			top: calc(100vw * 450 / 1440 + 2px);
 			height: auto;
 			bottom: 0;
 		}
@@ -626,13 +494,9 @@
 		}
 		h1 {
 			text-align: center;
-			font-size: 32px;
 		}
 		.rule {
 			display: none;
-		}
-		.lead {
-			font-size: 20px;
 		}
 		.sub {
 			margin: 0 auto;
@@ -664,21 +528,31 @@
 		.sky :global(text[font-family^='Unbounded']) {
 			display: none;
 		}
+		/* The scene's two lines, in the free sky above the skyline (I-364): readable HTML text
+		   instead of the scaled-down SVG captions, in the scene's own colours. */
 		.worlds {
-			display: grid;
-			grid-template-columns: 1fr 1fr;
-			gap: 12px;
+			position: absolute;
+			top: 0;
+			left: 0;
+			right: 0;
+			display: flex;
+			justify-content: space-between;
+			gap: 16px;
 			margin: 0;
-			padding: 14px 20px 0;
+			padding: 10px 16px 0;
 			font-family: var(--display);
-			font-size: 10px;
 			line-height: 1.4;
-			letter-spacing: 0.04em;
 			text-transform: uppercase;
+			pointer-events: none;
+		}
+		.worlds span {
+			max-width: 12em;
+			text-wrap: balance;
+			color: var(--cream);
 		}
 		.worlds span:last-child {
 			text-align: right;
-			color: var(--gold);
+			color: var(--ground);
 		}
 	}
 </style>

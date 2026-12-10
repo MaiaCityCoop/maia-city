@@ -5,35 +5,32 @@
 // title and description", which was wrong for a brain op. The ops' own guards still hold for her
 // as for every agent (a person's standing rule stays the person's, I-110). I-176: her calls are
 // decided by authorize alone (api/maia-policy.ts is gone), so the brain ops are asserted on it.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import type { User } from '../api/identity';
+import { useLocal } from '../test/helpers/local';
 
-let runOp: (name: string, input: unknown, user: any) => Promise<any>;
 let setAiGateway: (g: any) => void;
 let opNames: string[] = [];
 let authorize: (user: any, capability: string) => void;
 let refusedReply: (what: string) => string;
-let stop = async () => {};
-const admin = { id: 'u-full-brain', name: 'Sam', role: 'admin', liveRole: 'admin', agent: false };
+const admin: User = {
+	id: 'u-full-brain',
+	name: 'Sam',
+	role: 'admin',
+	liveRole: 'admin',
+	agent: false
+};
+const { run } = useLocal('gate-full-brain', { env: { REDPILL_API_KEY: 'rp-test' } });
 
 beforeAll(async () => {
-	process.env.REDPILL_API_KEY = 'rp-test';
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-full-brain-${process.pid}`
-	});
-	stop = local.stop;
 	const ops = await import('../api/ops');
-	runOp = ops.runOp;
 	opNames = ops.ops.map((o: { name: string }) => o.name);
 	({ setAiGateway } = await import('../api/ai'));
 	({ authorize } = await import('../api/access'));
 	({ refusedReply } = await import('../api/ops/maia'));
 });
 const maia = { ...admin, agent: true, client: 'avenMAIA' };
-afterAll(() => stop());
 
 const execute = (calls: unknown[], id = 'c1') => ({
 	role: 'assistant',
@@ -52,7 +49,7 @@ async function chat(message: string, turns: unknown[]) {
 			seen.push(structuredClone(o.messages)), { message: turns[i++], verified: true }
 		)
 	});
-	const out = await runOp('maia.chat', { message }, admin);
+	const out = await run('maia.chat', { message }, admin);
 	return { out, seen };
 }
 
@@ -83,10 +80,10 @@ test('she captures a standing rule, corrects it, hands off and forgets, all thro
 	]);
 	expect(out.changes).toEqual(['brain.capture']);
 	expect(out.reply).not.toContain('not_for_avenmaia');
-	const found = await runOp('brain.recall', { query: 'deploy gates green' }, admin);
+	const found = await run('brain.recall', { query: 'deploy gates green' }, admin);
 	const item = found.items.find((m: any) => /gates are green/.test(m.content ?? m.text));
 	expect(item).toBeTruthy();
-	const got = await runOp('brain.get', { id: item.id }, admin);
+	const got = await run('brain.get', { id: item.id }, admin);
 	expect((got.memory ?? got).standing).toBe(true);
 
 	const later = await chat('Fix it and hand off, then forget it.', [

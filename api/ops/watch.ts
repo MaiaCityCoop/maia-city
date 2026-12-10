@@ -24,8 +24,15 @@ async function readFacts(ctx: OpContext, now: number): Promise<WatchFacts> {
 		openPrs(ctx),
 		lostClaims(ctx, span(now - DAY, now)),
 		rates(ctx, span(now - 7 * DAY, now)),
-		ctx.db.query<{ adapter: string; created_at: Date }>(
-			'SELECT adapter, created_at FROM forge_outbox WHERE sent_at IS NULL'
+		ctx.db.query<{
+			adapter: string;
+			created_at: string;
+			key: string;
+			parked: boolean;
+			error: string | null;
+		}>(
+			`SELECT adapter, created_at, key, parked_at IS NOT NULL AS parked, error
+			 FROM forge_outbox WHERE sent_at IS NULL`
 		),
 		throughput(ctx, { start: now - HOUR, end: now }, span(now - HOUR, now))
 	]);
@@ -45,7 +52,10 @@ async function readFacts(ctx: OpContext, now: number): Promise<WatchFacts> {
 		lost_claims: lost,
 		outbox: outbox.map((o) => ({
 			adapter: o.adapter,
-			created_at: new Date(o.created_at).getTime()
+			created_at: new Date(o.created_at).getTime(),
+			key: o.key,
+			parked: o.parked,
+			error: o.error
 		})),
 		ceilings: t.ceilings,
 		revert_rate: ratio(week.reverted, week.merged),
@@ -56,7 +66,7 @@ async function readFacts(ctx: OpContext, now: number): Promise<WatchFacts> {
 
 /** Keeps every signal's last reading; answers when each one last fired. */
 async function store(ctx: OpContext, signals: Signal[], now: number) {
-	const rows = await ctx.db.query<{ name: string; fired_at: Date | null }>(
+	const rows = await ctx.db.query<{ name: string; fired_at: string | null }>(
 		`INSERT INTO watch_signal (name, position, value, threshold, crossed, evidence, measured_at)
 		 SELECT u.name, u.position, u.value, u.threshold, u.crossed, u.evidence, $7::timestamptz
 		 FROM unnest($1::text[], $2::int[], $3::float8[], $4::float8[], $5::bool[], $6::text[])
@@ -122,8 +132,8 @@ export const watchOps = [
 					threshold: number;
 					crossed: boolean;
 					evidence: string;
-					measured_at: Date;
-					fired_at: Date | null;
+					measured_at: string;
+					fired_at: string | null;
 				}>(
 					`SELECT name, value, threshold, crossed, evidence, measured_at, fired_at
 					 FROM watch_signal ORDER BY position, name`

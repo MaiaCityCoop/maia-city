@@ -7,41 +7,18 @@
 //     its PR facts and the 10-minute pass in live does the rest.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import type { User } from '../api/identity';
+import { recordingForge } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
 let applyDelivery: typeof import('../api/ops/github-events').applyDelivery;
-let ctx: import('../api/ops/registry').OpContext;
-let sql: (q: string, p?: unknown[]) => Promise<Record<string, unknown>[]>;
-let stop = async () => {};
-const dispatched: string[] = [];
-const admin: User = {
-	id: 'u-retired',
-	name: 'Ada',
-	role: 'admin',
-	liveRole: 'admin',
-	agent: false
-};
+const { forge, dispatched } = recordingForge();
+const { sql, ctx } = useLocal('workflows-retired', { forge });
 
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-workflows-retired-${process.pid}`
-	});
-	stop = local.stop;
-	sql = (q, p = []) => local.adapters.db.query(q, p);
 	({ applyDelivery } = await import('../api/ops/github-events'));
-	ctx = (await import('../api/ops')).contextFor(admin);
-	(await import('../api/forge')).setForge({
-		check: async () => {},
-		pulls: async () => ({}),
-		dispatch: async (event) => void dispatched.push(event)
-	});
 });
 afterAll(async () => {
 	(await import('../api/forge')).setForge(null);
-	await stop();
 });
 
 const WF = '.github/workflows';
@@ -82,6 +59,9 @@ test('no GitHub delivery makes live dispatch a workflow', async () => {
 	expect(await sql(`SELECT id FROM inbound_delivery WHERE id LIKE 'reconcile-now:%'`)).toEqual([]);
 });
 
-test("live's own pass is what heals: the Neon schedule calls /jobs/reconcile", () => {
-	expect(readFileSync('neon.ts', 'utf8')).toMatch(/functionPath: '\/jobs\/reconcile'/);
+test("live's own pass is what heals: the Neon schedule calls /jobs/reconcile", async () => {
+	// I-335: neon.ts builds its triggers from the JOBS table (api/jobs.ts).
+	expect((await import('../neon')).default.triggers?.reconcile?.functionPath).toBe(
+		'/jobs/reconcile'
+	);
 });
