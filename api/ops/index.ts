@@ -2,6 +2,7 @@ import * as z from 'zod';
 import { authorize, authorizeCi, checkOp, forAgents, isSystem, listedFor } from '../access';
 import { config } from '../config';
 import { getAdapters } from '../adapters';
+import { getForge } from '../forge';
 import type { CiClaims } from '../ci';
 import type { User } from '../identity';
 import { type Inbound, type Provider, verifyInbound } from '../inbound';
@@ -46,7 +47,17 @@ export { OpError };
 export type { Emit, Op };
 
 export function contextFor(user: User): OpContext {
-	return { ...getAdapters(), user, env: config.env, isAccountSystem: config.isAccountSystem };
+	return {
+		...getAdapters(),
+		user,
+		env: config.env,
+		isAccountSystem: config.isAccountSystem,
+		// I-336: read when used, so a test's setForge reaches a context built before it; a plain
+		// value once the tests pass their fakeForge on the context (I-337, I-338).
+		get forge() {
+			return getForge();
+		}
+	};
 }
 
 /**
