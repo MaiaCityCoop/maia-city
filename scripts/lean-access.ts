@@ -1,0 +1,159 @@
+// I-349: writes lean/Ladder/AccessData.lean from api/access/capabilities.json and groups.json, the
+// files the Lean model of authorize (lean/Ladder/Access.lean) is proved on. Names become indexes.
+// It also writes the TypeScript authorize's answer for every principal kind and capability, which
+// the Lean proof agrees_with_typescript holds the model to: the differential test, checked by the
+// kernel. gates/access-proved.test.ts holds the written file equal to what this answers now.
+//
+//   bun scripts/lean-access.ts     writes the file
+import { writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import capabilitiesJson from '../api/access/capabilities.json';
+import groupsJson from '../api/access/groups.json';
+import { effective, may } from '../api/access';
+import type { User } from '../api/identity';
+
+type Cap = { humanOnly?: boolean; grantsAccess?: boolean; clients?: string[] };
+type Group = { agent?: boolean; includes?: string[]; grants: string[] };
+const CAPS = capabilitiesJson.capabilities as Record<string, Cap>;
+const SPEC = groupsJson as {
+	roles: Record<string, string[]>;
+	clients: Record<string, string[]>;
+	groups: Record<string, Group>;
+};
+
+export const DATA_FILE = resolve(import.meta.dir, '..', 'lean', 'Ladder', 'AccessData.lean');
+
+/** Groups with every include before its includer; throws on an unknown group or a cycle. */
+function ordered(groups: Record<string, Group>) {
+	const out: string[] = [];
+	const visit = (g: string, path: string[]) => {
+		if (out.includes(g)) return;
+		if (!groups[g]) throw new Error(`unknown group: ${g}`);
+		if (path.includes(g)) throw new Error(`group cycle: ${[...path, g].join(' > ')}`);
+		for (const i of groups[g].includes ?? []) visit(i, [...path, g]);
+		out.push(g);
+	};
+	for (const g of Object.keys(groups)) visit(g, []);
+	return out;
+}
+
+/** A set of indexes as a bit mask, a numeral the kernel tests bits of quickly. */
+const mask = (xs: number[]) => xs.reduce((m, i) => m | (1n << BigInt(i)), 0n);
+const list = (xs: (string | number)[]) => `[${xs.join(', ')}]`;
+const bool = (b: unknown) => (b ? 'true' : 'false');
+/** Lean list items, one per line, each with its name as a comment after the comma. */
+const items = (rows: [string, string][]) =>
+	rows.map(([v, note], i) => `    ${v}${i < rows.length - 1 ? ',' : ''} -- ${note}`).join('\n');
+
+/** The Lean data file's text. */
+export function accessData(): string {
+	const caps = Object.keys(CAPS);
+	const granted = Object.values(SPEC.groups).flatMap((g) => g.grants);
+	const names = [...caps, ...[...new Set(granted)].filter((c) => !CAPS[c]).sort()];
+	const groups = ordered(SPEC.groups);
+	const roles = Object.keys(SPEC.roles).sort();
+	const clientNames = [
+		...new Set([
+			...Object.keys(SPEC.clients),
+			...Object.values(CAPS).flatMap((c) => c.clients ?? [])
+		])
+	].sort();
+	const cap = (c: string) => names.indexOf(c);
+	const group = (g: string) => groups.indexOf(g);
+	const client = (n: string) => clientNames.indexOf(n);
+
+	const capLines = caps.map((c): [string, string] => {
+		const s = CAPS[c];
+		const clients = s.clients ? `some ${list(s.clients.map(client))}` : 'none';
+		return [`⟨${bool(s.humanOnly)}, ${bool(s.grantsAccess)}, ${clients}⟩`, `${cap(c)} ${c}`];
+	});
+	const groupLines = groups.map((g, i): [string, string] => {
+		const s = SPEC.groups[g];
+		return [
+			`⟨${bool(s.agent)}, ${list((s.includes ?? []).map(group))}, ${list(s.grants.map(cap))}⟩`,
+			`${i} ${g}`
+		];
+	});
+	const roleLines = roles.map((r, i): [string, string] => [
+		list(SPEC.roles[r].map(group)),
+		`${i} ${r}`
+	]);
+	const clientLines = clientNames.map((n, i): [string, string] => {
+		const own = SPEC.clients[n];
+		return [own ? `some ${list(own.map(group))}` : 'none', `${i} ${n}`];
+	});
+
+	// Every principal kind the TypeScript can be asked about: each role, no role, 'system' and an
+	// unknown one; a person, and an agent of each client the files name or of an unknown one.
+	const roleKinds: [string | null, string][] = [
+		...roles.map((r, i): [string | null, string] => [r, `some ${i}`]),
+		[null, 'none'],
+		['system', 'none'],
+		['no-such-role', 'none']
+	];
+	const agentKinds: [boolean, string | null, string][] = [
+		[false, null, 'none'],
+		...clientNames.map((n, i): [boolean, string | null, string] => [true, n, `some ${i}`]),
+		[true, 'Some Other Agent', 'none'],
+		[true, null, 'none']
+	];
+	const decisions: [string, string][] = [];
+	for (const [role, leanRole] of roleKinds)
+		for (const [agent, clientName, leanClient] of agentKinds) {
+			const user = { id: 'u', name: 'P', role, liveRole: role, agent, client: clientName } as User;
+			const principal = `⟨${leanRole}, ${bool(agent)}, ${leanClient}⟩`;
+			const allowed = caps.filter((c) => may(user, c));
+			decisions.push([
+				`(${principal}, ${mask(allowed.map(cap))})`,
+				`${allowed.length} allowed: ${role ?? 'no role'}, ${agent ? `agent ${clientName ?? 'with no client'}` : 'person'}`
+			]);
+		}
+
+	// Each group's effective grants as a bit mask (bit i: capability i). The proof masks_checked
+	// recomputes the closure in Lean and compares, so this is a claim the kernel checks.
+	const closureLines = groups.map((g, i): [string, string] => [
+		String(mask([...effective(g)].map(cap))),
+		`${i} ${g}`
+	]);
+
+	return `-- Written by scripts/lean-access.ts from api/access/*.json (I-349). Do not edit by hand:
+-- run \`bun scripts/lean-access.ts\`. gates/access-proved.test.ts holds it current.
+import Ladder.AccessSpec
+namespace Ladder.Access
+
+/-- api/access's two files. -/
+def spec : Spec where
+  caps := [
+${items(capLines)}
+  ]
+  groups := [
+${items(groupLines)}
+  ]
+  roles := [
+${items(roleLines)}
+  ]
+  clients := [
+${items(clientLines)}
+  ]
+
+/-- Each group's closure as a bit mask, by group index: Ladder.Access.masks_checked proves them. -/
+def closureMasks : List Nat := [
+${items(closureLines)}
+]
+
+/-- How many capabilities are declared: indexes below this one. -/
+def declared : Nat := ${caps.length}
+
+/-- What the TypeScript authorize allowed each principal kind: bit i for capability i. -/
+def allowedByTypescript : List (Principal × Nat) := [
+${items(decisions)}
+]
+
+end Ladder.Access
+`;
+}
+
+if (import.meta.main) {
+	writeFileSync(DATA_FILE, accessData());
+	console.log(`wrote ${join('lean', 'Ladder', 'AccessData.lean')}`);
+}
