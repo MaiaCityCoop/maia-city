@@ -11,6 +11,7 @@
 // I-287: fires spread over the worker tasks: each fire goes to the task with the most of its own
 // hourly budget left, a task that refuses it (429) hands it to the next, and all of them together
 // stay under the total budget. The start's trace names the task.
+// I-262: mail goes through here too (the postmark adapter); a send's answer carries Postmark's id.
 import { type Adapter, adapterOf } from '../actors';
 import { fireTasks, getFire, type Task } from '../cloud-worker';
 import { config } from '../config';
@@ -19,6 +20,7 @@ import type { Action } from '../reconcile';
 import { canonical } from '../gates';
 import { log } from '../log';
 import { appendTrace } from './intents';
+import { deliverMail, type MailWrite } from '../mail';
 import type { OpContext } from './registry';
 
 /** GitHub's sends per window, below its secondary limits (80 a minute, 500 an hour). */
@@ -26,7 +28,9 @@ export const BUDGET = { perMinute: 60, perHour: 400 };
 /** Each adapter's budget; which kinds go through which adapter is declared in api/actors. */
 const SERVICE: Record<Adapter, { perMinute: number; perHour: number }> = {
 	github: BUDGET,
-	claudeTasks: { perMinute: 10, perHour: config.cloudWorker.firesPerHour }
+	claudeTasks: { perMinute: 10, perHour: config.cloudWorker.firesPerHour },
+	// Postmark allows far more; this only keeps a loop from mailing thousands.
+	postmark: { perMinute: 120, perHour: 2000 }
 };
 type Service = Adapter;
 /** How long a row a drain took stays its own before another drain may take it. */
@@ -50,7 +54,9 @@ export type Write =
 	/** I-250: a fire of the cloud worker's task, naming the intent it starts. */
 	| { kind: 'fire'; intent: string; text: string; name?: string }
 	/** I-259: a label put on a PR anew (needs-fixing wakes its worker). */
-	| { kind: 'label'; pr: number; label: string };
+	| { kind: 'label'; pr: number; label: string }
+	/** I-262: one mail of a flow, sent once (its id is its mail actor's key). */
+	| { kind: 'mail'; mail: MailWrite };
 
 /** sent: the service has it; queued: it waits in the outbox; none: no forge here (tests, next). */
 export type Sent = 'sent' | 'queued' | 'none';
@@ -67,6 +73,7 @@ const healSubject = (a: Exclude<Action, { do: 'alarm' }>) =>
 export function keyOf(w: Write): string {
 	if (w.kind === 'check') return `check:${w.check.sha}:${w.check.name}`;
 	if (w.kind === 'fire') return `fire:${w.intent}`;
+	if (w.kind === 'mail') return `mail:${w.mail.id}`;
 	if (w.kind === 'automerge') return `automerge:${w.pr.number}`;
 	if (w.kind === 'heal') return `heal:${healSubject(w.action)}`;
 	if (w.kind === 'label') return `label:${w.pr}:${w.label}`;
@@ -74,12 +81,16 @@ export function keyOf(w: Write): string {
 }
 
 type Row = { id: string; kind: Write['kind']; body: Write; attempts: number; seq: number };
-/** A sent row, with the worker task a fire went to. */
-type Sent_ = Row & { task?: string };
+/** What delivering a row said: the worker task a fire went to, or the service's answer. */
+type Outcome = { task?: string; result?: unknown };
 
 const serviceOf = adapterOf;
-/** Whether this environment can send to the service at all (live only, or a test's recorder). */
-const reachable = (s: Service) => (s === 'claudeTasks' ? !!getFire() : !!getForge());
+/**
+ * Whether this environment can send to the service at all (live only, or a test's recorder). Mail
+ * always can: without a token it stays in the process (api/mail).
+ */
+const reachable = (s: Service) =>
+	s === 'postmark' ? true : s === 'claudeTasks' ? !!getFire() : !!getForge();
 
 /**
  * Who an effect's answer goes to: an actor instance and the message type it comes back as. I-275:
@@ -222,13 +233,17 @@ async function deliverFire(w: Extract<Write, { kind: 'fire' }>, left: Map<string
 	}
 }
 
-/** Sends one row; a fire says which task took it. */
-async function deliver(w: Write, left: Map<string, number>): Promise<string | undefined> {
-	if (w.kind === 'fire') return deliverFire(w, left);
-	await deliverForge(w);
+/**
+ * Sends one write: a fire says which worker task took it (I-287); an object another service
+ * answers rides on the reply to the actor that asked (I-262).
+ */
+async function deliver(w: Write, left: Map<string, number>): Promise<Outcome> {
+	if (w.kind === 'fire') return { task: await deliverFire(w, left) };
+	if (w.kind === 'mail') return { result: await deliverMail(w.mail) };
+	return { result: await deliverForge(w) };
 }
 
-async function deliverForge(w: Exclude<Write, { kind: 'fire' }>) {
+async function deliverForge(w: Exclude<Write, { kind: 'fire' | 'mail' }>) {
 	const forge = getForge();
 	if (!forge) throw new Error('no_forge');
 	if (w.kind === 'check') return forge.check(w.check);
@@ -249,25 +264,29 @@ async function deliverForge(w: Exclude<Write, { kind: 'fire' }>) {
 }
 
 type Failed = { id: string; error: string; wait: number };
+/** A sent row with what its service answered, as the reply carries it (an object, or nothing). */
+type Delivered = Row & { result: Record<string, unknown> | null; task?: string };
+const answerOf = (r: unknown) =>
+	r && typeof r === 'object' && !Array.isArray(r) ? (r as Record<string, unknown>) : null;
 
 /**
  * Sends the taken rows one by one. When the service says slow down (403, 429), the rest of the batch
  * waits too instead of asking again at once.
  */
 async function deliverAll(rows: Row[], left: Map<string, number>) {
-	const sent: Sent_[] = [];
+	const sent: Delivered[] = [];
 	const failed: Failed[] = [];
 	for (const [i, row] of rows.entries()) {
-		let task: string | undefined;
+		let out: Outcome = {};
 		const failure = await deliver(row.body, left).then(
-			(t) => {
-				task = t;
+			(r) => {
+				out = r;
 				return null;
 			},
 			(e: Error) => e
 		);
 		if (!failure) {
-			sent.push(task ? { ...row, task } : row);
+			sent.push({ ...row, result: answerOf(out.result), task: out.task });
 			continue;
 		}
 		log('warn', 'forge.write_refused', { key: keyOf(row.body), error: failure });
@@ -296,22 +315,23 @@ async function deliverAll(rows: Row[], left: Map<string, number>) {
  * (I-261). A failed row waits its backoff; one that only waited behind a refusal keeps its attempt
  * count.
  */
-async function record(ctx: OpContext, sent: Sent_[], failed: Failed[]) {
+async function record(ctx: OpContext, sent: Delivered[], failed: Failed[]) {
 	if (sent.length)
 		await ctx.db.query(
 			`WITH done AS (
 			   UPDATE forge_outbox o SET sent_at = now(), error = NULL, task = s.task
-			   FROM unnest($1::uuid[], $2::jsonb[], $3::text[]) AS s(id, body, task)
+			   FROM unnest($1::uuid[], $2::jsonb[], $3::jsonb[], $4::text[]) AS s(id, body, result, task)
 			   WHERE o.id = s.id AND o.body = s.body
-			   RETURNING o.key, o.reply)
+			   RETURNING o.key, o.reply, s.result)
 			 INSERT INTO actor_message (id, kind, key, type, payload, cause, correlation)
 			 SELECT r.id, reply->>'kind', reply->>'key', reply->>'type',
-			        jsonb_build_object('ok', true, 'effect', key),
+			        coalesce(result, '{}'::jsonb) || jsonb_build_object('ok', true, 'effect', key),
 			        (reply->>'cause')::uuid, coalesce((reply->>'correlation')::uuid, r.id)
 			 FROM done CROSS JOIN LATERAL (SELECT gen_random_uuid() AS id) r WHERE reply IS NOT NULL`,
 			[
 				sent.map((r) => r.id),
 				sent.map((r) => JSON.stringify(r.body)),
+				sent.map((r) => (r.result ? JSON.stringify(r.result) : null)),
 				sent.map((r) => r.task ?? null)
 			]
 		);
@@ -353,7 +373,7 @@ async function drainService(ctx: OpContext, s: Service, max: number) {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** I-287: each start's trace names the task it went to, and the tasks this live cannot reach. */
-async function traceStarts(ctx: OpContext, sent: Sent_[]) {
+async function traceStarts(ctx: OpContext, sent: Delivered[]) {
 	const fires = sent.filter((r) => r.body.kind === 'fire' && r.task && UUID.test(r.body.intent));
 	if (!fires.length) return;
 	const reached = new Set(fireTasks().map((t) => t.id));
@@ -369,20 +389,21 @@ async function traceStarts(ctx: OpContext, sent: Sent_[]) {
 }
 
 /**
- * Sends due writes, GitHub's and the task's each under its own budget; up to max each. Each row is
- * taken under a short lease, so two drains never send the same row. Says what it did and what waits.
+ * Sends due writes, each service under its own budget (GitHub's, the task's, Postmark's); up to max
+ * each. Each row is taken under a short lease, so two drains never send the same row. Says what it
+ * did and what waits.
  */
 export async function drain(ctx: OpContext, max = 20) {
-	const github = await drainService(ctx, 'github', max);
-	const task = await drainService(ctx, 'claudeTasks', max);
+	const done = { sent: 0, failed: 0 };
+	for (const s of Object.keys(SERVICE) as Service[]) {
+		const r = await drainService(ctx, s, max);
+		done.sent += r.sent;
+		done.failed += r.failed;
+	}
 	const [left] = await ctx.db.query<{ n: number }>(
 		'SELECT count(*)::int AS n FROM forge_outbox WHERE sent_at IS NULL'
 	);
-	return {
-		sent: github.sent + task.sent,
-		failed: github.failed + task.failed,
-		pending: left!.n
-	};
+	return { ...done, pending: left!.n };
 }
 
 /** The drain of the engine's pass on Neon's schedule: sends what waits, forgets sent rows after a day. */

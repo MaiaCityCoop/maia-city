@@ -3,10 +3,10 @@
 	// views, I-119) beside it (Samuel, 2026-12-09), the centre (the nav pill when signed in), the right
 	// aside's button. The aside buttons show only on a phone or tablet, where the asides are drawers,
 	// and only when the view has that aside. Every round button shares the pill's height and its
-	// distance from the bottom. I-235: every button is the one dark control (+layout.svelte); an open
-	// drawer's button stays dark and becomes its close tab, sliding out to the drawer's edge.
-	// I-257: while a drawer is open (a phone or tablet) the pill is hidden, so nothing covers the
-	// close tab or the drawer, and back hides where it would sit on the open drawer (drawerCovers).
+	// distance from the bottom. I-235: every button is the one dark control (+layout.svelte). I-292:
+	// an open drawer's button stays where it is, which is the drawer's outer bottom corner, and shows
+	// an x. I-257: while a drawer is open (a phone or tablet) the pill is hidden, so nothing covers
+	// the drawer, and back hides where it would sit on the open drawer (drawerCovers).
 	import type { Snippet } from 'svelte';
 	import { BACK } from '../back';
 	import Icon from '../Icon.svelte';
@@ -82,8 +82,8 @@
 	.end {
 		justify-content: flex-end;
 	}
-	/* The shape only: colour, shadow and hover are the dark control's; an open toggle is a tab. */
-	.round:not(.close-tab) {
+	/* The shape only: colour, shadow and hover are the dark control's. */
+	.round {
 		width: var(--pill-height);
 		height: var(--pill-height);
 		padding: 0;
@@ -91,23 +91,6 @@
 		border-radius: 50%;
 		display: grid;
 		place-items: center;
-	}
-	/* Open, a toggle slides out to its drawer's edge with the drawer (0.22s, Shell.svelte). */
-	.toggle.close-tab {
-		transition: transform 0.22s ease-out;
-	}
-	.start .toggle.close-tab {
-		transform: translateX(calc(var(--drawer-width) - max(0.6rem, env(safe-area-inset-left))));
-		/* the half it no longer takes, so back stays where it was */
-		margin-right: calc(var(--pill-height) / 2);
-	}
-	.end .toggle.close-tab {
-		transform: translateX(calc(-1 * var(--drawer-width) + max(0.6rem, env(safe-area-inset-right))));
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.toggle.close-tab {
-			transition: none;
-		}
 	}
 	/* I-257: on the drawer layout an open drawer takes the bar's place where it covers it
 	   (drawerCovers): the pill, and back where it would sit on the drawer. */

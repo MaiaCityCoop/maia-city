@@ -5,7 +5,8 @@
 // renders with its flow's sample values; each flow shows its numbers from mail_message (I-148);
 // only admins read it; the view is read-only, draws trigger -> condition/wait -> mail, and is
 // its own chunk; since I-154 it is an admins' app in src/lib/apps.ts; since I-263 the mail flows
-// are lanes of the Flows view (src/lib/MailLane.svelte), until mail runs on actors (I-262).
+// are lanes of the Flows view (src/lib/MailLane.svelte). Since I-262 each flow is an actor and its
+// numbers come from its instances' states.
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { ada, useBrain } from '../test/helpers/brain';
@@ -38,11 +39,11 @@ test('every template is reached by a flow and renders with its sample values', (
 
 test('mail.flows shows every flow with its mail and its numbers; only admins read it', async () => {
 	await expect(run('mail.flows', {}, tom)).rejects.toMatchObject({ status: 403 });
-	const out = (flow: string, status: string, at: string) =>
+	// I-262: a mail's state lives in its flow's actor (kind mail.<flow>, one instance per mail).
+	const out = (flow: string, state: string, at: string) =>
 		sql(
-			`INSERT INTO mail_message (direction, stream, from_address, to_address, flow, status, created_at)
-			 VALUES ('out', 'outbound', 'hello@maia.city', 'a@example.org', $1, $2, $3)`,
-			[flow, status, at]
+			`INSERT INTO actor (kind, key, state, created_at) VALUES ('mail.' || $1, gen_random_uuid()::text, $2, $3)`,
+			[flow, state, at]
 		);
 	await out('invite', 'delivered', '2026-12-08T10:00:00Z');
 	await out('invite', 'opened', '2026-12-08T11:00:00Z');

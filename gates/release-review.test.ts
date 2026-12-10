@@ -146,7 +146,10 @@ test('risk areas are classified from paths in one place', async () => {
 
 test("main's runner reports the merge's paths, and the sign button shows the review", () => {
 	expect(readFileSync('scripts/gate-runner.ts', 'utf8')).toMatch(/'state\.merged', \{ pr, paths/);
-	const ui = readFileSync('src/lib/SignRelease.svelte', 'utf8');
+	// I-291: the card's rules live in release-card.ts; SignRelease.svelte draws them.
+	const ui = ['src/lib/SignRelease.svelte', 'src/lib/release-card.ts']
+		.map((f) => readFileSync(f, 'utf8'))
+		.join('\n');
 	for (const word of ['principles', 'loosens', 'areas', 'quiet', 'fix_rounds'])
 		expect(ui).toContain(word);
 });

@@ -10,6 +10,7 @@ import { API, gh } from './forge-http';
 import { pipelineMethods } from './forge-pipeline';
 import type { Statement } from './provenance';
 import type { Action, Facts } from './reconcile';
+import type { TreeEntry } from './gates';
 import type { Ruleset } from './rulesets';
 import { credential, egress } from './services';
 
@@ -33,6 +34,8 @@ export type Forge = {
 	pulls(numbers: number[]): Promise<Record<number, PrFacts>>;
 	/** I-66: a commit's tree and parents, so the judge can tell when a tree was already judged. */
 	commit?(sha: string): Promise<{ tree: string; parents: string[] }>;
+	/** I-239: a commit's whole git tree (paths, types, modes, object ids); throws when truncated. */
+	tree?(sha: string): Promise<TreeEntry[]>;
 	/** I-94: the commits a branch or commit holds, newest first, up to pages of 100. */
 	history?(ref: string, pages: number): Promise<string[]>;
 	/** I-81: starts a workflow by repository_dispatch (release-signed starts the promotion). */
@@ -248,6 +251,14 @@ function appForge(appId: string, pem: string, repo: string): Forge {
 			if (file.encoding !== 'base64' || file.content === undefined)
 				throw new Error(`github contents ${path}: not a file`);
 			return new Uint8Array(Buffer.from(file.content, 'base64'));
+		},
+		async tree(sha) {
+			const t = await gh<{ truncated: boolean; tree: TreeEntry[] }>(
+				`/repos/${repo}/git/trees/${sha}?recursive=1`,
+				await installationToken()
+			);
+			if (t.truncated) throw new Error(`github tree ${sha}: truncated`);
+			return t.tree.map(({ path, type, mode, sha }) => ({ path, type, mode, sha }));
 		},
 		async commit(sha) {
 			const c = await gh<{ tree: { sha: string }; parents: { sha: string }[] }>(

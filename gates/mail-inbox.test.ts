@@ -5,7 +5,8 @@
 // server token, I-147) add events, applied once, rolled up onto the message's status, and
 // inbound mail as direction in. Only a person who is an admin reads mail: a traveler, a citizen
 // and an agent token are refused every mail op. The Inbox view is admin only, read-only, its own
-// chunk. Nothing leaves the process: without a token mail stays in the outbox.
+// chunk. Nothing leaves the process: without a token mail stays in the outbox. I-262: a mail is
+// sent by its flow's actor, and its status is that actor's state, moved by Postmark's events.
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { ada, useBrain } from '../test/helpers/brain';
@@ -88,10 +89,19 @@ test('every mail op is a person admin’s: travelers, citizens and agent tokens 
 
 test('a sent mail is kept with its flow and user; the stored code is redacted on live', async () => {
 	const m = await mail();
-	await m.sendMail('tom@example.org', 'level-2', { name: 'Tom' }, { userId: 'u-tom' });
+	const { contextFor } = await import('../api/ops');
+	await m.startMail(
+		contextFor(sam as never),
+		'level-2',
+		'tom@example.org',
+		{ name: 'Tom' },
+		{
+			userId: 'u-tom'
+		}
+	);
 	const { mails } = await run('mail.list', { direction: 'out' }, sam);
 	const kept = mails.find((x: { to: string }) => x.to === 'tom@example.org');
-	expect(kept).toMatchObject({ direction: 'out', flow: 'level-2', status: 'local' });
+	expect(kept).toMatchObject({ direction: 'out', flow: 'level-2', status: 'sent' });
 	const full = await run('mail.get', { id: kept.id }, sam);
 	expect(full).toMatchObject({ user_id: 'u-tom', template: 'level2' });
 	expect(full.text).toMatch(/level 2/);
@@ -116,12 +126,16 @@ test('Postmark webhooks without its basic auth are refused, and nothing is store
 });
 
 test('an event applies once and rolls its status up; a bounce is not undone by an open', async () => {
-	await sql(
-		`INSERT INTO mail_message (direction, stream, from_address, to_address, flow, postmark_id, status)
-		 VALUES ('out', 'outbound', 'hello@maia.city', 'ada@example.org', 'invite', 'pm-1', 'sent')`
-	);
-	const status = async () =>
-		(await sql(`SELECT status FROM mail_message WHERE postmark_id = 'pm-1'`))[0].status;
+	const { contextFor } = await import('../api/ops');
+	const id = await (
+		await mail()
+	).startMail(contextFor(sam as never), 'invite', 'ada@example.org', {
+		inviter: 'Sam',
+		expiresAt: '2026-12-09 12:00 UTC',
+		url: 'https://next.maia.city/?v=journey'
+	});
+	await sql(`UPDATE mail_message SET postmark_id = 'pm-1' WHERE id = $1`, [id]);
+	const status = async () => (await run('mail.get', { id }, sam)).status;
 	const auth = await basic();
 	const delivery = {
 		RecordType: 'Delivery',
@@ -147,8 +161,7 @@ test('an event applies once and rolls its status up; a bounce is not undone by a
 		auth
 	);
 	expect(await status()).toBe('bounced');
-	const [row] = await sql(`SELECT id FROM mail_message WHERE postmark_id = 'pm-1'`);
-	const full = await run('mail.get', { id: row.id }, sam);
+	const full = await run('mail.get', { id }, sam);
 	expect(full.events.map((e: { type: string }) => e.type)).toEqual(['Delivery', 'Bounce', 'Open']);
 });
 
