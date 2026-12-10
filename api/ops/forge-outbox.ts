@@ -1,12 +1,10 @@
 // I-249: every GitHub write live makes goes through here. A write is a row in forge_outbox first,
 // keyed so that unsent duplicates merge (the newest wins: one 'maia judge' per commit, one dispatch
-// per event and subject). It is sent at once when the budget allows, else by the drain on Neon's
-// schedule (/jobs/forge-outbox). The budget stays under GitHub's limits for content-creating
-// requests (about 80 a minute, 500 an hour per App), so no loop or burst in live can spend them;
-// a refused write (403, 429, a network error) waits with backoff and is sent again, never lost.
+// per event and subject). It is sent at once when the budget allows, else by the engine's drain, under
+// GitHub's limits (80 a minute, 500 an hour), so no loop in live can spend them; a refused write (403,
+// 429, a network error) waits with backoff and is sent again, never lost. I-266: so does a survey.
 // I-250: fires of the cloud worker's scheduled task go through here too, under the task's own
 // budget and pause; a write to one service never waits for the other.
-// I-266: the pipeline actor's survey goes through the github adapter, its answer back to the actor.
 // I-261: a row names its adapter (github, claudeTasks), whose budget it spends, and an actor's
 // effect names the message its answer comes back as (reply); the actor engine drains it each minute.
 // I-262: mail goes through here too (the postmark adapter); a send's answer carries Postmark's id.
@@ -61,7 +59,7 @@ export type Write =
 	| { kind: 'automerge'; pr: AutoMerge }
 	/** I-252: one action of the healing pass (re-run, cancel, start, reopen, land, drop). */
 	| { kind: 'heal'; action: Exclude<Action, { do: 'alarm' }> }
-	/** I-266: the pipeline actor's survey: what the healing pass plans with, read through the forge. */
+	/** I-266: the pipeline actor's survey (what its healing pass plans with), its answer back to it. */
 	| { kind: 'survey' }
 	/** I-250, I-285: a fire naming the intent it starts or wakes; I-287: did is its trace title. */
 	| { kind: 'fire'; intent: string; text: string; did?: string }
@@ -254,7 +252,7 @@ async function deliver(ctx: OpContext, w: Write, left: Map<string, number>): Pro
 	const forge = getForge();
 	if (!forge) throw new Error('no_forge');
 	if (w.kind === 'check') return forge.check(w.check);
-	// Loaded at call time, like billing's: the survey reads PR facts through github-events, which sends here.
+	// Loaded at call time like billing's (an import cycle otherwise).
 	if (w.kind === 'survey') return (await import('./pipeline-survey')).survey(ctx);
 	if (w.kind === 'automerge') {
 		if (!forge.autoMerge) throw new Error('no_auto_merge');
