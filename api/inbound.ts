@@ -8,6 +8,7 @@ import * as z from 'zod';
 import { TOLERANCE_S, verifyWebhook } from './billing/polar-events';
 import { isPostmark } from './mail';
 import { webhookSecret } from './ops/billing';
+import { claimDelivery, forgetDelivery, KEEP_DAYS } from './ops/inbound-delivery';
 import { verifyGithub } from './ops/github-events';
 import type { OpContext } from './ops/registry';
 import { credential } from './services';
@@ -20,8 +21,7 @@ export type Inbound = { provider: Provider; id: string; at: Date | null; body: s
 
 /** The one window a signed time must fall within (Standard Webhooks' five minutes). */
 export const WINDOW_S = TOLERANCE_S;
-/** How long a key is remembered: far longer than the window and than any provider's retries. */
-export const KEEP_DAYS = 30;
+export { KEEP_DAYS };
 
 const digest = (body: string) => createHash('sha256').update(body).digest('hex');
 
@@ -77,7 +77,7 @@ export async function verifyInbound(
 /**
  * Runs apply once per (provider, key): a key seen before does nothing and answers duplicate, the
  * route's own reply for it. A failed apply forgets the key, so the provider's retry is applied, not
- * dropped. Keys older than KEEP_DAYS go in the same statement.
+ * dropped (api/ops/inbound-delivery.ts keeps the keys).
  */
 export async function once<T, D>(
 	ctx: OpContext,
@@ -85,20 +85,11 @@ export async function once<T, D>(
 	apply: () => Promise<T>,
 	duplicate: D
 ): Promise<T | D> {
-	const [fresh] = await ctx.db.query(
-		`WITH gone AS (DELETE FROM inbound_delivery WHERE received_at < now() - make_interval(days => $3))
-		 INSERT INTO inbound_delivery (provider, id) VALUES ($1, $2)
-		 ON CONFLICT (provider, id) DO NOTHING RETURNING id`,
-		[provider, id, KEEP_DAYS]
-	);
-	if (!fresh) return duplicate;
+	if (!(await claimDelivery(ctx, provider, id))) return duplicate;
 	try {
 		return await apply();
 	} catch (e) {
-		await ctx.db.query('DELETE FROM inbound_delivery WHERE provider = $1 AND id = $2', [
-			provider,
-			id
-		]);
+		await forgetDelivery(ctx, provider, id);
 		throw e;
 	}
 }

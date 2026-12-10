@@ -23,7 +23,8 @@ export const MIN_INTERVAL_S: Record<string, number> = {
 	'/jobs/actors': 30,
 	'/jobs/reconcile': 300,
 	'/jobs/thumbnails': 300,
-	'/jobs/pr-facts': 300
+	'/jobs/pr-facts': 300,
+	'/jobs/watch': 300
 };
 
 /**
