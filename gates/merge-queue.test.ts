@@ -4,7 +4,14 @@
 // end-to-end run times out instead of holding the queue.
 import { beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose';
+import {
+	createLocalJWKSet,
+	exportJWK,
+	generateKeyPair,
+	SignJWT,
+	type JWK,
+	type JWTVerifyGetKey
+} from 'jose';
 import { activeGate } from '../test/helpers/active-gate';
 import type { User } from '../api/identity';
 import { b64, claims, gateDef } from '../test/helpers/fixtures';
@@ -12,13 +19,14 @@ import { useLocal } from '../test/helpers/local';
 
 let ci: any;
 let sign: (payload: Record<string, unknown>) => Promise<string>;
+let keys: JWTVerifyGetKey;
 const person: User = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
 
 beforeAll(async () => {
 	ci = await import('../api/ci');
 	const { publicKey, privateKey } = await generateKeyPair('RS256');
 	const jwk: JWK = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256' };
-	ci.useCiKeys(createLocalJWKSet({ keys: [jwk] }));
+	keys = createLocalJWKSet({ keys: [jwk] });
 	sign = (payload) =>
 		new SignJWT(payload)
 			.setProtectedHeader({ alg: 'RS256', kid: 'k1' })
@@ -41,7 +49,8 @@ const token = (more: Record<string, unknown> = {}) => ({
 	run_id: '9',
 	...more
 });
-const verify = async (c: Record<string, unknown>) => ci.verifyCiToken(`Bearer ${await sign(c)}`);
+const verify = async (c: Record<string, unknown>) =>
+	ci.verifyCiToken(`Bearer ${await sign(c)}`, keys);
 
 test('the pinned runner on a merge-queue ref of main is trusted, with the PR from the ref', async () => {
 	expect(await verify(token())).toEqual({

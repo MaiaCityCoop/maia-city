@@ -1,9 +1,9 @@
 // I-189: identities. Who made something is an identity (a human, an agent or a coop) that speaks
 // from accounts on any platform; an artifact points at the account it came from (ref rel 'author'),
 // so clustering (moving accounts between identities: link, move, merge) never touches artifacts.
-// Every member is an identity with its Maia City account. The account rule is src/lib/accounts.ts.
+// Every member is an identity with its Maia City account. The account rule is api/shared/accounts.ts.
 import * as z from 'zod';
-import { accountOf, KINDS } from '../../src/lib/accounts';
+import { accountOf, KINDS } from '../shared';
 import type { Database } from '../adapters';
 import { tx, type Q } from './brain-store';
 import { link } from './intents';

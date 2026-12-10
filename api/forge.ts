@@ -3,12 +3,12 @@
 // on live the App's key signs a JWT for an installation token; tests install a recorder.
 import { createPrivateKey } from 'node:crypto';
 import { SignJWT } from 'jose';
-import type { PrCheck, PrFacts } from '../src/lib/waiting';
+import type { PrCheck, PrFacts } from './shared';
 /** I-319: what pr_facts stores of a PR, for api code that must not reach into src (G-249). */
 export type { PrFacts };
 import { CHECK, checkState as classify, type CheckContext } from './checks';
 import { config } from './config';
-import { API, gh, mergePr } from './forge-http';
+import { API, gh, githubError, mergePr } from './forge-http';
 import { branchesAndRuns, pipelineMethods } from './forge-pipeline';
 import { noOpenPr, prMethods, type PrWrite } from './forge-pr';
 import { revertMethods, type RevertResult, type RevertWrite } from './forge-revert';
@@ -274,7 +274,7 @@ function appForge(appId: string, pem: string, repo: string): Forge {
 				},
 				body: JSON.stringify({ event_type: event, client_payload: payload })
 			});
-			if (!res.ok) throw new Error(`github /dispatches: ${res.status}`);
+			if (!res.ok) throw await githubError('/dispatches', res);
 		},
 		async history(ref, pages) {
 			const token = await installationToken();

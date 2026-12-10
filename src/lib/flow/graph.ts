@@ -6,6 +6,7 @@
 //   come back to the triggers named after them.
 // Pure and deterministic: the same declarations give the same drawing, whatever their order.
 import { duration } from '../format';
+import type { Story } from './story';
 
 /** One actor kind as actor.flows answers it (I-263, I-317). */
 export type Lane = {
@@ -28,7 +29,10 @@ export type Lane = {
 		}[];
 		edges: { from: string; to: string; taken: number }[];
 	};
-	subjects: { subject: string; key: string; state: string; at: string }[];
+	/** I-369: subjects named (I-xxx and title for an intent), the key when nothing names them. */
+	subjects: { subject: string; key: string; label?: string | null; state: string; at: string }[];
+	/** I-369: the round trip as the kind declares it; null for a kind that tells none. */
+	story?: Story | null;
 };
 /** The outbox as actor.flows answers it: per adapter its writes, budget and rows waiting. */
 export type Outbox = {
@@ -42,7 +46,8 @@ export type Outbox = {
 	}[];
 };
 
-export type NodeType = 'trigger' | 'actor' | 'state' | 'operation' | 'outbox' | 'adapter';
+export type NodeType =
+	'trigger' | 'actor' | 'state' | 'operation' | 'outbox' | 'adapter' | 'lane' | 'step';
 /** Where a trigger's message comes from, as far as the declaration says. */
 export type Source = 'schedule' | 'answer' | 'message';
 export type FlowNode = {
@@ -62,6 +67,14 @@ export type FlowNode = {
 	initial?: boolean;
 	/** A state's numbers: instances in it now, failed and waiting messages. */
 	stats?: { instances: number; failed: number; waiting: number };
+	/** I-369, a story's step: the actor states it stands for (none: only the trace records it). */
+	states?: string[];
+	/** The plumbing under a step: the adapter, its budget, what waits. */
+	note?: string;
+	traced?: boolean;
+	/** What starts the flow here, on a step that starts it; an end is a step nothing follows. */
+	start?: string;
+	end?: boolean;
 };
 export type FlowEdge = {
 	id: string;
@@ -73,6 +86,10 @@ export type FlowEdge = {
 	active?: boolean;
 	/** An answer coming back against the flow, drawn faint. */
 	back?: boolean;
+	/** I-369: a loop back in a story, drawn under the steps. */
+	loop?: boolean;
+	/** What starts the step it leads to: a person, an event or the schedule. */
+	when?: 'person' | 'event' | 'schedule';
 };
 export type Graph = {
 	nodes: FlowNode[];
@@ -337,6 +354,7 @@ export function anchors(
 ): [number, number, number, number] {
 	const s = nodes.get(e.from)!;
 	const t = nodes.get(e.to)!;
+	if (e.loop) return [s.x + s.w / 2, s.y + s.h, t.x + t.w / 2, t.y + t.h];
 	const sy = s.y + s.h / 2;
 	const ty =
 		t.type === 'actor'

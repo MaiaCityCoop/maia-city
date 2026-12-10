@@ -1,11 +1,17 @@
 // The admin dashboard and the artifact library: every artifact, whether a blob we
 // store or a link elsewhere, read the same way.
 import * as z from 'zod';
-import { columnOf, COLUMNS, type Column, type PostState } from '../../src/lib/content';
-import { artifactGroup, type ArtifactGroup } from '../../src/lib/artifact-group';
-import { extract, plan } from '../extract/ingest';
+import {
+	artifactGroup,
+	columnOf,
+	COLUMNS,
+	type ArtifactGroup,
+	type Column,
+	type PostState
+} from '../shared';
+import { extract, plan } from '../extract';
 import { accountFor, AUTHORS_OF } from './identities';
-import { NetError } from '../extract/net';
+import { NetError } from '../extract';
 import {
 	intentId,
 	intentKey,
@@ -71,7 +77,7 @@ export const libraryOps = [
 				ctx.db.query<{ trace: number; gates: number }>(
 					`SELECT (SELECT count(*)::int FROM trace) AS trace, (SELECT count(*)::int FROM gate) AS gates`
 				),
-				// I-139: each story's post states, for the column it sits in (src/lib/content.ts).
+				// I-139: each story's post states, for the column it sits in (api/shared/content.ts).
 				ctx.db.query<{ states: PostState[] }>(
 					`SELECT coalesce(array_agg(post.state) FILTER (WHERE post.state IS NOT NULL), '{}') AS states
 					 FROM content_story s LEFT JOIN ${POSTS} ON post.story_id = s.id GROUP BY s.id`

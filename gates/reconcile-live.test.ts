@@ -10,16 +10,15 @@
 //     GitHub nothing;
 //   - Neon's schedule runs it, as /jobs/reconcile.
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
+import { useNetwork } from '../api/services/transport';
 import { existsSync, readFileSync } from 'node:fs';
 import type { Forge } from '../api/forge';
 import type { User } from '../api/identity';
-import type { OpContext } from '../api/ops/registry';
 import type { Action, Facts } from '../api/reconcile';
+import { recordingForge } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
 const admin: User = { id: 'u-heal', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
-let ctx: OpContext;
-let sql: (q: string, p?: unknown[]) => Promise<any[]>;
-let stop = async () => {};
 let setForge: (f: Forge | null) => void = () => {};
 let live: typeof import('../api/ops/reconcile-live');
 
@@ -102,33 +101,23 @@ const facts = (): Pick<Facts, 'branches' | 'prs' | 'runs'> => ({
 
 const healed: Action[] = [];
 let refuse = false;
-const forge: Forge = {
-	check: async () => {},
-	pulls: async () => ({}),
+const { forge } = recordingForge({
 	pipelineFacts: async () => facts(),
 	heal: async (a) => {
 		healed.push(a);
 		if (refuse) throw new Error('github /repos/o/r/actions: 403');
 	}
-};
+});
 
 // No network in a gate: next's /health answers 503, so its served commit is unknown.
-const realFetch = globalThis.fetch;
-
-beforeAll(async () => {
-	globalThis.fetch = (async (url: string | URL, init?: RequestInit) =>
-		String(url).endsWith('/health')
-			? new Response('', { status: 503 })
-			: realFetch(url, init)) as typeof fetch;
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-reconcile-live-${process.pid}`
+beforeAll(() => {
+	useNetwork(async (url) => {
+		if (url.pathname.endsWith('/health')) return new Response('', { status: 503 });
+		throw new Error(`no network in this gate: ${url.href}`);
 	});
-	stop = local.stop;
-	ctx = (await import('../api/ops')).contextFor(admin);
-	sql = (q, p = []) => ctx.db.query(q, p);
+});
+const { ctx, sql } = useLocal('gate-reconcile-live', { as: admin });
+beforeAll(async () => {
 	({ setForge } = await import('../api/forge'));
 	live = await import('../api/ops/reconcile-live');
 });
@@ -138,9 +127,8 @@ afterEach(async () => {
 	setForge(null);
 	await sql('DELETE FROM forge_outbox');
 });
-afterAll(async () => {
-	globalThis.fetch = realFetch;
-	await stop();
+afterAll(() => {
+	useNetwork(null);
 });
 
 const has = (a: Partial<Action>) =>

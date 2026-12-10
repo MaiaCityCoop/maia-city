@@ -38,8 +38,12 @@
 	{:else}
 		<p class="kicker text-xs tracking-wide">{mode === 'join' ? 'THE WAITLIST' : 'WELCOME BACK'}</p>
 		<h2 class="text-3xl tracking-tight">
-			{#if mode === 'join'}Claim your place <span>in Maia City.</span>{:else}Good to see you,
-				<span>founder.</span>{/if}
+			{#if mode === 'join'}
+				Claim your place <span>in Maia City.</span>
+			{:else}
+				Good to see you,
+				<span>founder.</span>
+			{/if}
 		</h2>
 
 		<form
@@ -69,7 +73,9 @@
 		</HexButton>
 	{/if}
 
-	{#if auth.error}<p class="error text-sm" role="alert">{auth.error}</p>{/if}
+	{#if auth.error}
+		<p class="error text-sm" role="alert">{auth.error}</p>
+	{/if}
 </section>
 
 <style>
