@@ -432,6 +432,10 @@ export async function linkPrByTitle(
 	return w.id;
 }
 
+/** I-275: the columns every reader gets of a trace record (t), causation and structured fields too. */
+export const TRACE_COLUMNS = `t.id, t.kind, t.title, t.description, t.summary, t.outcome, t.session,
+	t.actor, t.agent, t.at, t.subject, t.cause, t.correlation, t.data`;
+
 export async function appendTrace(
 	ctx: OpContext,
 	t: {
@@ -443,13 +447,19 @@ export async function appendTrace(
 		outcome?: string;
 		session?: string;
 		artifacts?: ArtifactIn[];
+		/** I-275: an actor instance (kind:key), the message that caused it, its trip, structured fields. */
+		subject?: string;
+		cause?: string;
+		correlation?: string;
+		data?: unknown;
 	}
 ): Promise<Write> {
 	const id = crypto.randomUUID();
 	const [row] = await ctx.db.query<Write>(
 		`WITH t AS (
-		   INSERT INTO trace (id, kind, title, description, summary, outcome, session, actor, agent)
-		   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10) RETURNING id
+		   INSERT INTO trace (id, kind, title, description, summary, outcome, session, actor, agent,
+		                      subject, cause, correlation, data)
+		   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10, $11, $12, $13, $14::jsonb) RETURNING id
 		 ), r AS (
 		   INSERT INTO ref (from_id, rel, to_id) SELECT $1, 'about', unnest($9::uuid[]) RETURNING 1
 		 ) SELECT (SELECT id FROM t) AS id, ${TXID}`,
@@ -464,7 +474,11 @@ export async function appendTrace(
 			t.session ?? (ctx.user.agent ? (ctx.user.session ?? null) : null),
 			ctx.user.name,
 			t.about,
-			ctx.user.agent ? (ctx.user.client ?? null) : null
+			ctx.user.agent ? (ctx.user.client ?? null) : null,
+			t.subject ?? null,
+			t.cause ?? null,
+			t.correlation ?? null,
+			t.data === undefined ? null : JSON.stringify(t.data)
 		]
 	);
 	let txid = row.txid;
@@ -673,7 +687,7 @@ export const intentOps = [
 					[id]
 				),
 				ctx.db.query(
-					`SELECT t.id, t.kind, t.title, t.description, t.summary, t.outcome, t.session, t.actor, t.agent, t.at,
+					`SELECT ${TRACE_COLUMNS},
 					        coalesce((SELECT json_agg(json_build_object('id', s.id, 'kind', s.kind, 'title', s.title,
 					                    'note', s.note, 'url', s.url, 'blob_hash', s.blob_hash) ORDER BY s.position)
 					                  FROM (${REFERENCED('t.id')}) s), '[]') AS artifacts

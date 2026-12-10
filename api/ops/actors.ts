@@ -1,8 +1,11 @@
 // I-261: the actor engine (slice 1 of I-258). Every message is a row in actor_message first; a step
 // takes one instance's oldest due message under the instance's row lock, runs the pure handler
 // (api/actors) and commits, in one transaction, the new state, the messages it sent, its effects
-// (rows of the one outbox, I-249) and the record of the step. One pass on Neon's schedule
-// (/jobs/actors, every minute) delivers what is due within a time budget, then drains the outbox.
+// (rows of the one outbox, I-249) and the record of the step. I-275: that record is a trace record
+// (kind step) about its subject, and every message carries the message that caused it and its round
+// trip's correlation id (the root message), so trace.of follows a trip across actors. One pass on
+// Neon's schedule (/jobs/actors, every minute) delivers what is due within a time budget, then
+// drains the outbox.
 import * as z from 'zod';
 import {
 	actorKind,
@@ -38,19 +41,27 @@ function checked(kind: string, type: string, payload: unknown) {
 	}
 }
 
-async function insertMessages(q: Exec, ms: Delivery[]) {
+/** Where a message comes from: the message that caused it and its trip's root; none for a root. */
+type Cause = { cause: string; correlation: string } | null;
+
+/** Inserts messages; a root message (no cause) is its own correlation. */
+async function insertMessages(q: Exec, ms: Delivery[], from: Cause) {
 	if (!ms.length) return;
 	await q(
-		`INSERT INTO actor_message (kind, key, type, payload, deliver_at)
-		 SELECT kind, key, type, payload, now() + make_interval(secs => delay)
-		 FROM unnest($1::text[], $2::text[], $3::text[], $4::jsonb[], $5::float8[])
-		   AS m(kind, key, type, payload, delay)`,
+		`INSERT INTO actor_message (id, kind, key, type, payload, deliver_at, cause, correlation)
+		 SELECT id, kind, key, type, payload, now() + make_interval(secs => delay), $7::uuid,
+		        coalesce($8::uuid, id)
+		 FROM unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::jsonb[], $6::float8[])
+		   AS m(id, kind, key, type, payload, delay)`,
 		[
+			ms.map(() => crypto.randomUUID()),
 			ms.map((m) => m.kind),
 			ms.map((m) => m.key),
 			ms.map((m) => m.type),
 			ms.map((m) => JSON.stringify(m.payload ?? {})),
-			ms.map((m) => m.delay_s)
+			ms.map((m) => m.delay_s),
+			from?.cause ?? null,
+			from?.correlation ?? null
 		]
 	);
 }
@@ -63,11 +74,20 @@ export async function send(
 	const payload = checked(m.kind, m.type, m.payload);
 	await insertMessages(
 		(sql, p) => ctx.db.query(sql, p),
-		[{ kind: m.kind, key: m.key, type: m.type, payload, delay_s: m.delay_s ?? 0 }]
+		[{ kind: m.kind, key: m.key, type: m.type, payload, delay_s: m.delay_s ?? 0 }],
+		null
 	);
 }
 
-type Head = { id: string; seq: number; type: string; payload: unknown; attempts: number };
+type Head = {
+	id: string;
+	seq: number;
+	type: string;
+	payload: unknown;
+	attempts: number;
+	cause: string | null;
+	correlation: string | null;
+};
 type Outcome = 'ok' | 'failed' | 'dead' | 'rejected';
 
 /** The answer of the handler, or why there is none: refused at once, or failed (retried). */
@@ -96,6 +116,53 @@ const effectRecord = (e: Effect, queued: boolean) => ({
 	queued
 });
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A step's fields, as its trace record keeps them in data. */
+type StepRecord = {
+	kind: string;
+	key: string;
+	message: string;
+	type: string;
+	attempt: number;
+	from: string;
+	to: string;
+	effects: unknown[];
+	sent: unknown[];
+	outcome: Outcome;
+	error: string | null;
+	ms: number;
+	/** The message that caused the handled one; null for a root. */
+	caused_by: string | null;
+	correlation: string;
+};
+
+/**
+ * I-275: the record of a step, in the one trace: kind step, subject kind:key, caused by the message
+ * it handled. A key that is an id (an intent, a post) also makes it a record about that entity.
+ */
+async function recordStep(q: Exec, s: StepRecord) {
+	const id = crypto.randomUUID();
+	const { correlation, ...data } = s;
+	await q(
+		`WITH t AS (
+		   INSERT INTO trace (id, kind, title, description, outcome, actor, subject, cause, correlation, data)
+		   VALUES ($1, 'step', $2, $3, $4, 'engine', $5, $6, $7, $8::jsonb) RETURNING id
+		 ) INSERT INTO ref (from_id, rel, to_id) SELECT id, 'about', $9::uuid FROM t WHERE $9::uuid IS NOT NULL`,
+		[
+			id,
+			`${s.type}: ${s.from} -> ${s.to}`.slice(0, 200),
+			(s.error ?? '').slice(0, 280),
+			s.outcome === 'ok' ? 'ok' : 'fail',
+			`${s.kind}:${s.key}`.slice(0, 320),
+			s.message,
+			correlation,
+			JSON.stringify(data),
+			UUID.test(s.key) ? s.key : null
+		]
+	);
+}
+
 /**
  * Handles one instance's oldest due message, if its lock is free and that message is not waiting
  * out a retry. Says what happened: the outcome, or null when there was nothing to do here.
@@ -115,13 +182,15 @@ export async function step(ctx: OpContext, kind: string, key: string): Promise<O
 		);
 		if (!row) return null;
 		const [head] = await q<Head & { waits: boolean }>(
-			`SELECT id, seq::float8 AS seq, type, payload, attempts, coalesce(retry_at > now(), false) AS waits
+			`SELECT id, seq::float8 AS seq, type, payload, attempts, cause, correlation,
+			        coalesce(retry_at > now(), false) AS waits
 			 FROM actor_message WHERE kind = $1 AND key = $2 AND handled_at IS NULL AND deliver_at <= now()
 			 ORDER BY seq LIMIT 1`,
 			[kind, key]
 		);
 		if (!head || head.waits) return null;
 		const t0 = performance.now();
+		const trip = { cause: head.id, correlation: head.correlation ?? head.id };
 		const r = attempt(kind, { kind, key, state: row.state, data: row.data }, head);
 		let effects: ReturnType<typeof effectRecord>[] = [];
 		if (r.outcome === 'ok') {
@@ -129,7 +198,7 @@ export async function step(ctx: OpContext, kind: string, key: string): Promise<O
 				q,
 				r.effects!.map((e) => ({
 					write: e.write,
-					reply: e.reply ? { kind, key, type: e.reply } : undefined
+					reply: e.reply ? { kind, key, type: e.reply, ...trip } : undefined
 				}))
 			);
 			effects = r.effects!.map((e) =>
@@ -138,7 +207,7 @@ export async function step(ctx: OpContext, kind: string, key: string): Promise<O
 					kept.some((k) => k.write === e.write)
 				)
 			);
-			await insertMessages(q, r.send!);
+			await insertMessages(q, r.send!, trip);
 			await q(
 				`UPDATE actor SET state = $3, data = $4::jsonb, version = version + 1, updated_at = now()
 				 WHERE kind = $1 AND key = $2`,
@@ -153,25 +222,23 @@ export async function step(ctx: OpContext, kind: string, key: string): Promise<O
 			 WHERE id = $1`,
 			[head.id, n, r.error ?? null, r.outcome === 'failed', backoffS(n)]
 		);
-		await q(
-			`INSERT INTO actor_step
-			   (kind, key, message, type, attempt, from_state, to_state, effects, sent, outcome, error, ms)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10, $11, $12)`,
-			[
-				kind,
-				key,
-				head.id,
-				head.type,
-				n,
-				row.state,
-				r.outcome === 'ok' ? r.state : row.state,
-				JSON.stringify(effects),
-				JSON.stringify('send' in r ? r.send : []),
-				r.outcome,
-				r.error ?? null,
-				Math.round(performance.now() - t0)
-			]
-		);
+		const to = r.outcome === 'ok' ? r.state! : row.state;
+		await recordStep(q, {
+			kind,
+			key,
+			message: head.id,
+			type: head.type,
+			attempt: n,
+			from: row.state,
+			to,
+			effects,
+			sent: 'send' in r ? r.send! : [],
+			outcome: r.outcome,
+			error: r.error ?? null,
+			ms: Math.round(performance.now() - t0),
+			caused_by: head.cause,
+			correlation: trip.correlation
+		});
 		if (r.outcome !== 'ok')
 			log('warn', 'actor.step', { kind, key, type: head.type, outcome: r.outcome, error: r.error });
 		return r.outcome;
@@ -239,10 +306,15 @@ export async function read(ctx: OpContext, kind: string, key: string) {
 		sent: unknown[];
 		ms: number;
 		at: string;
+		message: string;
+		correlation: string;
 	}>(
-		`SELECT from_state AS "from", to_state AS "to", type, attempt, outcome, error, effects, sent, ms, at
-		 FROM actor_step WHERE kind = $1 AND key = $2 ORDER BY seq DESC LIMIT 50`,
-		[kind, key]
+		`SELECT data->>'from' AS "from", data->>'to' AS "to", data->>'type' AS type,
+		        (data->>'attempt')::int AS attempt, data->>'outcome' AS outcome, data->>'error' AS error,
+		        data->'effects' AS effects, data->'sent' AS sent, (data->>'ms')::int AS ms, at,
+		        cause AS message, correlation
+		 FROM trace WHERE kind = 'step' AND subject = $1 ORDER BY seq DESC LIMIT 50`,
+		[`${kind}:${key}`]
 	);
 	const waiting = await ctx.db.query(
 		`SELECT type, deliver_at, retry_at, attempts, error FROM actor_message

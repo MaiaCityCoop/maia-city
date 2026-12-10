@@ -196,6 +196,26 @@ export async function finish(ctx: OpContext, ci: CiClaims, headSha: string) {
 			'UPDATE run_plan SET pr = $2, head_sha = $3, finished_at = now() WHERE run_id = $1',
 			[ci.runId, ci.pr, headSha]
 		);
+	// I-275: the run is one record on its intent, with its counts; failing verdicts have their own.
+	if (own)
+		await appendTrace(ctx, {
+			about: [own.id],
+			kind: 'measured',
+			title: `Gate run on ${ci.sha.slice(0, 7)}: ${title}`.slice(0, 200),
+			description: `${gates.length - failing.length - missing.length} of ${gates.length} gates passed on ${ci.ref}.`,
+			summary,
+			outcome: conclusion === 'success' ? 'ok' : 'fail',
+			data: {
+				run: ci.runId,
+				sha: ci.sha,
+				ref: ci.ref,
+				planned: gates.length,
+				passed: gates.length - failing.length - missing.length,
+				failed: failing,
+				missing,
+				open
+			}
+		});
 	// I-249: through the outbox: a refused post waits and is sent again, never lost.
 	const sent = await send(ctx, {
 		kind: 'check',
