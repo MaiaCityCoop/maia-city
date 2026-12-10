@@ -7,6 +7,8 @@
 //     intent; nothing is dispatched to GitHub, even where live can reach it;
 //   - without the task's token no worker starts and the intent says so; a refused fire waits in
 //     live's outbox and is sent again by its drain (I-249);
+//   - at most one start waits per intent, and none fires while a session holds the intent (the
+//     board, 2026-12-10: one burst made 10 sessions for 9 claims);
 //   - no GitHub path starts a worker: the cloud-draft and needs-fixing workflows and their scripts
 //     are gone, no workflow listens for a delegation, live trusts no 'cloud' runner and serves no
 //     op to one, and the outbox has no label write;
@@ -122,6 +124,32 @@ test('without the task token no worker starts and the intent says so; a refused 
 	expect(fired).toHaveLength(1);
 	expect(fired[0]).toContain(i.id);
 	expect(dispatched).toEqual([]);
+});
+
+test('at most one start waits per intent, and none fires while a session holds the intent', async () => {
+	setFire(fire);
+	refuse = true;
+	const i = await idea('Waits once');
+	await run('intent.delegate', { intent: i.id, to: 'claude' });
+	const { startWorker } = await import('../api/ops/worker');
+	const { contextFor } = await import('../api/ops');
+	const ctx = contextFor(admin);
+	// A hand-back or a freed need starts it again while the first start still waits: nothing more.
+	await startWorker(ctx, { id: i.id, name: i.name, title: 'Waits once' });
+	expect(fired).toHaveLength(1);
+	expect((await titles(i.id)).filter((t) => t.includes('waits in the outbox'))).toHaveLength(1);
+	expect(
+		await sql(`SELECT 1 FROM forge_outbox WHERE key = 'fire:' || $1 AND sent_at IS NULL`, [i.id])
+	).toHaveLength(1);
+
+	// A session holds the intent: it is at work, so live starts no second one.
+	refuse = false;
+	fired.length = 0;
+	const held = await idea('Held');
+	await run('intent.claim', { intent: held.id });
+	await startWorker(ctx, { id: held.id, name: held.name, title: 'Held' });
+	expect(fired).toEqual([]);
+	expect((await titles(held.id)).some((t) => t.startsWith('Cloud worker'))).toBe(false);
 });
 
 const WF = '.github/workflows';

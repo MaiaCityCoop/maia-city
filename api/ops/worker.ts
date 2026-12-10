@@ -17,7 +17,9 @@ export const PENDING_MIN = 20;
 
 /**
  * Fires the task with this text through the outbox (I-249) and traces it on the intent: started,
- * or waiting in the outbox. Without the task's token nothing is fired and the intent says so.
+ * or waiting in the outbox. Without the task's token nothing is fired and the intent says so. At
+ * most one start per intent waits at a time, and none is fired while a session holds its claim:
+ * that session is at work, and a second one would only find the claim taken.
  */
 async function fire(
 	ctx: OpContext,
@@ -25,6 +27,14 @@ async function fire(
 	text: string,
 	did: string
 ) {
+	const [busy] = await ctx.db.query<{ held: boolean; waiting: boolean }>(
+		`SELECT EXISTS (SELECT 1 FROM claim c WHERE c.intent_id = $1::uuid AND c.holder IS NOT NULL
+		                AND c.expires_at > now()) AS held,
+		        EXISTS (SELECT 1 FROM forge_outbox o
+		                WHERE o.key = 'fire:' || $2::text AND o.sent_at IS NULL) AS waiting`,
+		[intent.id, intent.id]
+	);
+	if (busy?.held || busy?.waiting) return;
 	if (!getFire()) {
 		await appendTrace(ctx, {
 			about: [intent.id],
