@@ -35,9 +35,7 @@
 		outbox,
 		route,
 		lit,
-		mail,
-		picked,
-		onPick
+		mail
 	}: {
 		node: FlowNode;
 		lane: Lane | null;
@@ -45,8 +43,6 @@
 		route: Route | null;
 		lit: Lit;
 		mail: MailFlow | null;
-		picked: string | null;
-		onPick: (subject: string) => void;
 	} = $props();
 
 	const when = (at: string | null) => (at ? at.slice(0, 16).replace('T', ' ') : 'never');
@@ -152,18 +148,6 @@
 	</AsideSection>
 {/if}
 
-{#if n.type === 'actor' && lane?.subjects.length}
-	<AsideSection heading="Newest subjects: pick one to light its route">
-		<div class="picks">
-			{#each lane.subjects as s (s.subject)}
-				<button aria-pressed={picked === s.subject} onclick={() => onPick(s.subject)}>
-					{s.key.slice(0, 8)} · {s.state}
-				</button>
-			{/each}
-		</div>
-	</AsideSection>
-{/if}
-
 {#if mail}
 	<AsideSection heading="The mail">
 		<p class="meta">{mail.template} · {mail.stream} · {mail.trigger}</p>
@@ -202,27 +186,6 @@
 		max-height: 14rem;
 		overflow: auto;
 		white-space: pre-wrap;
-		overflow-wrap: anywhere;
-		font-family: inherit;
-		font-size: 0.8rem;
-	}
-	.picks {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.3rem;
-	}
-	.picks button {
-		padding: 0.2rem 0.55rem;
-		border: 1px solid var(--line);
-		border-radius: var(--radius-sm);
-		background: none;
-		color: var(--text);
-		font: inherit;
-		font-size: 0.78rem;
-		font-family: var(--mono);
-	}
-	.picks button[aria-pressed='true'] {
-		border-color: var(--amber);
-		background: color-mix(in srgb, var(--amber) 14%, transparent);
+		font: 0.8rem/1.4 var(--sans);
 	}
 </style>

@@ -119,17 +119,20 @@
 	role="group"
 	aria-label="Flow canvas: drag to pan, scroll or pinch to zoom, tap a node to inspect it"
 >
+	{#snippet drawn(n: FlowNode)}
+		<FlowNodeView
+			node={n}
+			lit={lit.nodes.has(n.id)}
+			here={lit.here === n.id}
+			why={lit.waits.get(n.id)}
+			selected={selected === n.id}
+			onpick={() => pick(n)}
+		/>
+	{/snippet}
 	<div class="layer" style:transform="translate({view.x}px, {view.y}px) scale({view.zoom})">
 		<!-- Frames under the edges, so the transitions between their states show; the rest above. -->
 		{#each frames as n (n.id)}
-			<FlowNodeView
-				node={n}
-				lit={lit.nodes.has(n.id)}
-				here={lit.here === n.id}
-				why={lit.waits.get(n.id)}
-				selected={selected === n.id}
-				onpick={() => pick(n)}
-			/>
+			{@render drawn(n)}
 		{/each}
 		<svg class="edges" width={b.x + b.w} height={b.y + b.h} aria-hidden="true">
 			{#each edges as { e, path, mid } (e.id)}
@@ -145,14 +148,7 @@
 			{/each}
 		</svg>
 		{#each inner as n (n.id)}
-			<FlowNodeView
-				node={n}
-				lit={lit.nodes.has(n.id)}
-				here={lit.here === n.id}
-				why={lit.waits.get(n.id)}
-				selected={selected === n.id}
-				onpick={() => pick(n)}
-			/>
+			{@render drawn(n)}
 		{/each}
 	</div>
 

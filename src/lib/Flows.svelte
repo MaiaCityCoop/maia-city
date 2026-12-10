@@ -146,16 +146,7 @@
 
 {#snippet inspector()}
 	{#if node}
-		<Inspector
-			{node}
-			lane={laneOf(node.kind)}
-			{outbox}
-			{route}
-			{lit}
-			mail={mailOf(node)}
-			{picked}
-			onPick={pick}
-		/>
+		<Inspector {node} lane={laneOf(node.kind)} {outbox} {route} {lit} mail={mailOf(node)} />
 	{/if}
 {/snippet}
 
