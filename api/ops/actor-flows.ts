@@ -4,7 +4,8 @@
 // numbers per state and per transition; actor.route answers one subject's route across actors,
 // followed by correlation, and the messages that still wait, with why.
 import * as z from 'zod';
-import { actorKind, declarations } from '../actors';
+import { ADAPTERS, actorKind, declarations } from '../actors';
+import { SERVICE } from './forge-outbox';
 import { pageOf, paged, PAGING } from './page';
 import { defineOp, OpError, type OpContext } from './registry';
 
@@ -104,6 +105,7 @@ export async function flows(ctx: OpContext, limit: number, cursor?: string) {
 		kind: d.kind,
 		description: d.description,
 		initial: d.initial,
+		tick: d.tick,
 		states: d.states,
 		transitions: d.transitions,
 		messages: Object.keys(d.messages),
@@ -118,6 +120,24 @@ export async function flows(ctx: OpContext, limit: number, cursor?: string) {
 				at: iso(s.updated_at)
 			}))
 	}));
+}
+
+/**
+ * I-317: where effects wait. Per adapter: the writes it sends, its budget and the rows still unsent
+ * in the outbox; the flow canvas draws it between the operations and the adapters.
+ */
+export async function outbox(ctx: OpContext) {
+	const rows = await ctx.db.query<{ adapter: string; n: number }>(
+		`SELECT adapter, count(*)::int AS n FROM forge_outbox WHERE sent_at IS NULL GROUP BY adapter`
+	);
+	const adapters = (Object.keys(ADAPTERS) as (keyof typeof ADAPTERS)[]).map((adapter) => ({
+		adapter,
+		writes: [...ADAPTERS[adapter]],
+		perMinute: SERVICE[adapter].perMinute,
+		perHour: SERVICE[adapter].perHour,
+		waiting: rows.find((r) => r.adapter === adapter)?.n ?? 0
+	}));
+	return { waiting: adapters.reduce((n, a) => n + a.waiting, 0), adapters };
 }
 
 type RouteStep = {
@@ -204,10 +224,13 @@ export const actorFlowOps = [
 		name: 'actor.flows',
 		kind: 'query',
 		description:
-			'Every actor flow as the flow view draws it (I-263): one lane per declared actor kind with its states, transitions, the messages it accepts and the adapters its effects go through; numbers per state from the one trace and the inbox (instances in it now, handled, failed, waiting, last step) and per transition (taken); and its newest subjects. Flows change in code, never here.' +
+			'Every actor flow as the flow view draws it (I-263, I-317): one lane per declared actor kind with its states, transitions, the messages it accepts, its tick (every_s, or null) and the adapters its effects go through; numbers per state from the one trace and the inbox (instances in it now, handled, failed, waiting, last step) and per transition (taken); and its newest subjects; and the outbox: per adapter the writes it sends, its budget (perMinute, perHour) and the rows still waiting. Flows change in code, never here.' +
 			PAGING(50),
 		input: z.object(paged(50, 100)),
-		run: async (ctx, i) => ({ flows: await flows(ctx, i.limit, i.cursor) })
+		run: async (ctx, i) => ({
+			flows: await flows(ctx, i.limit, i.cursor),
+			outbox: await outbox(ctx)
+		})
 	}),
 	defineOp({
 		name: 'actor.route',

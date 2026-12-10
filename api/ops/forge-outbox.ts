@@ -30,8 +30,9 @@ import { upkeep } from './brain-upkeep';
 
 /** GitHub's sends per window, below its secondary limits (80 a minute, 500 an hour). */
 export const BUDGET = { perMinute: 60, perHour: 400 };
-/** Each adapter's budget; which kinds go through which adapter is declared in api/actors. */
-const SERVICE: Record<Adapter, { perMinute: number; perHour: number }> = {
+/** Each adapter's budget; which kinds go through which adapter is declared in api/actors. The flow
+ *  view draws it on the outbox (I-317). */
+export const SERVICE: Record<Adapter, { perMinute: number; perHour: number }> = {
 	github: BUDGET,
 	claudeTasks: { perMinute: 10, perHour: config.cloudWorker.firesPerHour },
 	// Postmark allows far more; this only keeps a loop from mailing thousands.
