@@ -226,12 +226,8 @@ export async function step(ctx: OpContext, kind: string, key: string): Promise<O
 					reply: e.reply ? { kind, key, type: e.reply, ...trip } : undefined
 				}))
 			);
-			effects = r.effects!.map((e) =>
-				effectRecord(
-					e,
-					kept.some((k) => k.write === e.write)
-				)
-			);
+			const sent = new Set(kept.map((k) => k.write));
+			effects = r.effects!.map((e) => effectRecord(e, sent.has(e.write)));
 			await insertMessages(q, r.send!, trip);
 			await q(
 				`UPDATE actor SET state = $3, data = $4::jsonb, version = version + 1, updated_at = now()
