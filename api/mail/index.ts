@@ -83,7 +83,10 @@ export async function startMail<F extends FlowName>(
 const final = (status: number) => status >= 400 && status < 500 && status !== 429;
 
 /** Sends one mail through Postmark's /email; answers its id, or its answer when it refused. */
-async function postmarkSend(token: string, mail: Record<string, unknown>) {
+async function postmarkSend(
+	token: string,
+	mail: Record<string, unknown>
+): Promise<{ id: string } | { refused: string }> {
 	const res = await egress('postmark', 'https://api.postmarkapp.com/email', {
 		method: 'POST',
 		headers: {
