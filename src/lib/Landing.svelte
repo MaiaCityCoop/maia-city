@@ -6,6 +6,7 @@
 	import { resolve } from '$app/paths';
 	import { chrome } from './chrome.svelte';
 	import Icon, { type IconName } from './Icon.svelte';
+	import { socialLayout } from './landing-socials';
 	import sceneUrl from './assets/dawn-scene.svg?url';
 
 	let { onJoin, onSignIn }: { onJoin: () => void; onSignIn: () => void } = $props();
@@ -93,25 +94,9 @@
 	let gridH = $state(450);
 	/** The button's centre, in the grid layer's coordinates. */
 	let origin = $state({ x: 720, y: 300 });
-	/*
-	 * The social links: five grid cells, low-high-low-high-low, as wide as the button.
-	 * Each cell is [column, row] from the middle column's base cell; odd columns sit half a row
-	 * lower, so the anchor column must be even. Wide screens: right of the button, the base on
-	 * the button's row. Narrow screens: above the button.
-	 */
-	const SOCIAL_CELLS = [
-		[-2, 0],
-		[-1, -0.5],
-		[0, 0],
-		[1, -0.5],
-		[2, 0]
-	];
-	const TOP_ROW = Math.min(...SOCIAL_CELLS.map((c) => c[1]));
-	const BASE_ROW = 0;
-	const SOCIAL_W = 4 * COL + 2 * R;
-	const SOCIAL_H = (BASE_ROW - TOP_ROW + 1) * ROW;
-	const socialLeft = (i: number) => (SOCIAL_CELLS[i][0] + 2) * COL;
-	const socialTop = (i: number) => (SOCIAL_CELLS[i][1] - TOP_ROW) * ROW;
+	/* The social links (landing-socials.ts): tiles of the grid, as wide as the button. Wide
+	 * screens: right of the button, the base on the button's row. Narrow screens: above it. */
+	const social = socialLayout(R, COL, ROW);
 	/** How far the socials move to sit on grid cells. */
 	let snap = $state({ x: 0, y: 0 });
 
@@ -140,9 +125,9 @@
 		const n = socialEl.getBoundingClientRect();
 		const left = n.left - snap.x; // where the socials sit before snapping
 		const top = n.top - snap.y;
-		// The anchor: the middle column's base cell, 2 columns in, its centre on the base row.
-		const ax = left + 2 * COL + R;
-		const ay = top + (BASE_ROW - TOP_ROW + 0.5) * ROW;
+		// The anchor: the centre of the middle column's base cell.
+		const ax = left + social.anchor.x;
+		const ay = top + social.anchor.y;
 		const wide = !matchMedia('(max-width: 1000px)').matches;
 		// Wide: snap towards the centre so it never pokes past the page margin, base on the
 		// button's row. Narrow: the nearest even column and row.
@@ -233,7 +218,7 @@
 					class="socials"
 					aria-label="Social media"
 					bind:this={socialEl}
-					style="width: {SOCIAL_W}px; height: {SOCIAL_H}px; transform: translate({snap.x}px, {snap.y}px)"
+					style="width: {social.width}px; height: {social.height}px; transform: translate({snap.x}px, {snap.y}px)"
 				>
 					{#each shown as s, i (s.name)}
 						<a
@@ -241,7 +226,7 @@
 							aria-label="Maia City on {s.name}"
 							target="_blank"
 							rel="noopener"
-							style="left: {socialLeft(i)}px; top: {socialTop(i)}px; width: {2 *
+							style="left: {social.left(i)}px; top: {social.top(i)}px; width: {2 *
 								R}px; height: {ROW}px"
 						>
 							<svg class="social-shape" viewBox="{-R} {-ROW / 2} {2 * R} {ROW}" aria-hidden="true">
@@ -687,11 +672,11 @@
 		.worlds span {
 			max-width: 12em;
 			text-wrap: balance;
-			color: #fff4dc;
+			color: var(--cream);
 		}
 		.worlds span:last-child {
 			text-align: right;
-			color: #13294a;
+			color: var(--ground);
 		}
 	}
 </style>

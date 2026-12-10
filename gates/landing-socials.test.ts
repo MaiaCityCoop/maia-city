@@ -1,43 +1,47 @@
-// G (I-364) The landing's social links. Samuel, 2026-12-10 (a phone screenshot of the landing):
-// the social links go above the waitlist button, and Instagram sits on the same row as YouTube and
-// LinkedIn. The five tiles read low-high-low-high-low on one shape for every width; the shape's
-// size, the tiles' tops and the snapping anchor follow from the cells (no second copy), and the
-// socials come before the button in the markup, so a phone shows them above it and tabs to them
-// first. Wide screens still put them right of the button (absolute), base on the button's row.
+// G (I-364) The landing on phones. Samuel, 2026-12-10 (a phone screenshot of the landing): the
+// social links go above the waitlist button, and Instagram sits on the same row as YouTube and
+// LinkedIn: five tiles reading low-high-low-high-low on one shape for every width. The shape lives
+// in src/lib/landing-socials.ts; its box, the tiles' places and the snapping anchor follow from
+// the cells. The socials come before the button in the markup, so a phone shows them above it and
+// tabs to them first; wide screens still put them right of the button, base on the button's row.
 // Added the same day (same phone view): the phone sky is taller, cropped from the top of the plan
 // (y 0) to under the singularity's label (y 580), and on the smallest screens the scene's two
 // lines sit in that sky as HTML text in the scene's colours, not as a row under it.
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import { SOCIAL_CELLS, socialLayout } from '../src/lib/landing-socials';
 
 const src = readFileSync('src/lib/Landing.svelte', 'utf8');
-
-function cells(): number[][] {
-	const m = src.match(/const SOCIAL_CELLS = (\[[\s\S]*?\]);\n/);
-	expect(m).not.toBeNull();
-	return JSON.parse(m![1].replace(/\s+/g, ''));
-}
+const R = 32;
+const ROW = Math.sqrt(3) * R;
+const COL = 1.5 * R;
+const layout = socialLayout(R, COL, ROW);
+const order = [...src.matchAll(/\{ name: '(\w+)'/g)].map((m) => m[1]);
 
 test('Instagram sits on the base row between YouTube and LinkedIn: low-high-low-high-low', () => {
-	expect(cells()).toEqual([
-		[-2, 0],
-		[-1, -0.5],
-		[0, 0],
-		[1, -0.5],
-		[2, 0]
-	]);
-	const order = [...src.matchAll(/\{ name: '(\w+)'/g)].map((m) => m[1]);
 	expect(order).toEqual(['YouTube', 'TikTok', 'Instagram', 'X', 'LinkedIn']);
+	const tops = SOCIAL_CELLS.map((_, i) => layout.top(i));
+	const base = layout.height - ROW;
+	expect(tops[0]).toBeCloseTo(base);
+	expect(tops[2]).toBeCloseTo(base);
+	expect(tops[4]).toBeCloseTo(base);
+	expect(tops[1]).toBeCloseTo(0);
+	expect(tops[3]).toBeCloseTo(0);
+	expect(tops[1]).toBeCloseTo(base - ROW / 2);
 });
 
-test('height, tops and the snapping anchor are derived from the cells', () => {
-	expect(src).not.toMatch(/const TRI_H = 2 \* ROW/);
-	expect(src).not.toMatch(/ay = top \+ 1\.5 \* ROW/);
-	expect(src).toMatch(/const SOCIAL_H = \(BASE_ROW - TOP_ROW \+ 1\) \* ROW/);
-	expect(src).toMatch(
-		/const socialTop = \(i: number\) => \(SOCIAL_CELLS\[i\]\[1\] - TOP_ROW\) \* ROW/
-	);
-	expect(src).toMatch(/ay = top \+ \(BASE_ROW - TOP_ROW \+ 0\.5\) \* ROW/);
+test('the box holds every tile, one and a half rows high, as wide as the button', () => {
+	expect(layout.height).toBeCloseTo(1.5 * ROW);
+	expect(layout.width).toBeCloseTo(8 * R);
+	SOCIAL_CELLS.forEach((_, i) => {
+		expect(layout.left(i)).toBeGreaterThanOrEqual(0);
+		expect(layout.left(i) + 2 * R).toBeLessThanOrEqual(layout.width + 1e-9);
+		expect(layout.top(i) + ROW).toBeLessThanOrEqual(layout.height + 1e-9);
+	});
+	// The anchor is the centre of Instagram's tile, the middle column's base cell.
+	expect(layout.anchor.x).toBeCloseTo(layout.left(2) + R);
+	expect(layout.anchor.y).toBeCloseTo(layout.top(2) + ROW / 2);
+	expect(src).toMatch(/socialLayout\(R, COL, ROW\)/);
 	expect(src).not.toMatch(/triangle/i);
 });
 
@@ -68,7 +72,7 @@ test("on phones the two lines sit over the sky in the scene's colours (cream nig
 	);
 	expect(worlds).toMatch(/position: absolute;/);
 	expect(worlds).toMatch(/top: 0;/);
-	expect(phone).toMatch(/\.worlds span \{[^}]*color: #fff4dc;/);
-	expect(phone).toMatch(/\.worlds span:last-child \{[^}]*color: #13294a;/);
+	expect(phone).toMatch(/\.worlds span \{[^}]*color: var\(--cream\);/);
+	expect(phone).toMatch(/\.worlds span:last-child \{[^}]*color: var\(--ground\);/);
 	expect(src).toMatch(/<p class="worlds" aria-hidden="true">/);
 });
