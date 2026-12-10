@@ -496,8 +496,9 @@ export async function appendTrace(
 		[
 			id,
 			t.kind,
-			t.title,
-			t.description ?? '',
+			// I-348: a record the server derives never fails its op on the trace's limits.
+			t.title.slice(0, 200),
+			(t.description ?? '').slice(0, 280),
 			t.summary ?? '',
 			t.outcome ?? 'ok',
 			// Agents: the MCP session; a session the agent names itself still wins.
