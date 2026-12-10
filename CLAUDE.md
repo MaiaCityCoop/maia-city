@@ -1,12 +1,16 @@
 # Maia City
 
 The rules for working in this repository are not kept here. They live on live as the active
-global gates and reach every agent session as the instructions of the `maia` MCP server
-(registered in this project).
+global gates, and the live Maia City MCP serves them (I-278): the Maia City connector on your
+claude.ai account, or any server added as in the README.
 
-1. Make sure the `maia` MCP is connected (`/mcp`, then Authenticate if asked).
-2. Read its instructions: they are the project's rules and win over anything in the repository.
+1. Before anything else, look for the `# Maia City (` heading in your context: live's rules. Some
+   clients hand them over as the MCP's instructions; the desktop app drops a connector's. If your
+   context holds no such heading, read them yourself: load the live MCP's `search` and `execute`
+   tools (ToolSearch waits for a server still connecting) and run `rules.get` through `execute`.
+   Do the same again after a compaction leaves the rules out of your context.
+2. The rules win over anything in the repository.
 3. Every piece of work is an intent on live: read it with `intent.get` before you start, and
    keep it current (trace, todos, goal, research) while you work.
 
-If the MCP cannot be connected, stop and ask; do not guess the rules.
+If no live MCP can be connected, stop and ask; do not guess the rules.

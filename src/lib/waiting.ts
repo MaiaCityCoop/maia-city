@@ -1,7 +1,19 @@
 // I-61: why a card with an open PR waits. No runtime dependencies, so gates can import it.
 
-export type PrCheck = { name: string; state: 'passed' | 'failed' | 'running' };
-export type PrFacts = { conflict: boolean; review: boolean; queued: boolean; checks: PrCheck[] };
+/** title: a check run's own title (the judge's says what holds it, I-225). */
+export type PrCheck = { name: string; state: 'passed' | 'failed' | 'running'; title?: string };
+/** I-259: draft, labels, pushed_at and changes_requested are what live's stall sweep reads. */
+export type PrFacts = {
+	conflict: boolean;
+	review: boolean;
+	queued: boolean;
+	checks: PrCheck[];
+	draft?: boolean;
+	labels?: string[];
+	/** When the head commit was committed: a draft silent for an hour has lost its worker. */
+	pushed_at?: string;
+	changes_requested?: boolean;
+};
 
 /** The checks main's rulesets require: until all have reported, a PR cannot merge. */
 const REQUIRED = ['ci', 'gates / gates'];
