@@ -6,13 +6,12 @@
 // one. Samuel, 2026-12-09 (I-218): a Claude reaching live through the claude.ai connector (client
 // 'Claude': the Maia dreaming cloud task) may dream too, as Claude Code with the maia mod may. Any
 // other agent (avenMAIA's RedPill model, Codex, a lookalike name) and any person is refused, and no
-// server code takes a dream. The mod asks after a turn, while it holds no intent.
+// server code takes a dream. Since I-217 only the cloud task asks; the maia mod does not.
 import { expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { may } from '../api/access';
 import { ada, bob, useBrain } from '../test/helpers/brain';
-import { dreamBrief, DREAM_EVERY_MS } from '../mods/maia/hooks/dream';
 
 const { run, sql } = useBrain('dream');
 const person = { ...ada, id: 'u-sam', name: 'Sam', agent: false, client: undefined };
@@ -82,13 +81,8 @@ test('no server code takes a dream, and the server calls no model for it', () =>
 	expect(readFileSync('api/ops/brain-jobs.ts', 'utf8')).not.toMatch(/from '\.\.\/ai'/);
 });
 
-test('the mod asks after a turn, holds no intent meanwhile, and briefs the dream', () => {
-	const reg = readFileSync('mods/maia/hooks/register.tsx', 'utf8');
-	expect(reg).toMatch(/on\('turn\.complete'[\s\S]*dreamTick\(\$\)/);
-	expect(reg).toMatch(/async function dreamTick[\s\S]*read\(\$, claim\)[\s\S]*brain\.dream_claim/);
-	expect(DREAM_EVERY_MS).toBe(4 * 3_600_000);
-	const brief = dreamBrief({ dream: 'd1', material: { fading: [], questions: [] } });
-	expect(brief).toMatch(/brain\.journal/);
-	expect(brief).toMatch(/brain\.reflect/);
-	expect(brief).toMatch(/brain\.dream_done[\s\S]*d1/);
+test('the cloud task dreams; the maia mod no longer asks for a dream (I-217)', () => {
+	for (const f of readdirSync('mods/maia/hooks'))
+		expect(readFileSync(join('mods/maia/hooks', f), 'utf8'), f).not.toMatch(/dream_claim/);
+	expect(readFileSync('api/ops/brain-jobs.ts', 'utf8')).toMatch(/Maia dreaming cloud task/);
 });
