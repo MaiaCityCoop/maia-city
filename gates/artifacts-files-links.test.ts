@@ -3,32 +3,15 @@
 // fields where they belong (a verdict's commit_sha, an intent's pr_number, branch and
 // merge_sha). Nothing makes an artifact row for them: not the judge on a PR verdict, not the
 // maia mod on gh pr create, not artifact.add or trace.append, and the database refuses one.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 
-import type { CiClaims } from '../api/ci';
 import type { User } from '../api/identity';
 import { activeGate } from '../test/helpers/active-gate';
+import { b64, claims, gateDef } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let run: (name: string, input?: object) => Promise<any>;
-let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
-let sql: (q: string, p?: unknown[]) => Promise<any[]>;
-let stop = async () => {};
 const admin: User = { id: 'u-res', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
-
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-res-${process.pid}`
-	});
-	stop = local.stop;
-	sql = (q, p = []) => local.adapters.db.query(q, p);
-	const ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, admin);
-	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
-});
-afterAll(() => stop());
+const { run, ci, sql } = useLocal('res', { as: admin });
 
 const count = async () => (await run('artifact.library')).length as number;
 
@@ -110,19 +93,15 @@ test('a failing PR verdict lands in the trace naming its commit, without an arti
 	const before = await count();
 	const intent = await run('intent.create', { title: 'Judged' });
 	await run('intent.update', { intent: intent.id, pr_number: 5050 });
-	const g = await activeGate(admin, {
-		title: 'Holds',
-		runner: 'test',
-		spec: { path: 'gates/holds.test.ts' },
-		rule: '== 1',
-		strength: 'tested',
-		source: { base64: Buffer.from('// holds').toString('base64') }
-	});
+	const g = await activeGate(
+		admin,
+		gateDef('gates/holds.test.ts', { title: 'Holds', source: { base64: b64('// holds') } })
+	);
 	const sha = 'c'.repeat(40);
 	await ci(
 		'gate.report',
 		{ gate_id: g.id, def_hash: g.def_hash, value: 0 },
-		{ sha, ref: 'refs/pull/5050/merge', pr: 5050, event: 'pull_request', runId: 'r1' }
+		claims.pr(5050, sha, { runId: 'r1' })
 	);
 	const measured = (await run('intent.get', { intent: intent.id })).trace.find(
 		(t: { kind: string }) => t.kind === 'measured'
