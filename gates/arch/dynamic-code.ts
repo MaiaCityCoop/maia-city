@@ -2,20 +2,7 @@
 // new Function(...), Function(...) called as a constructor, setTimeout/setInterval given a string,
 // and node:vm's runIn*Context/Script in api, src, scripts, mods and db. Must be 0: write the code,
 // or look the behaviour up in a table of functions.
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
-
-const walk = (dir: string): string[] => {
-	try {
-		return readdirSync(dir).flatMap((f) => {
-			if (f === 'node_modules' || f.startsWith('.')) return [];
-			const p = join(dir, f);
-			return statSync(p).isDirectory() ? walk(p) : [p];
-		});
-	} catch {
-		return []; // a folder this checkout does not have runs nothing
-	}
-};
+import { files, report, text } from './lib';
 
 const RULES: [string, RegExp][] = [
 	['eval()', /(?<![\w.$])eval\s*\(/],
@@ -24,21 +11,20 @@ const RULES: [string, RegExp][] = [
 	['node:vm', /\bfrom\s+['"](?:node:)?vm['"]|\brunIn(?:New|This)?Context\s*\(|\bnew\s+Script\s*\(/]
 ];
 
-let count = 0;
-for (const f of ['api', 'src', 'scripts', 'mods', 'db'].flatMap(walk)) {
-	if (!/\.(ts|svelte|js|mjs)$/.test(f) || f.endsWith('.test.ts')) continue;
-	readFileSync(f, 'utf8')
+const found: string[] = [];
+for (const path of files('api', 'src', 'scripts', 'mods', 'db')) {
+	if (!/\.(ts|svelte|js|mjs)$/.test(path) || path.endsWith('.test.ts')) continue;
+	text(path)
 		.split('\n')
 		.forEach((line, i) => {
 			const t = line.trim();
 			if (t.startsWith('//') || t.startsWith('*')) return;
 			for (const [what, re] of RULES)
 				if (re.test(t)) {
-					count++;
-					console.error(
-						`${f}:${i + 1} ${what} runs text as code: call a function instead (rule 23, I-175).`
+					found.push(
+						`${path}:${i + 1} ${what} runs text as code: call a function instead (rule 23, I-175).`
 					);
 				}
 		});
 }
-console.log(count);
+report(found);
