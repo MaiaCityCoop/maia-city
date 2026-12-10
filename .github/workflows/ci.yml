@@ -20,8 +20,8 @@ permissions:
   contents: read
 
 jobs:
-  # I-96: the lanes and the end-to-end test run in two jobs at once; 'ci', the required check,
-  # passes only when both did.
+  # I-96: the lanes and the end-to-end test run in two jobs at once (I-209: and the proofs); 'ci',
+  # the required check, passes only when all did.
   lanes:
     runs-on: ubuntu-latest
     # A hung run must not hold the merge queue (I-59).
@@ -51,6 +51,29 @@ jobs:
       - name: Model-check the engine, the outbox and the claims
         timeout-minutes: 10
         run: bun run model
+
+  # I-209: Lean checks the Ladder's proofs (lean/: the gate pass rule, the ratchet only tightens),
+  # then the differential test holds api/gates/rule.ts equal to the Lean model. The toolchain is one
+  # pinned release, verified by SHA-256 and kept in a cache keyed on its version (G-105). Its own
+  # job, beside the lanes, so it adds no wall time.
+  proofs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - name: Lean version
+        id: lean
+        run: echo "version=$(bun -e "console.log((await import('./scripts/lean.ts')).LEAN.version)")" >> "$GITHUB_OUTPUT"
+      - name: Lean cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/lean
+          key: lean-${{ steps.lean.outputs.version }}
+      - name: Check the proofs and the differential test
+        timeout-minutes: 10
+        run: bun run proofs
 
   e2e:
     runs-on: ubuntu-latest
@@ -85,16 +108,17 @@ jobs:
           retention-days: 1
 
   ci:
-    needs: [lanes, e2e]
+    needs: [lanes, e2e, proofs]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
       - name: Both passed
-        run: test "$LANES" = success && test "$E2E" = success
+        run: test "$LANES" = success && test "$E2E" = success && test "$PROOFS" = success
         env:
           LANES: ${{ needs.lanes.result }}
           E2E: ${{ needs.e2e.result }}
+          PROOFS: ${{ needs.proofs.result }}
       # I-21: a failed end-to-end run leaves its evidence on the required check's job.
       - name: Collect the e2e evidence
         if: failure() && needs.e2e.result == 'failure'
