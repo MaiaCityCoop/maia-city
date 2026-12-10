@@ -472,22 +472,26 @@ async function restoreReverted(ctx: OpContext, shas: string[]) {
 		 WHERE applied_sha = ANY($1::text[]) AND applied_at IS NOT NULL`,
 		[shas]
 	);
-	const restored: string[] = [];
+	const put: { intent_id: string; sha: string; ids: string[] }[] = [];
 	for (const r of rows) {
 		const ids = await restoreGateChanges(ctx, r.intent_id, r.applied_sha);
-		if (!ids.length) continue;
-		const names = await ctx.db.query<{ id: string; name: string }>(
-			`SELECT id, 'G-' || seq AS name FROM gate WHERE id = ANY($1::uuid[]) ORDER BY seq`,
-			[ids]
-		);
-		restored.push(...names.map((n) => n.name));
-		await appendTrace(ctx, {
-			about: [r.intent_id, ...ids],
-			kind: 'decided',
-			title: `${names.map((n) => n.name).join(', ')} put back: the revert of ${r.applied_sha.slice(0, 7)} landed at main ${ctx.ci!.sha.slice(0, 7)}`
-		});
+		if (ids.length) put.push({ intent_id: r.intent_id, sha: r.applied_sha, ids });
 	}
-	return restored;
+	const names = new Map(
+		(
+			await ctx.db.query<{ id: string; name: string }>(
+				`SELECT id, 'G-' || seq AS name FROM gate WHERE id = ANY($1::uuid[]) ORDER BY seq`,
+				[put.flatMap((p) => p.ids)]
+			)
+		).map((g) => [g.id, g.name])
+	);
+	for (const p of put)
+		await appendTrace(ctx, {
+			about: [p.intent_id, ...p.ids],
+			kind: 'decided',
+			title: `${p.ids.map((id) => names.get(id)).join(', ')} put back: the revert of ${p.sha.slice(0, 7)} landed at main ${ctx.ci!.sha.slice(0, 7)}`
+		});
+	return put.flatMap((p) => p.ids.map((id) => names.get(id)!));
 }
 
 /** I-67, I-222: judges a value a push job reports against every active gate of that runner and path. */

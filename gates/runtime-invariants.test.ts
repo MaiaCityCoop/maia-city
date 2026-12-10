@@ -111,7 +111,7 @@ test('a runtime gate is reported, never measured, and only bounds the count from
 test('a gate measured only after merge is not open work on its own PR', async () => {
 	const { RUNNABLE, POST_MERGE } = await import('../api/ops/open-work');
 	expect(RUNNABLE).toEqual(['test', 'metric', 'proof']);
-	expect(POST_MERGE).toEqual(['duration', 'runtime']);
+	expect(POST_MERGE).toEqual(['duration', 'runtime', 'divergence']);
 	const intent = (await run('intent.create', { title: 'Defines a runtime gate' })) as {
 		id: string;
 	};
