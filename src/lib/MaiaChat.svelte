@@ -133,8 +133,14 @@
 	}
 </script>
 
-<!-- biome-ignore lint/a11y/noStaticElementInteractions: a click on the backdrop is the pointer's way out; Escape (onKey) is the keyboard's -->
-<div class="backdrop" role="presentation" onclick={onClose}></div>
+<!-- A click on the backdrop closes the chat; out of the tab order, as Escape and the close tab are the keyboard's. -->
+<button
+	type="button"
+	class="backdrop"
+	aria-label="Close the chat"
+	tabindex="-1"
+	onclick={onClose}
+></button>
 <div class="chat card" role="dialog" aria-label="avenMAIA" aria-modal="true" tabindex="-1">
 	<div class="log" bind:this={log}>
 		{#if loading}
@@ -164,8 +170,13 @@
 			<ChatSteps steps={liveSteps} {onIntent} />
 		{/if}
 		{#if busy && liveText}
-			<!-- biome-ignore format: one line on purpose: the bubble keeps white-space, so a line break would show as a gap -->
-			<p class="msg assistant streaming radius-sm" class:unverified>{liveText}{#if unverified}<small class="badge text-xs">unverified, checking the receipt</small>{/if}</p>
+			<!-- The bubble keeps white-space, but Svelte trims the breaks at the edges of the tag and of
+			     the {#if}: the compiled template is the same as on one line (checked on I-360). -->
+			<p class="msg assistant streaming radius-sm" class:unverified>
+				{liveText}{#if unverified}
+					<small class="badge text-xs">unverified, checking the receipt</small>
+				{/if}
+			</p>
 		{/if}
 		{#if busy}
 			<div class="msg assistant thinking radius-sm" role="status" aria-live="polite">
@@ -179,14 +190,7 @@
 	<!-- I-283: one composer, after the Claude app's (Samuel, 2026-12-10): idle, one pill row of
 	     attach, the field and voice and send; with text or images it grows into a card, the images
 	     at its top, the field across it, the buttons in a row below. The log scrolls above it. -->
-	<form
-		class="composer radius-lg"
-		class:open
-		onsubmit={(e) => {
-			e.preventDefault();
-			send();
-		}}
-	>
+	<form class="composer radius-lg" class:open onsubmit={(e) => (e.preventDefault(), send())}>
 		<ChatImages bind:images={attached} removable />
 		<textarea
 			bind:this={field}
@@ -220,13 +224,7 @@
 			<Icon name="plus" size={20} />
 		</button>
 		<!-- I-39: speech becomes the prompt, sent the same way as typed text. -->
-		<VoiceInput
-			disabled={busy}
-			onTranscript={(text) => {
-				draft = text;
-				send();
-			}}
-		/>
+		<VoiceInput disabled={busy} onTranscript={(text) => ((draft = text), send())} />
 		<button type="submit" class="tool send" aria-label="Send" disabled={busy || !draft.trim()}>
 			<Icon name="arrow-up" size={20} />
 		</button>
@@ -242,6 +240,9 @@
 	.backdrop {
 		position: fixed;
 		inset: 0;
+		border: 0;
+		padding: 0;
+		cursor: default;
 		background: color-mix(in srgb, var(--ink) 25%, transparent);
 		z-index: var(--z-modal);
 	}

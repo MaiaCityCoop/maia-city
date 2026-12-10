@@ -207,12 +207,12 @@
 
 {#if !me && !handoffTo}
 	<Landing onJoin={() => openAccount('join')} onSignIn={() => openAccount('signin')} />
-	<!-- biome-ignore lint/a11y/useKeyWithClickEvents: a click outside the box closes it; the dialog closes on Escape by itself -->
 	<dialog
 		bind:this={dialog}
 		class="account radius-lg"
 		aria-label={authMode === 'join' ? 'Join the waitlist' : 'Sign in'}
 		onclick={(e) => e.target === dialog && dialog?.close()}
+		onkeydown={(e) => e.key === 'Escape' && dialog?.close()}
 	>
 		<button type="button" class="close text-lg" aria-label="Close" onclick={() => dialog?.close()}>
 			&#215;
