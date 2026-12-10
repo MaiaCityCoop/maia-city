@@ -51,8 +51,9 @@ export function judgeValue(rule: string, value: number, baseline: number | null,
  * I-240: judges a PR's value by the PR's own change. `base` is main's value at the PR's merge base
  * (the merge commit's first parent), or null when main never judged it. A value no worse than the
  * base passes even if main's baseline tightened meanwhile; never past the rule's own target, and an
- * exact rule is held to its target alone. Main itself never passes a base: there the baseline stays
- * the ratchet (G-2).
+ * exact rule is held to its target alone. I-353: a main push passes its first parent's passing value
+ * the same way, so a later commit whose run finished first cannot turn it red; the baseline still
+ * only tightens (G-2).
  */
 export function judgeChange(
 	rule: string,
