@@ -2,18 +2,12 @@
 // can import them. Columns are the states plus one derived column: Waiting (key delegated), for delegated ideas waiting
 // for an agent to claim them. It is not a state; nothing is ever stored as it. The flow: Idea,
 // Waiting (delegated, not yet claimed), Define (claimed and being defined), Working (from when it builds).
-export const STATES = [
-	'idea',
-	'defined',
-	'working',
-	'merged',
-	'proposal',
-	'shipping',
-	'live'
-] as const;
-export type State = (typeof STATES)[number] | 'archived';
-
-export const STATE_LABEL: Record<State, string> = {
+/**
+ * The board's word for each state, in the lifecycle's order. The lifecycle itself (the states, their
+ * sets and moves) is declared once in api/intent-lifecycle.ts (I-294), which the UI may not import
+ * (G-183); gates/intent-lifecycle.test.ts holds these keys to it.
+ */
+export const STATE_LABEL = {
 	idea: 'Idea',
 	defined: 'Define',
 	working: 'Working',
@@ -22,7 +16,13 @@ export const STATE_LABEL: Record<State, string> = {
 	shipping: 'Shipping',
 	live: 'Live',
 	archived: 'Archived'
-};
+} as const satisfies Record<string, string>;
+export type State = keyof typeof STATE_LABEL;
+
+/** The board's stages: every state but archived, in order. */
+export const STATES = (Object.keys(STATE_LABEL) as State[]).filter(
+	(s): s is Exclude<State, 'archived'> => s !== 'archived'
+);
 
 /** What each stage means, in a line. */
 export const STATE_HINT: Record<State, string> = {
