@@ -13,3 +13,11 @@ export {
 	type Op,
 	type Rule
 } from './rule';
+export {
+	indexTree,
+	inputHash,
+	INPUTS_VERSION,
+	type Entry,
+	type TreeEntry,
+	type TreeIndex
+} from './inputs';
