@@ -89,16 +89,28 @@
 </script>
 
 <section class="flows" aria-label="Flows" aria-busy={flows.loading}>
-	{#if flows.error}<p class="error" role="alert">{flows.error}</p>{/if}
-	{#if lanes === null && !flows.error}<p role="status">Loading…</p>{/if}
-	{#if lanes && !lanes.length}<p class="meta">No actor flow is declared yet.</p>{/if}
+	{#if flows.error}
+		<p class="error" role="alert">{flows.error}</p>
+	{/if}
+	{#if lanes === null && !flows.error}
+		<p role="status">Loading…</p>
+	{/if}
+	{#if lanes && !lanes.length}
+		<p class="meta">No actor flow is declared yet.</p>
+	{/if}
 	{#if lanes?.length}
 		<header class="top">
-			{#if summary}<p class="summary">{summary}</p>{/if}
+			{#if summary}
+				<p class="summary">{summary}</p>
+			{/if}
 			{#if told}
 				<div class="zoom" role="group" aria-label="View">
-					<button aria-pressed={view === 'story'} onclick={() => (zoom = 'story')}>Story</button>
-					<button aria-pressed={view === 'states'} onclick={() => (zoom = 'states')}>States</button>
+					<button type="button" aria-pressed={view === 'story'} onclick={() => (zoom = 'story')}>
+						Story
+					</button>
+					<button type="button" aria-pressed={view === 'states'} onclick={() => (zoom = 'states')}>
+						States
+					</button>
 				</div>
 			{/if}
 		</header>
@@ -135,8 +147,12 @@
 		]}
 	/>
 	<AsideSection heading="Pick a subject to light its route">
-		{#if routed.error}<p class="error" role="alert">{routed.error}</p>{/if}
-		{#if picked && !route && !routed.error}<p class="meta" role="status">Reading {picked}…</p>{/if}
+		{#if routed.error}
+			<p class="error" role="alert">{routed.error}</p>
+		{/if}
+		{#if picked && !route && !routed.error}
+			<p class="meta" role="status">Reading {picked}…</p>
+		{/if}
 		{#if route}
 			<p class="meta">
 				{subjectName(route.subject)} is in <strong>{route.state}</strong>; {route.steps.length}
@@ -146,7 +162,7 @@
 		<div class="picks">
 			{#each drawn as l (l.kind)}
 				{#each l.subjects as s (s.subject)}
-					<button aria-pressed={picked === s.subject} onclick={() => pick(s.subject)}>
+					<button type="button" aria-pressed={picked === s.subject} onclick={() => pick(s.subject)}>
 						{flow === 'all' ? `${l.kind} · ` : ''}{s.label ?? s.key} · {s.state}
 					</button>
 				{/each}
@@ -160,7 +176,9 @@
 			{#each LEGEND[view] as [type, label] (type)}
 				<li data-type={type}>
 					<span class="key" aria-hidden="true">
-						{#if type in TYPES}<Icon name={TYPES[type as keyof typeof TYPES].icon} size={15} />{/if}
+						{#if type in TYPES}
+							<Icon name={TYPES[type as keyof typeof TYPES].icon} size={15} />
+						{/if}
 					</span>
 					<span>{label}</span>
 				</li>

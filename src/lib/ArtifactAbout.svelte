@@ -5,7 +5,7 @@
 	import { errorText, op } from './data.svelte';
 	import { onMount } from 'svelte';
 	import Markdown from './Markdown.svelte';
-	import { type LibraryArtifact } from './intents.svelte';
+	import type { LibraryArtifact } from './intents.svelte';
 
 	let { r }: { r: LibraryArtifact } = $props();
 

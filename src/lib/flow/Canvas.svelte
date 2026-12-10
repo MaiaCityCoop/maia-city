@@ -199,9 +199,9 @@
 	</div>
 
 	<div class="controls">
-		<button aria-label="Zoom in" onclick={() => zoomBy(1.25)}>+</button>
-		<button aria-label="Zoom out" onclick={() => zoomBy(0.8)}>&minus;</button>
-		<button aria-label="Fit the whole flow" onclick={fit}>Fit</button>
+		<button type="button" aria-label="Zoom in" onclick={() => zoomBy(1.25)}>+</button>
+		<button type="button" aria-label="Zoom out" onclick={() => zoomBy(0.8)}>&minus;</button>
+		<button type="button" aria-label="Fit the whole flow" onclick={fit}>Fit</button>
 	</div>
 
 	<svg

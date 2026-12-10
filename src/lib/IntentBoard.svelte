@@ -15,9 +15,7 @@
 	let { onOpen }: { onOpen: (name: string) => void } = $props();
 
 	/** I-56: what waits for a person, asked here instead of in a chat. */
-	type Decisions = {
-		intents: { id: string; name: string; title: string; question: string }[];
-	};
+	type Decisions = { intents: { id: string; name: string; title: string; question: string }[] };
 	let decisions = $state<Decisions>({ intents: [] });
 	/** I-87: each card's progress (gates and todos together). I-61, I-220: what each open PR
 	 * waits on comes live from the board (board.prs), pushed as GitHub's webhook reports it. */
@@ -25,7 +23,7 @@
 	/** I-260: what each unlanded intent still waits for (its needs), by id. */
 	let waits = $state<Record<string, string>>({});
 	/** Asks an op and keeps its answer; a failed ask keeps the last one. Both share the tick. */
-	const into = <T,>(name: string, keep: (v: T) => void) => op<T>(name).then(keep, () => {});
+	const into = <T>(name: string, keep: (v: T) => void) => op<T>(name).then(keep, () => {});
 	const loadAll = () => {
 		into<Decisions>('decision.list', (d) => (decisions = d));
 		into<Record<string, Counts>>('intent.progress', (c) => (counts = c));
@@ -76,7 +74,9 @@
      I-80: no stage strip either; each column's header names its stage and count. The sync state
      stays readable as data-status on each column, without a visible dot. -->
 <div class="intents">
-	{#if board.error || error}<p class="error" role="alert">{board.error ?? error}</p>{/if}
+	{#if board.error || error}
+		<p class="error" role="alert">{board.error ?? error}</p>
+	{/if}
 
 	{#if decisions.intents.length}
 		<section class="decisions" aria-label="Waiting for a person">
@@ -84,7 +84,9 @@
 			<ul>
 				{#each decisions.intents as d (d.id)}
 					<li>
-						<button class="link" onclick={() => onOpen(d.name)}>{d.name}: {d.question}</button>
+						<button type="button" class="link" onclick={() => onOpen(d.name)}>
+							{d.name}: {d.question}
+						</button>
 					</li>
 				{/each}
 			</ul>
@@ -104,6 +106,7 @@
 			>
 				{#if s === 'live' && !liveOpen}
 					<button
+						type="button"
 						class="strip"
 						aria-expanded={false}
 						title={`${COLUMN_HINT[s]} Click to show.`}
@@ -120,6 +123,7 @@
 						<span class="n">{inColumn(s).length}</span>
 						{#if s === 'live'}
 							<button
+								type="button"
 								class="fold"
 								aria-expanded={true}
 								aria-label="Collapse the Live column"
@@ -131,12 +135,15 @@
 						{/if}
 					</header>
 					<!-- I-77: the sign button spans the column, between its title and its cards. -->
-					{#if s === 'proposal'}<div class="sign-row">
+					{#if s === 'proposal'}
+						<div class="sign-row">
 							<SignRelease bind:carried {onOpen} />
-						</div>{/if}
+						</div>
+					{/if}
 					{#each inColumn(s).filter((i) => !carried.includes(i.id)) as i (i.id)}
 						{@const c = board.claimOf(i.id, now)}
 						<button
+							type="button"
 							class="card"
 							aria-label={`Open I-${i.seq} ${i.title}`}
 							onclick={() => onOpen(`I-${i.seq}`)}
@@ -160,10 +167,7 @@
 							{/if}
 							{#if i.pr_number && (i.state === 'defined' || i.state === 'working')}
 								<span class="claim">
-									{waitingReason(
-										i.pr_number ? board.prs[i.pr_number] : undefined,
-										i.needs_decision
-									)}
+									{waitingReason(board.prs[i.pr_number], i.needs_decision)}
 								</span>
 							{/if}
 							{#if waits[i.id]}
@@ -185,7 +189,7 @@
 								</span>
 							{/if}
 							{#if i.pr_number}
-								<span class="foot"><span class="meta">PR #{i.pr_number}</span></span>
+								<span class="foot">PR #{i.pr_number}</span>
 							{/if}
 							<!-- I-87: gates and todos reached, the same number as the detail circle. -->
 							<ProgressBar class="bar" value={progress(counts[i.id] ?? NONE)} />
@@ -369,12 +373,7 @@
 		overflow: hidden;
 	}
 	.foot {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
 		margin-top: 0.2rem;
-	}
-	.meta {
 		font-size: 0.66rem;
 		color: var(--muted);
 	}

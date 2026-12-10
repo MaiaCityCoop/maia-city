@@ -169,7 +169,9 @@
 		<ol>
 			{#each steps as s, i (i)}
 				<li class:bad={s.outcome !== 'ok'}>
-					<strong>{s.type}</strong>, {s.from} &rarr; {s.to}{#if s.outcome !== 'ok'}&nbsp;· {s.outcome}{/if}
+					<strong>{s.type}</strong>, {s.from} &rarr; {s.to}{#if s.outcome !== 'ok'}
+						&nbsp;· {s.outcome}
+					{/if}
 				</li>
 			{/each}
 		</ol>
@@ -182,10 +184,10 @@
 		<p><strong>{mail.mail.subject}</strong></p>
 		<pre>{mail.mail.text}</pre>
 		<p class="meta">
-			{mail.numbers.total} sent · {mail.numbers.delivered} delivered · {mail.numbers.opened} opened ·
-			{mail.numbers.bounced} bounced · {mail.numbers.failed} failed · last {when(
-				mail.numbers.last_sent
-			)}
+			{mail.numbers.total} sent · {mail.numbers.delivered} delivered · {mail.numbers.opened} opened
+			·
+			{mail.numbers.bounced} bounced · {mail.numbers.failed} failed · last
+			{when(mail.numbers.last_sent)}
 		</p>
 	</AsideSection>
 {/if}
@@ -214,6 +216,6 @@
 		max-height: 14rem;
 		overflow: auto;
 		white-space: pre-wrap;
-		font: 0.8rem/1.4 var(--sans);
+		font: 0.8rem / 1.4 var(--sans);
 	}
 </style>

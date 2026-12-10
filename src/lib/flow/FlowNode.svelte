@@ -49,13 +49,16 @@
 		style:height="{n.h}px"
 	>
 		<span class="who">
-			{#if n.sub}<span class="flow">{n.sub}</span>{/if}
+			{#if n.sub}
+				<span class="flow">{n.sub}</span>
+			{/if}
 			<strong>{n.name}</strong>
 		</span>
 	</div>
 {:else if n.type === 'step'}
 	<!-- I-369: a step: who does what in one sentence, its detail, its numbers and its plumbing. -->
 	<button
+		type="button"
 		class="node step"
 		class:lit
 		class:here
@@ -70,24 +73,37 @@
 		aria-label={`Step: ${n.name}${n.sub ? `, ${n.sub}` : ''}`}
 		onclick={onpick}
 	>
-		{#if n.start}<span class="start">Start · {n.start}</span>{/if}
+		{#if n.start}
+			<span class="start">Start · {n.start}</span>
+		{/if}
 		<span class="title">{n.name}</span>
-		{#if n.sub}<span class="sub">{n.sub}</span>{/if}
+		{#if n.sub}
+			<span class="sub">{n.sub}</span>
+		{/if}
 		{#if why}
 			<span class="why">{why}</span>
 		{:else if n.stats}
 			<span class="count">
-				{n.stats.instances} in it now{#if n.stats.waiting}&nbsp;· {n.stats.waiting} waiting{/if}{#if n.stats.failed}&nbsp;·
-					<span class="bad">{n.stats.failed} failed</span>{/if}
+				{n.stats.instances} in it now{#if n.stats.waiting}
+					&nbsp;· {n.stats.waiting} waiting
+				{/if}{#if n.stats.failed}
+					&nbsp;·
+					<span class="bad">{n.stats.failed} failed</span>
+				{/if}
 			</span>
 		{:else if n.traced}
 			<span class="count">from the trace</span>
 		{/if}
-		{#if n.note}<span class="note">{n.note}</span>{/if}
-		{#if n.end}<span class="endmark">End</span>{/if}
+		{#if n.note}
+			<span class="note">{n.note}</span>
+		{/if}
+		{#if n.end}
+			<span class="endmark">End</span>
+		{/if}
 	</button>
 {:else}
 	<button
+		type="button"
 		class="node {n.type}"
 		class:lit
 		class:here
@@ -111,8 +127,12 @@
 			<span class="why">{why}</span>
 		{:else if n.stats}
 			<span class="sub">
-				{n.stats.instances} in it{#if n.stats.waiting}&nbsp;· {n.stats.waiting} waiting{/if}{#if n.stats.failed}&nbsp;·
-					<span class="bad">{n.stats.failed} failed</span>{/if}
+				{n.stats.instances} in it{#if n.stats.waiting}
+					&nbsp;· {n.stats.waiting} waiting
+				{/if}{#if n.stats.failed}
+					&nbsp;·
+					<span class="bad">{n.stats.failed} failed</span>
+				{/if}
 			</span>
 		{:else if n.sub}
 			<span class="sub">{n.sub}</span>

@@ -39,7 +39,9 @@
 	{/key}
 {:else}
 	<div class="content">
-		{#if error}<p class="error" role="alert">{error}</p>{/if}
+		{#if error}
+			<p class="error" role="alert">{error}</p>
+		{/if}
 		<div class="board">
 			{#each COLUMNS as c (c)}
 				<section class="column" data-column={c} aria-label={v.COLUMN_LABEL[c]}>
@@ -49,13 +51,16 @@
 					</header>
 					{#each cols[c] as s (s.id)}
 						<button
+							type="button"
 							class="card"
 							aria-label={`Open the story ${s.title}`}
 							onclick={() => onStory(s.id)}
 						>
 							<span class="eyebrow">{v.postCount(s)} · {ago(s.updated_at, now)}</span>
 							<span class="title">{s.title}</span>
-							{#if s.failed}<span class="failed">{v.failures(s)}</span>{/if}
+							{#if s.failed}
+								<span class="failed">{v.failures(s)}</span>
+							{/if}
 							<ProgressBar
 								class="bar"
 								value={v.line(s)}
