@@ -8,6 +8,7 @@
 		"app.boot",
 		"artifact.add",
 		"artifact.author",
+		"artifact.from_branch",
 		"artifact.get",
 		"artifact.ingest",
 		"artifact.library",
@@ -151,6 +152,7 @@
 	"avenmaia": [
 		"artifact.add",
 		"artifact.author",
+		"artifact.from_branch",
 		"artifact.get",
 		"artifact.ingest",
 		"artifact.library",

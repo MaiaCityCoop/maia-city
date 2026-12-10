@@ -242,10 +242,14 @@ function appForge(appId: string, pem: string, repo: string): Forge {
 			return (c.files ?? []).map((f) => ({ path: f.filename, status: f.status }));
 		},
 		async raw(path, sha) {
-			const file = await gh<{ content?: string; encoding?: string }>(
+			const token = await installationToken();
+			let file = await gh<{ content?: string; encoding?: string; sha?: string; type?: string }>(
 				`/repos/${repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${sha}`,
-				await installationToken()
+				token
 			);
+			// I-281: over 1 MB the contents API answers encoding 'none'; the git blob holds the bytes.
+			if (file.type === 'file' && file.encoding === 'none' && file.sha)
+				file = await gh(`/repos/${repo}/git/blobs/${file.sha}`, token);
 			if (file.encoding !== 'base64' || file.content === undefined)
 				throw new Error(`github contents ${path}: not a file`);
 			return new Uint8Array(Buffer.from(file.content, 'base64'));

@@ -8,11 +8,11 @@ import * as z from 'zod';
 import { needs } from '../stall';
 import { signalsOf, WINDOW_MS, watcherText, type Signal, type WatchFacts } from '../watch';
 import { send } from './forge-outbox';
-import { rates } from './harness';
+import { rates } from './quality';
 import { appendTrace } from './intents';
 import { defineOp, type OpContext } from './registry';
 import { factsOf, openPrs } from './stall-sweep';
-import { DAY, throughput } from './throughput';
+import { DAY, ratio, throughput } from './throughput';
 
 const HOUR = 3_600_000;
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -42,15 +42,15 @@ async function readFacts(ctx: OpContext, now: number): Promise<WatchFacts> {
 				pushed_at: Date.parse(f.pushedAt)
 			};
 		}),
-		expired_claims: day.expired_claims,
+		expired_claims: day.expired,
 		outbox: outbox.map((o) => ({
 			adapter: o.adapter,
 			created_at: new Date(o.created_at).getTime()
 		})),
 		ceilings: t.ceilings,
-		revert_rate: week.revert_rate.rate,
-		gate_failure_rate: week.gate_failure_rate.pr.rate,
-		main_gate_failure_rate: week.gate_failure_rate.main.rate
+		revert_rate: ratio(week.reverted, week.merged),
+		gate_failure_rate: ratio(week.pr_failed, week.pr),
+		main_gate_failure_rate: ratio(week.main_failed, week.main)
 	};
 }
 
