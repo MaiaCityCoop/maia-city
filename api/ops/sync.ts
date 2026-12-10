@@ -2,6 +2,7 @@
 // sets every intent it names accordingly, so a lost or odd event cannot leave a card wrong.
 import * as z from 'zod';
 import { restoreGateChanges } from '../judge';
+import { IS_OPEN, isDelivered } from '../intent-lifecycle';
 import { appendTrace, moveIntent } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
 
@@ -14,7 +15,6 @@ type Row = {
 };
 type Delivered = { name: string; sha: string; next: boolean; live: boolean };
 
-const DELIVERED = ['merged', 'proposal', 'shipping', 'live'];
 const name = z.string().regex(/^I-\d+$/);
 
 /**
@@ -23,7 +23,7 @@ const name = z.string().regex(/^I-\d+$/);
  */
 function stateFor(row: Row, git: Delivered) {
 	if (git.live) return 'live';
-	return DELIVERED.includes(row.state) ? row.state : 'merged';
+	return isDelivered(row.state) ? row.state : 'merged';
 }
 
 /** Makes one delivered intent match; true when its state changed. */
@@ -40,7 +40,7 @@ async function deliver(ctx: OpContext, row: Row, git: Delivered) {
 	);
 	if (row.state === to) return false;
 	await moveIntent(ctx, row.id, row.state, to, `git: ${git.sha.slice(0, 7)} says ${to}`);
-	if (!DELIVERED.includes(row.state)) await flagUnapplied(ctx, row);
+	if (!isDelivered(row.state)) await flagUnapplied(ctx, row);
 	return true;
 }
 
@@ -105,7 +105,7 @@ export const syncOps = [
 			const git = new Map(intents.map((i) => [i.name, i]));
 			const rows = await ctx.db.query<Row>(
 				`SELECT id, 'I-' || seq AS name, state, delegate_to, next_at FROM intent
-				 WHERE state <> 'archived' ORDER BY seq`
+				 WHERE ${IS_OPEN('state')} ORDER BY seq`
 			);
 			const moved: string[] = [];
 			for (const row of rows) {
@@ -114,7 +114,7 @@ export const syncOps = [
 					if (await deliver(ctx, row, delivered)) moved.push(row.name);
 					continue;
 				}
-				if (!reverted.includes(row.name) || !DELIVERED.includes(row.state)) continue;
+				if (!reverted.includes(row.name) || !isDelivered(row.state)) continue;
 				await undo(ctx, row);
 				moved.push(row.name);
 			}
