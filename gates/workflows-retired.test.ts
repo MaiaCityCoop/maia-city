@@ -82,6 +82,9 @@ test('no GitHub delivery makes live dispatch a workflow', async () => {
 	expect(await sql(`SELECT id FROM inbound_delivery WHERE id LIKE 'reconcile-now:%'`)).toEqual([]);
 });
 
-test("live's own pass is what heals: the Neon schedule calls /jobs/reconcile", () => {
-	expect(readFileSync('neon.ts', 'utf8')).toMatch(/functionPath: '\/jobs\/reconcile'/);
+test("live's own pass is what heals: the Neon schedule calls /jobs/reconcile", async () => {
+	// I-335: neon.ts builds its triggers from the JOBS table (api/jobs.ts).
+	expect((await import('../neon')).default.triggers?.reconcile?.functionPath).toBe(
+		'/jobs/reconcile'
+	);
 });

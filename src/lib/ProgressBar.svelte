@@ -10,7 +10,7 @@
 </script>
 
 <span
-	class="progress {cls}"
+	class="progress radius-pill {cls}"
 	role="progressbar"
 	aria-valuemin={0}
 	aria-valuemax={100}
@@ -24,7 +24,6 @@
 	.progress {
 		display: block;
 		height: var(--progress-height, 3px);
-		border-radius: 999px;
 		background: var(--progress-track, var(--line));
 		overflow: hidden;
 	}
