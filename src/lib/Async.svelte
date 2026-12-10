@@ -11,7 +11,9 @@
 	}: { r: Query<T>; loading?: string; children: Snippet<[T]> } = $props();
 </script>
 
-{#if r.error}<p class="error" role="alert">{r.error}</p>{/if}
+{#if r.error}
+	<p class="error" role="alert">{r.error}</p>
+{/if}
 {#if r.value !== undefined}
 	{@render children(r.value)}
 {:else if !r.error}
