@@ -343,7 +343,7 @@ export const ciOps = [
 		name: 'gate.reuse',
 		kind: 'mutation',
 		description:
-			"I-66: a tree is measured once. The judge looks, in its own verdicts, for a commit with the same git tree as the token's (asked of GitHub) where every planned gate at its active version passed and still passes against today's baseline; if so it judges those values again for this run and nothing needs measuring. I-239: a gate this commit and tree never judged is reused when a push run on main, next or live passed the same version on the same inputs: the files its run read, hashed by the judge from this commit's git tree (asked of GitHub). I-302: never a Security gate: only the same tree stands in for its run. Takes no input: the run cannot claim a pass.",
+			"I-66: a tree is measured once. The judge looks, in its own verdicts, for a commit with the same git tree as the token's (asked of GitHub) where every planned gate at its active version passed and still passes against today's baseline; if so it judges those values again for this run and nothing needs measuring. I-239: a gate this commit and tree never judged is reused when a run passed the same version on the same inputs: the files a push run on main, next or live read, hashed by the judge from this commit's git tree (asked of GitHub). I-322: on a PR that run may be another PR's (one shared store); main, next and live stand only on push runs. Only a verdict carrying the judge's seal is reused. I-302: never a Security gate: only the same tree stands in for its run. Takes no input: the run cannot claim a pass.",
 		input: z.object({}).strict(),
 		run: async (ctx) => {
 			const ci = ctx.ci!;

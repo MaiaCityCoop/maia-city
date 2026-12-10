@@ -63,12 +63,14 @@ type Gate = {
 type Verdict = { gate: string; value: number; limit: number; pass: boolean; tightened: boolean };
 
 /**
- * I-239: only a push run records what a gate read: it runs merged code under main's runner, so
- * the judge may reuse its verdict elsewhere. Needs the image's strace (nothing is installed at run
- * time, I-79); without it nothing is recorded.
+ * I-239: a run that measures records what each gate read. I-322: the PR's measuring job too: it
+ * runs the commit in the sandbox under main's runner (I-306), and strace runs outside it, so the
+ * code under test cannot shape what is recorded. The judge keeps a push run's manifest as the
+ * closure and only the hash of a PR's. Needs the image's strace (nothing is installed at run time,
+ * I-79); without it nothing is recorded.
  */
-const RECORDS = MODE === null && !!Bun.which('strace');
-if (MODE === null && !RECORDS)
+const RECORDS = (MODE === null || MODE === 'measure') && !!Bun.which('strace');
+if ((MODE === null || MODE === 'measure') && !RECORDS)
 	console.log('::warning::no strace on this runner: gate inputs are not recorded (I-239)');
 const measure = (g: Gate, record = false, lane = 0) => measureIn(WS, g, record, lane);
 

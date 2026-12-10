@@ -161,12 +161,21 @@ test('every verdict is sealed by the judge; an unsealed or altered row is never 
 	expect(row?.seal).toMatch(/^[0-9a-f]{64}$/);
 	const twin = () => commit({ ...BASE, 'api/u.ts': 'u1', 'README.md': `r${++n}` });
 	expect(await missingOf(pr(twin(), 57))).not.toContain(g.name);
-	// Changed outside the judge (a failing value turned into a pass, say): its seal no longer holds.
-	await sql('UPDATE verdict SET commit_sha = $2 WHERE id = $1', [v.verdict, 'f'.repeat(40)]);
+	// Changed outside the judge (moved to another PR, a value turned into a pass): no seal holds.
+	await sql('UPDATE verdict SET pr_number = coalesce(pr_number, 0) + 1000 WHERE gate_id = $1', [
+		g.id
+	]);
 	expect(await missingOf(pr(twin(), 58))).toContain(g.name);
+	// Measured again, sealed again: reused again.
+	await report(push(commit({ ...BASE, 'api/u.ts': 'u1', 'README.md': 'r9' })), g, 1, [
+		'f:api/u.ts'
+	]);
+	expect(await missingOf(pr(twin(), 59))).not.toContain(g.name);
 	// A row the judge never wrote, however plausible, has no seal.
-	await sql('UPDATE verdict SET seal = NULL WHERE id = $1', [v.verdict]);
-	expect(await missingOf(pr(twin(), 59))).toContain(g.name);
+	await sql('UPDATE verdict SET seal = NULL WHERE gate_id = $1', [g.id]);
+	expect(await missingOf(pr(twin(), 60))).toContain(g.name);
+	// Nor does the same tree stand on one: the commit the judge passed is measured again.
+	expect(await missingOf(push(main))).toContain(g.name);
 });
 
 test("the reporter keeps a sandboxed run's manifest, and drops one it cannot read", async () => {
