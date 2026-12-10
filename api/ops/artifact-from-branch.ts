@@ -3,12 +3,12 @@
 // off again in the next commit); live reads them at that commit through the forge, as
 // gate.from_branch reads gate sources (I-228), and keeps each one as an artifact on the intent.
 import * as z from 'zod';
-import { getForge } from '../forge';
+import { getForge, type Forge } from '../forge';
 import { kindOf, mediaTypeOf } from '../media-types';
-import { heldIntent } from './gate-from-branch';
+import { heldBranch } from './gate-from-branch';
 import { MAX_BLOB, storeBlob } from './blob-store';
-import { attach, intentKey } from './intents';
-import { defineOp, OpError } from './registry';
+import { attach, editing, intentKey } from './intents';
+import { defineOp, OpError, type OpContext } from './registry';
 
 /** Commits searched on the branch for the one named: up to 2 pages of 100. */
 const HISTORY_PAGES = 2;
@@ -27,6 +27,51 @@ type FromBranch = {
 	skipped: { path: string; why: string }[];
 };
 
+/** Each file read at the commit and kept on the intent, unless too large or already there. */
+async function attachFiles(
+	ctx: OpContext,
+	id: string,
+	raw: NonNullable<Forge['raw']>,
+	commit: string,
+	files: z.infer<typeof fileIn>[]
+): Promise<FromBranch> {
+	const out: FromBranch = { attached: [], skipped: [] };
+	const have = new Set(
+		(
+			await ctx.db.query<{ blob_hash: string }>(
+				`SELECT a.blob_hash FROM ref r JOIN artifact a ON a.id = r.to_id
+				 WHERE r.from_id = $1 AND r.rel = 'artifact' AND a.blob_hash IS NOT NULL`,
+				[id]
+			)
+		).map((r) => r.blob_hash)
+	);
+	for (const f of files) {
+		const bytes = await raw(f.path, commit).catch((e: Error) => e);
+		if (bytes instanceof Error) {
+			out.skipped.push({
+				path: f.path,
+				why: `not read at ${commit.slice(0, 7)}: ${bytes.message}`
+			});
+			continue;
+		}
+		if (bytes.length > MAX_BLOB) {
+			out.skipped.push({ path: f.path, why: 'over 5 MB' });
+			continue;
+		}
+		const type = mediaTypeOf(f.path);
+		const hash = await storeBlob(ctx, bytes, type);
+		if (have.has(hash)) {
+			out.skipped.push({ path: f.path, why: 'already on the intent' });
+			continue;
+		}
+		have.add(hash);
+		const title = f.title ?? f.path.split('/').pop() ?? f.path;
+		const w = await attach(ctx, id, { kind: kindOf(type), title, blob_hash: hash });
+		out.attached.push({ path: f.path, artifact: w.id, blob_hash: hash });
+	}
+	return out;
+}
+
 export const artifactFromBranchOps = [
 	defineOp({
 		name: 'artifact.from_branch',
@@ -38,49 +83,20 @@ export const artifactFromBranchOps = [
 			commit: z.string().regex(/^[0-9a-f]{40}$/),
 			files: z.array(fileIn).min(1).max(20)
 		}),
-		run: async (ctx, i) => {
-			const { id, branch } = await heldIntent(ctx, i.intent);
-			const forge = getForge();
-			if (!forge?.history || !forge.raw)
-				throw new OpError(400, 'no_forge: live cannot read GitHub here');
-			if (!(await forge.history(branch, HISTORY_PAGES)).includes(i.commit))
-				throw new OpError(400, `bad_input: ${i.commit} is not on the intent's branch ${branch}`);
-			const out: FromBranch = { attached: [], skipped: [] };
-			const have = new Set(
-				(
-					await ctx.db.query<{ blob_hash: string }>(
-						`SELECT a.blob_hash FROM ref r JOIN artifact a ON a.id = r.to_id
-						 WHERE r.from_id = $1 AND r.rel = 'artifact' AND a.blob_hash IS NOT NULL`,
-						[id]
-					)
-				).map((r) => r.blob_hash)
-			);
-			for (const f of i.files) {
-				const bytes = await forge.raw(f.path, i.commit).catch((e: Error) => e);
-				if (bytes instanceof Error) {
-					out.skipped.push({
-						path: f.path,
-						why: `not read at ${i.commit.slice(0, 7)}: ${bytes.message}`
-					});
-					continue;
-				}
-				if (bytes.length > MAX_BLOB) {
-					out.skipped.push({ path: f.path, why: 'over 5 MB' });
-					continue;
-				}
-				const type = mediaTypeOf(f.path);
-				const hash = await storeBlob(ctx, bytes, type);
-				if (have.has(hash)) {
-					out.skipped.push({ path: f.path, why: 'already on the intent' });
-					continue;
-				}
-				have.add(hash);
-				const title = f.title ?? f.path.split('/').pop() ?? f.path;
-				const w = await attach(ctx, id, { kind: kindOf(type), title, blob_hash: hash });
-				out.attached.push({ path: f.path, artifact: w.id, blob_hash: hash });
-			}
-			const [w] = await ctx.db.query<{ txid: string }>(`SELECT pg_current_xact_id()::text AS txid`);
-			return { ...out, commit: i.commit, txid: w.txid };
-		}
+		run: (ctx, i) =>
+			// I-289: fenced like gate.from_branch, so no claim lands while the forge is read.
+			editing(ctx, i.intent, async (ctx, id) => {
+				const branch = await heldBranch(ctx, id);
+				const forge = getForge();
+				if (!forge?.history || !forge.raw)
+					throw new OpError(400, 'no_forge: live cannot read GitHub here');
+				if (!(await forge.history(branch, HISTORY_PAGES)).includes(i.commit))
+					throw new OpError(400, `bad_input: ${i.commit} is not on the intent's branch ${branch}`);
+				const out = await attachFiles(ctx, id, forge.raw, i.commit, i.files);
+				const [w] = await ctx.db.query<{ txid: string }>(
+					`SELECT pg_current_xact_id()::text AS txid`
+				);
+				return { ...out, commit: i.commit, txid: w.txid };
+			})
 	})
 ];
