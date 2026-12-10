@@ -17,6 +17,12 @@ export type Earlier = {
 	commit_sha: string;
 	input_hash: string | null;
 };
+/**
+ * I-302: Skills whose gates are never reused on their inputs: they run on every PR in full, and only
+ * an identical git tree (I-66) stands in for their run. Security gates cost little and guard the most.
+ */
+export const NEVER_ON_INPUTS = ['Security'];
+
 /** The refs whose runs record inputs: main's runner on merged code. */
 const PUSHED = ['refs/heads/main', 'refs/heads/next', 'refs/heads/live'];
 
@@ -71,10 +77,18 @@ export async function keptInputs(
  * next or live recorded for the same version under the input hash this commit's git tree gives one
  * of that version's manifests (the newest two behind a passing verdict), where it passed. Only
  * main's runner records manifests, and the judge hashes them from GitHub, so nothing a PR's code
- * ran or claimed decides a reuse.
+ * ran or claimed decides a reuse. I-302: a gate in NEVER_ON_INPUTS is never among them.
  */
-export async function sameInputs(ctx: OpContext, ci: CiClaims, gates: Planned[]) {
+export async function sameInputs(ctx: OpContext, ci: CiClaims, all: Planned[]) {
 	const found = new Map<string, Earlier & { pass: boolean }>();
+	if (!all.length) return found;
+	const guarded = await ctx.db.query<{ id: string }>(
+		`SELECT g.id FROM gate g JOIN skill s ON s.id = g.skill_id
+		 WHERE g.id = ANY($1::uuid[]) AND s.name = ANY($2::text[])`,
+		[all.map((g) => g.gate_id), NEVER_ON_INPUTS]
+	);
+	const never = new Set(guarded.map((r) => r.id));
+	const gates = all.filter((g) => !never.has(g.gate_id));
 	if (!gates.length) return found;
 	const manifests = await ctx.db.query<{ gate_id: string; def_hash: string; files: string[] }>(
 		`SELECT gate_id, def_hash, files FROM (

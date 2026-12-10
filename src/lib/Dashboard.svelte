@@ -28,6 +28,7 @@
 	let error = $state<string | null>(null);
 	/** I-274: throughput over the last 7 days, from harness.metrics; the last line is the nearest ceiling. */
 	let t = $state<Throughput | null>(null);
+	const lines = $derived(t ? throughputLines(t) : []);
 
 	const sum = (o: Record<string, number> | undefined, keys?: string[]) =>
 		Object.entries(o ?? {})
@@ -107,7 +108,7 @@
 		<span class="eyebrow"><Icon name="gauge" size={14} /> Harness · last 7 days</span>
 		<span class="title">Throughput</span>
 		<ul>
-			{#each throughputLines(t) as l, i (i)}<li class:near={i === 4}>{l}</li>{/each}
+			{#each lines as l, i (i)}<li class:near={i === lines.length - 1}>{l}</li>{/each}
 		</ul>
 	</section>
 {/if}
