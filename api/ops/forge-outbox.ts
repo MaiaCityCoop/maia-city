@@ -92,7 +92,10 @@ export async function failClosed<R extends { outcome: string; effects?: { write:
 	r: R
 ): Promise<R | { outcome: 'failed'; error: string }> {
 	if (r.outcome !== 'ok' || !config.isLive) return r;
-	const out = await unreachable(ctx, r.effects!.map((e) => e.write));
+	const out = await unreachable(
+		ctx,
+		r.effects!.map((e) => e.write)
+	);
 	return out.size ? { outcome: 'failed', error: new Unreachable(out).message } : r;
 }
 
@@ -146,7 +149,10 @@ export async function enqueue(
 	q: Exec,
 	writes: { write: Write; reply?: Reply }[]
 ) {
-	const out = await unreachable(ctx, writes.map((w) => w.write));
+	const out = await unreachable(
+		ctx,
+		writes.map((w) => w.write)
+	);
 	if (out.size && config.isLive) throw new Unreachable(out);
 	const ws = writes.filter((w) => !out.has(serviceOf(w.write.kind)));
 	if (!ws.length) return ws;
