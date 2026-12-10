@@ -187,7 +187,8 @@ export async function finish(ctx: OpContext, ci: CiClaims, headSha: string) {
 	const title =
 		conclusion === 'success'
 			? `${gates.length} gates passed`
-			: `${failing.length} failed, ${missing.length} not reported, ${open.length} open${stale.length ? `, ${stale.length} activated since` : ''}`;
+			: `${failing.length} failed, ${missing.length} not reported, ${open.length} open` +
+				(stale.length ? `, ${stale.length} activated since` : '');
 	const summary = [
 		`${gates.length} gates planned for ${ci.ref} at ${ci.sha.slice(0, 7)}.`,
 		failing.length ? `Failed: ${failing.join(', ')}` : '',

@@ -8,6 +8,7 @@
 // Main keeps I-76: what activates during main's run is measured by main's next run.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { CiClaims } from '../api/ci';
+import type { PrFacts } from '../api/stall';
 import { activeGate } from '../test/helpers/active-gate';
 
 let run: (name: string, input?: object) => Promise<any>;
@@ -147,4 +148,24 @@ test('main keeps its pinned plan: a gate activated during its run is measured by
 	await report(main, planned);
 	const f = await ci('gate.finish', { head_sha: main.sha }, main);
 	expect(f.conclusion).toBe('success');
+});
+
+test('a red only for gates activated since wakes no worker at once: live re-runs it', async () => {
+	const { needs } = await import('../api/stall');
+	const facts = (title: string): PrFacts => ({
+		number: 984,
+		draft: false,
+		labels: [],
+		mergeable: 'blocked',
+		pushedAt: '2026-12-10T10:00:00Z',
+		wokenAt: null,
+		checks: [{ name: 'maia judge', conclusion: 'failure', output: { title } }],
+		changesRequested: false,
+		intent: { name: 'I-984', held: false }
+	});
+	const now = Date.parse('2026-12-10T10:10:00Z');
+	expect(needs(facts('0 failed, 0 not reported, 0 open, 1 activated since'), now)).toBeNull();
+	expect(needs(facts('1 failed, 0 not reported, 0 open, 1 activated since'), now)).toBe(
+		'maia judge failure'
+	);
 });
