@@ -1,12 +1,13 @@
 <script lang="ts">
-	import { errorText } from './error-text';
 	// One gate: what it demands, its source, the ratchet, its verdicts and who requires it (I-17).
 	// Measured gates lead with latest, limit and baseline as large numbers over their trend (I-52).
+	import { errorText, op } from './data.svelte';
+	import { ago } from './format';
 	import { onMount } from 'svelte';
 	import { chart, formatValue } from './gate-numbers';
 	import Icon from './Icon.svelte';
 	import Markdown from './Markdown.svelte';
-	import { op, REPO, since } from './intents.svelte';
+	import { REPO } from './intents.svelte';
 	import AsideMeta from './shell/AsideMeta.svelte';
 	import AsideSection from './shell/AsideSection.svelte';
 	import { useShell } from './shell/slots.svelte';
@@ -143,7 +144,7 @@
 								0,
 								7
 							)}
-							· {since(latest.at)}
+							· {ago(latest.at)}
 						</small>{/if}
 				</div>
 				<div class="figure">
@@ -204,7 +205,7 @@
 							</a>
 							<span class="where">{v.pr_number ? `PR #${v.pr_number}` : 'main'}</span>
 							<span class="when">
-								{since(v.at)} · {v.judge}
+								{ago(v.at)} · {v.judge}
 								{#if v.log_hash}
 									<button class="log" onclick={() => openLog(v.id, v.log_hash!)}>
 										{log?.id === v.id ? 'Hide log' : 'Log'}
@@ -256,7 +257,7 @@
 				{/if}
 				<ul class="baselines">
 					{#each g.baselines as b (b.at)}
-						<li>{b.value} <small>{b.commit_sha.slice(0, 7)} · {since(b.at)}</small></li>
+						<li>{b.value} <small>{b.commit_sha.slice(0, 7)} · {ago(b.at)}</small></li>
 					{:else}
 						<li class="empty">No baseline yet: it is set by the first passing run on main.</li>
 					{/each}
@@ -284,7 +285,7 @@
 			<ul class="defs">
 				{#each g.defs as d (d.def_hash)}
 					<li class:on={d.def_hash === g.def_hash}>
-						b3:{d.def_hash.slice(0, 10)} <small>{d.rule} · {since(d.created_at)}</small>
+						b3:{d.def_hash.slice(0, 10)} <small>{d.rule} · {ago(d.created_at)}</small>
 					</li>
 				{/each}
 			</ul>

@@ -12,7 +12,10 @@ export const STALE_MS = 2 * QUIET_MS;
 
 /** Each signal's threshold: it crosses when its value is above this. */
 export const THRESHOLDS = {
-	/** Leases that ran out while held in the last day (0 on 2026-12-10 05-10 UTC, after I-280). */
+	/**
+	 * Leases that ran out while held in the last day on an intent with no PR, question or unmet need:
+	 * a worker that died (I-351; 0 on 2026-12-10 05-10 UTC, after I-280).
+	 */
 	claims_expired: 6,
 	/** Open intent PRs whose worker is gone, quiet or asked for changes, untouched for STALE_MS. */
 	pr_unworked: 0,
@@ -45,7 +48,8 @@ export type PrState = {
 export type WatchFacts = {
 	now: number;
 	prs: PrState[];
-	expired_claims: number;
+	/** The intents whose worker's lease ran out in the last day with nothing pending (I-351). */
+	lost_claims: { intent: string; name: string }[];
 	/** Every unsent outbox row. */
 	outbox: { adapter: string; created_at: number }[];
 	ceilings: { name: string; used: number | null; limit: number; use: number | null }[];
@@ -130,9 +134,12 @@ export function signalsOf(f: WatchFacts): Signal[] {
 	return [
 		signal(
 			'claims_expired',
-			f.expired_claims,
+			f.lost_claims.length,
 			THRESHOLDS.claims_expired,
-			`${f.expired_claims} leases ran out while held in the last day`
+			f.lost_claims.length
+				? `${f.lost_claims.length} leases ran out in the last day with no PR, question or unmet need: ${f.lost_claims.map((c) => c.name).join(', ')}`
+				: 'none',
+			f.lost_claims.map((c) => c.intent)
 		),
 		...prSignals(f),
 		...outboxSignals(f),

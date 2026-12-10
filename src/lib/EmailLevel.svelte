@@ -2,8 +2,8 @@
 	// I-146 level 2: the signed-in passkey account adds an email by Better Auth's emailOTP
 	// change-email code round trip, on the same user. The only inputs outside sign-in, consent,
 	// Members and the chat: G-5 names this file (Samuel, 2026-12-08).
+	import { errorText } from './data.svelte';
 	import { authClient, refreshToken } from './api';
-	import { errorText } from './error-text';
 
 	let { onVerified }: { onVerified: () => void } = $props();
 

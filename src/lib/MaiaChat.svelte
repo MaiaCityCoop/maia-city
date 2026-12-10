@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { op } from './data.svelte';
 	import { chatError } from './maia-errors';
 	import Icon from './Icon.svelte';
 	// Talk to avenMAIA (I-30). The one deliberate text input in the app (G-5 allows exactly this
@@ -6,7 +7,6 @@
 	// Her work streams (I-33): steps as they start and end, text as she writes it, unverified
 	// until its receipt checks out; the plain op is the fallback when the stream cannot open.
 	import { ApiError, opStream } from './api.ts';
-	import { op } from './intents.svelte.ts';
 	import { changeLine } from './maia-calls.ts';
 	import ChatSteps from './ChatSteps.svelte';
 	import { streamText, tidy } from './maia-stream.ts';
