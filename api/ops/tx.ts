@@ -1,7 +1,7 @@
 // I-289: one transaction for an op's reads and writes. Inside one, ctx.db runs on the transaction's
 // own client, and a nested call reuses it: on PGlite a second connection waits until the
 // transaction ends (pglite-socket runs only the open transaction's queries), so it would never come.
-import type { Database } from '../adapters/types';
+import type { Database } from '../adapters';
 import type { OpContext } from './registry';
 
 const open = new WeakSet<Database>();
