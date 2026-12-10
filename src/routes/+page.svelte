@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { errorText } from '../lib/data.svelte';
+	import { action } from '#lib/data.svelte.ts';
 	import { onMount } from 'svelte';
 	import { updated } from '$app/state';
 	import { authClient, clearSession, completeHandoff, redeemHandoff, type Me } from '#lib/api.ts';
@@ -134,7 +134,6 @@
 	}
 	const isAdmin = $derived(me?.role === 'admin');
 	const view = $derived<View>(route.v);
-	let error = $state<string | null>(null);
 	/** I-30: the avenMAIA chat, opened from the nav pill's star. */
 	let chatOpen = $state(false);
 	/** I-72: a tab in the background switches to a new release while nobody looks. */
@@ -189,13 +188,9 @@
 		location.reload();
 	}
 
-	async function continueHandoff() {
-		try {
-			await completeHandoff(handoffTo!);
-		} catch (e) {
-			error = errorText(e);
-		}
-	}
+	// I-329: going on to the other environment is an action (data.svelte.ts); its error is kept.
+	const handoff = action(() => completeHandoff(handoffTo!));
+	const continueHandoff = () => handoff.run();
 
 	onMount(async () => {
 		const remembered = handoffTo ? null : rememberedMe();
@@ -215,11 +210,11 @@
 	<Landing onJoin={() => openAccount('join')} onSignIn={() => openAccount('signin')} />
 	<dialog
 		bind:this={dialog}
-		class="account"
+		class="account radius-lg"
 		aria-label={authMode === 'join' ? 'Join the waitlist' : 'Sign in'}
 		onclick={(e) => e.target === dialog && dialog?.close()}
 	>
-		<button type="button" class="close" aria-label="Close" onclick={() => dialog?.close()}>
+		<button type="button" class="close text-lg" aria-label="Close" onclick={() => dialog?.close()}>
 			&#215;
 		</button>
 		<Auth onSignedIn={signedIn} mode={authMode} />
@@ -227,12 +222,12 @@
 {:else}
 	<main class:fit={me && isAdmin && !handoffTo && view === 'intents' && !route.i}>
 		<Shell title={routeTitle(view)} {center}>
-			{#if error}<p class="error" role="alert">{error}</p>{/if}
+			{#if handoff.error}<p class="error" role="alert">{handoff.error}</p>{/if}
 
 			{#if loading}
 				<p>Loading…</p>
 			{:else if me && handoffTo}
-				<section class="handoff">
+				<section class="handoff card">
 					<p>Sign <strong>{handoffTo}</strong> in as <strong>{me.name}</strong>?</p>
 					<button onclick={continueHandoff}>Continue to {handoffTo}</button>
 				</section>
@@ -355,7 +350,7 @@
 				{/if}
 			{:else}
 				<!-- Our sign-in is drawn for the navy brand, so it keeps a navy card on the paper app. -->
-				<div class="account-card"><Auth onSignedIn={loadMe} /></div>
+				<div class="account-card radius-lg"><Auth onSignedIn={loadMe} /></div>
 			{/if}
 		</Shell>
 		{#if isAdmin && chatOpen}
@@ -387,7 +382,6 @@
 		box-sizing: border-box;
 		padding: 40px 40px 36px;
 		border: 1px solid color-mix(in srgb, var(--cream) 16%, transparent);
-		border-radius: 28px;
 		background:
 			radial-gradient(
 				120% 80% at 100% 0%,
@@ -411,7 +405,6 @@
 		max-width: 560px;
 		margin: 3rem auto;
 		padding: 40px;
-		border-radius: 28px;
 		background: linear-gradient(180deg, var(--night-2), var(--night));
 	}
 	.account::backdrop {
@@ -426,10 +419,8 @@
 		height: 40px;
 		padding: 0;
 		border: 1.5px solid color-mix(in srgb, var(--cream) 22%, transparent);
-		border-radius: 999px;
 		background: none;
 		color: var(--cream);
-		font-size: 20px;
 		line-height: 1;
 	}
 	.close:hover {
@@ -460,12 +451,6 @@
 		}
 	}
 	.handoff {
-		background: var(--card);
-		border-radius: var(--radius);
-		box-shadow: var(--shadow);
 		padding: 1.4rem;
-	}
-	.error {
-		color: var(--red);
 	}
 </style>
