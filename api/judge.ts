@@ -1,8 +1,8 @@
 // The judge (I-1): the only code that writes verdicts and baselines. CI reports a
 // measurement; the judge checks it against the active gate version and decides.
 import type { CiClaims } from './ci';
-import { getForge } from './forge';
-import { improves, judgeChange, judgeValue } from './gates';
+import { improves, judgeChange } from './gates';
+import { keptInputs } from './ops/verdict-inputs';
 import { proposedChanges } from './ops/gate-changes';
 import { appendTrace, storeBlob } from './ops/intents';
 import { OpError, type OpContext } from './ops/registry';
@@ -21,6 +21,11 @@ export type Report = {
 	log?: string;
 	/** I-66: the earlier verdict this one re-judges (same tree, same gate version). */
 	reusedFrom?: string;
+	/**
+	 * I-239: what the run read (its manifest, scripts/gate-inputs.ts); kept only from a push run on
+	 * main, next or live. A reused verdict instead carries the input hash the judge already knows.
+	 */
+	inputs?: { files: string[] } | { hash: string };
 };
 
 /** The median: the middle value, or the mean of the two middle ones. */
@@ -154,9 +159,10 @@ export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
 
 	const measurementId = await measure('accepted', null, logHash);
 	const verdictId = crypto.randomUUID();
+	const inputHash = await keptInputs(ctx, ci, r);
 	await ctx.db.query(
-		`INSERT INTO verdict (id, gate_id, def_hash, commit_sha, value, pass, judge, measurement_id, limit_value, ref, pr_number)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+		`INSERT INTO verdict (id, gate_id, def_hash, commit_sha, value, pass, judge, measurement_id, limit_value, ref, pr_number, input_hash)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
 		[
 			verdictId,
 			gate.id,
@@ -168,7 +174,8 @@ export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
 			measurementId,
 			limit,
 			ci.ref,
-			ci.pr
+			ci.pr,
+			inputHash
 		]
 	);
 
@@ -223,97 +230,6 @@ export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
 		tightened,
 		commit: ci.sha
 	};
-}
-
-type Planned = { gate_id: string; name: string; def_hash: string };
-type Earlier = { id: string; gate_id: string; def_hash: string; value: number; commit_sha: string };
-
-/** Commits with the same tree as the run's: itself (other refs), its parents (a promotion's merge) and the PR's last judged commit. */
-async function sameTree(ctx: OpContext, ci: CiClaims): Promise<string[]> {
-	const forge = getForge();
-	if (!forge?.commit) return [];
-	// An unreadable commit has no known twin: it is measured on its own.
-	const me = await forge.commit(ci.sha).catch(() => null);
-	if (!me) return [];
-	const [last] =
-		ci.pr != null
-			? await ctx.db.query<{ commit_sha: string }>(
-					`SELECT commit_sha FROM verdict WHERE pr_number = $1 AND commit_sha <> $2
-					 ORDER BY at DESC, xmin::text::bigint DESC LIMIT 1`,
-					[ci.pr, ci.sha]
-				)
-			: [];
-	const others = [...new Set([...me.parents, ...(last ? [last.commit_sha] : [])])];
-	// The commit itself counts too: the merge queue measured exactly what main now holds.
-	const same: string[] = [ci.sha];
-	for (const sha of others) {
-		// An unreadable commit is simply not counted as the same tree.
-		const c = await forge.commit(sha).catch(() => null);
-		if (c?.tree === me.tree) same.push(sha);
-	}
-	return same;
-}
-
-/** The newest verdict of each planned gate version on these commits (and refs, if given). */
-async function newest(ctx: OpContext, gates: Planned[], shas: string[], ref?: string) {
-	const rows = await ctx.db.query<Earlier & { pass: boolean }>(
-		`SELECT DISTINCT ON (gate_id, def_hash) id, gate_id, def_hash, value, pass, commit_sha FROM verdict
-		 WHERE commit_sha = ANY($1::text[]) AND def_hash = ANY($2::text[]) AND ($3::text IS NULL OR ref = $3)
-		 ORDER BY gate_id, def_hash, at DESC, xmin::text::bigint DESC`,
-		[shas, gates.map((g) => g.def_hash), ref ?? null]
-	);
-	return new Map(rows.map((v) => [`${v.gate_id} ${v.def_hash}`, v]));
-}
-
-/**
- * I-66: a tree is measured once. The judge alone decides, from verdicts it recorded itself: each
- * planned gate whose newest verdict on a commit with the same git tree (asked of GitHub, never of
- * the run), at its active version, still passes against today's baseline is judged again for this
- * run's commit and ref. I-95: per gate, so one new or changed gate, a failed or missing verdict or a
- * tighter baseline means measuring that gate only; `missing` names the gates left to measure.
- */
-export async function reuseVerdicts(ctx: OpContext, ci: CiClaims, gates: Planned[]) {
-	const key = (g: { gate_id: string; def_hash: string }) => `${g.gate_id} ${g.def_hash}`;
-	// Gates this run's own commit and ref already passed need nothing more.
-	const own = await newest(ctx, gates, [ci.sha], ci.ref);
-	const todo = gates.filter((g) => !own.get(key(g))?.pass);
-	if (!todo.length) return { reused: true, from: [ci.sha], missing: [], verdicts: [] };
-	const shas = await sameTree(ctx, ci);
-	const earlier = shas.length
-		? await newest(ctx, todo, shas)
-		: new Map<string, Earlier & { pass: boolean }>();
-	const rules = await ctx.db.query<{
-		id: string;
-		rule: string;
-		baseline: number | null;
-		tolerance: number;
-	}>(
-		`SELECT g.id, g.rule, d.tolerance,
-		        (SELECT b.value FROM baseline b WHERE b.gate_id = g.id ORDER BY b.at DESC LIMIT 1) AS baseline
-		 FROM gate g JOIN gate_def d ON d.gate_id = g.id AND d.def_hash = g.def_hash WHERE g.id = ANY($1::uuid[])`,
-		[todo.map((g) => g.gate_id)]
-	);
-	const ruleOf = new Map(rules.map((r) => [r.id, r]));
-	const stillPasses = (g: Planned) => {
-		const v = earlier.get(key(g));
-		const r = ruleOf.get(g.gate_id);
-		if (!v || !v.pass || !r) return false;
-		const base = r.baseline == null ? null : Number(r.baseline);
-		return judgeValue(r.rule, Number(v.value), base, Number(r.tolerance ?? 0)).pass;
-	};
-	const verdicts = [];
-	const from = new Set<string>();
-	for (const g of todo.filter(stillPasses)) {
-		const v = earlier.get(key(g))!;
-		from.add(v.commit_sha);
-		const log = `Reused: verdict ${v.id} on ${v.commit_sha}, the same tree (I-66).`;
-		verdicts.push({
-			gate_id: g.gate_id,
-			...(await judgeReport(ctx, ci, { ...g, value: Number(v.value), log, reusedFrom: v.id }))
-		});
-	}
-	const missing = todo.filter((g) => !stillPasses(g)).map((g) => g.name);
-	return { reused: !missing.length, from: [...from], missing, verdicts };
 }
 
 /**
