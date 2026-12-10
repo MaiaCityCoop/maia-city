@@ -4,36 +4,23 @@
 // linked, and only a defined or working intent. Now the pull_request delivery itself links the PR
 // its title names ("... (I-123)"), a delegated idea too; a plain idea does not, and a claim held for
 // another branch still refuses (I-204).
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { beforeAll, expect, test } from 'bun:test';
 import type { User } from '../api/identity';
+import { recordingForge } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let applyDelivery: typeof import('../api/ops/github-events').applyDelivery;
-let ctx: import('../api/ops/registry').OpContext;
-let sql: (q: string, p?: unknown[]) => Promise<Record<string, unknown>[]>;
-let stop = async () => {};
 const admin: User = { id: 'u-link', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
-
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-pr-linked-on-open-${process.pid}`
-	});
-	stop = local.stop;
-	sql = (q, p = []) => local.adapters.db.query(q, p);
-	({ applyDelivery } = await import('../api/ops/github-events'));
-	ctx = (await import('../api/ops')).contextFor(admin);
-	(await import('../api/forge')).setForge({ check: async () => {}, pulls: async () => ({}) });
+const { run, sql, ctx } = useLocal('pr-linked-on-open', {
+	as: admin,
+	forge: recordingForge().forge
 });
-afterAll(async () => {
-	(await import('../api/forge')).setForge(null);
-	await stop();
+let applyDelivery: typeof import('../api/ops/github-events').applyDelivery;
+beforeAll(async () => {
+	({ applyDelivery } = await import('../api/ops/github-events'));
 });
 
 async function idea(title: string, delegated: boolean) {
-	const { runOp } = await import('../api/ops');
-	const i = (await runOp('intent.create', { title }, admin)) as { id: string };
+	const i = (await run('intent.create', { title })) as { id: string };
 	if (delegated)
 		await sql(`UPDATE intent SET delegate_to = 'claude', delegated_at = now() WHERE id = $1`, [
 			i.id

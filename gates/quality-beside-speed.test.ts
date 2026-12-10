@@ -3,34 +3,19 @@
 // beside merges per day, the same numbers for the window just before, and names each that rose, so
 // a watcher (I-271) treats a rise like a ceiling. The Dashboard's Throughput card shows the quality
 // line right under merges per day and names what rose.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
-import type { CiClaims } from '../api/ci';
+import { beforeAll, expect, test } from 'bun:test';
 import { throughputLines } from '../src/lib/throughput';
 import { activeGate } from '../test/helpers/active-gate';
+import { b64, claims, gateDef } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let run: (name: string, input?: object) => Promise<any>;
-let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
-let sql: (q: string, p?: unknown[]) => Promise<unknown>;
-let stop = async () => {};
 const person = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
 const H = 3_600_000;
+const { run, ci, sql } = useLocal('gate-quality', { as: person as never });
 
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-quality-${process.pid}`
-	});
-	stop = local.stop;
-	sql = (q, p = []) => local.adapters.db.pool.query(q, p);
-	const ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, person as never);
-	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
-	const { setForge } = await import('../api/forge');
-	setForge(null);
+	(await import('../api/forge')).setForge(null);
 });
-afterAll(() => stop());
 
 async function note(intent: string, kind: string, title: string, at: number) {
 	const id = crypto.randomUUID();
@@ -53,23 +38,15 @@ test('quality numbers stand beside merges per day, against the window before, an
 	await note(intent, 'state', 'working -> merged', now - 2 * H);
 	await note(intent, 'note', 'PR #9 cleared: back to a worker', now - H);
 	// A gate fails on main in this window: one red main.
-	const g = (await activeGate(person, {
-		title: 'quality-red',
-		runner: 'test',
-		spec: { path: 'gates/quality-red.test.ts' },
-		rule: '== 1',
-		strength: 'tested',
-		scope: 'global',
-		source: { base64: Buffer.from('// red').toString('base64') }
-	})) as { id: string; def_hash: string };
-	const main: CiClaims = {
-		sha: 'c0'.padEnd(40, '1'),
-		ref: 'refs/heads/main',
-		pr: null,
-		event: 'push',
-		branch: 'main',
-		runId: 'q1'
-	};
+	const g = (await activeGate(
+		person,
+		gateDef('gates/quality-red.test.ts', {
+			title: 'quality-red',
+			scope: 'global',
+			source: { base64: b64('// red') }
+		})
+	)) as { id: string; def_hash: string };
+	const main = claims.main('c0'.padEnd(40, '1'), { runId: 'q1' });
 	await ci('gate.report', { gate_id: g.id, def_hash: g.def_hash, value: 0 }, main);
 
 	const m = await run('harness.metrics', {
