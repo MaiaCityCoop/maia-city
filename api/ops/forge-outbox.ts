@@ -48,7 +48,7 @@ export function keyOf(w: Write): string {
 	return `dispatch:${w.event}:${w.subject ?? canonical(w.payload)}`;
 }
 
-type Row = { id: string; kind: Write['kind']; body: Write; attempts: number; at: number };
+type Row = { id: string; kind: Write['kind']; body: Write; attempts: number; seq: number };
 
 const serviceOf = (kind: Write['kind']): Service => (kind === 'fire' ? 'task' : 'github');
 /** Whether this environment can send to the service at all (live only, or a test's recorder). */
@@ -180,13 +180,13 @@ async function drainService(ctx: OpContext, s: Service, max: number) {
 				`UPDATE forge_outbox SET not_before = now() + make_interval(secs => $2)
 				 WHERE id IN (SELECT id FROM forge_outbox
 				              WHERE sent_at IS NULL AND not_before <= now() AND kind = ANY($3::text[])
-				              ORDER BY created_at, id LIMIT $1 FOR UPDATE SKIP LOCKED)
-				 RETURNING id, kind, body, attempts, extract(epoch FROM created_at)::float8 AS at`,
+				              ORDER BY seq LIMIT $1 FOR UPDATE SKIP LOCKED)
+				 RETURNING id, kind, body, attempts, seq::float8 AS seq`,
 				[n, LEASE_S, SERVICE[s].kinds]
 			)
 		: [];
 	// RETURNING keeps no order: oldest first, as they were taken.
-	rows.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+	rows.sort((a, b) => a.seq - b.seq);
 	const { sent, failed } = await deliverAll(rows);
 	await record(ctx, sent, failed);
 	return { sent: sent.length, failed: failed.length };
