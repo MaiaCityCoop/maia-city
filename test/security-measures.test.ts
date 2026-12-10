@@ -61,12 +61,12 @@ describe('rule 19: values never enter SQL as text', () => {
 });
 
 describe('rule 20: no credential in the repository', () => {
-	test('a key in tracked code is found; made-up ones in tests are not', () => {
+	test('a key in tracked code is found; a named made-up value in a test is not', () => {
 		const r = on(
 			{
 				'scripts/deploy.ts': `const token = 'ghp_${'a1'.repeat(18)}';\n`,
 				'api/x.ts': `export const url = 'postgres://app:hunter2hunter2@db.example.com/app';\n`,
-				'gates/x.test.ts': `const k = 'AKIA${'A'.repeat(16)}';\n`
+				'gates/x.test.ts': `const SECRET = 'gate-secret-0123456789abcdef';\nconst k = 'AKIA' + 'A'.repeat(16);\n`
 			},
 			'secrets-in-code',
 			true
@@ -75,6 +75,31 @@ describe('rule 20: no credential in the repository', () => {
 		expect(r.log).toContain('scripts/deploy.ts:1 looks like a credential');
 		expect(r.log).toContain('api/x.ts:1 looks like a credential');
 		expect(r.log).toContain('api/config.ts');
+	});
+	// I-426: each key format this city holds, planted whole, is counted, in code and in a test file
+	// alike: a *.test.ts is no hiding place for a real key.
+	const PLANTED: Record<string, string> = {
+		'api/polar.ts': `const k = 'polar_oat_${'Ab3'.repeat(12)}';`,
+		'api/polar-pat.ts': `const k = 'polar_pat_${'Ab3'.repeat(12)}';`,
+		'api/hook.ts': `const s = 'whsec_${'Zm9v'.repeat(8)}';`,
+		'scripts/neon.ts': `const k = 'napi_${'a1b2'.repeat(16)}';`,
+		'api/mail.ts': `headers['X-Postmark-Server-Token'] = '${'0f1e2d3c'}-1a2b-4c3d-8e9f-${'0a1b2c3d4e5f'}';`,
+		'api/aws.test.ts': `const k = 'AKIA${'B'.repeat(16)}';`,
+		'gates/polar.test.ts': `const k = 'polar_oat_${'Cd4'.repeat(12)}';`,
+		'gates/neon.test.ts': `const k = 'napi_${'c3d4'.repeat(16)}';`
+	};
+	test.each(Object.entries(PLANTED))('a key planted in %s is found', (path, line) => {
+		const r = on({ [path]: `${line}\n` }, 'secrets-in-code', true);
+		expect(r.count).toBe(1);
+		expect(r.log).toContain(`${path}:1 looks like a credential`);
+	});
+	test('an id that is only a UUID is not a Postmark token', () => {
+		const r = on(
+			{ 'api/x.ts': `const intent = '${'c2e8686e'}-7f18-43f2-bc70-8b47eb41d214';\n` },
+			'secrets-in-code',
+			true
+		);
+		expect(r.count).toBe(0);
 	});
 	test('this repository has none', () => expect(measure('secrets-in-code').count).toBe(0));
 });

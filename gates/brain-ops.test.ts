@@ -14,7 +14,7 @@ test('worded, admin only, no secrets, rate limited', async () => {
 	expect(found.get('brain.recall')).toContain("A thin result isn't the memory saying no.");
 	const traveler = { ...ada, role: 'traveler' };
 	await expect(brain.run('brain.health', {}, traveler)).rejects.toThrow('forbidden');
-	const text = 'the key is AKIAABCDEFGHIJKLMNOP';
+	const text = `the key is AKIA${'ABCDEFGHIJKLMNOP'}`; // made up, built so no key sits in the file
 	await expect(brain.run('brain.capture', { text })).rejects.toThrow('secret_refused');
 	const [{ n }] = await brain.sql('SELECT count(*)::int AS n FROM brain_memory');
 	expect(n).toBe(0);
