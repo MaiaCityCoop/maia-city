@@ -95,13 +95,6 @@ export default defineConfig({
 			function: 'api',
 			cron: '5-59/10 * * * *',
 			functionPath: '/jobs/watch'
-		},
-		// I-284: image artifacts stored before thumbnails existed get theirs, a few each pass.
-		thumbnails: {
-			type: 'schedule',
-			function: 'api',
-			cron: '*/10 * * * *',
-			functionPath: '/jobs/thumbnails'
 		}
 	},
 	branch: (branch) => {

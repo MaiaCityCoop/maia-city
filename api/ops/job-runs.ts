@@ -8,7 +8,6 @@ import type { OpContext } from './registry';
 export const SCHEDULE: Record<string, string> = {
 	'/jobs/actors': '* * * * *',
 	'/jobs/reconcile': '*/10 * * * *',
-	'/jobs/thumbnails': '*/10 * * * *',
 	'/jobs/watch': '5-59/10 * * * *'
 };
 
@@ -22,7 +21,6 @@ const KEEP_MS = 30 * 86_400_000;
 export const MIN_INTERVAL_S: Record<string, number> = {
 	'/jobs/actors': 30,
 	'/jobs/reconcile': 300,
-	'/jobs/thumbnails': 300,
 	'/jobs/pr-facts': 300,
 	'/jobs/watch': 300
 };
