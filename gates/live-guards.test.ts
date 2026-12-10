@@ -10,6 +10,7 @@
 //   - a read GitHub refuses, or a next that does not answer, is a warning: unchecked, not drift;
 //   - the scripts and live share one copy of the rules (drift, verify), kept under api/.
 import { afterAll, afterEach, beforeAll, expect, mock, spyOn, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import type { Forge } from '../api/forge';
 import type { User } from '../api/identity';
 import type { OpContext } from '../api/ops/registry';
@@ -168,11 +169,15 @@ test('a refused read or a silent next is a warning, never drift', async () => {
 	expect(warnings.some((w) => w.includes('provenance'))).toBe(true);
 });
 
-test('the scripts and live share one copy of the rules', async () => {
-	const script = await import('../scripts/rulesets');
-	const prov = await import('../scripts/provenance');
-	const api = await import('../api/provenance');
-	expect(script.drift).toBe(rules.drift);
-	expect(script.checksRuleset).toBe(rules.checksRuleset);
-	expect(prov.verify).toBe(api.verify);
+test('the scripts and live share one copy of the rules', () => {
+	// I-318: the scripts import the rules from api/ and keep no copy, nor re-export them.
+	const script = readFileSync('scripts/rulesets.ts', 'utf8');
+	const prov = readFileSync('scripts/provenance.ts', 'utf8');
+	expect(script).toMatch(/import \{[^}]*\bdrift\b[^}]*\} from '\.\.\/api\/rulesets'/);
+	expect(prov).toMatch(/import \{[^}]*\bverify\b[^}]*\} from '\.\.\/api\/provenance'/);
+	for (const src of [script, prov]) {
+		expect(src).not.toMatch(/function (drift|checksRuleset|verify)\b/);
+		expect(src).not.toMatch(/export \* from/);
+	}
+	expect(typeof rules.drift).toBe('function');
 });
