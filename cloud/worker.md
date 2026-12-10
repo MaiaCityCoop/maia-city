@@ -51,15 +51,18 @@ and stop. A PR a local session opened keeps its author (G-170): you only push to
 ## A new or restarted draft
 
 4. If the trace says it was handed back ("PR #<n> cleared: back to a worker", red on main or next),
-   find what broke there and fix it forward. If it is an idea, define it as the rules say (research,
-   a goal with "## First principles" and "## Touches", todos, at least one gate written as a failing
-   test first and proposed with `gate.define` on the intent), then `intent.move` it to defined.
-5. Build it; a `trace.append` at each checkpoint. Before pushing: `bun install`, then
+   find what broke there and fix it forward. If it is an idea, define it first, before you write
+   any code (I-300): research, a goal with "## First principles" and "## Touches", todos, at least
+   one gate written as a failing test and proposed with `gate.define` on the intent, then
+   `intent.move` it to defined. The board then shows what is being built while it is built.
+5. Build it once it is defined; a `trace.append` at each checkpoint. Before pushing: `bun install`, then
    `bun run ci:lanes`, CI's own lanes with CI's build env (I-270); a `::warning::` names a lane that
-   ran on another Node than CI's. Then the gates the judge will hold the PR to (I-268): save
-   `gate.preview` { intent }'s answer as a JSON file (a large answer the tool already saved to a file
-   is fine as it is) and run `bun run gates:changed <file>`; fix any FAIL before you push. A live
-   that answers unknown_op does not serve it yet: skip this step. Push to the branch.
+   ran on another Node than CI's. Then, before every push, the gates the judge will hold the PR to
+   (I-268, I-300): save `gate.preview` { intent }'s answer as a JSON file and run
+   `bun run gates:changed <file>`. It measures each gate with the source the PR will run; when it
+   names gates it could not measure, save the `gate.preview` { intent, sources } answer it prints
+   and run it again with both files. Each FAIL line is a real failure: fix it, and run it again,
+   before you push. Push to the branch.
 6. Run `bun scripts/pr.ts --title "<what changed> (I-<n>)" --body-file <file> --branch <branch>`: it
    updates the PR as avenMAIA and marks the draft ready (with a fire text and no PR yet, it opens
    one). Never open a PR yourself with the gh CLI.
@@ -76,7 +79,8 @@ and stop. A PR a local session opened keeps its author (G-170): you only push to
    failing, add the label needs-person
    (`gh api -X POST repos/MaiaCityCoop/maia.city/issues/<number>/labels -f 'labels[]=needs-person'`)
    and stop.
-6. Fix it on the branch, run the local checks (`bun run ci:lanes`), push, then take the label off:
+6. Fix it on the branch, run the local checks (`bun run ci:lanes`, then `bun run gates:changed`
+   as in step 5), push, then take the label off:
    `gh api -X DELETE repos/MaiaCityCoop/maia.city/issues/<number>/labels/needs-fixing`. Write a
    `trace.append` titled "Fix round <k>: <why and what you changed>" (a quiet draft you only
    continue is not a round). If the PR is still a draft and the work is done, run scripts/pr.ts as in

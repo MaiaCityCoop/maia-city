@@ -239,9 +239,8 @@ const report = z.object({
 		.strict()
 		.optional()
 });
-
-/** A gate version's source by its hash, as base64; only hashes some version names. */
-async function sourceOf(ctx: OpContext, hash: string) {
+/** A gate version's source by its hash, as base64; only hashes some version names (I-300: also gate.preview). */
+export async function sourceOf(ctx: OpContext, hash: string) {
 	const [known] = await ctx.db.query('SELECT 1 FROM gate_def WHERE source_hash = $1', [hash]);
 	if (!known) throw new OpError(404, 'not_found');
 	const bytes = await ctx.files.get(`blobs/${hash}`);
