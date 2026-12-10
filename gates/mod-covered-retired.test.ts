@@ -6,7 +6,7 @@
 // and its dreaming are gone. What stays: live's rules and the wake as context (I-214, I-100), the
 // cue (I-109), the held claim's heartbeat and inbox (I-26) and session files with their switch
 // in the /maia pane (I-54).
-import { expect, test } from 'bun:test';
+import { expect, mock, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 
 const MOD = 'mods/maia';
@@ -50,4 +50,74 @@ test('what nothing else carries yet stays: rules, wake, cue, heartbeat, inbox, s
 	expect(s).toMatch(/deliverInbox\(/);
 	expect(s).toMatch(/attachMedia\(/);
 	expect(s).toMatch(/tool: 'SendUserFile'/);
+});
+
+type F = (...a: any[]) => any;
+
+test('run for real: no board poll, no PR hook, no dream, no turn note; the claim is still kept alive', async () => {
+	mock.module('claude-code', () => ({
+		atom: (_: unknown, value: unknown) => ({ value }),
+		read: async (_: unknown, a: { value: unknown }) => a.value,
+		update: async (_: unknown, a: { value: unknown }, f: F) => void (a.value = f(a.value))
+	}));
+	mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: () => null, Fragment: 'f' }));
+	const hooks: Record<string, F> = {};
+	(await import('../mods/maia/hooks/register?retired' as string)).register(
+		(event: string, a: object | F, b?: F) => {
+			hooks[b ? `${event} ${JSON.stringify(a)}` : event] = b ?? (a as F);
+			return { catch: () => {} };
+		}
+	);
+	expect(Object.keys(hooks)).not.toContain('tool.call {"tool":"Bash"}');
+
+	const ops: string[] = [];
+	const every: F[] = [];
+	const text = (body: unknown) => ({ content: [{ type: 'text', text: JSON.stringify(body) }] });
+	const $ = {
+		tool: { list: async () => [{ name: 'mcp__live__search' }, { name: 'mcp__live__execute' }] },
+		mcp: {
+			call: async (_: string, tool: string, a: { calls?: { op: string }[] }) => {
+				if (tool === 'search') return text({ env: 'live', operations: [] });
+				const results = (a.calls ?? []).map((c) => {
+					ops.push(c.op);
+					if (c.op === 'intent.heartbeat')
+						return { ok: true, result: { expires_at: '2026-12-10T10:00:00Z' } };
+					if (c.op === 'intent.inbox') return { ok: true, result: { messages: [] } };
+					return { ok: true, result: {} };
+				});
+				return text({ results });
+			}
+		},
+		session: { cwd: async () => '/w' },
+		fs: { exists: async () => true },
+		clock: { every: (_: number, f: F) => void every.push(f) },
+		command: { register: async () => {} },
+		ui: { status: () => {}, toast: () => {}, invalidate: () => {} },
+		prompt: { submit: async () => {} }
+	};
+	await hooks['session.start']($, { cwd: '/w' }, (e: unknown) => e);
+	await hooks['prompt.submit']($, { text: 'maia worker' }, async (e: unknown) => e);
+	const claimed = {
+		results: [
+			{
+				op: 'intent.claim',
+				ok: true,
+				result: {
+					claim: { token: 4, expires_at: '2026-12-10T09:30:00Z' },
+					brief: { id: 'i-217', name: 'I-217', title: 'Retire' }
+				}
+			}
+		]
+	};
+	await hooks['tool.call'](
+		$,
+		{ tool: 'mcp__live__execute', calls: [{ op: 'intent.claim' }] },
+		async () => ({ result: text(claimed) })
+	);
+	for (const f of every) f();
+	await hooks['turn.complete']($, { answer: 'Done a step.' }, async (e: unknown) => e);
+	await new Promise((r) => setTimeout(r, 30));
+	expect(ops).toContain('intent.heartbeat');
+	for (const gone of ['intent.queue', 'intent.pr_status', 'brain.dream_claim', 'trace.append'])
+		expect(ops).not.toContain(gone);
 });
