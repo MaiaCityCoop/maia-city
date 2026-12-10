@@ -19,6 +19,8 @@ export const REPORTED: Record<string, RegExp> = {
 	divergence: /^divergence\/gate-sources$/
 };
 export const POST_MERGE = Object.keys(REPORTED);
+/** Every runner a gate may name: CI's, the judged-elsewhere ones, and the reported ones. */
+export const RUNNERS = [...RUNNABLE, 'review', 'manual', ...POST_MERGE] as [string, ...string[]];
 
 /** States an intent reaches only with nothing open, in order after working (the lifecycle's). */
 export { DELIVERED } from '../intent-lifecycle';
