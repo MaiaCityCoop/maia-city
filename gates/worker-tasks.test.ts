@@ -7,17 +7,12 @@
 //   - every task full (30 each, a fire from before tasks were named counting on the first) holds
 //     the fire in the outbox: never more than 90 an hour together;
 //   - the start's trace names the task it went to (the title stays: other gates read it).
-import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
+import { afterEach, beforeAll, expect, test } from 'bun:test';
 import { useNetwork } from '../api/services/transport';
 import type { Fire, Task } from '../api/cloud-worker';
-import type { User } from '../api/identity';
-import type { OpContext } from '../api/ops/registry';
+import { useLocal } from '../test/helpers/local';
 
-const admin: User = { id: 'u-tasks', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
-let run: (name: string, input: object) => Promise<any>;
-let sql: (q: string, p?: unknown[]) => Promise<any[]>;
-let ctx: OpContext;
-let stop = async () => {};
+const { run, sql, ctx } = useLocal('gate-tasks');
 let setFire: (f: Fire | null) => void = () => {};
 let outbox: typeof import('../api/ops/forge-outbox');
 let tasks: readonly Task[];
@@ -30,17 +25,6 @@ const fire: Fire = async (text, task) => {
 };
 
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-tasks-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input) => ops.runOp(name, input, admin);
-	ctx = ops.contextFor(admin);
-	sql = (q, p = []) => ctx.db.query(q, p);
 	({ setFire } = await import('../api/cloud-worker'));
 	outbox = await import('../api/ops/forge-outbox');
 	tasks = (await import('../api/config')).config.cloudWorker.tasks;
@@ -51,7 +35,6 @@ afterEach(async () => {
 	setFire(null);
 	await sql('DELETE FROM forge_outbox');
 });
-afterAll(() => stop());
 
 async function idea(title: string) {
 	const { id } = (await run('intent.create', { title })) as { id: string };
