@@ -22,7 +22,7 @@ export type Op<I extends z.ZodType = z.ZodType, O = unknown> = {
 	description: string;
 	/**
 	 * The capability it needs (I-173): its own name unless it names another. It must be declared in
-	 * api/access/capabilities.json, and a group in groups.json must grant it, or nobody may run it.
+	 * api/access/capabilities/<area>.json with the groups that hold it, or nobody may run it.
 	 */
 	capability?: string;
 	/**

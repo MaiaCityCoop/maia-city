@@ -1,0 +1,60 @@
+{
+	"stories.approve": {
+		"description": "A person approves one post in review (post), or every one of a story (story)",
+		"humanOnly": true,
+		"denied": "humans_only: a person approves a post, never an agent",
+		"groups": ["admin"]
+	},
+	"stories.cancel": {
+		"description": "Take a scheduled post back from Zernio before it goes out",
+		"groups": ["admin"]
+	},
+	"stories.create_story": {
+		"description": "A new story",
+		"groups": ["admin"]
+	},
+	"stories.destinations": {
+		"description": "What can be posted where",
+		"groups": ["admin"]
+	},
+	"stories.draft": {
+		"description": "Derive a post from a story, written for its platform and type (see stories.destinations; limits are checked now)",
+		"groups": ["admin"]
+	},
+	"stories.drop": {
+		"description": "Drop a post",
+		"groups": ["admin"]
+	},
+	"stories.edit": {
+		"description": "Change a post's content or time (scheduled_at null clears it)",
+		"groups": ["admin"]
+	},
+	"stories.publish": {
+		"description": "Send an approved post to Zernio, which publishes it at its scheduled_at (or now when it has none)",
+		"groups": ["admin"]
+	},
+	"stories.reconcile": {
+		"description": "Read every scheduled or publishing post back from Zernio now (each post's own tick does this every 10 minutes, in case a webhook was missed)",
+		"groups": ["admin"]
+	},
+	"stories.reschedule": {
+		"description": "Move a scheduled post to another time at Zernio and here",
+		"groups": ["admin"]
+	},
+	"stories.stories": {
+		"description": "Every story with its posts, newest first",
+		"groups": ["admin"]
+	},
+	"stories.story": {
+		"description": "One story with its posts",
+		"groups": ["admin"]
+	},
+	"stories.submit": {
+		"description": "Ask a person to approve a draft",
+		"groups": ["admin"]
+	},
+	"stories.update_story": {
+		"description": "Change a story's title or body",
+		"groups": ["admin"]
+	}
+}

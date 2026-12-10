@@ -1,0 +1,6 @@
+{
+	"board.live": {
+		"description": "Open the board's live queries when the app starts",
+		"groups": ["admin"]
+	}
+}
