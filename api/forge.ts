@@ -85,33 +85,28 @@ let installed: Forge | null = null;
  * name when called, so a test never passes on a method it forgot.
  */
 export function fakeForge(overrides: Partial<Forge>): Forge {
-	const missing = (name: string) => () => Promise.reject(new Error(`fake_forge: ${name}`));
-	const whole = Object.fromEntries(
-		Object.keys(FORGE_METHODS).map((m) => [m, missing(m)])
-	) as unknown as Forge;
+	const missing = (name: keyof Forge) => () => Promise.reject(new Error(`fake_forge: ${name}`));
+	const whole: Forge = {
+		check: missing('check'),
+		pulls: missing('pulls'),
+		commit: missing('commit'),
+		tree: missing('tree'),
+		history: missing('history'),
+		dispatch: missing('dispatch'),
+		title: missing('title'),
+		branch: missing('branch'),
+		compare: missing('compare'),
+		raw: missing('raw'),
+		autoMerge: missing('autoMerge'),
+		openPr: missing('openPr'),
+		pipelineFacts: missing('pipelineFacts'),
+		heal: missing('heal'),
+		runTimes: missing('runTimes'),
+		rulesets: missing('rulesets'),
+		attestations: missing('attestations')
+	};
 	return { ...whole, ...overrides };
 }
-
-/** Every method of the Forge port, so a fake has them all (the type checks the list is whole). */
-const FORGE_METHODS: Record<keyof Forge, true> = {
-	check: true,
-	pulls: true,
-	commit: true,
-	tree: true,
-	history: true,
-	dispatch: true,
-	title: true,
-	branch: true,
-	compare: true,
-	raw: true,
-	autoMerge: true,
-	openPr: true,
-	pipelineFacts: true,
-	heal: true,
-	runTimes: true,
-	rulesets: true,
-	attestations: true
-};
 
 /**
  * Tests (and only tests) swap the forge; a partial one is filled by fakeForge, until the tests pass

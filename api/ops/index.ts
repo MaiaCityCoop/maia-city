@@ -64,7 +64,11 @@ export function contextFor(user: User): OpContext {
 		user,
 		env: config.env,
 		isAccountSystem: config.isAccountSystem,
-		forge: getForge()
+		// I-336: read when used, so a test's setForge reaches a context built before it; a plain
+		// value once the tests pass their fakeForge on the context (I-337, I-338).
+		get forge() {
+			return getForge();
+		}
 	};
 }
 

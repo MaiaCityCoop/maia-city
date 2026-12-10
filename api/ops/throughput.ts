@@ -2,7 +2,8 @@
 // every hard ceiling with its use. From live's own records first (trace, verdicts, outbox); GitHub's
 // run timing only where live has none, read through the forge. Each block names its source.
 import { config } from '../config';
-import { type Forge, type RunTime } from '../forge';
+import type { Forge, RunTime } from '../forge';
+import { log } from '../log';
 import { BUDGET } from './forge-outbox';
 import { missedRuns } from './job-runs';
 import type { OpContext } from './registry';
@@ -172,7 +173,12 @@ async function runTimes(ctx: OpContext, since: number): Promise<RunTime[] | null
 	runCache.set(forge, cache);
 	const hit = cache.get(key);
 	if (hit && Date.now() - hit.at < RUNS_TTL) return hit.runs;
-	const runs = await forge.runTimes(since);
+	const runs = await forge.runTimes(since).catch((error: unknown) => {
+		// Unread: the run-time figures show as unknown, the rest of the numbers stand.
+		log('warn', 'throughput.runs_unread', { error });
+		return null;
+	});
+	if (!runs) return null;
 	cache.set(key, { at: Date.now(), runs });
 	return runs;
 }
