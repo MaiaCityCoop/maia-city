@@ -11,6 +11,8 @@ import { config } from '../config';
 import { recordSent } from '../ops/mail';
 import type { OpContext } from '../ops/registry';
 import { kindOf } from './actors';
+
+export { kindOf };
 import { FLOWS, type FlowName, type FlowValues } from './flows';
 import { templates, type TemplateName, type Templates } from './templates';
 import { credential } from '../services';

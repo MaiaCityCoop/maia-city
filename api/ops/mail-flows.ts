@@ -5,7 +5,7 @@
 // adapters) and the numbers come from its instances' states, where a mail's state lives.
 import * as z from 'zod';
 import { declarations } from '../actors';
-import { kindOf } from '../mail/actors';
+import { kindOf } from '../mail';
 import { FLOWS } from '../mail/flows';
 import { templates, type TemplateName } from '../mail/templates';
 import { defineOp } from './registry';
