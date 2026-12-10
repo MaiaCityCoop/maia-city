@@ -22,7 +22,7 @@ import { canonical } from '../gates';
 import { log } from '../log';
 import { deliverMail, type MailWrite } from '../mail';
 import { getPublisher, type PublishInput } from '../zernio';
-import { deliverFire, taskRoom, throttled, traceStarts } from './fire-tasks';
+import { deliverFire, fireRoom, type Room, taskRoom, throttled, traceStarts } from './fire-tasks';
 import type { OpContext } from './registry';
 import { polarReady } from './billing';
 import type { PolarWrite } from './billing-events';
@@ -240,7 +240,7 @@ async function deliverPost(ctx: OpContext, w: PostWrite): Promise<unknown> {
 }
 
 /** Sends one write; an object it answers rides on the reply to the actor that asked (I-262). */
-async function deliver(ctx: OpContext, w: Write, left: Map<string, number>): Promise<unknown> {
+async function deliver(ctx: OpContext, w: Write, left: Room): Promise<unknown> {
 	if (w.kind === 'mail') return deliverMail(w.mail);
 	if (isPostWrite(w)) return deliverPost(ctx, w);
 	// Loaded at call time: billing's webhook sends the billing actor messages (actors -> outbox), so a
@@ -275,7 +275,7 @@ const answerOf = (r: unknown) =>
  * Sends the taken rows one by one. When the service says slow down (403, 429), the rest of the batch
  * waits too instead of asking again at once.
  */
-async function deliverAll(ctx: OpContext, rows: Row[], left: Map<string, number>) {
+async function deliverAll(ctx: OpContext, rows: Row[], left: Room) {
 	const sent: Delivered[] = [];
 	const failed: Failed[] = [];
 	for (const [i, row] of rows.entries()) {
@@ -366,7 +366,7 @@ async function drainService(ctx: OpContext, s: Service, max: number) {
 		: [];
 	// RETURNING keeps no order: oldest first, as they were taken.
 	rows.sort((a, b) => a.seq - b.seq);
-	const left = s === 'claudeTasks' && rows.length ? await taskRoom(ctx) : new Map<string, number>();
+	const left = s === 'claudeTasks' && rows.length ? await fireRoom(ctx) : null;
 	const { sent, failed } = await deliverAll(ctx, rows, left);
 	await record(ctx, sent, failed);
 	await traceStarts(ctx, sent);

@@ -10,6 +10,7 @@ import { appendTrace } from './intents';
 import type { OpContext } from './registry';
 
 type FireWrite = Extract<Write, { kind: 'fire' }>;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The service said slow down: the rest of this drain waits too. */
 export const throttled = (e: Error) => /: (403|429)\b/.test(e.message);
@@ -30,12 +31,42 @@ export async function taskRoom(ctx: OpContext): Promise<Map<string, number>> {
 }
 
 /**
- * I-287: fires a start at the task with the most budget left; a task that says slow down is passed
- * over for the rest of the drain and the next one is asked. Says which task took it.
+ * I-362: workers at work, each one's push a few GitHub workflow runs: intents with a held lease
+ * (any session's: each pushes and runs CI) and intents whose start went out in the last five
+ * minutes and has not claimed yet.
  */
-export async function deliverFire(w: FireWrite, left: Map<string, number>) {
+export async function workersAtWork(ctx: OpContext): Promise<number> {
+	const [n] = await ctx.db.query<{ n: number }>(
+		`SELECT count(*)::int AS n FROM (
+		   SELECT intent_id::text AS id FROM claim WHERE holder IS NOT NULL AND expires_at > now()
+		   UNION
+		   SELECT body->>'intent' FROM forge_outbox
+		   WHERE adapter = 'claudeTasks' AND sent_at > now() - interval '5 minutes'
+		     AND body->>'intent' ~* $1) w`,
+		[UUID.source]
+	);
+	return n!.n;
+}
+
+/** I-287, I-362: what a drain may still start: each task's room this hour, and workers at once. */
+export type Room = { tasks: Map<string, number>; workers: number } | null;
+export const fireRoom = async (ctx: OpContext): Promise<Room> => ({
+	tasks: await taskRoom(ctx),
+	workers: config.cloudWorker.atOnce - (await workersAtWork(ctx))
+});
+
+/**
+ * I-287: fires a start at the task with the most budget left; a task that says slow down is passed
+ * over for the rest of the drain and the next one is asked. Says which task took it. I-362: an
+ * intent's start waits while atOnce workers are at work; the watcher's (it pushes nothing) never.
+ */
+export async function deliverFire(w: FireWrite, room: Room) {
 	const fire = getFire();
-	if (!fire) throw new Error('no_fire');
+	if (!fire || !room) throw new Error('no_fire');
+	const paced = UUID.test(w.intent);
+	if (paced && room.workers <= 0)
+		throw new Error(`waits: ${config.cloudWorker.atOnce} workers at work, GitHub's runs at once`);
+	const left = room.tasks;
 	const tasks = new Map(fireTasks().map((t) => [t.id, t] as [string, Task]));
 	let refusal: Error | null = null;
 	for (;;) {
@@ -48,6 +79,7 @@ export async function deliverFire(w: FireWrite, left: Map<string, number>) {
 		);
 		if (!failure) {
 			left.set(task.id, left.get(task.id)! - 1);
+			if (paced) room.workers -= 1;
 			return task.id;
 		}
 		if (!throttled(failure)) throw failure;
@@ -56,8 +88,6 @@ export async function deliverFire(w: FireWrite, left: Map<string, number>) {
 		refusal = failure;
 	}
 }
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** I-287: each start's trace names the task it went to, and the tasks this live cannot reach. */
 export async function traceStarts(ctx: OpContext, sent: { body: Write; task?: string }[]) {
