@@ -75,7 +75,12 @@ test('nothing light shows inside the gold ring', () => {
 	const layout = read('src/routes/+layout.svelte');
 	expect(layout.match(/--logo-disc:\s*(#[0-9a-fA-F]{6});/)?.[1]?.toLowerCase()).toBe(disc);
 	expect(get('overflow')).toBe('hidden');
-	expect(get('border-radius')).toBe('50%');
+	// I-329: round by the global button's pill radius (G-353: no component writes a radius), and
+	// the star sets none of its own that could square it.
+	expect(get('border-radius')).toBeUndefined();
+	expect(read('src/routes/+layout.svelte')).toMatch(
+		/:global\(button\) \{[^}]*border-radius: 999px;/
+	);
 	expect(get('border')).toBe('2px solid var(--amber)');
 });
 

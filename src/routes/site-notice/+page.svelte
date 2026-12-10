@@ -7,27 +7,27 @@
 	<p>Commercial Register: HRB 292608<br />Registration court: München</p>
 	<p><strong>Represented by:</strong><br />Daniel Janz</p>
 
-	<h2>Contact</h2>
+	<h2 class="text-lg">Contact</h2>
 	<p>Phone: +49 89 38466851<br />E-mail: <a href="mailto:mail@aven.ceo">mail@aven.ceo</a></p>
 
-	<h2>VAT ID</h2>
+	<h2 class="text-lg">VAT ID</h2>
 	<p>
 		Sales tax identification number according to Sect. 27 a of the Sales Tax Law:<br />DE368356417
 	</p>
 
-	<h2>Business identification number</h2>
+	<h2 class="text-lg">Business identification number</h2>
 	<p>DE368356417-00001</p>
 
-	<h2>Person responsible for editorial</h2>
+	<h2 class="text-lg">Person responsible for editorial</h2>
 	<p>Daniel Janz<br />Aventinstr. 8<br />80469 München</p>
 
-	<h2>Dispute resolution proceedings in front of a consumer arbitration board</h2>
+	<h2 class="text-lg">Dispute resolution proceedings in front of a consumer arbitration board</h2>
 	<p>
 		We are not willing or obliged to participate in dispute resolution proceedings in front of a
 		consumer arbitration board.
 	</p>
 
-	<h2>
+	<h2 class="text-lg">
 		Central contact point according to the Digital Services Act - DSA (Regulation (EU) 2022/2065)
 	</h2>
 	<p>

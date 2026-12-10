@@ -1,0 +1,23 @@
+{
+	"name": "release.status",
+	"kind": "query",
+	"capability": "release.status",
+	"input": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"sha": {
+				"default": null,
+				"anyOf": [
+					{
+						"type": "string",
+						"pattern": "^[0-9a-f]{40}$"
+					},
+					{
+						"type": "null"
+					}
+				]
+			}
+		}
+	}
+}

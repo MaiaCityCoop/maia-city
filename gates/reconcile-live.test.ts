@@ -185,8 +185,9 @@ test("one planner: the script's reconcile is live's", async () => {
 	expect(script.reconcile).toBe(api.reconcile);
 });
 
-test("Neon's schedule runs the pass as /jobs/reconcile", () => {
-	const neon = readFileSync('neon.ts', 'utf8');
-	expect(neon).toMatch(/functionPath: '\/jobs\/reconcile'/);
-	expect(readFileSync('api/routes/jobs.ts', 'utf8')).toContain("'/reconcile'");
+test("Neon's schedule runs the pass as /jobs/reconcile", async () => {
+	// I-335: neon.ts schedules the JOBS table, and the job router mounts every row of it.
+	const neon = (await import('../neon')).default;
+	expect(neon.triggers?.reconcile).toMatchObject({ functionPath: '/jobs/reconcile' });
+	expect((await import('../api/jobs')).JOBS['/jobs/reconcile']?.op).toBe('job.reconcile');
 });

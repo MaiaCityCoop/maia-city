@@ -18,5 +18,9 @@
 		"humanOnly": true,
 		"denied": "humans_only: a person signs a release, never an agent",
 		"groups": ["admin"]
+	},
+	"release.status": {
+		"description": "Whether a signed release covers a next commit: public, for the deploy and the promotion (I-11)",
+		"groups": ["system-release"]
 	}
 }

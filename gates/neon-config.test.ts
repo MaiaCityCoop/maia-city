@@ -12,7 +12,11 @@ const real = readFileSync(join(import.meta.dir, '..', 'neon.ts'), 'utf8');
 const variant = (name: string, source: string) => {
 	mkdirSync(join(dir, name));
 	const path = join(dir, name, 'neon.ts');
-	writeFileSync(path, source);
+	// I-335: neon.ts imports the JOBS table; the copy imports the repository's.
+	writeFileSync(
+		path,
+		source.replace("from './api/jobs'", `from '${join(import.meta.dir, '..', 'api', 'jobs')}'`)
+	);
 	return path;
 };
 
