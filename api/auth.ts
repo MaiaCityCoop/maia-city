@@ -9,7 +9,7 @@ import { clientDataOrigin, FOREIGN_SESSION_PATHS, sessionAudience } from './audi
 import { getAdapters } from './adapters';
 import { handoff } from './handoff';
 import { isLastAdmin } from './ops/members';
-import { emailClaims, sendCode } from './onboarding/account';
+import { emailClaims, sendCode } from './onboarding';
 import { requiredCredential } from './services';
 
 export type Role = 'admin' | 'traveler';

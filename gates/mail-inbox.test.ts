@@ -58,7 +58,7 @@ async function hook(
 	}
 }
 async function basic(token = TOKEN) {
-	const { postmarkWebhookAuth } = await import('../api/mail/webhook');
+	const { postmarkWebhookAuth } = await import('../api/postmark-webhook');
 	const { Username, Password } = postmarkWebhookAuth(token);
 	return `Basic ${Buffer.from(`${Username}:${Password}`).toString('base64')}`;
 }
