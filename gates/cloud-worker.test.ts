@@ -136,7 +136,8 @@ test('at most one start waits per intent, and none fires while a session holds t
 	const ctx = contextFor(admin);
 	// A hand-back or a freed need starts it again while the first start still waits: nothing more.
 	await startWorker(ctx, { id: i.id, name: i.name, title: 'Waits once' });
-	expect(fired).toHaveLength(1);
+	// One start, asked of each worker task at most once (I-287: a refusing task hands it on).
+	expect(new Set(fired).size).toBe(1);
 	expect((await titles(i.id)).filter((t) => t.includes('waits in the outbox'))).toHaveLength(1);
 	expect(
 		await sql(`SELECT 1 FROM forge_outbox WHERE key = 'fire:' || $1 AND sent_at IS NULL`, [i.id])
