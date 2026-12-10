@@ -56,7 +56,9 @@
 </script>
 
 <section class="inbox" aria-label="Inbox">
-	{#if error}<p class="error" role="alert">{error}</p>{/if}
+	{#if error}
+		<p class="error" role="alert">{error}</p>
+	{/if}
 	{#if mails === null && !error}
 		<p>Loading…</p>
 	{:else if mails?.length === 0}
@@ -65,7 +67,12 @@
 		<ul>
 			{#each mails as m (m.id)}
 				<li>
-					<button class="row" aria-expanded={open?.id === m.id} onclick={() => show(m.id)}>
+					<button
+						type="button"
+						class="row"
+						aria-expanded={open?.id === m.id}
+						onclick={() => show(m.id)}
+					>
 						<span class="dir">{m.direction === 'out' ? 'To' : 'From'}</span>
 						<span class="who">{m.direction === 'out' ? m.to : m.from}</span>
 						<span class="subject">{m.subject || '(no subject)'}</span>
@@ -75,7 +82,9 @@
 						<div class="mail">
 							<p class="meta">From {open.from} to {open.to}</p>
 							<pre>{open.text}</pre>
-							{#if open.html}<p class="meta">An HTML part is kept; only the text is shown.</p>{/if}
+							{#if open.html}
+								<p class="meta">An HTML part is kept; only the text is shown.</p>
+							{/if}
 							{#if open.attachments.length}
 								<p class="meta">
 									Attachments: {open.attachments.map((a) => `${a.name} (${a.type})`).join(', ')}
