@@ -3,20 +3,7 @@
 // `import type` is fine) of a service SDK in api, scripts, mods and src outside the files that own
 // that service. Use the seam's function (getAdapters, getAiGateway, the mail module, polar()).
 // Must be 0.
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
-
-const walk = (dir: string): string[] => {
-	try {
-		return readdirSync(dir).flatMap((f) => {
-			if (f === 'node_modules' || f.startsWith('.')) return [];
-			const p = join(dir, f);
-			return statSync(p).isDirectory() ? walk(p) : [p];
-		});
-	} catch {
-		return []; // a folder this checkout does not have imports nothing
-	}
-};
+import { files, report, text } from './lib';
 
 /** Package prefix -> the files or folders that may import it. */
 const SEAMS: [string, string[]][] = [
@@ -35,18 +22,16 @@ const owner = (pkg: string) =>
 const STATIC = /^\s*import\s+(?!type\b)[^'"]*?from\s+['"]([^'"]+)['"]/gm;
 const DYNAMIC = /(?<!type\s+\w+\s*=\s*|:\s*)\bimport\(\s*['"]([^'"]+)['"]\s*\)(?!\.[A-Z])/g;
 
-let count = 0;
-for (const f of ['api', 'scripts', 'mods', 'src'].flatMap(walk)) {
-	const path = f.replaceAll('\\', '/');
+const found: string[] = [];
+for (const path of files('api', 'scripts', 'mods', 'src')) {
 	if (!/\.(ts|tsx|svelte|mjs)$/.test(path) || path.endsWith('.test.ts')) continue;
-	const src = readFileSync(f, 'utf8');
+	const src = text(path);
 	for (const m of [...src.matchAll(STATIC), ...src.matchAll(DYNAMIC)]) {
 		const seam = owner(m[1]);
 		if (!seam || seam[1].some((s) => (s.endsWith('/') ? path.startsWith(s) : path === s))) continue;
-		count++;
-		console.error(
+		found.push(
 			`${path}:${src.slice(0, m.index).split('\n').length} imports ${m[1]} outside its seam (${seam[1].join(', ')}): call the seam instead (rule 6, I-175).`
 		);
 	}
 }
-console.log(count);
+report(found);
