@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { improves, isLooser, judgeValue, limitFor, parseRule } from '../api/gates/rule';
+import { improves, isLooser, judgeValue, limitFor, parseRule } from '../api/gates';
 
 /** A released Lean, never a nightly: lean/lean-toolchain names the same version. */
 export const LEAN = {
