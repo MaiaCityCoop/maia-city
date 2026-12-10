@@ -391,15 +391,17 @@ async function prOpened(
 export const intentOfTitle = (title: string) => /\(I-(\d+)\)\s*$/.exec(title)?.[1] ?? null;
 
 /**
- * I-161: links a PR to the intent its title names, when that intent is defined or working and has
- * no PR yet, so the PR's first gate run plans with the intent's own gate versions. Returns the
- * intent's id, or null when the title names none that may take it.
+ * I-161, I-256: links a PR to the intent its title names, when that intent is defined or working,
+ * or an idea delegated to Claude (its worker defines it on the draft), and has no PR yet. GitHub's
+ * pull_request delivery calls it first; the PR's first gate run is the fallback for a lost one.
+ * Returns the intent's id, or null when the title names none that may take it.
  */
 export async function linkPrByTitle(
 	ctx: OpContext,
 	pr: number,
 	title: string,
-	branch: string | null
+	branch: string | null,
+	by = 'The first gate run'
 ) {
 	const seq = intentOfTitle(title);
 	if (!seq) return null;
@@ -407,7 +409,8 @@ export async function linkPrByTitle(
 	const [w] = await ctx.db.query<{ id: string; state: string; was_delegated: string | null }>(
 		`WITH before AS (SELECT id, delegate_to FROM intent WHERE seq = $1)
 		 UPDATE intent SET pr_number = $2, delegate_to = NULL, delegated_at = NULL, updated_at = now()
-		 WHERE seq = $1 AND pr_number IS NULL AND state IN ('defined', 'working')
+		 WHERE seq = $1 AND pr_number IS NULL
+		   AND (state IN ('defined', 'working') OR (state = 'idea' AND delegate_to = 'claude'))
 		 RETURNING id, state, (SELECT delegate_to FROM before) AS was_delegated`,
 		[seq, pr]
 	);
@@ -416,7 +419,7 @@ export async function linkPrByTitle(
 		about: [w.id],
 		kind: 'note',
 		title: `PR #${pr} linked by its title`,
-		description: 'The first gate run found no intent with this PR and took the one its title names.'
+		description: `${by} found no intent with this PR and took the one its title names.`
 	});
 	await prOpened(ctx, w.id, pr, w.state, w.was_delegated);
 	return w.id;

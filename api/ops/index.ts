@@ -8,6 +8,7 @@ import { billingOps } from './billing';
 import { billingSelfOps } from './billing-self';
 import { bootOps } from './boot';
 import { fencedForAgents } from '../brain/fence';
+import { actorOps } from './actors';
 import { agentBrainOps } from './brain-agent';
 import { billingEventOps } from './billing-events';
 import { brainJobOps } from './brain-jobs';
@@ -59,6 +60,7 @@ function oldName(op: Op): Op {
 /** Every query and mutation the app and agents can run. */
 export const ops: (Op & { capability: string })[] = [
 	...bootOps,
+	...actorOps,
 	...billingOps,
 	...intentOps,
 	...claimOps,

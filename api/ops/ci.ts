@@ -25,7 +25,19 @@ type Plan = {
 	/** I-241: the PR's proposed gate changes this plan was made from (absent on older plans). */
 	proposed?: string[];
 	gates: Planned[];
+	/** I-240: on a PR, the main commit its merge commit sits on (first parent), or null. */
+	base?: string | null;
 };
+
+/** I-240: the main commit a PR's merge commit was made on, asked of GitHub once per run. */
+async function mergeBase(ci: CiClaims): Promise<string | null> {
+	if (ci.event !== 'pull_request') return null;
+	const c = await getForge()
+		?.commit?.(ci.sha)
+		// Unreadable: no base, so the baseline judges the PR as before.
+		.catch(() => null);
+	return c?.parents[0] ?? null;
+}
 
 /**
  * The PR's intent. I-161: a PR's first run may start before anyone set pr_number on its intent; then
@@ -85,7 +97,8 @@ async function freshPlan(
 		pr: ci.pr,
 		intent: intent ? `I-${intent.seq}` : null,
 		proposed,
-		gates
+		gates,
+		base: await mergeBase(ci)
 	};
 }
 

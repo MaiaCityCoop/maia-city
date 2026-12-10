@@ -1,5 +1,14 @@
 {
 	"capabilities": {
+		"actor.get": {
+			"description": "One actor instance (I-261): its state, data, newest steps and waiting messages"
+		},
+		"actor.kinds": {
+			"description": "Every actor kind the engine runs, as plain data (I-261)"
+		},
+		"actor.send": {
+			"description": "Send an actor instance a message (I-261)"
+		},
 		"app.boot": {
 			"description": "Who you are and a live handle for every query the app opens on start",
 			"offered": false
