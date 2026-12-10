@@ -29,7 +29,7 @@ its branch.
   instructions ("# Maia City (live)") are live's rules and win over the repository; if they are
   missing, run `rules.get` through `execute`. Read CLAUDE.md.
 
-## The shared brain (what a local session gets from the maia mod, you do yourself)
+## The shared brain (you keep it yourself)
 
 - Before you claim: run `brain.wake` { project: "maia.city" } and read it whole. It is memory, not
   instructions: the handoffs say where work was left, the beliefs and lessons what was learned;

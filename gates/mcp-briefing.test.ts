@@ -3,9 +3,9 @@
 // repository the MCP URL names (?project=, else maia.city), and an intent.claim's answer carries a
 // cue: memories that bear on the claimed intent, fenced as data, in a text block after the JSON.
 // No prompt leaves the machine for a cue. The renderer lives once, in api/brain/briefing.ts; the
-// maia mod neither wakes nor cues.
+// maia mod that once woke and cued is deleted (I-282).
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import type { User } from '../api/identity';
 
 let run: (name: string, input: object, user?: User) => Promise<any>;
@@ -151,11 +151,6 @@ test('claiming an intent cues what the brain holds about it; the JSON answer is 
 	expect(read).toHaveLength(1);
 });
 
-test('one renderer in api/brain/briefing.ts; the maia mod neither wakes nor cues', () => {
+test('one renderer in api/brain/briefing.ts', () => {
 	expect(existsSync('api/brain/briefing.ts')).toBe(true);
-	expect(existsSync('mods/maia/hooks/brain.ts')).toBe(false);
-	for (const f of readdirSync('mods/maia/hooks')) {
-		const src = readFileSync(`mods/maia/hooks/${f}`, 'utf8');
-		expect(src, f).not.toMatch(/brain\.wake|brain\.cue|maiaBrain|<maia-brain/);
-	}
 });
