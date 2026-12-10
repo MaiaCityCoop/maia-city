@@ -5,6 +5,7 @@
 // from a verified answer; a link is kept once; private
 // addresses are refused; avenMAIA may ingest. Every network call here is a fake.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { useNetwork } from '../api/services/transport';
 import type { User } from '../api/identity';
 import type { AiGateway } from '../api/ai';
 import type { Fetched } from '../api/extract/net';
@@ -260,20 +261,19 @@ test('an IPv4 address carried in IPv6 is refused, directly and behind a redirect
 	}
 	expect(refused).toBe(SMUGGLED.length);
 	// A public-looking site that redirects to one: the redirect is dialled through the same check.
-	const real = globalThis.fetch;
 	const asked: string[] = [];
-	globalThis.fetch = (async (u: URL | string) => {
+	useNetwork(async (u) => {
 		asked.push(String(u));
 		const to = SMUGGLED[asked.length - 1] ?? SMUGGLED[0];
 		return new Response(null, { status: 302, headers: { location: to } });
-	}) as typeof fetch;
+	});
 	try {
 		for (const _ of SMUGGLED)
-			await expect(guardedGet('http://redirects.invalid/')).rejects.toThrow('not_public');
+			await expect(guardedGet('http://redirects.example.org/')).rejects.toThrow('not_public');
 	} finally {
-		globalThis.fetch = real;
+		useNetwork(null);
 	}
-	expect(asked.every((u) => u.startsWith('http://redirects.invalid/'))).toBe(true);
+	expect(asked.every((u) => u.startsWith('http://redirects.example.org/'))).toBe(true);
 });
 
 test('every public service dials through the check, and the address checked is the one dialled', async () => {
