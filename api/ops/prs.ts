@@ -2,6 +2,7 @@
 // change; this reads them, and the board follows the same rows live (intent.live_prs).
 import * as z from 'zod';
 import type { PrFacts } from '../../src/lib/waiting';
+import { IS_HOLDABLE } from '../intent-lifecycle';
 import { intentId, intentKey } from './intents';
 import { defineOp, OpError } from './registry';
 
@@ -16,7 +17,7 @@ export const prOps = [
 			// I-220: written by GitHub's webhook (and the reconcile pass's refresh), not asked of GitHub.
 			const rows = await ctx.db.query<{ id: string; facts: PrFacts }>(
 				`SELECT i.id, f.facts FROM intent i JOIN pr_facts f ON f.pr_number = i.pr_number
-				 WHERE i.state IN ('idea', 'defined', 'working')`
+				 WHERE ${IS_HOLDABLE('i.state')}`
 			);
 			return Object.fromEntries(rows.map((r) => [r.id, r.facts])) as Record<string, PrFacts>;
 		}

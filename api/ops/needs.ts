@@ -2,16 +2,17 @@
 // a level: 'merged' (the code is on main, to build on) or 'live' (the behaviour runs on live). This is
 // the one answer to "what does it still wait for"; delegation, the landing hook, the sweep, the work
 // queue and the board all read it. It imports no other op module, so any of them may import it.
+import { NEED_LEVELS, NEED_UNMET, type NeedLevel } from '../intent-lifecycle';
 import type { OpContext } from './registry';
 
-export const NEED_LEVELS = ['merged', 'live'] as const;
-export type NeedLevel = (typeof NEED_LEVELS)[number];
+// I-294: the levels and what meets them are the lifecycle's; its old importers keep reading them here.
+export { NEED_LEVELS, type NeedLevel };
 
 /** One need not met yet: the intent named, the level it must reach, where it is now. */
 export type Wait = { id: string; name: string; level: NeedLevel; state: string };
 
 /** The SQL condition, over intent_need n and the needed intent x, that a need is not met yet. */
-export const UNMET = `NOT (x.state = 'live' OR (n.level = 'merged' AND x.state IN ('merged', 'proposal', 'shipping')))`;
+export const UNMET = NEED_UNMET('x.state', 'n.level');
 
 /**
  * What each of the given intents still waits for, in one read: its needs whose intent has not

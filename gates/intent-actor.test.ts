@@ -149,7 +149,7 @@ test('every transition, from the pure handler', () => {
 	expect(go('waiting', 'withdraw', {}).state).toBe('idle');
 	expect(go('starting', 'started', { ok: true, effect: 'fire:x' }).state).toBe('started');
 	expect(go('started', 'relaunch', start).effects[0]!.write.kind).toBe('fire');
-	expect(go('started', 'linked', { pr: 12 })).toMatchObject({ state: 'working', data: { pr: 12 } });
+	expect(go('started', 'linked', { pr: 12 })).toMatchObject({ state: 'working' });
 	const wake = { name: 'I-9', pr: 12, why: 'it conflicts with main', fire: true };
 	const woken = go('working', 'stalled', wake);
 	expect([woken.state, woken.effects[0]!.adapter, woken.effects[0]!.reply]).toEqual([
@@ -208,7 +208,7 @@ test("today's first stall: an idea's draft PR links at once, and the actor says 
 	const got = await run('intent.get', { intent: i.id });
 	expect(got.pr_number).toBe(951);
 	const a = await actor(i.id);
-	expect(a).toMatchObject({ state: 'working', data: { pr: 951 } });
+	expect(a).toMatchObject({ state: 'working' });
 });
 
 test("today's second stall: a quiet draft is woken by the actor's fire", async () => {

@@ -3,6 +3,7 @@
 import * as z from 'zod';
 import { owningSkill, SKILLS, type Skill } from '../../src/lib/skills';
 import { gateTwins } from './duplicates';
+import { IS_DELIVERED, IS_OPEN } from '../intent-lifecycle';
 import { defHash, direction, isLooser, parseRule } from '../gates';
 import { proposeOn, propose, storeVersion, withdraw } from './gate-changes';
 import { REPORTED, RUNNABLE } from './open-work';
@@ -54,7 +55,7 @@ export function plannedGates(ctx: OpContext, intent: string | null) {
 		        OR g.id IN (SELECT to_id FROM ref WHERE from_id = $1 AND rel = 'requires')
 		        OR g.id IN (
 		              SELECT r.to_id FROM ref r JOIN intent i ON i.id = r.from_id
-		              WHERE r.rel = 'requires' AND i.state IN ('merged', 'proposal', 'shipping', 'live')))
+		              WHERE r.rel = 'requires' AND ${IS_DELIVERED('i.state')}))
 		 ORDER BY g.seq`,
 		[intent, RUNNABLE]
 	);
@@ -281,7 +282,7 @@ export const gateOps = [
 		run: async (ctx, i) => ({
 			intents: await ctx.db.query(
 				`SELECT id, 'I-' || seq AS name, title, needs_decision AS question, updated_at
-				 FROM intent WHERE needs_decision IS NOT NULL AND state <> 'archived'
+				 FROM intent WHERE needs_decision IS NOT NULL AND ${IS_OPEN('state')}
 				 ORDER BY updated_at DESC, seq DESC LIMIT $1 OFFSET $2`,
 				[i.limit, offsetOf(i.cursor)]
 			)

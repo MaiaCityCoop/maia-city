@@ -207,7 +207,7 @@ export const claimOps = [
 				title: string;
 			}>(`SELECT state, delegate_to, 'I-' || seq AS name, title FROM intent WHERE id = $1`, [id]);
 			if (!row) throw new OpError(404, 'not_found');
-			if (i.to && !['idea', 'defined', 'working'].includes(row.state))
+			if (i.to && !HOLDABLE.includes(row.state))
 				throw new OpError(400, `not_delegable: ${row.state}`);
 			await ctx.db.query(
 				`UPDATE intent SET delegate_to = $2, delegated_at = CASE WHEN $2::text IS NULL THEN NULL ELSE now() END,
