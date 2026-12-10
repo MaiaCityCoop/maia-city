@@ -12,7 +12,7 @@ import { useLocal } from '../test/helpers/local';
 const admin: User = { id: 'u-admin', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
 const { run, ci } = useLocal('gate-silent', { as: admin });
 
-const push = (branch: string) => claims.main('c'.repeat(40), { branch, runId: 'r1' });
+const push = (branch: 'main' | 'next') => claims.main('c'.repeat(40), { branch, runId: 'r1' });
 const row = async (id: string) =>
 	(await run('intent.list')).find((x: { id: string }) => x.id === id);
 /** I-217: whether a worker is offered it, as the queue live's cloud workers and the sweep read says. */
