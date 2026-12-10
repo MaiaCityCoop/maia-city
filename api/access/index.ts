@@ -94,7 +94,7 @@ export const roleGroups = (role?: string | null): string[] => (role && SPEC.role
  */
 export function groupsOf(user: User, ci?: CiClaims): string[] {
 	if (ci) return SPEC.runners[ci.runner ?? 'gates'] ?? [];
-	if (user.role === 'system') return SPEC.systems[user.id] ?? [];
+	if (isSystem(user)) return SPEC.systems[user.id] ?? [];
 	const own = user.agent && user.client ? SPEC.clients[user.client] : undefined;
 	return own ?? roleGroups(user.role);
 }
@@ -110,6 +110,9 @@ const peopleOnly = (spec: Capability) => !!(spec.humanOnly || spec.grantsAccess)
 
 /** True when a capability grants access, so its op asks for a passkey step-up (I-305). */
 export const grantsAccess = (capability: string) => !!CAPS[capability]?.grantsAccess;
+
+/** I-335: true for a system principal (a webhook, the schedule), for the observed log line. */
+export const isSystem = (user: User) => user.role === 'system';
 
 /** True for an agent, a fact about the principal for behaviour that is not access (a recall). */
 export const isAgent = (user: User) => user.agent === true;

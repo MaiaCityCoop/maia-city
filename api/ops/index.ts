@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { authorize, authorizeCi, checkOp, forAgents, listedFor } from '../access';
+import { authorize, authorizeCi, checkOp, forAgents, isSystem, listedFor } from '../access';
 import { config } from '../config';
 import { getAdapters } from '../adapters';
 import type { CiClaims } from '../ci';
@@ -74,7 +74,7 @@ export async function runOp(
 	user: User,
 	emit?: Emit
 ): Promise<unknown> {
-	const kind = user.role === 'system' ? 'system' : user.agent ? 'agent' : 'person';
+	const kind = isSystem(user) ? 'system' : user.agent ? 'agent' : 'person';
 	return observed(name, kind, async () => {
 		const op = byName.get(name);
 		if (!op) throw new OpError(404, 'unknown_op');

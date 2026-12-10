@@ -98,13 +98,11 @@ test('neon.ts schedules exactly the JOBS table, and each job is an op', async ()
 	const neon = (await import('../neon')).default as {
 		triggers: Record<string, { functionPath: string; cron: string }>;
 	};
-	const scheduled = Object.fromEntries(
+	const scheduled: Record<string, string> = Object.fromEntries(
 		Object.values(neon.triggers).map((t) => [t.functionPath, t.cron])
 	);
-	const table = Object.fromEntries(
-		Object.entries(JOBS)
-			.filter(([, j]) => j.cron)
-			.map(([path, j]) => [path, j.cron])
+	const table: Record<string, string> = Object.fromEntries(
+		Object.entries(JOBS).flatMap(([path, j]) => (j.cron ? [[path, j.cron]] : []))
 	);
 	expect(scheduled).toEqual(table);
 	expect(read('neon.ts')).toMatch(/from '\.\/api\/jobs'/);
