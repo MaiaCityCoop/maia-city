@@ -10,6 +10,7 @@
 //     GitHub nothing;
 //   - Neon's schedule runs it, as /jobs/reconcile.
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
+import { useNetwork } from '../api/services/transport';
 import { existsSync, readFileSync } from 'node:fs';
 import type { Forge } from '../api/forge';
 import type { User } from '../api/identity';
@@ -109,13 +110,11 @@ const { forge } = recordingForge({
 });
 
 // No network in a gate: next's /health answers 503, so its served commit is unknown.
-const realFetch = globalThis.fetch;
-
 beforeAll(() => {
-	globalThis.fetch = (async (url: string | URL, init?: RequestInit) =>
-		String(url).endsWith('/health')
-			? new Response('', { status: 503 })
-			: realFetch(url, init)) as typeof fetch;
+	useNetwork(async (url) => {
+		if (url.pathname.endsWith('/health')) return new Response('', { status: 503 });
+		throw new Error(`no network in this gate: ${url.href}`);
+	});
 });
 const { ctx, sql } = useLocal('gate-reconcile-live', { as: admin });
 beforeAll(async () => {
@@ -129,7 +128,7 @@ afterEach(async () => {
 	await sql('DELETE FROM forge_outbox');
 });
 afterAll(() => {
-	globalThis.fetch = realFetch;
+	useNetwork(null);
 });
 
 const has = (a: Partial<Action>) =>

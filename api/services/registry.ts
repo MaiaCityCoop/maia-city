@@ -173,8 +173,8 @@ export type SecretName = keyof typeof SECRETS;
 /**
  * I-191: every third party this API calls, declared once. The transport (api/services/transport.ts)
  * refuses any other host, times every call out, retries only what is safe to repeat (GET, HEAD, or
- * a request with an Idempotency-Key) and records each call's duration and outcome. Hosts under the
- * reserved .invalid domain are let through for tests: they can never resolve.
+ * a request with an Idempotency-Key) and records each call's duration and outcome. No host passes
+ * by its name alone: a test injects a network (useNetwork) instead (I-398).
  */
 export type Service = {
 	/** Hosts it may reach (a host or any subdomain of it); 'public' for any public address. */
@@ -225,6 +225,20 @@ export const SERVICES = {
 		attempts: 1,
 		description:
 			'Plain embeddings for scripts; the API itself reaches RedPill only through the attested connection (api/ai.ts).'
+	},
+	polar: {
+		hosts: ['api.polar.sh', 'sandbox-api.polar.sh'],
+		timeoutMs: 30_000,
+		attempts: 3,
+		description:
+			"Billing: Polar's client (api/billing/polar.ts) sends every request through egress (I-398)."
+	},
+	postmark: {
+		hosts: ['api.postmarkapp.com'],
+		timeoutMs: 15_000,
+		// A mail has no idempotency key here; the mail actor retries a failed send itself.
+		attempts: 1,
+		description: "Mail: one POST to Postmark's /email per mail (api/mail/index.ts, I-398)."
 	},
 	polarFiles: {
 		// The link comes from Polar's authenticated answer; its host is not documented (I-191 keeps
