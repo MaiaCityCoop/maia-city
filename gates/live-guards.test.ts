@@ -13,7 +13,8 @@ import { afterAll, afterEach, beforeAll, expect, mock, spyOn, test } from 'bun:t
 import { readFileSync } from 'node:fs';
 import type { Forge } from '../api/forge';
 import type { User } from '../api/identity';
-import type { OpContext } from '../api/ops/registry';
+import { recordingForge } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
 const admin: User = { id: 'u-guard', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
 const COMMIT = 'c'.repeat(40);
@@ -21,8 +22,10 @@ const NEXT_COMMIT = 'd'.repeat(40);
 const BUNDLE = 'b'.repeat(64);
 const NEXT_BUNDLE = 'e'.repeat(64);
 
-let ctx: OpContext;
-let stop = async () => {};
+const { ctx } = useLocal('gate-live-guards', {
+	as: admin,
+	env: { MAIA_COMMIT: COMMIT, MAIA_BUNDLE: BUNDLE }
+});
 let setForge: (f: Forge | null) => void = () => {};
 let live: typeof import('../api/ops/reconcile-live');
 let rules: typeof import('../api/rulesets');
@@ -45,13 +48,12 @@ const statement = (digest: string, commit: string, branch: 'next' | 'live') => (
 });
 
 /** A forge with nothing to heal, whose rulesets and attestations the test sets. */
-const forge = (over: Partial<Forge>): Forge => ({
-	check: async () => {},
-	pulls: async () => ({}),
-	pipelineFacts: async () => ({ branches: [], prs: [], runs: [] }),
-	heal: async () => {},
-	...over
-});
+const forge = (over: Partial<Forge>): Forge =>
+	recordingForge({
+		pipelineFacts: async () => ({ branches: [], prs: [], runs: [] }),
+		heal: async () => {},
+		...over
+	}).forge;
 
 const goodAttestations = async (digest: string) =>
 	digest === BUNDLE
@@ -65,20 +67,10 @@ const errors: string[] = [];
 const warnings: string[] = [];
 
 beforeAll(async () => {
-	process.env.MAIA_COMMIT = COMMIT;
-	process.env.MAIA_BUNDLE = BUNDLE;
 	globalThis.fetch = (async (url: string | URL, init?: RequestInit) =>
 		String(url).endsWith('/health')
 			? (nextHealth?.clone() ?? new Response('', { status: 503 }))
 			: realFetch(url, init)) as typeof fetch;
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-live-guards-${process.pid}`
-	});
-	stop = local.stop;
-	ctx = (await import('../api/ops')).contextFor(admin);
 	({ setForge } = await import('../api/forge'));
 	live = await import('../api/ops/reconcile-live');
 	rules = await import('../api/rulesets');
@@ -91,10 +83,9 @@ afterEach(() => {
 	errors.length = 0;
 	warnings.length = 0;
 });
-afterAll(async () => {
+afterAll(() => {
 	globalThis.fetch = realFetch;
 	mock.restore();
-	await stop();
 });
 
 const alarmed = (s: string) => errors.some((e) => e.includes(s));
