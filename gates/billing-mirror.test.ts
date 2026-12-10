@@ -6,6 +6,7 @@
 // re-reading Polar's lists, writes the same mirror as the webhooks did; billing.sync removes
 // webhooks it does not own and backfills the mirror; next's sandbox org is the one Samuel chose.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { useNetwork } from '../api/services/transport';
 import { createHmac } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { ada } from '../test/helpers/brain';
@@ -356,14 +357,18 @@ test('no billing read touches Polar: every query op reads our database', async (
 
 test('an invoice is generated, fetched once into our store, and served only from us', async () => {
 	const PDF = Buffer.from('%PDF-1.4 maia invoice');
+	const LINK = 'https://files.polar.example/invoices/ord_u-inv_8.pdf';
+	// Polar's link answered by a network the test injects: egress refuses data: URLs (I-398).
+	const downloads: string[] = [];
+	useNetwork(async (url) => {
+		downloads.push(url.href);
+		return new Response(PDF, { headers: { 'content-type': 'application/pdf' } });
+	});
 	const asked: string[] = [];
 	const invoicing = {
 		orders: {
 			generateInvoice: async (id: string) => void asked.push(`generate ${id}`),
-			invoice: async (id: string) => (
-				asked.push(`invoice ${id}`),
-				{ url: `data:application/pdf;base64,${PDF.toString('base64')}` }
-			),
+			invoice: async (id: string) => (asked.push(`invoice ${id}`), { url: LINK }),
 			iterList: async function* () {
 				yield order('u-inv', 8, { is_invoice_generated: true, modified_at: T1 });
 			}
@@ -407,6 +412,9 @@ test('an invoice is generated, fetched once into our store, and served only from
 		`SELECT invoice_blob FROM billing_order WHERE polar_id = 'ord_u-inv_8'`
 	);
 	expect(healed.invoice_blob).toBe(hash);
+	expect(downloads.length).toBeGreaterThan(0);
+	expect(downloads.every((u) => u === LINK)).toBe(true);
+	useNetwork(null);
 	setPolar(null);
 });
 

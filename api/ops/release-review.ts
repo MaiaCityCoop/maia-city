@@ -1,7 +1,6 @@
 // I-272: what a person reviews before signing, read from live's own records: per intent its First
 // principles, the areas its merge touched and whether the change is quiet. The one place these
 // rules live; the release ops only call them.
-import { getForge } from '../forge';
 import { isLooser } from '../gates';
 import { log } from '../log';
 import type { OpContext } from './registry';
@@ -87,8 +86,8 @@ const FORGE_READS = 10;
  * and the card then leaves the areas out (the log says why).
  */
 async function pathsFromForge(ctx: OpContext, r: ReviewRow): Promise<string[] | null> {
-	const forge = getForge();
-	if (!r.merge_sha || !forge?.commit || !forge.compare) return null;
+	const forge = ctx.forge;
+	if (!r.merge_sha || !forge) return null;
 	try {
 		const [parent] = (await forge.commit(r.merge_sha)).parents;
 		if (!parent) return null;

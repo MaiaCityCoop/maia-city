@@ -5,6 +5,7 @@
 // succeeded or failed. No source calls zernio.com/api/v1 except the webhook registration, which
 // says why next to the call. Nothing here reaches Zernio: a stub on a host that cannot exist.
 import { beforeAll, expect, test } from 'bun:test';
+import { useNetwork } from '../api/services/transport';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -17,15 +18,14 @@ beforeAll(async () => {
 	zernio = await import('../api/zernio');
 });
 
-const base = 'https://zernio-v2.invalid/v2';
+const base = 'https://api.zernio.com/v2';
 type Seen = { method: string; path: string; key: string | null; at: number };
 type Reply = (path: string, method: string, n: number) => Response;
 
-/** Points fetch at a stub for the length of fn; every request is recorded. */
+/** Points egress at a stub network for the length of fn; every request is recorded. */
 async function stub<T>(reply: Reply, fn: (seen: Seen[]) => Promise<T>): Promise<T> {
-	const real = globalThis.fetch;
 	const seen: Seen[] = [];
-	globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+	useNetwork(async (url, init) => {
 		const href = String(url);
 		if (!href.startsWith(base)) throw new Error(`unexpected request to ${href}`);
 		const path = href.slice(base.length);
@@ -37,11 +37,11 @@ async function stub<T>(reply: Reply, fn: (seen: Seen[]) => Promise<T>): Promise<
 			at: Date.now()
 		});
 		return reply(path, method, seen.length);
-	}) as typeof fetch;
+	});
 	try {
 		return await fn(seen);
 	} finally {
-		globalThis.fetch = real;
+		useNetwork(null);
 	}
 }
 const json = (b: unknown, status = 200, headers: Record<string, string> = {}) =>
