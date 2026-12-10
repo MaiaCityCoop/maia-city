@@ -1,28 +1,30 @@
-// I-259: live wakes stalled work itself; nothing waits on a GitHub schedule (needs-fixing.yml's ran
-// once in a morning). The rule is needs() (api/stall.ts); the facts are live's own: pr_facts, which
-// GitHub's webhook and the healing pass keep current, the intent's claim, and the outbox, which
-// remembers when live last labeled a PR. A PR that needs its worker is labeled needs-fixing through
-// the outbox (kind label, GitHub's budget), and the Maia cloud worker task fires on that label.
-// By event: a delivery about a PR sweeps that PR; one that says main moved sweeps every open intent
-// PR (a merge can make any of them conflict). By schedule: the healing pass (/jobs/reconcile) sweeps
-// them all, and fires the worker again for a delegation whose draft never opened.
+// I-259, I-285: live wakes stalled work itself; nothing waits on a GitHub schedule or a label. The
+// rule is needs() (api/stall.ts); the facts are live's own: pr_facts, which GitHub's webhook and the
+// healing pass keep current, the intent's claim, and the outbox, which remembers when live last fired
+// the intent's worker. A PR that needs its worker wakes it: a fire of the Maia cloud worker task
+// through the outbox (the claudeTasks adapter and its budget) naming the intent, its PR and why, and
+// a trace record on the intent. By event: a delivery about a PR sweeps that PR; one that says main
+// moved sweeps every open intent PR (a merge can make any of them conflict). By schedule: the
+// healing pass (/jobs/reconcile) sweeps them all, and fires the worker again for a delegation whose
+// PR never opened. Without the task's token nothing is fired, so nothing is swept.
+import { getFire } from '../cloud-worker';
 import { log } from '../log';
-import { LABEL, needs, type PrFacts } from '../stall';
+import { needs, type PrFacts } from '../stall';
 import type { Forge } from '../forge';
-import { sendAll } from './forge-outbox';
 import { HOLDABLE } from './intents';
 import type { OpContext } from './registry';
-import { relaunchPending } from './worker';
+import { relaunchPending, wake } from './worker';
 
 /** What pr_facts stores of a PR: what the forge read (api stays below src, G-249). */
 type Stored = Awaited<ReturnType<Forge['pulls']>>[number];
 
 type Row = {
+	id: string;
 	pr_number: number;
 	name: string;
 	held: boolean;
 	facts: Stored;
-	labeled_at: string | null;
+	woken_at: string | null;
 };
 
 /** The facts needs() reads, from what live stores of a PR. */
@@ -35,7 +37,7 @@ export function factsOf(r: Row, now: number): PrFacts {
 		mergeable: f.conflict ? 'dirty' : 'clean',
 		// Unknown: not quiet (only a draft silent for an hour is).
 		pushedAt: f.pushed_at ?? new Date(now).toISOString(),
-		labeledAt: r.labeled_at,
+		wokenAt: r.woken_at,
 		checks: (f.checks ?? []).map((c) => ({
 			name: c.name,
 			conclusion: c.state === 'failed' ? 'failure' : c.state === 'passed' ? 'success' : null,
@@ -47,40 +49,36 @@ export function factsOf(r: Row, now: number): PrFacts {
 }
 
 /**
- * Labels needs-fixing every open intent PR (or only these) that needs its worker; says which and why.
- * A label still in the outbox, or sent within the hour, counts as labeled: no second write.
+ * Wakes the worker of every open intent PR (or only these) that needs it; says which and why. A fire
+ * for the intent still in the outbox, or sent within the hour, counts as woken: no second fire.
  */
 export async function sweepStalled(ctx: OpContext, only?: number[], now = Date.now()) {
-	if (only && !only.length) return [];
+	if ((only && !only.length) || !getFire()) return [];
 	const rows = await ctx.db.query<Row>(
-		`SELECT i.pr_number::int AS pr_number, 'I-' || i.seq AS name, f.facts,
+		`SELECT i.id, i.pr_number::int AS pr_number, 'I-' || i.seq AS name, f.facts,
 		        EXISTS (SELECT 1 FROM claim c WHERE c.intent_id = i.id AND c.holder IS NOT NULL
 		                AND c.expires_at > now()) AS held,
 		        (SELECT max(coalesce(o.sent_at, now())) FROM forge_outbox o
-		         WHERE o.key = 'label:' || i.pr_number || ':' || $3)::text AS labeled_at
+		         WHERE o.key = 'fire:' || i.id)::text AS woken_at
 		 FROM intent i JOIN pr_facts f ON f.pr_number = i.pr_number
 		 WHERE i.state = ANY($1::text[]) AND ($2::int[] IS NULL OR i.pr_number = ANY($2::int[]))
 		 ORDER BY i.pr_number`,
-		[HOLDABLE, only ?? null, LABEL]
+		[HOLDABLE, only ?? null]
 	);
 	const due = rows
 		.map((r) => ({ r, why: needs(factsOf(r, now), now) }))
 		.filter((d): d is { r: Row; why: string } => !!d.why);
-	if (!due.length) return [];
-	await sendAll(
-		ctx,
-		due.map(({ r }) => ({ kind: 'label' as const, pr: r.pr_number, label: LABEL }))
-	);
-	const labeled = due.map(({ r, why }) => `#${r.pr_number} (${r.name}): ${why}`);
-	log('info', 'stall.labeled', { labeled });
-	return labeled;
+	for (const { r, why } of due) await wake(ctx, r, r.pr_number, why);
+	const woken = due.map(({ r, why }) => `#${r.pr_number} (${r.name}): ${why}`);
+	if (woken.length) log('info', 'stall.woken', { woken });
+	return woken;
 }
 
-/** The schedule's pass: every open intent PR swept, and delegations whose draft never opened fired again. */
+/** The schedule's pass: every open intent PR swept, and delegations whose PR never opened fired again. */
 export async function sweepAll(ctx: OpContext) {
-	const labeled = await sweepStalled(ctx);
+	const woken = await sweepStalled(ctx);
 	const refired = await relaunchPending(ctx);
-	return { labeled, refired };
+	return { woken, refired };
 }
 
 type Delivery = {

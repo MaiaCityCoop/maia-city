@@ -111,7 +111,7 @@ export async function applyDelivery(ctx: OpContext, id: string, event: string, p
 }
 
 /**
- * I-259: a PR an event touched is swept at once (a failed run labels it); when main moved, every open
+ * I-259: a PR an event touched is swept at once (a failed run wakes its worker, I-285); when main moved, every open
  * intent PR is read again and swept, so one a merge made conflict wakes its worker without a schedule.
  */
 async function sweepAfter(ctx: OpContext, event: string, p: Payload, prs: { number: number }[]) {
