@@ -6,7 +6,8 @@ import * as z from 'zod';
 import { getForge } from '../forge';
 import { kindOf, mediaTypeOf } from '../media-types';
 import { heldIntent } from './gate-from-branch';
-import { attach, intentKey, MAX_BLOB, storeBlob } from './intents';
+import { MAX_BLOB, storeBlob } from './blob-store';
+import { attach, intentKey } from './intents';
 import { defineOp, OpError } from './registry';
 
 /** Commits searched on the branch for the one named: up to 2 pages of 100. */
