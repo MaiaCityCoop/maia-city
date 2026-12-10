@@ -133,6 +133,7 @@
 	}
 </script>
 
+<!-- biome-ignore lint/a11y/noStaticElementInteractions: a click on the backdrop is the pointer's way out; Escape (onKey) is the keyboard's -->
 <div class="backdrop" role="presentation" onclick={onClose}></div>
 <div class="chat card" role="dialog" aria-label="avenMAIA" aria-modal="true" tabindex="-1">
 	<div class="log" bind:this={log}>
@@ -145,22 +146,25 @@
 		{/if}
 		{#each messages as m, i (i)}
 			<p class="msg radius-sm {m.role}">{tidy(m.content)}</p>
-			{#if m.images?.length}<ChatImages images={m.images} />{/if}
+			{#if m.images?.length}
+				<ChatImages images={m.images} />
+			{/if}
 			{#if m.steps?.length}
 				<ChatSteps steps={m.steps} {onIntent} />
 			{/if}
 			<!-- I-55: what changed is read from the ops that ran, not from her words. -->
 			{@const changed = m.role === 'assistant' ? changeLine(m.steps) : null}
-			{#if changed}<p class="changed text-xs" class:none={changed.startsWith('Nothing')}>
+			{#if changed}
+				<p class="changed text-xs" class:none={changed.startsWith('Nothing')}>
 					{changed}
-				</p>{/if}
+				</p>
+			{/if}
 		{/each}
 		{#if busy && liveSteps.length}
 			<ChatSteps steps={liveSteps} {onIntent} />
 		{/if}
 		{#if busy && liveText}
-			<!-- One line on purpose: the bubble keeps white-space, so a line break would show as a gap. -->
-			<!-- prettier-ignore -->
+			<!-- biome-ignore format: one line on purpose: the bubble keeps white-space, so a line break would show as a gap -->
 			<p class="msg assistant streaming radius-sm" class:unverified>{liveText}{#if unverified}<small class="badge text-xs">unverified, checking the receipt</small>{/if}</p>
 		{/if}
 		{#if busy}
@@ -168,12 +172,21 @@
 				<Logo size={22} class="spark" /><ChatThinking />
 			</div>
 		{/if}
-		{#if error}<p class="error" role="alert">{error}</p>{/if}
+		{#if error}
+			<p class="error" role="alert">{error}</p>
+		{/if}
 	</div>
 	<!-- I-283: one composer, after the Claude app's (Samuel, 2026-12-10): idle, one pill row of
 	     attach, the field and voice and send; with text or images it grows into a card, the images
 	     at its top, the field across it, the buttons in a row below. The log scrolls above it. -->
-	<form class="composer radius-lg" class:open onsubmit={(e) => (e.preventDefault(), send())}>
+	<form
+		class="composer radius-lg"
+		class:open
+		onsubmit={(e) => {
+			e.preventDefault();
+			send();
+		}}
+	>
 		<ChatImages bind:images={attached} removable />
 		<textarea
 			bind:this={field}
@@ -182,7 +195,8 @@
 			onpaste={(e) => e.clipboardData?.files.length && attach(e.clipboardData.files)}
 			rows="1"
 			placeholder="Message avenMAIA"
-			aria-label="Message avenMAIA"></textarea>
+			aria-label="Message avenMAIA"
+		></textarea>
 		<!-- I-232: images go with the message (pasted ones too), stored first with blob.put. -->
 		<input
 			bind:this={picker}
@@ -191,7 +205,10 @@
 			multiple
 			hidden
 			aria-label="Attach images"
-			onchange={(e) => (attach(e.currentTarget.files ?? []), (e.currentTarget.value = ''))}
+			onchange={(e) => {
+				attach(e.currentTarget.files ?? []);
+				e.currentTarget.value = '';
+			}}
 		/>
 		<button
 			type="button"
@@ -203,14 +220,20 @@
 			<Icon name="plus" size={20} />
 		</button>
 		<!-- I-39: speech becomes the prompt, sent the same way as typed text. -->
-		<VoiceInput disabled={busy} onTranscript={(text) => ((draft = text), send())} />
+		<VoiceInput
+			disabled={busy}
+			onTranscript={(text) => {
+				draft = text;
+				send();
+			}}
+		/>
 		<button type="submit" class="tool send" aria-label="Send" disabled={busy || !draft.trim()}>
 			<Icon name="arrow-up" size={20} />
 		</button>
 	</form>
 	<!-- I-235: no header; the chat is closed by the one close tab, a half circle at its bottom centre.
 	     I-283: the card's own, a bulge of its outline in its colour, not a dark control. -->
-	<button class="close-tab down" aria-label="Close" onclick={onClose}>
+	<button type="button" class="close-tab down" aria-label="Close" onclick={onClose}>
 		<Icon name="x" size={16} />
 	</button>
 </div>

@@ -192,9 +192,8 @@
 		<div class="actions">
 			<div class="corner">
 				<p class="brand">
-					<span class="name text-md">Maia City</span><span class="tag text-2xs tracking-label">
-						Capital of Abundance
-					</span>
+					<span class="name text-md">Maia City</span
+					><span class="tag text-2xs tracking-label"> Capital of Abundance </span>
 				</p>
 				<nav class="legal text-xs tracking-button" aria-label="Account and legal">
 					<a href={resolve('site-notice/')}>Site notice</a>

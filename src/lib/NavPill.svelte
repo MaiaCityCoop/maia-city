@@ -59,10 +59,11 @@
 <svelte:window onpointerdown={outside} onkeydown={key} onresize={() => open && place()} />
 
 <nav class="pill control" aria-label="Quick">
-	<button class="home" aria-label="Home" onclick={onHome}>
+	<button type="button" class="home" aria-label="Home" onclick={onHome}>
 		<Icon name="home" size={19} />
 	</button>
 	<button
+		type="button"
 		bind:this={star}
 		class="star"
 		aria-label={onMaia ? 'Talk to avenMAIA' : 'avenMAIA (admins only)'}
@@ -73,6 +74,7 @@
 		<Logo size="100%" />
 	</button>
 	<button
+		type="button"
 		bind:this={button}
 		class="me text-xs"
 		aria-label={`Account: ${me.name}`}
@@ -95,7 +97,9 @@
 		<p class="name">{me.name}</p>
 		<p class="role text-sm"><strong class={me.role}>{me.role}</strong> · {ENV_NAME}</p>
 		<a role="menuitem" class="profile radius-xs" href={resolve('profile/')}>Profile</a>
-		<button role="menuitem" class="out radius-xs" onclick={onSignOut}>Sign out</button>
+		<button type="button" role="menuitem" class="out radius-xs" onclick={onSignOut}>
+			Sign out
+		</button>
 		<!-- I-196: the bottom bar holds the screen's edge, so the legal links live here. -->
 		<p class="legal text-sm">
 			<a role="menuitem" href={resolve('site-notice/')}>Site notice</a>

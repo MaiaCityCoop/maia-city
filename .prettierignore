@@ -33,6 +33,28 @@ src/lib/GameScreen.svelte
 src/lib/Markdown.svelte
 src/lib/SignRelease.svelte
 
+# I-360 (slice 4 of I-315): Biome formats the account, chat, landing and route views.
+src/lib/Auth.svelte
+src/lib/AuthCard.svelte
+src/lib/EmailLevel.svelte
+src/lib/Identities.svelte
+src/lib/Members.svelte
+src/lib/Membership.svelte
+src/lib/Profile.svelte
+src/lib/RenameField.svelte
+src/lib/Landing.svelte
+src/lib/Legal.svelte
+src/lib/NavPill.svelte
+src/lib/ProgressBar.svelte
+src/lib/MaiaChat.svelte
+src/lib/ChatImages.svelte
+src/lib/ChatSteps.svelte
+src/lib/ChatThinking.svelte
+src/lib/VoiceInput.svelte
+src/routes/+page.svelte
+src/routes/consent/+page.svelte
+src/routes/login/+page.svelte
+
 # Package Managers
 package-lock.json
 pnpm-lock.yaml
