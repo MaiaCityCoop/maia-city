@@ -22,13 +22,13 @@ const styles = (path: string, source: string) =>
 		: [...source.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join('\n');
 
 // Classes written on a form control in this file's markup.
-export const fieldClasses = (source: string) => {
-	const out = new Set<string>();
-	for (const tag of source.matchAll(/<(?:input|select|textarea)\b[^>]*>/g))
-		for (const m of tag[0].matchAll(/\bclass="([^"{}]*)"|\bclass:([\w-]+)/g))
-			for (const c of (m[1] ?? m[2]).split(/\s+/).filter(Boolean)) out.add(c);
-	return out;
-};
+export const fieldClasses = (source: string) =>
+	new Set(
+		[...source.matchAll(/<(?:input|select|textarea)\b[^>]*>/g)]
+			.flatMap((tag) => [...tag[0].matchAll(/\bclass="([^"{}]*)"|\bclass:([\w-]+)/g)])
+			.flatMap((m) => (m[1] ?? m[2]).split(/\s+/))
+			.filter(Boolean)
+	);
 
 // Is a font size at least 16px? px and rem (16px root) are judged; max(16px, ...) holds by itself;
 // anything relative (em, %, smaller) could fall under it.
@@ -42,40 +42,45 @@ export const bigEnough = (value: string) => {
 
 const ELEMENT = /(?:^|[\s>+~(,])(input|select|textarea)\b/;
 
-export function smallFields(root = 'src'): string[] {
-	const found: string[] = [];
-	for (const path of files(root)) {
-		const source = readFileSync(path, 'utf8');
-		const classes = fieldClasses(source);
-		const css = styles(path, source).replace(/\/\*[\s\S]*?\*\//g, '');
-		for (const rule of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-			const selector = rule[1].trim();
-			if (selector.startsWith('@')) continue;
-			const targets = selector.split(',').some((part) => {
-				const last =
-					part
-						.trim()
-						.split(/[\s>+~]+/)
-						.pop() ?? '';
-				if (/::?placeholder/.test(last)) return false;
-				return (
-					ELEMENT.test(` ${last}`) ||
-					[...last.matchAll(/\.([\w-]+)/g)].some((c) => classes.has(c[1]))
-				);
-			});
-			if (!targets) continue;
-			for (const decl of rule[2].split(';')) {
-				const [prop, ...rest] = decl.split(':');
-				const name = prop?.trim();
-				const value = rest.join(':');
-				const shorthand = name === 'font' && !(path === LAYOUT && selector.includes('button'));
-				if (shorthand || (name === 'font-size' && !bigEnough(value)))
-					found.push(`${path}: ${selector} { ${name}:${value} }`);
-			}
-		}
-	}
-	return found;
-}
+// Does one selector part (between commas) end on a form control?
+const onField = (part: string, classes: Set<string>) => {
+	const last =
+		part
+			.trim()
+			.split(/[\s>+~]+/)
+			.pop() ?? '';
+	if (/::?placeholder/.test(last)) return false;
+	return (
+		ELEMENT.test(` ${last}`) || [...last.matchAll(/\.([\w-]+)/g)].some((c) => classes.has(c[1]))
+	);
+};
+
+// The declarations of one rule that could make a field smaller than 16px.
+const smallDecls = (path: string, selector: string, body: string) =>
+	body
+		.split(';')
+		.map((decl) => {
+			const [prop, ...rest] = decl.split(':');
+			return { name: prop?.trim(), value: rest.join(':') };
+		})
+		.filter(({ name, value }) => {
+			if (name === 'font') return !(path === LAYOUT && selector.includes('button'));
+			return name === 'font-size' && !bigEnough(value);
+		})
+		.map(({ name, value }) => `${path}: ${selector} { ${name}:${value} }`);
+
+const inFile = (path: string) => {
+	const source = readFileSync(path, 'utf8');
+	const classes = fieldClasses(source);
+	const css = styles(path, source).replace(/\/\*[\s\S]*?\*\//g, '');
+	return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+		.map((rule) => ({ selector: rule[1].trim(), body: rule[2] }))
+		.filter(({ selector }) => !selector.startsWith('@'))
+		.filter(({ selector }) => selector.split(',').some((part) => onField(part, classes)))
+		.flatMap(({ selector, body }) => smallDecls(path, selector, body));
+};
+
+export const smallFields = (root = 'src'): string[] => files(root).flatMap(inFile);
 
 if (import.meta.main) {
 	const found = smallFields();
