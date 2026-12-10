@@ -48,7 +48,9 @@
 </script>
 
 <section class="inbox" aria-label="Inbox">
-	{#if error}<p class="error" role="alert">{error}</p>{/if}
+	{#if error}
+		<p class="error" role="alert">{error}</p>
+	{/if}
 	{#if mails === null && !error}
 		<p class="empty" role="status">Loading…</p>
 	{:else if mails?.length === 0}
@@ -67,7 +69,9 @@
 						<div class="mail">
 							<p class="meta">From {open.from} to {open.to}</p>
 							<pre>{open.text}</pre>
-							{#if open.html}<p class="meta">An HTML part is kept; only the text is shown.</p>{/if}
+							{#if open.html}
+								<p class="meta">An HTML part is kept; only the text is shown.</p>
+							{/if}
 							{#if open.attachments.length}
 								<p class="meta">
 									Attachments: {open.attachments.map((a) => `${a.name} (${a.type})`).join(', ')}

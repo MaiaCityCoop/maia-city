@@ -4,7 +4,7 @@
 	import Icon, { type IconName } from './Icon.svelte';
 	import Markdown from './Markdown.svelte';
 	import ArtifactChip from './ArtifactChip.svelte';
-	import { type Trace } from './intents.svelte';
+	import type { Trace } from './intents.svelte';
 
 	let { item: t, now = Date.now() }: { item: Trace; now?: number } = $props();
 	let open = $state(false);
@@ -25,21 +25,33 @@
 </script>
 
 <li class="item" data-kind={t.kind} data-outcome={t.outcome}>
-	<button class="row" aria-expanded={open} disabled={!hasMore} onclick={() => (open = !open)}>
+	<button
+		type="button"
+		class="row"
+		aria-expanded={open}
+		disabled={!hasMore}
+		onclick={() => (open = !open)}
+	>
 		<span class="kind"><Icon name={ICON[t.kind] ?? 'note'} size={13} /></span>
 		<span class="text">
 			<span class="title">{t.title}</span>
-			{#if t.description}<span class="desc">{t.description}</span>{/if}
+			{#if t.description}
+				<span class="desc">{t.description}</span>
+			{/if}
 		</span>
 		<span class="side">
 			<span class="badges">
-				{#if t.outcome !== 'ok'}<span class="badge outcome">{t.outcome}</span>{/if}
+				{#if t.outcome !== 'ok'}
+					<span class="badge outcome">{t.outcome}</span>
+				{/if}
 				<span class="badge type">{t.kind}</span>
 			</span>
 			<span class="meta">
-				{#if t.artifacts.length}<span class="res">
+				{#if t.artifacts.length}
+					<span class="res">
 						<Icon name="link" size={11} />{t.artifacts.length}
-					</span>{/if}
+					</span>
+				{/if}
 				<span title={when}>{ago(t.at, now)}</span>
 				<span>{t.agent ? `${t.agent} · ${t.actor}` : t.actor}</span>
 				<span class="chev" class:open class:hidden={!hasMore}>
@@ -50,16 +62,23 @@
 	</button>
 	{#if open}
 		<div class="body">
-			{#if t.summary}<Markdown text={t.summary} />{/if}
+			{#if t.summary}
+				<Markdown text={t.summary} />
+			{/if}
 			{#if t.artifacts.length}
 				<div class="chips">
-					{#each t.artifacts as r (r.id)}<ArtifactChip artifact={r} />{/each}
+					{#each t.artifacts as r (r.id)}
+						<ArtifactChip artifact={r} />
+					{/each}
 				</div>
 			{/if}
 			<p class="by">
-				{when} · {#if t.agent}{t.agent} for
+				{when} ·
+				{#if t.agent}
+					{t.agent} for
 				{/if}{t.actor}{#if t.session}
-					· {t.session}{/if}
+					· {t.session}
+				{/if}
 			</p>
 		</div>
 	{/if}

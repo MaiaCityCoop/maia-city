@@ -27,7 +27,9 @@
 	{/key}
 {:else}
 	<div class="content">
-		{#if stories.error}<p class="error" role="alert">{stories.error}</p>{/if}
+		{#if stories.error}
+			<p class="error" role="alert">{stories.error}</p>
+		{/if}
 		<KanbanBoard columns={COLUMNS} label={(c) => v.COLUMN_LABEL[c]}>
 			{#snippet column(c)}
 				<header title={v.COLUMN_HINT[c]}>
@@ -42,7 +44,9 @@
 					>
 						<span class="eyebrow">{v.postCount(s)} · {ago(s.updated_at, now)}</span>
 						<span class="title">{s.title}</span>
-						{#if s.failed}<span class="failed">{v.failures(s)}</span>{/if}
+						{#if s.failed}
+							<span class="failed">{v.failures(s)}</span>
+						{/if}
 						<ProgressBar
 							class="bar"
 							value={v.line(s)}

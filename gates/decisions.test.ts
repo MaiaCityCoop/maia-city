@@ -1,60 +1,52 @@
 // G (I-56) People are asked on the board, not in a chat. decision.list names what waits for a
 // person: intents that asked a question (I-49). v2 (I-73): no gate waits for a person any more; a
 // gate change travels with its intent's PR. The board shows the questions and opens the intent.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import type { User } from '../api/identity';
+import { b64, gateDef } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let runOp: (name: string, input: unknown, user: any) => Promise<any>;
-let stop = async () => {};
-const agent = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
-const person = { ...agent, agent: false };
-const traveler = { id: 'u-t', name: 'Tom', role: 'traveler', liveRole: 'traveler', agent: false };
-
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-decisions-${process.pid}`
-	});
-	stop = local.stop;
-	({ runOp } = await import('../api/ops'));
-});
-afterAll(() => stop());
+const agent: User = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
+const person: User = { ...agent, agent: false };
+const traveler: User = {
+	id: 'u-t',
+	name: 'Tom',
+	role: 'traveler',
+	liveRole: 'traveler',
+	agent: false
+};
+const { run } = useLocal('gate-decisions', { as: agent });
 
 test('a new test for a gate waits for nobody', async () => {
-	const i = await runOp('intent.create', { title: 'Changes a gate' }, agent);
-	await runOp(
+	const i = await run('intent.create', { title: 'Changes a gate' }, agent);
+	await run(
 		'gate.define',
-		{
+		gateDef('gates/decided.test.ts', {
 			intent: i.id,
 			title: 'Decided gate',
-			runner: 'test',
-			spec: { path: 'gates/decided.test.ts' },
-			rule: '== 1',
-			strength: 'tested',
-			source: { base64: Buffer.from('decisions v1').toString('base64') }
-		},
+			source: { base64: b64('decisions v1') }
+		}),
 		agent
 	);
-	const d = await runOp('decision.list', {}, agent);
+	const d = await run('decision.list', {}, agent);
 	expect(Object.keys(d)).toEqual(['intents']);
 });
 
 test('intents that asked a person are listed until decided', async () => {
-	const i = await runOp('intent.create', { title: 'Asks a person' }, agent);
-	await runOp('intent.ask', { intent: i.id, question: 'Delete the old rows?' }, agent);
-	let d = await runOp('decision.list', {}, agent);
+	const i = await run('intent.create', { title: 'Asks a person' }, agent);
+	await run('intent.ask', { intent: i.id, question: 'Delete the old rows?' }, agent);
+	let d = await run('decision.list', {}, agent);
 	expect(d.intents.find((x: { id: string }) => x.id === i.id)?.question).toBe(
 		'Delete the old rows?'
 	);
-	await runOp('intent.decide', { intent: i.id, decision: 'Yes' }, person);
-	d = await runOp('decision.list', {}, agent);
+	await run('intent.decide', { intent: i.id, decision: 'Yes' }, person);
+	d = await run('decision.list', {}, agent);
 	expect(d.intents.find((x: { id: string }) => x.id === i.id)).toBeUndefined();
 });
 
 test('admins only', async () => {
-	await expect(runOp('decision.list', {}, traveler)).rejects.toThrow('forbidden');
+	await expect(run('decision.list', {}, traveler)).rejects.toThrow('forbidden');
 });
 
 test('the board shows what waits for a person and opens the intent', () => {

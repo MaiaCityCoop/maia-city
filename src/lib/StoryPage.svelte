@@ -35,16 +35,20 @@
 </script>
 
 <article class="story">
-	{#if q.error ?? approving.error}<p class="error" role="alert">
+	{#if q.error ?? approving.error}
+		<p class="error" role="alert">
 			{q.error ?? approving.error}
-		</p>{/if}
+		</p>
+	{/if}
 	{#if story}
 		<div class="intro">
 			<ProgressBar
 				value={v.line(story)}
 				label={`${story.progress.done} of ${story.progress.total} posts past ${v.COLUMN_LABEL[story.column]}`}
 			/>
-			{#if story.body}<Markdown text={story.body} />{/if}
+			{#if story.body}
+				<Markdown text={story.body} />
+			{/if}
 		</div>
 
 		{#if waiting.length > 1}
@@ -60,14 +64,18 @@
 					<p class="preview">{v.preview(p)}</p>
 					{#if p.content.parts && p.content.parts.length > 1}
 						<ol class="parts">
-							{#each p.content.parts.slice(1) as part, i (i)}<li>{part}</li>{/each}
+							{#each p.content.parts.slice(1) as part, i (i)}
+								<li>{part}</li>
+							{/each}
 						</ol>
 					{/if}
 					<p class="meta">{when(p.scheduled_at)}</p>
 					{#if p.url}
 						<a class="link" href={p.url} target="_blank" rel="noopener noreferrer">Open the post</a>
 					{/if}
-					{#if p.error}<p class="error failed">{p.error}</p>{/if}
+					{#if p.error}
+						<p class="error failed">{p.error}</p>
+					{/if}
 					{#if p.state === 'review'}
 						<button disabled={busy} onclick={() => approve({ post: p.id })}>Approve</button>
 					{/if}

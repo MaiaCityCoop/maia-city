@@ -5,13 +5,15 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose';
+import type { CiClaims } from '../api/ci';
 import { activeGate } from '../test/helpers/active-gate';
+import type { User } from '../api/identity';
 
 let ci: any;
 let run: (name: string, input?: object) => Promise<any>;
 let sign: (claims: Record<string, unknown>) => Promise<string>;
 let stop = async () => {};
-const person = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const person: User = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
 
 beforeAll(async () => {
 	ci = await import('../api/ci');
@@ -84,10 +86,17 @@ test("a queue run plans the PR's own gates and never moves a baseline", async ()
 		source: { base64: Buffer.from('console.log(1)').toString('base64') }
 	});
 	await run('intent.require', { intent: i.id, gate: g.id });
-	const c = { sha, ref: queueRef, pr: 42, event: 'merge_group', runId: '9' };
-	const plan = await runCiOp('gate.plan', {}, c);
+	const c: CiClaims = { sha, ref: queueRef, pr: 42, event: 'merge_group', runId: '9' };
+	const plan = (await runCiOp('gate.plan', {}, c)) as { gates: { gate_id: string }[] };
 	expect(plan.gates.map((x: { gate_id: string }) => x.gate_id)).toContain(g.id);
-	const v = await runCiOp('gate.report', { gate_id: g.id, def_hash: g.def_hash, value: 2 }, c);
+	const v = (await runCiOp(
+		'gate.report',
+		{ gate_id: g.id, def_hash: g.def_hash, value: 2 },
+		c
+	)) as {
+		pass: boolean;
+		tightened: boolean;
+	};
 	expect([v.pass, v.tightened]).toEqual([true, false]);
 	await expect(runCiOp('state.merged', { pr: 42 }, c)).rejects.toThrow();
 });

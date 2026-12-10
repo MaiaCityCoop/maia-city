@@ -87,7 +87,9 @@
 	}));
 </script>
 
-{#if q.error}<p class="error" role="alert">{q.error}</p>{/if}
+{#if q.error}
+	<p class="error" role="alert">{q.error}</p>
+{/if}
 
 {#if intent}
 	<section class="hero" data-state={intent.state}>
@@ -114,9 +116,11 @@
 	<div class="main">
 		<section class="card">
 			<h3 class="eyebrow">Goal</h3>
-			{#if intent.goal}<Markdown text={intent.goal} />{:else}<p class="empty">
-					No goal written yet.
-				</p>{/if}
+			{#if intent.goal}
+				<Markdown text={intent.goal} />
+			{:else}
+				<p class="empty">No goal written yet.</p>
+			{/if}
 		</section>
 
 		<section class="card">
@@ -130,7 +134,9 @@
 			</div>
 			{#if intent.research}
 				<div class:clamp={!researchOpen}><Markdown text={intent.research} /></div>
-			{:else}<p class="empty">No research yet.</p>{/if}
+			{:else}
+				<p class="empty">No research yet.</p>
+			{/if}
 		</section>
 
 		<section class="card">
@@ -161,23 +167,19 @@
 {/if}
 
 {#snippet prLink()}
-	{#if intent?.pr_number}<a
-			href={`${REPO}/pull/${intent.pr_number}`}
-			target="_blank"
-			rel="noopener noreferrer"
-		>
+	{#if intent?.pr_number}
+		<a href={`${REPO}/pull/${intent.pr_number}`} target="_blank" rel="noopener noreferrer">
 			PR #{intent.pr_number}
-		</a>{/if}
+		</a>
+	{/if}
 {/snippet}
 
 {#snippet mergeLink()}
-	{#if intent?.merge_sha}<a
-			href={`${REPO}/commit/${intent.merge_sha}`}
-			target="_blank"
-			rel="noopener noreferrer"
-		>
+	{#if intent?.merge_sha}
+		<a href={`${REPO}/commit/${intent.merge_sha}`} target="_blank" rel="noopener noreferrer">
 			{short(intent.merge_sha)}
-		</a>{/if}
+		</a>
+	{/if}
 {/snippet}
 
 {#snippet details()}
@@ -200,11 +202,15 @@
 				{#each intent.todos as t (t.id)}
 					<li class:done={t.done}>
 						<span class="box">
-							{#if t.done}<Icon name="check" size={13} />{/if}
+							{#if t.done}
+								<Icon name="check" size={13} />
+							{/if}
 						</span>
 						<span>
 							{t.title}
-							{#if t.dropped}<span class="dropped">Dropped: {t.dropped}</span>{/if}
+							{#if t.dropped}
+								<span class="dropped">Dropped: {t.dropped}</span>
+							{/if}
 						</span>
 					</li>
 				{:else}
@@ -224,7 +230,9 @@
 						></span>
 						<span class="skill-name">{group.skill}</span>
 						<span class="count">{group.gates.length}</span>
-						{#if group.own}<span class="own-count">{group.own} of this intent</span>{/if}
+						{#if group.own}
+							<span class="own-count">{group.own} of this intent</span>
+						{/if}
 					</summary>
 					<ul class="gates">
 						{#each group.gates as g (g.id)}
@@ -263,7 +271,9 @@
 				{#each intent.artifacts as r (r.id)}
 					<li>
 						<ArtifactChip artifact={r} />
-						{#if r.note}<p class="note">{r.note}</p>{/if}
+						{#if r.note}
+							<p class="note">{r.note}</p>
+						{/if}
 					</li>
 				{:else}
 					<li class="empty">No artifacts yet.</li>

@@ -1,4 +1,5 @@
 import { defineConfig } from '@neon/config/v1';
+import { JOBS } from './api/jobs';
 
 /**
  * Neon services for Maia City. Two cloud environments, one Neon branch each:
@@ -45,7 +46,7 @@ export default defineConfig({
 					value: process.env.MAIA_GITHUB_WEBHOOK_SECRET,
 					required: 'default-branch'
 				},
-				// I-250: fires the cloud worker's task; unset, a delegation is dispatched to GitHub instead.
+				// I-250: fires the cloud worker's task; unset, this environment starts no cloud worker.
 				MAIA_CLOUD_WORKER_FIRE_TOKEN: {
 					value: process.env.MAIA_CLOUD_WORKER_FIRE_TOKEN,
 					required: false
@@ -71,39 +72,22 @@ export default defineConfig({
 	buckets: {
 		data: { access: 'private' }
 	},
-	// I-267: the brain's upkeep and billing's reconcile are actor ticks, kept by the engine's pass.
-	triggers: {
-		// I-261: the actor engine's pass: due messages, then the one outbox (I-249) drains. I-264: a
-		// post's own tick reads Zernio back there (no schedule of its own any more).
-		actors: {
-			type: 'schedule',
-			function: 'api',
-			cron: '* * * * *',
-			functionPath: '/jobs/actors'
-		},
-		// I-252: the pipeline's healing pass, from live (it replaces reconcile.yml's schedule).
-		reconcile: {
-			type: 'schedule',
-			function: 'api',
-			cron: '*/10 * * * *',
-			functionPath: '/jobs/reconcile'
-		},
-		// I-271: the pipeline watch, between the healing passes: every signal measured, a crossed one
-		// traced and the watcher fired.
-		watch: {
-			type: 'schedule',
-			function: 'api',
-			cron: '5-59/10 * * * *',
-			functionPath: '/jobs/watch'
-		},
-		// I-284: image artifacts stored before thumbnails existed get theirs, a few each pass.
-		thumbnails: {
-			type: 'schedule',
-			function: 'api',
-			cron: '*/10 * * * *',
-			functionPath: '/jobs/thumbnails'
-		}
-	},
+	// I-335: one trigger per scheduled row of the JOBS table (api/jobs.ts), named by its path's last
+	// part: the actor engine's pass every minute (I-261: the outbox drains there; I-267: the brain's
+	// upkeep and billing's reconcile are actor ticks; I-320: so are the thumbnails and the nightly CI
+	// and gate runs), the healing pass (I-252) and the pipeline watch between them (I-271).
+	triggers: Object.fromEntries(
+		Object.entries(JOBS).flatMap(([path, job]) =>
+			job.cron
+				? [
+						[
+							path.slice('/jobs/'.length),
+							{ type: 'schedule' as const, function: 'api', cron: job.cron, functionPath: path }
+						]
+					]
+				: []
+		)
+	),
 	branch: (branch) => {
 		if (branch.isDefault) return {};
 		if (!branch.exists) return { ttl: '7d' };

@@ -65,7 +65,9 @@
      I-80: no stage strip either; each column's header names its stage and count. The sync state
      stays readable as data-status on each column, without a visible dot. -->
 <div class="intents">
-	{#if board.error}<p class="error" role="alert">{board.error}</p>{/if}
+	{#if board.error}
+		<p class="error" role="alert">{board.error}</p>
+	{/if}
 
 	{#if waiting.length}
 		<section class="decisions" aria-label="Waiting for a person">
@@ -112,9 +114,11 @@
 					{/if}
 				</header>
 				<!-- I-77: the sign button spans the column, between its title and its cards. -->
-				{#if s === 'proposal'}<div class="sign-row">
+				{#if s === 'proposal'}
+					<div class="sign-row">
 						<SignRelease bind:carried {onOpen} />
-					</div>{/if}
+					</div>
+				{/if}
 				{#each inColumn(s).filter((i) => !carried.includes(i.id)) as i (i.id)}
 					{@const c = board.claimOf(i.id, now)}
 					<button

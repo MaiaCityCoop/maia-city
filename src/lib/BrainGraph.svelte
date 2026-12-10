@@ -131,7 +131,9 @@
 </script>
 
 <div class="stage">
-	{#if error}<p class="error" role="alert">{error}</p>{/if}
+	{#if error}
+		<p class="error" role="alert">{error}</p>
+	{/if}
 	<canvas
 		bind:this={canvas}
 		tabindex="0"
@@ -145,10 +147,15 @@
 		onkeydown={keydown}
 	></canvas>
 	<p class="caption">
-		{#if hover >= 0 && data}{data.nodes[hover].words}{:else}{data?.nodes.length ?? 0} memories, {data
-				?.links.length ?? 0} links{/if}
+		{#if hover >= 0 && data}
+			{data.nodes[hover].words}
+		{:else}
+			{data?.nodes.length ?? 0} memories, {data?.links.length ?? 0} links
+		{/if}
 	</p>
-	{#if cam !== g.HOME}<button class="home" onclick={() => (cam = g.HOME)}>Recenter</button>{/if}
+	{#if cam !== g.HOME}
+		<button type="button" class="home" onclick={() => (cam = g.HOME)}>Recenter</button>
+	{/if}
 </div>
 
 <style>

@@ -62,7 +62,9 @@
 	}
 </script>
 
-{#if q.error}<p class="error" role="alert">{q.error}</p>{/if}
+{#if q.error}
+	<p class="error" role="alert">{q.error}</p>
+{/if}
 
 <div class="grid">
 	{#each apps as app (app.view)}
@@ -97,7 +99,9 @@
 				</span>
 			{/if}
 			<span class="foot">
-				{#if f}<span class="big">{f.n}</span><span class="unit">{f.unit}</span>{/if}
+				{#if f}
+					<span class="big">{f.n}</span><span class="unit">{f.unit}</span>
+				{/if}
 				<span class="go"><Icon name="arrow" size={16} /></span>
 			</span>
 		</button>
@@ -109,7 +113,9 @@
 		<span class="eyebrow"><Icon name="gauge" size={14} /> Harness · last 7 days</span>
 		<span class="title">Throughput</span>
 		<ul>
-			{#each lines as l, i (i)}<li class:near={i === lines.length - 1}>{l}</li>{/each}
+			{#each lines as l, i (i)}
+				<li class:near={i === lines.length - 1}>{l}</li>
+			{/each}
 		</ul>
 	</section>
 {/if}
@@ -119,7 +125,9 @@
 		<span class="eyebrow"><Icon name="gauge" size={14} /> Watcher · every 10 minutes</span>
 		<span class="title">Pipeline health</span>
 		<ul>
-			{#each healthLines(h) as l (l.name)}<li class:near={l.crossed}>{l.text}</li>{/each}
+			{#each healthLines(h) as l (l.name)}
+				<li class:near={l.crossed}>{l.text}</li>
+			{/each}
 		</ul>
 	</section>
 {/if}

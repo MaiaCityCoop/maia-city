@@ -56,7 +56,7 @@
 		{#if s.stage === 'traveler'}
 			<h2>Level 1 · Traveler</h2>
 			<p class="line">Your passkey is your key. The sandbox is open to you (a mock for now).</p>
-			<div class="sandbox" aria-label="Sandbox">Sandbox · level 1</div>
+			<div class="sandbox">Sandbox · level 1</div>
 			{#if addingEmail}
 				<EmailLevel
 					onVerified={() => {
@@ -65,7 +65,7 @@
 					}}
 				/>
 			{:else}
-				<button class="primary" onclick={() => (addingEmail = true)}>
+				<button type="button" class="primary" onclick={() => (addingEmail = true)}>
 					Add your email: level 2
 				</button>
 			{/if}
@@ -85,7 +85,7 @@
 				{s.invite.by} invites you to become a citizen. The invitation holds until
 				{until(s.invite.expires_at)}.
 			</p>
-			<button class="primary" onclick={pay} disabled={busy}>Become a citizen</button>
+			<button type="button" class="primary" onclick={pay} disabled={busy}>Become a citizen</button>
 		{:else if s.stage === 'citizen'}
 			<h2>Citizen</h2>
 			<p class="line">Welcome, citizen. Choose your village.</p>
@@ -93,19 +93,23 @@
 				{#each s.villages as v (v.id)}
 					<li>
 						<span>{v.name}</span>
-						<button class="primary" onclick={() => join(v.id)} disabled={busy}>Join</button>
+						<button type="button" class="primary" onclick={() => join(v.id)} disabled={busy}>
+							Join
+						</button>
 					</li>
 				{/each}
 			</ul>
 		{:else if s.stage === 'villager' && s.village}
 			<h2>{s.village.name}</h2>
 			<p class="line">You live in {s.village.name}.</p>
-			<button class="primary" onclick={onGame}>Open the game</button>
+			<button type="button" class="primary" onclick={onGame}>Open the game</button>
 		{/if}
 	{:else if !error}
 		<p class="empty" role="status">Loading…</p>
 	{/if}
-	{#if error}<p class="error" role="alert">{error}</p>{/if}
+	{#if error}
+		<p class="error" role="alert">{error}</p>
+	{/if}
 </section>
 
 <style>
