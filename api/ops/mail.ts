@@ -153,14 +153,7 @@ const MAIL_ACTOR = `LEFT JOIN actor a ON m.direction = 'out' AND a.kind = 'mail.
 /** An inbound mail's status is its own (received); an outbound mail's its actor's state. */
 const MAIL_STATUS = `coalesce(m.status, a.state)`;
 
-const iso = (t: string | Date | null) => (t instanceof Date ? t.toISOString() : t);
-
-type Row = Record<string, unknown> & { created_at: string | Date; updated_at?: string | Date };
-const dated = <R extends Row>(r: R) => ({
-	...r,
-	created_at: iso(r.created_at),
-	...(r.updated_at !== undefined && { updated_at: iso(r.updated_at) })
-});
+type Row = Record<string, unknown> & { created_at: string; updated_at?: string };
 
 export const mailOps = [
 	defineOp({
@@ -180,7 +173,7 @@ export const mailOps = [
 				 ORDER BY m.created_at DESC, m.id LIMIT $2`,
 				[i.direction ?? null, i.limit]
 			);
-			return { mails: rows.map(dated) };
+			return { mails: rows };
 		}
 	}),
 	defineOp({
@@ -200,13 +193,13 @@ export const mailOps = [
 				)
 			);
 			const events = m.postmark_id
-				? await ctx.db.query<{ type: string; at: string | Date | null; detail: unknown }>(
+				? await ctx.db.query<{ type: string; at: string | null; detail: unknown }>(
 						`SELECT type, at, detail FROM mail_event WHERE postmark_id = $1
 						 ORDER BY at NULLS LAST, received_at`,
 						[m.postmark_id]
 					)
 				: [];
-			return { ...dated(m), events: events.map((e) => ({ ...e, at: iso(e.at) })) };
+			return { ...m, events };
 		}
 	})
 ];

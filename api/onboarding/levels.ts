@@ -8,7 +8,7 @@ export type Stage = 'traveler' | 'verified' | 'invited' | 'citizen' | 'villager'
 export type Next = 'email' | 'invite' | 'pay' | 'village' | null;
 export type LevelInput = {
 	emailVerified: boolean;
-	invite: { expires_at: string | Date } | null;
+	invite: { expires_at: string } | null;
 	citizen: boolean;
 	village: string | null;
 };
