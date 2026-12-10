@@ -24,14 +24,15 @@ let oidc: Record<string, string> = {
 beforeAll(async () => {
 	// Test files share one process: no forge left over from another file.
 	(await import('../api/forge')).setForge(null);
-	const { CI_AUDIENCE, CI_ISSUER, CI_RUNNER_WORKFLOW, useCiKeys } = await import('../api/ci');
+	const { CI_AUDIENCE, CI_ISSUER, CI_RUNNER_WORKFLOW } = await import('../api/ci');
 	const app = (await import('../api/index')).app;
-	api = Bun.serve({ port: 0, fetch: (req) => app.fetch(req) });
 
-	// Stands in for GitHub's OIDC endpoint: a PR run of the pinned runner.
+	// Stands in for GitHub's OIDC endpoint: a PR run of the pinned runner. I-410: the API is handed
+	// the local keys with each request, as GitHub's would be when deployed.
 	const { publicKey, privateKey } = await generateKeyPair('RS256');
 	const jwk: JWK = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256' };
-	useCiKeys(createLocalJWKSet({ keys: [jwk] }));
+	const ciKeys = createLocalJWKSet({ keys: [jwk] });
+	api = Bun.serve({ port: 0, fetch: (req) => app.fetch(req, { ciKeys }) });
 	tokens = Bun.serve({
 		port: 0,
 		fetch: async () =>
@@ -61,13 +62,21 @@ let runs = 0;
 const src = (s: string) => ({ base64: b64(s) });
 const MEASURED = 'measured';
 
+/**
+ * This job's own GitHub context never reaches the runner under test: each test says which run it
+ * plays. Inherited, a push to main made every runner here a main run, red only after the merge.
+ */
+const OWN = Object.fromEntries(
+	Object.entries(process.env).filter(([name]) => !name.startsWith('GITHUB_'))
+);
+
 /** Async, so this process's API can answer the runner while it runs. */
 async function runner(ws: string, env: Record<string, string> = {}) {
 	const p = Bun.spawn(['bun', 'scripts/gate-runner.ts', ws], {
 		stdout: 'pipe',
 		stderr: 'pipe',
 		env: {
-			...process.env,
+			...OWN,
 			MAIA_GATE_API: `http://localhost:${api.port}`,
 			ACTIONS_ID_TOKEN_REQUEST_URL: `http://localhost:${tokens.port}/token?x=1`,
 			ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'request-token',
