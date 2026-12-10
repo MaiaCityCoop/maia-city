@@ -4,6 +4,7 @@ import type { CiClaims } from './ci';
 import { getForge } from './forge';
 import { improves, judgeChange, judgeValue } from './gates';
 import { indexTree, inputHash, type TreeIndex } from './gates/inputs';
+import { log } from './log';
 import { proposedChanges } from './ops/gate-changes';
 import { appendTrace, storeBlob } from './ops/intents';
 import { OpError, type OpContext } from './ops/registry';
@@ -41,11 +42,14 @@ function treeOf(sha: string): Promise<TreeIndex | null> {
 	if (!tree) return Promise.resolve(null);
 	if (!trees.has(sha)) {
 		if (trees.size >= 20) trees.delete(trees.keys().next().value!);
-		// An unreadable tree knows no inputs: every gate is measured, as before I-239.
-		trees.set(
-			sha,
-			tree(sha).then(indexTree, () => null)
-		);
+		// An unreadable tree knows no inputs: every gate is measured, as before I-239, and the
+		// next run asks GitHub again.
+		const read = tree(sha).then(indexTree, (e: unknown) => {
+			trees.delete(sha);
+			log('warn', 'judge.tree_unread', { sha, error: e });
+			return null;
+		});
+		trees.set(sha, read);
 	}
 	return trees.get(sha)!;
 }
