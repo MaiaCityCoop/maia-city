@@ -1,7 +1,9 @@
 // I-146: every mail Maia City sends goes through a named flow, declared here as code: what
 // triggers it, its conditions, its delay, its template and stream, and sample values to preview
-// it with. The admin Automations view (b54d2d00) draws each flow from this registry as trigger ->
-// wait/condition -> mail, with its numbers from the stored mails. No mail is sent outside a flow.
+// it with. I-262: each flow runs as its own actor (./actors, kind mail.<flow>): values is the
+// guard its trigger message is checked by, delay its timer. The admin Automations view draws each
+// flow and its actor's declaration as trigger -> wait/condition -> mail. No mail is sent outside a flow.
+import * as z from 'zod';
 import type { TemplateName, Templates } from './templates';
 
 export type Flow<K extends TemplateName = TemplateName> = {
@@ -12,6 +14,8 @@ export type Flow<K extends TemplateName = TemplateName> = {
 	/** Seconds between the trigger and the mail; 0 sends at once. */
 	delay: number;
 	template: K;
+	/** The values its template takes, checked when the flow is triggered. */
+	values: z.ZodType<Templates[K]>;
 	/** Postmark message stream. */
 	stream: 'outbound';
 	sample: Templates[K];
@@ -25,6 +29,7 @@ export const FLOWS = {
 		conditions: ['signed in with a passkey', 'the email is not used by another account'],
 		delay: 0,
 		template: 'otp',
+		values: z.object({ otp: z.string().regex(/^\d{4,10}$/) }),
 		stream: 'outbound',
 		sample: { otp: '123456' }
 	}),
@@ -33,6 +38,7 @@ export const FLOWS = {
 		conditions: ['the token carries a verified email', 'not mailed before here'],
 		delay: 0,
 		template: 'level2',
+		values: z.object({ name: z.string().max(200) }),
 		stream: 'outbound',
 		sample: { name: 'Ada' }
 	}),
@@ -41,6 +47,11 @@ export const FLOWS = {
 		conditions: ['the inviter is a citizen or an admin', 'the invited email is known'],
 		delay: 0,
 		template: 'invite',
+		values: z.object({
+			inviter: z.string().max(200),
+			expiresAt: z.string().min(1).max(40),
+			url: z.url()
+		}),
 		stream: 'outbound',
 		sample: {
 			inviter: 'Ada',
