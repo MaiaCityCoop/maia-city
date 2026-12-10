@@ -307,9 +307,11 @@ export async function applyGateChanges(ctx: OpContext, pr: number) {
 /**
  * Puts back what an intent's merge replaced; its proposals stay for the next PR. I-296: where a
  * later merge put its own version on top, that one stays, and its undo now leads to what this one
- * replaced. Only a gate that still holds this intent's version goes back.
+ * replaced. Only a gate that still holds this intent's version goes back. I-379: with `sha`, only
+ * what the merge at that main commit applied (the revert of that commit landed). Returns the gates
+ * put back.
  */
-export async function restoreGateChanges(ctx: OpContext, intent: string) {
+export async function restoreGateChanges(ctx: OpContext, intent: string, sha?: string) {
 	// b: what each applied change left on its gate (a retirement keeps the version it had) and what
 	// it replaced. A later merge on top is re-linked to undo to what this one replaced; only a gate
 	// that still holds what this merge left goes back.
@@ -322,6 +324,7 @@ export async function restoreGateChanges(ctx: OpContext, intent: string) {
 		   SELECT gate_id, prev_def_hash, prev_state, coalesce(def_hash, prev_def_hash) AS left_hash,
 		     CASE WHEN def_hash IS NULL THEN 'retired' ELSE 'active' END AS left_state
 		   FROM gate_change WHERE intent_id = $1 AND applied_at IS NOT NULL
+		     AND ($2::text IS NULL OR applied_sha = $2)
 		 ), relinked AS (
 		   UPDATE gate_change l SET prev_def_hash = b.prev_def_hash, prev_state = b.prev_state
 		   FROM b WHERE l.gate_id = b.gate_id AND l.intent_id <> $1 AND l.applied_at IS NOT NULL
@@ -331,10 +334,15 @@ export async function restoreGateChanges(ctx: OpContext, intent: string) {
 		 SELECT b.gate_id, b.prev_def_hash, b.prev_state FROM b JOIN gate g ON g.id = b.gate_id
 		 WHERE g.def_hash IS NOT DISTINCT FROM b.left_hash AND g.state = b.left_state
 		   AND b.gate_id NOT IN (SELECT gate_id FROM relinked)`,
-		[intent]
+		[intent, sha ?? null]
 	);
 	for (const c of restore) await setVersion(ctx, c.gate_id, c.prev_def_hash, c.prev_state);
-	await ctx.db.query('UPDATE gate_change SET applied_at = NULL WHERE intent_id = $1', [intent]);
+	await ctx.db.query(
+		`UPDATE gate_change SET applied_at = NULL
+		 WHERE intent_id = $1 AND ($2::text IS NULL OR applied_sha = $2)`,
+		[intent, sha ?? null]
+	);
+	return restore.map((c) => c.gate_id);
 }
 
 /**

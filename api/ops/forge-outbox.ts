@@ -17,10 +17,15 @@
 // and reach; this engine names none of them, so a new kind touches only its adapter's file.
 // I-399: on live a write to an adapter it cannot reach fails closed: the caller gets an error and the
 // trace says which adapter and what it needs. Off live (tests, next, local) such a write is left out.
+// I-402: a failure stops only its own write. A throttled service pauses its lane; a refused write
+// (a missing permission, a 404 that holds) parks for an hour and the rest goes on; the merge path
+// (kinds marked first) is taken before upkeep (api/outbox/failure.ts says which failure is which).
 import {
 	BUDGET,
 	type AdapterName,
 	adapterOf,
+	FIRST_KINDS,
+	failureOf,
 	kindSpec,
 	OUTBOX,
 	outboxAdapter,
@@ -29,7 +34,6 @@ import {
 import { config } from '../config';
 import { log } from '../log';
 import { appendTrace } from './intents';
-import { throttled } from './fire-tasks';
 import type { OpContext } from './registry';
 import { alone } from './tx';
 
@@ -39,8 +43,10 @@ export { BUDGET };
 type Service = AdapterName;
 /** How long a row a drain took stays its own before another drain may take it. */
 const LEASE_S = 60;
-/** The longest wait before a refused write is tried again. */
+/** The longest wait before a failed write is tried again. */
 const MAX_BACKOFF_S = 15 * 60;
+/** I-402: how long a refused write parks before it is tried again (a permission granted meanwhile). */
+const PARK_S = 60 * 60;
 
 /** sent: the service has it; queued: it waits in the outbox; none: no forge here (off live only). */
 export type Sent = 'sent' | 'queued' | 'none';
@@ -192,7 +198,8 @@ async function room(ctx: OpContext, s: Service): Promise<number> {
 	const [n] = await ctx.db.query<{ minute: number; hour: number; throttled: boolean }>(
 		`SELECT count(*) FILTER (WHERE sent_at > now() - interval '1 minute')::int AS minute,
 		        count(*) FILTER (WHERE sent_at > now() - interval '1 hour')::int AS hour,
-		        bool_or(sent_at IS NULL AND not_before > now() AND error ~ ': (403|429)') AS throttled
+		        bool_or(sent_at IS NULL AND parked_at IS NULL AND not_before > now()
+		                AND error ~ ': (403|429)') AS throttled
 		 FROM forge_outbox
 		 WHERE adapter = $1 AND (sent_at IS NULL OR sent_at > now() - interval '1 hour')`,
 		[s]
@@ -219,7 +226,7 @@ const backoffS = (attempts: number) => Math.min(30 * 2 ** (attempts - 1), MAX_BA
 const deliver = (ctx: OpContext, w: Write, left: Map<string, number>): Promise<unknown> =>
 	kindSpec(w.kind).deliver(ctx, w, left);
 
-type Failed = { id: string; error: string; wait: number };
+type Failed = { id: string; error: string; wait: number; park?: true };
 const NONE = { sent: [] as Delivered[], failed: [] as Failed[] };
 /** A sent row with what its service answered, as the reply carries it (an object, or nothing). */
 type Delivered = Row & { result: Record<string, unknown> | null; task?: string };
@@ -227,8 +234,8 @@ const answerOf = (r: unknown) =>
 	r && typeof r === 'object' && !Array.isArray(r) ? (r as Record<string, unknown>) : null;
 
 /**
- * Sends the taken rows one by one. When the service says slow down (403, 429), the rest of the batch
- * waits too instead of asking again at once.
+ * Sends the taken rows one by one. When the service says slow down, the rest of the batch waits too
+ * instead of asking again at once; a refused row parks and the next is sent (I-402).
  */
 async function deliverAll(ctx: OpContext, rows: Row[], left: Map<string, number>) {
 	const sent: Delivered[] = [];
@@ -247,13 +254,15 @@ async function deliverAll(ctx: OpContext, rows: Row[], left: Map<string, number>
 			sent.push({ ...row, result: answer, task: answer?.task as string | undefined });
 			continue;
 		}
-		log('warn', 'forge.write_refused', { key: keyOf(row.body), error: failure });
-		failed.push({
-			id: row.id,
-			error: failure.message.slice(0, 500),
-			wait: backoffS(row.attempts + 1)
-		});
-		if (!throttled(failure)) continue;
+		const failed_as = failureOf(failure, row.attempts + 1);
+		log('warn', 'forge.write_refused', { key: keyOf(row.body), error: failure, failed_as });
+		const error = failure.message.slice(0, 500);
+		if (failed_as === 'refused') {
+			failed.push({ id: row.id, error, wait: PARK_S, park: true });
+			continue;
+		}
+		failed.push({ id: row.id, error, wait: backoffS(row.attempts + 1) });
+		if (failed_as !== 'throttled') continue;
 		const rest = rows.slice(i + 1);
 		failed.push(
 			...rest.map((r) => ({
@@ -277,7 +286,7 @@ async function record(ctx: OpContext, sent: Delivered[], failed: Failed[]) {
 	if (sent.length)
 		await ctx.db.query(
 			`WITH done AS (
-			   UPDATE forge_outbox o SET sent_at = now(), error = NULL, task = s.task
+			   UPDATE forge_outbox o SET sent_at = now(), error = NULL, parked_at = NULL, task = s.task
 			   FROM unnest($1::uuid[], $2::jsonb[], $3::jsonb[], $4::text[]) AS s(id, body, result, task)
 			   WHERE o.id = s.id AND o.body = s.body
 			   RETURNING o.key, o.reply, s.result)
@@ -298,14 +307,24 @@ async function record(ctx: OpContext, sent: Delivered[], failed: Failed[]) {
 			`UPDATE forge_outbox o
 			 SET attempts = o.attempts + CASE WHEN f.error LIKE 'waits:%' THEN 0 ELSE 1 END,
 			     error = CASE WHEN f.error LIKE 'waits:%' THEN o.error ELSE f.error END,
-			     not_before = now() + make_interval(secs => f.wait)
-			 FROM unnest($1::uuid[], $2::text[], $3::int[]) AS f(id, error, wait)
+			     not_before = now() + make_interval(secs => f.wait),
+			     parked_at = CASE WHEN f.park THEN now()
+			                      WHEN f.error LIKE 'waits:%' THEN o.parked_at END
+			 FROM unnest($1::uuid[], $2::text[], $3::int[], $4::bool[]) AS f(id, error, wait, park)
 			 WHERE o.id = f.id`,
-			[failed.map((f) => f.id), failed.map((f) => f.error), failed.map((f) => f.wait)]
+			[
+				failed.map((f) => f.id),
+				failed.map((f) => f.error),
+				failed.map((f) => f.wait),
+				failed.map((f) => !!f.park)
+			]
 		);
 }
 
-/** Sends one service's due writes, oldest first, as far as its budget allows; up to max. */
+/**
+ * Sends one service's due writes, the merge path first (I-402) and then oldest first, as far as its
+ * budget allows; up to max.
+ */
 async function drainService(ctx: OpContext, s: Service, max: number) {
 	const n = Math.min(max, await room(ctx, s));
 	const rows = n
@@ -313,13 +332,14 @@ async function drainService(ctx: OpContext, s: Service, max: number) {
 				`UPDATE forge_outbox SET not_before = now() + make_interval(secs => $2)
 				 WHERE id IN (SELECT id FROM forge_outbox
 				              WHERE sent_at IS NULL AND not_before <= now() AND adapter = $3
-				              ORDER BY seq LIMIT $1 FOR UPDATE SKIP LOCKED)
+				              ORDER BY kind = ANY($4::text[]) DESC, seq LIMIT $1 FOR UPDATE SKIP LOCKED)
 				 RETURNING id, kind, body, attempts, seq::float8 AS seq`,
-				[n, LEASE_S, s]
+				[n, LEASE_S, s, FIRST_KINDS]
 			)
 		: [];
-	// RETURNING keeps no order: oldest first, as they were taken.
-	rows.sort((a, b) => a.seq - b.seq);
+	// RETURNING keeps no order: as they were taken, the merge path first, then oldest first.
+	const first = (r: Row) => (FIRST_KINDS.includes(r.kind) ? 0 : 1);
+	rows.sort((a, b) => first(a) - first(b) || a.seq - b.seq);
 	const a = outboxAdapter(s);
 	const left = a.room && rows.length ? await a.room(ctx) : new Map<string, number>();
 	const done = await deliverAll(ctx, rows, left);

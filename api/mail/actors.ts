@@ -5,7 +5,7 @@
 // events (delivery, open, click, bounce, spam complaint, unsubscribe) come back as postmark messages
 // and move its state forward only. The mail's state lives here and nowhere else.
 import * as z from 'zod';
-import { type ActorState, defineActor, registerActor } from '../actors';
+import { type ActorState, defineActor, registerActor, type Story } from '../actors';
 import { FLOWS, type Flow, type FlowName } from './flows';
 
 /** Where a mail can be, in the order a mail moves; a bounce, a complaint or an unsubscribe is final. */
@@ -116,6 +116,73 @@ function onEvent(state: string, record: string, suppress?: boolean | null) {
 	return { state: to };
 }
 
+/**
+ * I-369: a mail flow's story, from its declaration: what triggers it, the wait (when it has a delay),
+ * the send through Postmark, and what Postmark then reports about the mail.
+ */
+function storyOf(flow: Flow): Story {
+	const [, title = flow.trigger, detail] = /^(.*?)\s*(?:\((.*)\))?$/.exec(flow.trigger) ?? [];
+	const wait = flow.delay > 0;
+	return {
+		summary: `${title}; Live sends the ${flow.template} mail through Postmark, which reports what happens to it.`,
+		lanes: ['Live', 'Postmark', 'Reader'],
+		steps: [
+			{
+				id: 'trigger',
+				lane: 'Live',
+				title,
+				detail,
+				when: { event: 'request' },
+				states: wait ? ['idle'] : ['idle', 'waiting']
+			},
+			...(wait
+				? [
+						{
+							id: 'wait',
+							lane: 'Live',
+							title: 'Live waits before sending',
+							detail: `${Math.round(flow.delay / 60)} min`,
+							when: { event: 'guards hold' },
+							states: ['waiting']
+						}
+					]
+				: []),
+			{
+				id: 'send',
+				lane: 'Live',
+				title: `Live sends the ${flow.template} mail`,
+				when: { event: wait ? 'due' : 'guards hold' },
+				states: ['sending'],
+				via: 'postmark'
+			},
+			{
+				id: 'deliver',
+				lane: 'Postmark',
+				title: 'Postmark delivers it',
+				when: { event: 'accepted' },
+				states: ['sent', 'delivered']
+			},
+			{
+				id: 'read',
+				lane: 'Reader',
+				title: 'The reader opens it',
+				detail: 'and may click',
+				when: { event: 'Postmark event' },
+				states: ['opened', 'clicked']
+			},
+			{
+				id: 'lost',
+				lane: 'Postmark',
+				title: 'It bounces or is refused',
+				detail: 'or marked spam',
+				after: ['send'],
+				when: { event: 'Postmark event' },
+				states: ['bounced', 'spam', 'unsubscribed', 'failed']
+			}
+		]
+	};
+}
+
 /** The actor of one flow, made from its declaration in ./flows. */
 export function mailActor(name: string, flow: Flow) {
 	return defineActor({
@@ -134,6 +201,7 @@ export function mailActor(name: string, flow: Flow) {
 		],
 		messages: messagesOf(flow),
 		effects: ['postmark'],
+		story: storyOf(flow),
 		handle(s: ActorState<Data>, m) {
 			switch (m.type) {
 				case 'request':

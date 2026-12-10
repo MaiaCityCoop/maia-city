@@ -1,4 +1,5 @@
 // G (I-251) Live switches a PR's auto-merge on itself, on every push.
+// v2 (I-379): this is main's file; the active version had diverged from it since #672.
 // 2026-12-10: a workflow minted the App's token after every CI run only to switch auto-merge on,
 // though live already hears every push through GitHub's webhook. Now:
 //   - a ready PR into main from this repository gets auto-merge switched on by live, through the
@@ -6,31 +7,28 @@
 //   - unsent switches for one PR merge into the newest head;
 //   - drafts, other bases and forks are left alone;
 //   - a PR GitHub calls already clean (or unstable, I-96) is merged at the head live saw, as a squash.
-import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
+import { afterEach, beforeAll, expect, test } from 'bun:test';
 import { generateKeyPairSync } from 'node:crypto';
 import type { AutoMerge, Forge } from '../api/forge';
 import type { User } from '../api/identity';
-import type { OpContext } from '../api/ops/registry';
+import { recordingForge } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
 const admin: User = { id: 'u-merge', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
 const REPO = 'MaiaCityCoop/maia.city';
-let ctx: OpContext;
-let sql: (q: string, p?: unknown[]) => Promise<any[]>;
-let stop = async () => {};
+const { ctx, sql } = useLocal('gate-automerge', { as: admin });
 let setForge: (f: Forge | null) => void = () => {};
 let events: typeof import('../api/ops/github-events');
 
 const switched: AutoMerge[] = [];
 let refuse = false;
-const forge: Forge = {
-	check: async () => {},
-	pulls: async () => ({}),
+const { forge } = recordingForge({
 	autoMerge: async (pr) => {
 		switched.push(pr);
 		if (refuse) throw new Error('github /graphql: 403');
 		return 'enabled';
 	}
-};
+});
 let delivery = 0;
 const pr = (o: {
 	action?: string;
@@ -56,15 +54,6 @@ const deliver = (payload: object) =>
 	events.applyDelivery(ctx, `d-${++delivery}`, 'pull_request', payload as never);
 
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-automerge-${process.pid}`
-	});
-	stop = local.stop;
-	ctx = (await import('../api/ops')).contextFor(admin);
-	sql = (q, p = []) => ctx.db.query(q, p);
 	({ setForge } = await import('../api/forge'));
 	events = await import('../api/ops/github-events');
 });
@@ -74,7 +63,6 @@ afterEach(async () => {
 	setForge(null);
 	await sql('DELETE FROM forge_outbox');
 });
-afterAll(() => stop());
 
 test('a ready PR into main from this repository is switched on when it opens and on every push', async () => {
 	setForge(forge);

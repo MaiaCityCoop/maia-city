@@ -15,6 +15,8 @@ export type Kind<W> = {
 	key: (w: W) => string;
 	/** An object it answers rides on the reply to the actor that asked (I-262). */
 	deliver: (ctx: OpContext, w: W, left: Map<string, number>) => Promise<unknown>;
+	/** I-402: the merge path (a judge's check, auto-merge, an intent's PR) is sent before upkeep. */
+	first?: true;
 };
 
 /** What the engine drives, the same for every adapter whatever its writes. */

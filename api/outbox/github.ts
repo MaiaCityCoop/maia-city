@@ -1,6 +1,7 @@
 // The outbox's GitHub adapter (I-249): checks, workflow dispatches, auto-merge (I-251) and the
-// healing pass's actions (I-252) and intent PRs (I-299), under GitHub's limits for content-creating requests.
+// healing pass's actions (I-252), intent PRs (I-299) and reverts (I-321), under GitHub's limits for content-creating requests.
 import type { AutoMerge, Check, PrWrite } from '../forge';
+import type { RevertWrite } from '../forge-revert';
 import { canonical } from '../gates';
 import type { Action } from '../reconcile';
 import { adapter } from './adapter';
@@ -23,7 +24,9 @@ export type GithubWrite =
 	/** I-252: one action of the healing pass (re-run, cancel, start, reopen, land, drop). */
 	| { kind: 'heal'; action: Heal }
 	/** I-299: an intent's PR, opened or updated; one per branch. */
-	| ({ kind: 'pr' } & PrWrite);
+	| ({ kind: 'pr' } & PrWrite)
+	/** I-321: the revert of a commit a red main or a red train blamed; one per commit. */
+	| ({ kind: 'revert' } & RevertWrite);
 
 /** What one healing action is about: a run, a PR, or a workflow on a branch. */
 const healSubject = (a: Heal) =>
@@ -45,6 +48,7 @@ export const github = adapter<GithubWrite>({
 	needs: "the GitHub App's id and key",
 	kinds: {
 		check: {
+			first: true,
 			key: (w) => `check:${w.check.sha}:${w.check.name}`,
 			deliver: async (_ctx, w) => (await forge()).check(w.check)
 		},
@@ -57,6 +61,7 @@ export const github = adapter<GithubWrite>({
 			}
 		},
 		automerge: {
+			first: true,
 			key: (w) => `automerge:${w.pr.number}`,
 			deliver: async (_ctx, w) => {
 				const f = await forge();
@@ -73,10 +78,19 @@ export const github = adapter<GithubWrite>({
 			}
 		},
 		pr: {
+			first: true,
 			key: (w) => `pr:${w.branch}`,
 			deliver: async (_ctx, w) => {
 				const f = await forge();
 				return { number: await (f.openPr ?? (await import('../forge')).noOpenPr)(w) };
+			}
+		},
+		revert: {
+			key: (w) => `revert:${w.sha}`,
+			deliver: async (_ctx, w) => {
+				const f = await forge();
+				if (!f.revert) throw new Error('no_revert');
+				return f.revert({ sha: w.sha, pr: w.pr, intent: w.intent, gates: w.gates });
 			}
 		}
 	}
