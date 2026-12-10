@@ -78,12 +78,12 @@ export default defineConfig({
 			cron: '*/10 * * * *',
 			functionPath: '/jobs/content-reconcile'
 		},
-		// I-249: send the GitHub writes that wait in the outbox (over budget, or refused for now).
-		'forge-outbox': {
+		// I-261: the actor engine's pass: due messages, then the one outbox (I-249) drains.
+		actors: {
 			type: 'schedule',
 			function: 'api',
-			cron: '*/2 * * * *',
-			functionPath: '/jobs/forge-outbox'
+			cron: '* * * * *',
+			functionPath: '/jobs/actors'
 		},
 		// I-252: the pipeline's healing pass, from live (it replaces reconcile.yml's schedule).
 		reconcile: {

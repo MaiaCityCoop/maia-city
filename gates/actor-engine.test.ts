@@ -1,0 +1,281 @@
+// G (I-261) The actor engine: durable inboxes, pure handlers, one scheduler, effects through adapters.
+// Slice 1 of I-258. Every flow will run on one primitive, so its promises are pinned here on a test
+// actor, on a local database with a recording forge:
+//   - one instance handles its messages one at a time, in the order they were sent, each exactly once,
+//     however many scheduler passes run at once;
+//   - a handler is pure: the engine commits its state, effects and sent messages in one transaction
+//     and records the step (from, to, message, effects, outcome, ms);
+//   - a delay is a message with deliver_at: it waits, and blocks nothing sent after it;
+//   - a failed handler is recorded, retried with backoff and blocks the instance's later messages
+//     until it passes or gives up (dead), so order is never broken;
+//   - an undeclared transition, message or adapter is refused and commits nothing;
+//   - an effect names its adapter and goes through the one outbox: duplicates merge by key, a refused
+//     send waits, and the adapter's answer comes back to the actor as a message;
+//   - declarations are plain data (the view of I-258 draws them);
+//   - one Neon schedule, /jobs/actors every minute, delivers due messages and drains the outbox.
+import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import * as z from 'zod';
+import type { Check, Forge } from '../api/forge';
+import type { User } from '../api/identity';
+import type { OpContext } from '../api/ops/registry';
+
+const admin: User = { id: 'u-actors', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+let ctx: OpContext;
+let sql: (q: string, p?: unknown[]) => Promise<any[]>;
+let stop = async () => {};
+let setForge: (f: Forge | null) => void = () => {};
+let engine: typeof import('../api/ops/actors');
+let runOp: typeof import('../api/ops').runOp;
+
+const posted: Check[] = [];
+let refuse = false;
+const recorder: Forge = {
+	check: async (c) => {
+		posted.push(c);
+		if (refuse) throw new Error('github /repos/o/r/check-runs: 403');
+	},
+	pulls: async () => ({})
+};
+
+type Data = { seen: number[]; replies: number };
+
+beforeAll(async () => {
+	const { startLocal } = await import('../api/local');
+	const local = await startLocal({
+		dataDir: 'memory://',
+		apiUrl: 'http://localhost:0',
+		filesDir: `/tmp/maia-gate-actors-${process.pid}`
+	});
+	stop = local.stop;
+	const ops = await import('../api/ops');
+	ctx = ops.contextFor(admin);
+	runOp = ops.runOp;
+	sql = (q, p = []) => ctx.db.query(q, p);
+	({ setForge } = await import('../api/forge'));
+	setForge(null);
+	engine = await import('../api/ops/actors');
+	const { defineActor, registerActor } = await import('../api/actors');
+	registerActor(
+		defineActor({
+			kind: 'gate-counter',
+			description: 'A test actor of the engine gate',
+			initial: 'idle',
+			data: { seen: [], replies: 0 } as Data,
+			states: ['idle', 'counting', 'done'],
+			transitions: [
+				['idle', 'counting'],
+				['counting', 'counting'],
+				['counting', 'done']
+			],
+			messages: {
+				add: z.object({ n: z.number() }),
+				later: z.object({ n: z.number(), delay_s: z.number() }),
+				flaky: z.object({ passOn: z.number() }),
+				explode: z.object({}),
+				jump: z.object({}),
+				judge: z.object({ sha: z.string() }),
+				judged: z.object({ ok: z.boolean() })
+			},
+			effects: ['github'],
+			handle(s, m) {
+				const data = s.data as Data;
+				switch (m.type) {
+					case 'add':
+						return { state: 'counting', data: { ...data, seen: [...data.seen, m.payload.n] } };
+					case 'later':
+						return {
+							send: [{ type: 'add', payload: { n: m.payload.n }, delay_s: m.payload.delay_s }]
+						};
+					case 'flaky':
+						if (m.attempt < m.payload.passOn) throw new Error(`flaky attempt ${m.attempt}`);
+						return { state: 'counting', data: { ...data, seen: [...data.seen, -m.attempt] } };
+					case 'explode':
+						throw new Error('always');
+					case 'jump':
+						return { state: s.state === 'idle' ? 'done' : 'idle' };
+					case 'judge':
+						return {
+							effects: [
+								{
+									adapter: 'github',
+									write: {
+										kind: 'check',
+										check: {
+											sha: m.payload.sha,
+											name: 'maia judge',
+											conclusion: 'success',
+											title: 'ok',
+											summary: ''
+										}
+									},
+									reply: 'judged'
+								}
+							]
+						};
+					case 'judged':
+						return { data: { ...data, replies: data.replies + 1 } };
+				}
+			}
+		})
+	);
+});
+afterEach(async () => {
+	posted.length = 0;
+	refuse = false;
+	setForge(null);
+	await sql('DELETE FROM actor_step');
+	await sql('DELETE FROM actor_message');
+	await sql('DELETE FROM actor');
+	await sql('DELETE FROM forge_outbox');
+});
+afterAll(() => stop());
+
+const K = 'gate-counter';
+const to = (key: string, type: string, payload: unknown = {}) =>
+	engine.send(ctx, { kind: K, key, type, payload });
+const view = (key: string) => engine.read(ctx, K, key);
+const dueNow = () =>
+	sql(`UPDATE actor_message SET deliver_at = now(), retry_at = NULL WHERE handled_at IS NULL`);
+
+test('one instance handles its messages in order, one step each, recorded', async () => {
+	for (const n of [1, 2, 3]) await to('a', 'add', { n });
+	await to('b', 'add', { n: 9 });
+	const ran = await engine.run(ctx, { budgetMs: 10_000 });
+	expect(ran.handled).toBe(4);
+	const a = await view('a');
+	expect(a.state).toBe('counting');
+	expect((a.data as Data).seen).toEqual([1, 2, 3]);
+	expect(a.version).toBe(3);
+	expect(a.steps.map((s) => [s.from, s.to, s.type, s.outcome])).toEqual([
+		['counting', 'counting', 'add', 'ok'],
+		['counting', 'counting', 'add', 'ok'],
+		['idle', 'counting', 'add', 'ok']
+	]);
+	expect(a.steps.every((s) => typeof s.ms === 'number')).toBe(true);
+	expect((await view('b')).data).toEqual({ seen: [9], replies: 0 });
+});
+
+test('passes running at once never handle a message twice or out of order', async () => {
+	for (let n = 1; n <= 12; n++) await to('c', 'add', { n });
+	await Promise.all([
+		engine.run(ctx, { budgetMs: 10_000 }),
+		engine.run(ctx, { budgetMs: 10_000 }),
+		engine.run(ctx, { budgetMs: 10_000 })
+	]);
+	const c = await view('c');
+	expect((c.data as Data).seen).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+	expect(c.steps).toHaveLength(12);
+	expect(await sql('SELECT 1 FROM actor_message WHERE handled_at IS NULL')).toHaveLength(0);
+});
+
+test('a delay is a message with deliver_at: it waits and blocks nothing sent after it', async () => {
+	await to('d', 'later', { n: 100, delay_s: 60 });
+	await to('d', 'add', { n: 1 });
+	await engine.run(ctx, { budgetMs: 10_000 });
+	expect((await view('d')).data).toEqual({ seen: [1], replies: 0 });
+	const [waiting] = await sql(
+		`SELECT type, deliver_at > now() + interval '50 seconds' AS later FROM actor_message
+		 WHERE handled_at IS NULL`
+	);
+	expect(waiting).toEqual({ type: 'add', later: true });
+	await dueNow();
+	await engine.run(ctx, { budgetMs: 10_000 });
+	expect((await view('d')).data).toEqual({ seen: [1, 100], replies: 0 });
+});
+
+test('a failed handler is recorded, retried with backoff, and holds the later messages back', async () => {
+	await to('f', 'flaky', { passOn: 2 });
+	await to('f', 'add', { n: 5 });
+	await engine.run(ctx, { budgetMs: 10_000 });
+	let f = await view('f');
+	expect(f.state).toBe('idle');
+	expect(f.steps.map((s) => [s.type, s.outcome, s.error])).toEqual([
+		['flaky', 'failed', 'flaky attempt 1']
+	]);
+	const [held] = await sql(
+		`SELECT attempts, retry_at > now() AS waits FROM actor_message WHERE type = 'flaky'`
+	);
+	expect(held).toEqual({ attempts: 1, waits: true });
+	await dueNow();
+	await engine.run(ctx, { budgetMs: 10_000 });
+	f = await view('f');
+	expect((f.data as Data).seen).toEqual([-2, 5]);
+});
+
+test('a handler that keeps failing gives up (dead) and the instance moves on', async () => {
+	await to('g', 'explode');
+	await to('g', 'add', { n: 7 });
+	for (let i = 0; i < engine.MAX_ATTEMPTS; i++) {
+		await engine.run(ctx, { budgetMs: 10_000 });
+		await dueNow();
+	}
+	await engine.run(ctx, { budgetMs: 10_000 });
+	const g = await view('g');
+	expect(g.steps.filter((s) => s.type === 'explode').map((s) => s.outcome)).toEqual([
+		'dead',
+		...Array(engine.MAX_ATTEMPTS - 1).fill('failed')
+	]);
+	expect((g.data as Data).seen).toEqual([7]);
+});
+
+test('an undeclared transition, message or adapter is refused and commits nothing', async () => {
+	await to('h', 'jump');
+	await engine.run(ctx, { budgetMs: 10_000 });
+	const h = await view('h');
+	expect(h.state).toBe('idle');
+	expect(h.steps.map((s) => [s.type, s.outcome])).toEqual([['jump', 'rejected']]);
+	expect(h.steps[0]!.error).toContain('idle -> done');
+	await expect(to('h', 'nope')).rejects.toThrow('unknown_message');
+	await expect(to('h', 'add', { n: 'x' })).rejects.toThrow('bad_payload');
+	await expect(
+		engine.send(ctx, { kind: 'no-such', key: 'x', type: 'add', payload: {} })
+	).rejects.toThrow('unknown_actor');
+});
+
+test('an effect names its adapter, goes through the one outbox, and its answer comes back', async () => {
+	setForge(recorder);
+	refuse = true;
+	await to('j', 'judge', { sha: 's1' });
+	await to('j', 'judge', { sha: 's1' });
+	await engine.run(ctx, { budgetMs: 10_000 });
+	// Refused: one row (the same key merges), naming its adapter and the actor to answer.
+	const rows = await sql('SELECT adapter, reply FROM forge_outbox WHERE sent_at IS NULL');
+	expect(rows).toEqual([{ adapter: 'github', reply: { kind: K, key: 'j', type: 'judged' } }]);
+	const steps = (await view('j')).steps;
+	expect(steps[0]!.effects).toEqual([
+		expect.objectContaining({ adapter: 'github', key: 'check:s1:maia judge' })
+	]);
+	refuse = false;
+	await sql('UPDATE forge_outbox SET not_before = now() WHERE sent_at IS NULL');
+	posted.length = 0;
+	await engine.run(ctx, { budgetMs: 10_000 });
+	expect(posted.map((c) => c.sha)).toEqual(['s1']);
+	await engine.run(ctx, { budgetMs: 10_000 });
+	expect(((await view('j')).data as Data).replies).toBe(1);
+});
+
+test('declarations are plain data, and the ops read an actor and send it a message', async () => {
+	const kinds = (await runOp('actor.kinds', {}, admin)) as any[];
+	const decl = kinds.find((k) => k.kind === K);
+	expect(JSON.parse(JSON.stringify(decl))).toEqual(decl);
+	expect(decl.states).toEqual(['idle', 'counting', 'done']);
+	expect(decl.transitions).toContainEqual(['idle', 'counting']);
+	expect(decl.effects).toEqual(['github']);
+	expect(decl.messages.add.properties.n.type).toBe('number');
+	await runOp('actor.send', { kind: K, key: 'k', type: 'add', payload: { n: 4 } }, admin);
+	const got = (await runOp('actor.get', { kind: K, key: 'k' }, admin)) as any;
+	expect(got.data.seen).toEqual([4]);
+	expect(got.steps[0].outcome).toBe('ok');
+});
+
+test('one Neon schedule runs the engine every minute and drains the outbox', async () => {
+	const neon = readFileSync('neon.ts', 'utf8');
+	expect(neon).toMatch(/cron: '\* \* \* \* \*',\s*functionPath: '\/jobs\/actors'/);
+	// The outbox has one drain: the engine's pass, not a schedule of its own.
+	expect(neon).not.toContain('/jobs/forge-outbox');
+	const { jobs } = await import('../api/routes/jobs');
+	await to('s', 'add', { n: 1 });
+	const r = await (await jobs.request('/actors', { method: 'POST' })).json();
+	expect(r).toMatchObject({ handled: 1 });
+});
