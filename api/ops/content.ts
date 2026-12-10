@@ -25,6 +25,17 @@ type Story = { id: string; title: string; body: string; updated_at: string };
 
 const POST = `id, story_id, platform, type, content, state, scheduled_at, approved_by, approved_at,
 	url, error, updated_at`;
+/**
+ * I-264: posts as everyone reads them. content_post keeps the person's part (draft, review,
+ * approved, dropped); from approval on, the post actor's state is the post's (once the actor moved
+ * after that approval), with Zernio's id, the URL and the error from its data.
+ */
+export const POSTS = `(SELECT p.id, p.seq, p.story_id, p.platform, p.type, p.content, p.scheduled_at,
+	  p.approved_by, p.approved_at, p.updated_at, p.artifact_id,
+	  CASE WHEN p.state <> 'approved' OR a.updated_at < p.approved_at OR a.state IS NULL THEN p.state
+	       WHEN (a.data->>'sending')::boolean THEN 'publishing' ELSE a.state END AS state,
+	  a.data->>'external_id' AS external_id, a.data->>'url' AS url, a.data->>'error' AS error
+	FROM content_post p LEFT JOIN actor a ON a.kind = 'post' AND a.key = p.id::text) post`;
 /** A post handed to the publisher, or out, is no longer ours to change. */
 const OPEN: PostState[] = ['draft', 'review', 'approved', 'failed'];
 
@@ -65,7 +76,7 @@ async function cards(ctx: OpContext, story: string | null) {
 		[story]
 	);
 	const posts = await ctx.db.query<Post>(
-		`SELECT ${POST} FROM content_post WHERE $1::uuid IS NULL OR story_id = $1 ORDER BY seq`,
+		`SELECT ${POST} FROM ${POSTS} WHERE $1::uuid IS NULL OR story_id = $1 ORDER BY seq`,
 		[story]
 	);
 	return stories.map((s) => {
@@ -75,7 +86,7 @@ async function cards(ctx: OpContext, story: string | null) {
 }
 
 async function postOf(ctx: OpContext, post: string, states: PostState[]) {
-	const [p] = await ctx.db.query<Post>(`SELECT ${POST} FROM content_post WHERE id = $1`, [post]);
+	const [p] = await ctx.db.query<Post>(`SELECT ${POST} FROM ${POSTS} WHERE id = $1`, [post]);
 	if (!p) throw new OpError(404, 'not_found');
 	if (!states.includes(p.state)) throw new OpError(400, `wrong_state: ${p.state}`);
 	return p;
@@ -192,7 +203,7 @@ export const contentOps = [
 			check(p.platform, p.type, next);
 			await ctx.db.query(
 				`UPDATE content_post SET content = $2, state = 'draft', approved_by = NULL,
-				 approved_at = NULL, error = NULL,
+				 approved_at = NULL,
 				 scheduled_at = CASE WHEN $3 THEN $4::timestamptz ELSE scheduled_at END,
 				 updated_at = now() WHERE id = $1`,
 				[i.post, JSON.stringify(next), i.scheduled_at !== undefined, i.scheduled_at ?? null]
