@@ -38,11 +38,10 @@ function body(path: string, fn: string) {
 
 /** How today's code behaves, read from the code each switch stands for. */
 function switches() {
-	const define = /name: 'gate\.define'[\s\S]*?\n\t}\),/.exec(read('api/ops/gates.ts'))?.[0] ?? '';
-	expect(define).not.toBe('');
 	return {
-		// gate.define posts the judge check again, as todo changes do (I-166).
-		RecheckOnDefine: /recheck/.test(define),
+		// I-295: proposing a version (gate.define, gate.retire, gate.from_branch all go through
+		// propose) posts the judge check again, as todo changes do (I-166).
+		RecheckOnDefine: /recheck/i.test(body('api/ops/gate-changes.ts', 'propose')),
 		// open work asks for a pass of the version proposed, not of any version of the gate.
 		OpenWorkByVersion: /def_hash/.test(body('api/ops/open-work.ts', 'openWork')),
 		// a hand-back compares the gate's current version before it puts the old one back.

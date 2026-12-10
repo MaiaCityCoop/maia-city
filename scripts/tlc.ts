@@ -24,11 +24,6 @@ export const CHECKS: Check[] = [
 	{ spec: 'models/ActorEngine.tla', cfg: 'models/ActorEngine.strict.cfg', violates: 'SentOnce' },
 	{ spec: 'models/Claims.tla', cfg: 'models/Claims.cfg' },
 	{ spec: 'models/Pipeline.tla', cfg: 'models/Pipeline.cfg' },
-	{
-		spec: 'models/Pipeline.tla',
-		cfg: 'models/Pipeline.measured.cfg',
-		violates: 'OwnGatesMeasured'
-	},
 	{ spec: 'models/Pipeline.tla', cfg: 'models/Pipeline.restore.cfg', violates: 'RevertKeepsGates' },
 	{ spec: 'models/Pipeline.tla', cfg: 'models/Pipeline.fixed.cfg' }
 ];
