@@ -1,8 +1,7 @@
 <script lang="ts">
 	// Every artifact, stored blob or link, as the same card. Read-only; filter by chips.
-	import { errorText, op } from './data.svelte';
+	import { op, query } from './data.svelte';
 	import { ago } from './format';
-	import { onMount } from 'svelte';
 	import BlobImage from './BlobImage.svelte';
 	import Icon, { type IconName } from './Icon.svelte';
 	import {
@@ -18,9 +17,8 @@
 	// I-192: every artifact is a file we store or a link elsewhere; intents and PRs are not here.
 	let { onOpen }: { onOpen: (id: string) => void } = $props();
 
-	let all = $state<LibraryArtifact[]>([]);
-	let loaded = $state(false);
-	let error = $state<string | null>(null);
+	const lib = query(() => op<LibraryArtifact[]>('artifact.library'));
+	const all = $derived(lib.value ?? []);
 	let group = $state<ArtifactGroup | 'all'>('all');
 	/** I-169: the source a link was read from (YouTube, Web), or every source. */
 	let subtype = $state<string | null>(null);
@@ -51,23 +49,13 @@
 
 	// I-196: what to show is the left aside: by kind, then by source.
 	useShell(() => ({ left: filters }));
-
-	onMount(async () => {
-		try {
-			all = await op<LibraryArtifact[]>('artifact.library');
-		} catch (e) {
-			error = errorText(e);
-		} finally {
-			loaded = true;
-		}
-	});
 </script>
 
-{#if error}
-	<p class="error" role="alert">{error}</p>
+{#if lib.error}
+	<p class="error" role="alert">{lib.error}</p>
 {/if}
 
-<div class="grid">
+<div class="grid" aria-busy={lib.loading}>
 	{#each shown as r (r.id)}
 		<button type="button" class="card" data-group={artifactGroup(r)} onclick={() => onOpen(r.id)}>
 			<!-- I-284: an image or a link with a picture shows its thumbnail; else the file tile. -->
@@ -108,7 +96,7 @@
 			<span class="refs" title="referenced by">{r.refs}</span>
 		</button>
 	{:else}
-		{#if loaded}
+		{#if !lib.loading}
 			<p class="empty">No artifacts yet.</p>
 		{/if}
 	{/each}
