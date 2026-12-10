@@ -65,16 +65,15 @@
 </script>
 
 <section class="membership card" aria-label="Membership">
-	{#if error}<p class="error" role="alert">{error}</p>{/if}
+	{#if error}
+		<p class="error" role="alert">{error}</p>
+	{/if}
 	{#if m}
 		<h2 class="text-2xl">{b.standing(m)}</h2>
 		{#if m.subscription?.amount != null && m.subscription.currency}
 			<p class="meta text-sm">
-				{m.subscription.product} · {b.money(
-					m.subscription.amount,
-					m.subscription.currency,
-					m.subscription.interval
-				)}
+				{m.subscription.product} ·
+				{b.money(m.subscription.amount, m.subscription.currency, m.subscription.interval)}
 			</p>
 		{/if}
 		{#if !m.citizen && step}
@@ -83,12 +82,19 @@
 		{/if}
 		<div class="actions">
 			<!-- I-136: a citizen goes on to the game. -->
-			{#if m.citizen}<button class="primary" onclick={onGame}>Open the game</button>{/if}
+			{#if m.citizen}
+				<button type="button" class="primary" onclick={onGame}>Open the game</button>
+			{/if}
 			{#if !m.citizen && step && !step.canPay}
-				<button class="primary" onclick={onJourney}>Your journey</button>
+				<button type="button" class="primary" onclick={onJourney}>Your journey</button>
 			{/if}
 			{#each b.actions(m, !!step?.canPay) as a (a.kind + ('plan' in a ? a.plan.id : ''))}
-				<button class:primary={a.kind === 'subscribe'} disabled={busy} onclick={() => act(a)}>
+				<button
+					type="button"
+					class:primary={a.kind === 'subscribe'}
+					disabled={busy}
+					onclick={() => act(a)}
+				>
 					{label(a)}
 				</button>
 			{/each}
@@ -106,7 +112,7 @@
 				<li>
 					<span>{b.orderLine(o)}</span>
 					{#if o.invoice}
-						<button class="text-sm" onclick={() => download(o.id)}>Invoice</button>
+						<button type="button" class="text-sm" onclick={() => download(o.id)}>Invoice</button>
 					{/if}
 				</li>
 			{/each}

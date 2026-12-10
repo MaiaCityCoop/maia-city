@@ -6,7 +6,7 @@
 	import { ago } from './format';
 	import StoryPage from './StoryPage.svelte';
 	import ProgressBar from './ProgressBar.svelte';
-	import { COLUMNS } from './content';
+	import { COLUMNS } from '../../api/shared';
 	import * as v from './stories-view';
 
 	let { story, onStory }: { story: string | null; onStory: (id: string | null) => void } = $props();

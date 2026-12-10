@@ -49,7 +49,11 @@
 </div>
 
 {#if shell.drawer}
-	<button class="scrim plain" aria-label="Close panel" onclick={() => (shell.drawer = null)}
+	<button
+		type="button"
+		class="scrim plain"
+		aria-label="Close panel"
+		onclick={() => (shell.drawer = null)}
 	></button>
 {/if}
 

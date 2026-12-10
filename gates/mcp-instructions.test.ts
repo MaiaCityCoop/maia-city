@@ -2,13 +2,14 @@
 // result carries the active global guidelines in full and points to gate.list for the measured
 // gates (CI enforces those and names a failing one, so they are not restated).
 // v3 (I-73): a guideline, or a new wording of one, is active once its intent's PR merges.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { beforeAll, expect, test } from 'bun:test';
+import type { User } from '../api/identity';
 import { activeGate } from '../test/helpers/active-gate';
+import { b64, gateDef } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let runOp: (name: string, input: unknown, user: any) => Promise<any>;
-let handleMcp: (req: Request, user: any) => Promise<Response>;
-let stop = async () => {};
-const admin = {
+let handleMcp: (req: Request, user: User) => Promise<Response>;
+const admin: User = {
 	id: 'u-admin',
 	name: 'Ada',
 	role: 'admin',
@@ -16,34 +17,23 @@ const admin = {
 	agent: true,
 	client: 'Claude Code'
 };
+const { run } = useLocal('gate-instr', { as: admin });
 
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-instr-${process.pid}`
-	});
-	stop = local.stop;
-	({ runOp } = await import('../api/ops'));
 	({ handleMcp } = await import('../api/mcp'));
 });
-afterAll(() => stop());
 
-const b64 = (s: string) => Buffer.from(s).toString('base64');
-const def = (title: string, runner: string, scope: string, source: string) => ({
-	title,
-	runner,
-	scope,
-	strength: runner === 'review' ? 'guideline' : 'tested',
-	rule: '== 1',
-	spec: { path: `gates/${title.length}.md` },
-	source: { base64: b64(source), contentType: 'text/markdown' }
-});
+const def = (title: string, runner: string, scope: string, source: string) =>
+	gateDef(`gates/${title.length}.md`, {
+		title,
+		runner,
+		scope,
+		source: { base64: b64(source), contentType: 'text/markdown' }
+	});
 const define = (title: string, runner: string, scope: string, source: string, activate = true) =>
 	activate
 		? activeGate(admin, def(title, runner, scope, source))
-		: runOp('gate.define', def(title, runner, scope, source), admin);
+		: run('gate.define', def(title, runner, scope, source), admin);
 
 async function instructions(): Promise<string> {
 	const res = await handleMcp(

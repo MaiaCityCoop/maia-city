@@ -93,7 +93,9 @@
 			Roles in <strong>{data.env}</strong> only. "inherit" uses the account's live role.
 		{/if}
 	</p>
-	{#if error}<p class="error" role="alert">{error}</p>{/if}
+	{#if error}
+		<p class="error" role="alert">{error}</p>
+	{/if}
 	<!-- I-177: one row per person that wraps on a phone, not a five-column table. -->
 	<ul class="members">
 		{#each data.members as m (m.id)}
@@ -101,10 +103,12 @@
 			<li class="member">
 				<div class="who">
 					<strong class="name">{m.name}</strong>
-					{#if m.id === me.id}<span class="tag text-xs radius-pill">you</span>{/if}
-					{#if m.paid_incomplete}<span class="tag warn text-xs radius-pill">
-							paid, onboarding incomplete
-						</span>{/if}
+					{#if m.id === me.id}
+						<span class="tag text-xs radius-pill">you</span>
+					{/if}
+					{#if m.paid_incomplete}
+						<span class="tag warn text-xs radius-pill"> paid, onboarding incomplete </span>
+					{/if}
 				</div>
 				<dl class="facts">
 					<div>
@@ -126,15 +130,16 @@
 							value={data.isAccountSystem ? m.live_role : (m.override ?? 'inherit')}
 							onchange={(e) => setRole(m.id, e.currentTarget.value)}
 						>
-							{#if !data.isAccountSystem}<option value="inherit">
-									inherit ({m.live_role})
-								</option>{/if}
+							{#if !data.isAccountSystem}
+								<option value="inherit">inherit ({m.live_role})</option>
+							{/if}
 							<option value="admin">admin</option>
 							<option value="traveler">traveler</option>
 						</select>
 					</label>
 					{#if m.invite === 'ready'}
 						<button
+							type="button"
 							class="invite radius-xs"
 							disabled={busy === m.id}
 							title="Invite {m.id === me.id ? 'yourself' : m.name} to level 3 (24 hours)"
@@ -144,7 +149,9 @@
 						</button>
 					{/if}
 				</div>
-				{#if why && m.id !== me.id}<p class="note text-sm">{why}</p>{/if}
+				{#if why && m.id !== me.id}
+					<p class="note text-sm">{why}</p>
+				{/if}
 				{#if m.invite === 'no_email'}
 					<p class="note text-sm">Can be invited once they add and verify an email.</p>
 				{/if}

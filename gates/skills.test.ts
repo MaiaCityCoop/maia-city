@@ -3,46 +3,17 @@
 // Coding, Intent, Interface, avenMAIA); v2 (I-103) adds Brain, v3 (I-130) Stories and Billing. Every gate belongs to exactly one, set with gate.skill
 // (a grouping: no new version); gate.audit names active gates without one; the nav, dashboard
 // and view say Skills and list gates by Skill.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { SKILLS } from '../src/lib/skills';
+import { SKILLS } from '../api/shared';
 import { activeGate } from '../test/helpers/active-gate';
+import { gateDef } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let run: (name: string, input?: object) => Promise<any>;
-let stop = async () => {};
-const person = {
-	id: 'u-ada',
-	name: 'Ada',
-	role: 'admin',
-	liveRole: 'admin',
-	agent: false
-} as const;
+const { run, actors } = useLocal('gate-skills');
 
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-skills-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, person);
-});
-afterAll(() => stop());
-
-async function gate(title: string) {
-	const g = await activeGate(person, {
-		title,
-		runner: 'test',
-		spec: { path: `gates/${title}.test.ts` },
-		rule: '== 1',
-		strength: 'tested',
-		scope: 'global',
-		source: { base64: Buffer.from(`// ${title}`).toString('base64') }
-	});
-	return g as { id: string; def_hash: string };
-}
+const gate = (title: string) =>
+	activeGate(actors.admin, gateDef(`gates/${title}.test.ts`, { title, scope: 'global' }));
 
 test('the Skills, in order', () => {
 	expect([...SKILLS]).toEqual([
@@ -90,13 +61,13 @@ test('the app registry, the dashboard and the view say Skills and list gates by 
 	const { routeTitle } = await import('../src/lib/apps');
 	expect(routeTitle('gates')).toBe('Skills');
 	expect(lib).not.toMatch(/<h2>Skills<\/h2>/);
-	expect(lib).toMatch(/import \{[^}]*SKILLS[^}]*\} from '\.\/skills'/);
+	expect(lib).toMatch(/import \{[^}]*SKILLS[^}]*\} from '\.\.\/\.\.\/api\/shared'/);
 	expect(lib).toMatch(/\{#each groups as group/);
 });
 
 test('the intent page groups its gates and the global guidelines by Skill, collapsible, own gates marked', async () => {
 	const detail = readFileSync('src/lib/IntentDetail.svelte', 'utf8');
-	expect(detail).toMatch(/import \{[^}]*SKILLS[^}]*\} from '\.\/skills'/);
+	expect(detail).toMatch(/import \{[^}]*SKILLS[^}]*\} from '\.\.\/\.\.\/api\/shared'/);
 	expect(detail).toMatch(/<details class="skill"/);
 	expect(detail).toMatch(
 		/<summary>[\s\S]*group\.skill[\s\S]*group\.gates\.length[\s\S]*<\/summary>/
