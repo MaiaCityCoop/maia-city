@@ -6,6 +6,7 @@ export {
 	direction,
 	improves,
 	isLooser,
+	judgeChange,
 	judgeValue,
 	limitFor,
 	parseRule,
