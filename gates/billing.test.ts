@@ -95,6 +95,6 @@ test('each environment gets its own key and org, and syncs itself once per deplo
 	expect(deploy).toMatch(/environment:\s*\n\s*name: \$\{\{ github\.ref_name \}\}/);
 	// I-267: no workflow carries the sync: the billing actor's tick comes at once after a deploy.
 	expect(existsSync('.github/workflows/billing-sync.yml')).toBe(false);
-	const { billingActor } = await import('../api/actors/billing');
+	const { billingActor } = await import('../api/ops/billing-actor');
 	expect(billingActor.tick).toEqual({ every_s: 3600, deploy: true });
 });

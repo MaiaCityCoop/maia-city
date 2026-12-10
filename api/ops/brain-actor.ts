@@ -1,6 +1,6 @@
 // I-267: the shared brain's upkeep as an actor: every 4 hours its tick runs one cycle through the
 // outbox's brain adapter (what /jobs/brain-upkeep did); upkeep() still runs only what is due.
-import { defineActor, registerActor, tickPayload } from './index';
+import { defineActor, registerActor, tickPayload } from '../actors';
 
 export const brainActor = defineActor({
 	kind: 'brain',

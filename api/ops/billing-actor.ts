@@ -2,7 +2,7 @@
 // once for each deployed commit (what billing-sync.yml did after a deploy). Webhook events that need
 // Polar again come as messages. Every Polar call is an effect through the outbox's polar adapter.
 import * as z from 'zod';
-import { defineActor, registerActor, tickPayload } from './index';
+import { defineActor, registerActor, tickPayload } from '../actors';
 
 export const billingActor = defineActor({
 	kind: 'billing',

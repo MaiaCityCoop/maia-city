@@ -548,7 +548,7 @@ test('each environment syncs its own Polar org: next the sandbox, live productio
 	// I-267: each environment syncs itself with the key it holds: its billing actor's first tick
 	// after a deploy syncs products and the webhook and backfills the mirror, once per commit.
 	expect(existsSync('.github/workflows/billing-sync.yml')).toBe(false);
-	const { billingActor } = await import('../api/actors/billing');
+	const { billingActor } = await import('../api/ops/billing-actor');
 	const tick = (synced: string | null, commit: string) =>
 		(billingActor.handle(
 			{ kind: 'billing', key: 'main', state: 'running', data: { synced } },

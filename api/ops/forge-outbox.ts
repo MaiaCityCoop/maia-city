@@ -18,7 +18,7 @@ import type { Action } from '../reconcile';
 import { canonical } from '../gates';
 import { log } from '../log';
 import type { OpContext } from './registry';
-import { polarWrite, type PolarWrite } from './billing-polar';
+import type { PolarWrite } from './billing-polar';
 import { getPolar } from '../billing/polar';
 import { upkeep } from './brain-upkeep';
 
@@ -188,7 +188,9 @@ const backoffS = (attempts: number) => Math.min(30 * 2 ** (attempts - 1), MAX_BA
 const throttled = (e: Error) => /: (403|429)\b/.test(e.message);
 
 async function deliver(ctx: OpContext, w: Write) {
-	if (w.kind === 'polar') return polarWrite(ctx, w);
+	// Loaded at call time: billing's webhook sends the billing actor messages (actors -> outbox), so a
+	// static import of the polar adapter would close an import cycle (I-183).
+	if (w.kind === 'polar') return (await import('./billing-polar')).polarWrite(ctx, w);
 	if (w.kind === 'upkeep') return upkeep(ctx);
 	if (w.kind === 'fire') {
 		const fire = getFire();

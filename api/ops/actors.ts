@@ -18,8 +18,8 @@ import {
 	Refused,
 	ticking
 } from '../actors';
-import '../actors/billing';
-import '../actors/brain';
+import './billing-actor';
+import './brain-actor';
 import { config } from '../config';
 import { log } from '../log';
 import { tx } from './brain-store';

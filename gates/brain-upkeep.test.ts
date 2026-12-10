@@ -52,7 +52,7 @@ test("the brain actor's tick, every 4 hours, runs only what is due", async () =>
 	// Four hours on, a shallow cycle is due; the deep one is not.
 	await sql(`UPDATE brain_cycle SET at = at - interval '5 hours'`);
 	expect((await run('brain.upkeep', {})).ran).toBe('shallow');
-	const { brainActor } = await import('../api/actors/brain');
+	const { brainActor } = await import('../api/ops/brain-actor');
 	expect(brainActor.tick).toEqual({ every_s: 4 * 3600 });
 	const paths = Object.values(neon.triggers ?? {}).map((t) => t.functionPath);
 	expect(paths).toContain('/jobs/actors');
