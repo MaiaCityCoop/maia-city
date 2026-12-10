@@ -282,6 +282,9 @@
 		"intent.heartbeat": {
 			"description": "Extend this session's lease on an intent; refused with not_holder if the lease lapsed and someone else took it, or the token is stale"
 		},
+		"intent.changes": {
+			"description": "What changed for an intent since a time: its state, its PR's checks, conflict and review as GitHub's webhook reported them, and unread messages (I-253)"
+		},
 		"intent.inbox": {
 			"description": "Unread messages for the intent this session holds, oldest first; each is returned once"
 		},

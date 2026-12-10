@@ -80,9 +80,13 @@ and stop. A PR a local session opened keeps its author (G-170): you only push to
 
 ## Ending every run
 
-7. Watch the PR's checks for the pushed commit with `gh api .../commits/<sha>/check-runs`, once a
-   minute, up to 30 minutes, keeping the lease and reading the inbox. Red: fix it here (it counts as
-   a round). Green: write a `tested` trace record; auto-merge and the pipeline take it on, and
+7. Watch the PR from live, not GitHub (I-253): `intent.changes` { intent, since } once a minute, up
+   to 30 minutes, passing back the `at` of its last answer as `since`, keeping the lease and reading
+   the inbox when `unread` is above 0. It answers the checks of the PR's head as GitHub's webhook
+   reported them (`facts.checks`, `maia judge` among them, with `head_sha` to match your push), a
+   conflict or a review, and the intent's state. Only when a check failed, read why from GitHub
+   (`gh api .../commits/<sha>/check-runs`, the failing job's log). Red: fix it here (it counts as a
+   round). Green: write a `tested` trace record; auto-merge and the pipeline take it on, and
    anything that goes wrong later (a red run, a conflict, a review, a red main or next) wakes a
    worker again once nobody holds the intent.
 8. Leave your `brain.handoff`. A worker owns its intent until it is merged (G-91); live ends the
