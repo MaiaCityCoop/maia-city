@@ -10,7 +10,7 @@ import { getPolar } from '../billing/polar';
 import type { Q } from './brain-store';
 import { citizenOf, redeem } from './citizen';
 import { requireRedeemable } from './onboarding';
-import { defineOp, OpError, type OpContext } from './registry';
+import { defineOp, OpError, type OpContext, one } from './registry';
 import { may } from '../access';
 import { offsetOf, paged, PAGING } from './page';
 
@@ -240,12 +240,13 @@ export const billingSelfOps = [
 		input: z.object({ order: z.string().min(1).max(100) }),
 		run: async (ctx, i) => {
 			// Your own order; an admin may fetch anyone's (I-150).
-			const [order] = await ctx.db.query<{ blob: string | null }>(
-				`SELECT invoice_blob AS blob FROM billing_order
+			const order = await one(
+				ctx.db.query<{ blob: string | null }>(
+					`SELECT invoice_blob AS blob FROM billing_order
 				 WHERE polar_id = $1 AND (user_id = $2 OR $3)`,
-				[i.order, ctx.user.id, may(ctx.user, 'billing.order.any')]
+					[i.order, ctx.user.id, may(ctx.user, 'billing.order.any')]
+				)
 			);
-			if (!order) throw new OpError(404, 'not_found');
 			if (!order.blob) throw new OpError(404, 'invoice_pending');
 			return { url: await ctx.files.downloadUrl(`blobs/${order.blob}`, 60) };
 		}
