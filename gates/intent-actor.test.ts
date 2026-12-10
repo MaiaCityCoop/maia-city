@@ -3,14 +3,15 @@
 // PR and handing an intent back were five code paths (startWorker, startFreed, relaunchPending,
 // linkPrByTitle's callers, the stall sweep), each writing its own trace note and outbox row, so where
 // an intent stood and why was nowhere in one place. Now:
-//   - an `intent` actor (api/ops/intent-actor.ts) is declared: its states, its messages, its effects
-//     (the task's fire, GitHub's dispatch and label) and every transition, a lane of the flow view;
+//   - an `intent` actor (api/ops/intent-actor.ts) is declared: its states, its messages, its effect
+//     (the task's fire, for a start and a wake alike, I-285) and every transition, a lane of the flow
+//     view;
 //   - every trigger is a message to it: a delegation, a withdrawal, a landing that frees it, the
 //     schedule's relaunch, a hand-back, the PR link, a stalled PR, the merge;
-//   - every fire, dispatch and label of this flow is its effect through the outbox, and nowhere else;
+//   - every fire of this flow is its effect through the outbox, and nowhere else;
 //   - its steps are the intent's trace, in words (a step may say what happened);
 //   - today's two stalls: an idea's draft PR links at once and the actor says working; a quiet draft
-//     is woken by the actor's label.
+//     is woken by the actor's fire.
 import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { Fire } from '../api/cloud-worker';
@@ -29,7 +30,6 @@ let stop = async () => {};
 let actors: typeof import('../api/actors');
 
 const fired: string[] = [];
-const labeled: number[] = [];
 const github = new Map<number, object>();
 const fire: Fire = async (text) => void fired.push(text);
 const forge: Forge = {
@@ -38,8 +38,7 @@ const forge: Forge = {
 		Object.fromEntries(ns.filter((n) => github.has(n)).map((n) => [n, github.get(n)!])) as never,
 	pipelineFacts: async () => ({ branches: [], prs: [], runs: [] }),
 	heal: async () => {},
-	dispatch: async () => {},
-	label: async (pr) => void labeled.push(pr)
+	dispatch: async () => {}
 };
 
 let n = 0;
@@ -82,7 +81,6 @@ afterAll(async () => {
 });
 beforeEach(() => {
 	fired.length = 0;
-	labeled.length = 0;
 });
 
 async function idea(title: string) {
@@ -113,7 +111,7 @@ test('the intent actor is declared: states, messages, effects, a lane of the flo
 			'withdraw'
 		].sort()
 	);
-	expect(decl!.effects.sort()).toEqual(['claudeTasks', 'github']);
+	expect(decl!.effects).toEqual(['claudeTasks']);
 	const { flows } = await run('actor.flows');
 	expect(flows.map((f: { kind: string }) => f.kind)).toContain('intent');
 });
@@ -127,7 +125,7 @@ test('every transition, from the pure handler', () => {
 		data
 	});
 	const m = (type: string, payload: object) => ({ type, payload, attempt: 1, seq: 1 });
-	const start = { name: 'I-9', title: 'T', waits: '', via: 'fire' };
+	const start = { name: 'I-9', title: 'T', waits: '', fire: true };
 	const go = (state: string, type: string, payload: object) =>
 		actors.decide(a, at(state), m(type, payload));
 
@@ -136,10 +134,15 @@ test('every transition, from the pure handler', () => {
 	expect(asked.effects.map((e) => [e.adapter, e.write.kind, e.reply])).toEqual([
 		['claudeTasks', 'fire', 'started']
 	]);
-	expect(go('idle', 'delegate', { ...start, via: 'dispatch' }).effects[0]!.write.kind).toBe(
-		'dispatch'
-	);
-	expect(go('idle', 'delegate', { ...start, via: 'none' }).effects).toEqual([]);
+	expect(asked.effects[0]!.write).toMatchObject({ intent: at('idle').key });
+	// No token: nothing fires, and it says so. Held, or a fire already waiting: nothing at all.
+	const none = go('idle', 'delegate', { ...start, fire: false });
+	expect([none.effects, none.say]).toEqual([[], 'No cloud worker can start for I-9']);
+	expect(go('idle', 'delegate', { ...start, busy: true })).toMatchObject({
+		state: 'idle',
+		effects: [],
+		say: null
+	});
 	const waits = go('idle', 'delegate', { ...start, waits: 'I-1, I-2' });
 	expect([waits.state, waits.effects.length]).toEqual(['waiting', 0]);
 	expect(go('waiting', 'freed', start).state).toBe('starting');
@@ -147,11 +150,25 @@ test('every transition, from the pure handler', () => {
 	expect(go('starting', 'started', { ok: true, effect: 'fire:x' }).state).toBe('started');
 	expect(go('started', 'relaunch', start).effects[0]!.write.kind).toBe('fire');
 	expect(go('started', 'linked', { pr: 12 })).toMatchObject({ state: 'working', data: { pr: 12 } });
-	const label = go('working', 'stalled', { pr: 12, why: 'it conflicts with main' });
-	expect([label.state, label.effects[0]!.adapter, label.effects[0]!.write]).toEqual([
+	const wake = { name: 'I-9', pr: 12, why: 'it conflicts with main', fire: true };
+	const woken = go('working', 'stalled', wake);
+	expect([woken.state, woken.effects[0]!.adapter, woken.effects[0]!.reply]).toEqual([
 		'working',
-		'github',
-		{ kind: 'label', pr: 12, label: 'needs-fixing' }
+		'claudeTasks',
+		'started'
+	]);
+	expect((woken.effects[0]!.write as { text: string }).text).toContain(
+		'PR #12 needs its worker: it conflicts with main.'
+	);
+	expect(go('working', 'stalled', { ...wake, busy: true }).effects).toEqual([]);
+	const said = actors.decide(
+		a,
+		at('working', woken.data as object),
+		m('started', { ok: true, effect: 'fire:x' })
+	);
+	expect([said.state, said.say]).toEqual([
+		'working',
+		'Cloud worker woken for I-9: PR #12, it conflicts with main'
 	]);
 	expect(go('working', 'landed', {}).state).toBe('done');
 	expect(go('done', 'hand_back', start).state).toBe('starting');
@@ -196,7 +213,7 @@ test("today's first stall: an idea's draft PR links at once, and the actor says 
 	expect(a).toMatchObject({ state: 'working', data: { pr: 951 } });
 });
 
-test("today's second stall: a quiet draft is woken by the actor's label", async () => {
+test("today's second stall: a quiet draft is woken by the actor's fire", async () => {
 	const i = await idea('A quiet draft');
 	await run('intent.update', { intent: i.id, pr_number: 961 });
 	github.set(961, {
@@ -210,13 +227,15 @@ test("today's second stall: a quiet draft is woken by the actor's label", async 
 		changes_requested: false
 	});
 	await app.request('/jobs/reconcile', { method: 'POST' });
-	expect(labeled).toContain(961);
+	expect(fired.filter((t) => t.startsWith(`Wake intent ${i.name} `))).toHaveLength(1);
 	const a = await actor(i.id);
 	const step = a.steps.find((s: { type: string }) => s.type === 'stalled');
 	expect(step.effects).toEqual([
-		expect.objectContaining({ adapter: 'github', kind: 'label', key: 'label:961:needs-fixing' })
+		expect.objectContaining({ adapter: 'claudeTasks', kind: 'fire', key: `fire:${i.id}` })
 	]);
-	expect(await titles(i.id)).toContain('PR #961 needs its worker: its worker went quiet');
+	expect(await titles(i.id)).toContain(
+		`Cloud worker woken for ${i.name}: PR #961, its worker went quiet`
+	);
 });
 
 test('a landing frees a waiting delegation through the actor; a merge ends it', async () => {
@@ -234,7 +253,7 @@ test('a landing frees a waiting delegation through the actor; a merge ends it', 
 	expect((await actor(after.id)).state).toBe('done');
 });
 
-test("the old paths are gone: this flow's fires, dispatches and labels are the actor's effects only", () => {
+test("the old paths are gone: this flow's fires are the actor's effects only", () => {
 	const worker = read('api/ops/worker.ts');
 	expect(worker).not.toContain('async function launch(');
 	expect(worker).not.toContain('appendTrace');
@@ -244,8 +263,8 @@ test("the old paths are gone: this flow's fires, dispatches and labels are the a
 		'api/ops/claims.ts',
 		'api/ops/ci.ts'
 	])
-		expect(read(f)).not.toMatch(/kind: '(fire|label)'|event: 'intent-delegated'/);
+		expect(read(f)).not.toMatch(/kind: 'fire'/);
+	for (const f of ['api/ops/worker.ts', 'api/ops/stall-sweep.ts'])
+		expect(read(f)).not.toContain("from './forge-outbox'");
 	expect(read('api/ops/intent-actor.ts')).toMatch(/kind: 'fire'/);
-	expect(read('api/ops/intent-actor.ts')).toMatch(/kind: 'label'/);
-	expect(read('api/ops/intent-actor.ts')).toMatch(/event: 'intent-delegated'/);
 });

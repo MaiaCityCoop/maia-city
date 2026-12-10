@@ -1,7 +1,8 @@
-// I-250: live starts the cloud worker itself. The worker is a Claude Code scheduled task; its run
-// API takes a text, and the task's instructions (cloud/worker.md) read a text naming an intent as
-// "start the work on branch avenMAIA/i-<n>". The task's token is a registry secret; without it
-// (every environment but live, tests) nothing can be fired and live dispatches to GitHub instead.
+// I-250, I-285: live starts every cloud worker itself, and nothing else does. The worker is a Claude
+// Code scheduled task; its run API takes a text, and the task's instructions (cloud/worker.md) read
+// it: a start names the intent and its branch avenMAIA/i-<n>; a wake names the intent, its PR and
+// why it needs its worker. The task's token is a registry secret; without it (every environment
+// but live, tests) no worker starts, and the intent says so.
 import { config } from './config';
 import { credential, egress } from './services';
 
@@ -43,4 +44,9 @@ async function fireTask(text: string) {
 export function fireText(intent: { id: string; name: string; title: string }) {
 	const n = intent.name.replace(/^I-/, '');
 	return `Start intent ${intent.name} (${intent.id}): "${intent.title}". Work on branch avenMAIA/i-${n}.`;
+}
+
+/** I-285: the text that wakes an intent's worker for its PR, and why it needs it (api/stall.ts). */
+export function wakeText(intent: { id: string; name: string }, pr: number, why: string) {
+	return `Wake intent ${intent.name} (${intent.id}): PR #${pr} needs its worker: ${why}.`;
 }

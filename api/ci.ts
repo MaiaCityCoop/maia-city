@@ -14,12 +14,6 @@ export const CI_WORKFLOW = `${CI_REPOSITORY}/.github/workflows/ci.yml@refs/heads
 /** I-133: the billing sync, from main only: it may ask for billing.sync and nothing else. */
 export const CI_BILLING_WORKFLOW = `${CI_REPOSITORY}/.github/workflows/billing-sync.yml@refs/heads/main`;
 
-/**
- * I-215, I-237: the needs-fixing sweep, from main, on its schedule, by hand or after a failed run
- * (workflow_run always runs main's copy): it may ask for cloud.pending and cloud.prs.
- */
-export const CI_CLOUD_WORKFLOW = `${CI_REPOSITORY}/.github/workflows/needs-fixing.yml@refs/heads/main`;
-
 export type CiClaims = {
 	/** The commit the run checked out: for a PR the merge commit, for main the pushed commit. */
 	sha: string;
@@ -34,10 +28,9 @@ export type CiClaims = {
 	/** I-241: GitHub's run_attempt; a re-run keeps the run id and counts up. Absent means 1. */
 	attempt?: number;
 	/**
-	 * I-68: 'ci' for ci.yml on main, 'billing' for the billing sync, 'cloud' for the needs-fixing sweep
-	 * (I-215); absent for the gate runner.
+	 * I-68: 'ci' for ci.yml on main, 'billing' for the billing sync; absent for the gate runner.
 	 */
-	runner?: 'ci' | 'billing' | 'cloud';
+	runner?: 'ci' | 'billing';
 };
 
 let keys: JWTVerifyGetKey = createRemoteJWKSet(new URL(`${CI_ISSUER}/.well-known/jwks`), {
@@ -69,7 +62,7 @@ export async function verifyCiToken(authorization: string | undefined): Promise<
 	const attempt = c.run_attempt == null ? {} : { attempt: Math.max(1, Number(c.run_attempt) || 1) };
 	// I-60: a run started by hand or on a schedule stands in for the push it replaces.
 	const asPush = ['push', 'workflow_dispatch', 'schedule'].includes(String(c.event_name));
-	const known = [CI_WORKFLOW, CI_RUNNER_WORKFLOW, CI_BILLING_WORKFLOW, CI_CLOUD_WORKFLOW];
+	const known = [CI_WORKFLOW, CI_RUNNER_WORKFLOW, CI_BILLING_WORKFLOW];
 	if (!known.includes(String(c.job_workflow_ref))) throw untrusted('workflow');
 	if (!/^[0-9a-f]{40}$/.test(sha)) throw untrusted('sha');
 	if (c.job_workflow_ref === CI_WORKFLOW) {
@@ -80,11 +73,6 @@ export async function verifyCiToken(authorization: string | undefined): Promise<
 		const asked = c.event_name === 'workflow_dispatch' || c.event_name === 'workflow_run';
 		if (!asked || ref !== 'refs/heads/main') throw untrusted('event');
 		return { sha, ref, pr: null, event: 'push', runId, branch: 'main', runner: 'billing' };
-	}
-	if (c.job_workflow_ref === CI_CLOUD_WORKFLOW) {
-		const swept = ['schedule', 'workflow_dispatch', 'workflow_run'].includes(String(c.event_name));
-		if (!swept || ref !== 'refs/heads/main') throw untrusted('event');
-		return { sha, ref, pr: null, event: 'push', runId, branch: 'main', runner: 'cloud' };
 	}
 	if (c.event_name === 'pull_request') {
 		const m = /^refs\/pull\/(\d+)\/merge$/.exec(ref);

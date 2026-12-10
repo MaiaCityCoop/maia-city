@@ -11,6 +11,8 @@
 // I-262: mail goes through here too (the postmark adapter); a send's answer carries Postmark's id.
 // I-264: so do Zernio's writes (a post's publish, read, reschedule, cancel), whose answer is Zernio's
 // word on the post, and a post's link to its live URL, a write to our own store.
+// I-267: Polar's writes (billing's sync, reconcile, a customer's state, invoices) and the brain's
+// upkeep cycle go through here too, each adapter under its own budget, sent with the context.
 import { type Adapter, adapterOf } from '../actors';
 import { getFire } from '../cloud-worker';
 import { config } from '../config';
@@ -21,6 +23,9 @@ import { log } from '../log';
 import { deliverMail, type MailWrite } from '../mail';
 import { getPublisher, type PublishInput } from '../zernio';
 import type { OpContext } from './registry';
+import { polarReady } from './billing';
+import type { PolarWrite } from './billing-events';
+import { upkeep } from './brain-upkeep';
 
 /** GitHub's sends per window, below its secondary limits (80 a minute, 500 an hour). */
 export const BUDGET = { perMinute: 60, perHour: 400 };
@@ -31,7 +36,9 @@ const SERVICE: Record<Adapter, { perMinute: number; perHour: number }> = {
 	// Postmark allows far more; this only keeps a loop from mailing thousands.
 	postmark: { perMinute: 120, perHour: 2000 },
 	zernio: { perMinute: 30, perHour: 600 },
-	stories: { perMinute: 600, perHour: 36_000 }
+	stories: { perMinute: 600, perHour: 36_000 },
+	polar: { perMinute: 30, perHour: 600 },
+	brain: { perMinute: 2, perHour: 12 }
 };
 type Service = Adapter;
 /** How long a row a drain took stays its own before another drain may take it. */
@@ -52,10 +59,8 @@ export type Write =
 	| { kind: 'automerge'; pr: AutoMerge }
 	/** I-252: one action of the healing pass (re-run, cancel, start, reopen, land, drop). */
 	| { kind: 'heal'; action: Exclude<Action, { do: 'alarm' }> }
-	/** I-250: a fire of the cloud worker's task, naming the intent it starts. */
+	/** I-250, I-285: a fire of the cloud worker's task, naming the intent it starts or wakes. */
 	| { kind: 'fire'; intent: string; text: string }
-	/** I-259: a label put on a PR anew (needs-fixing wakes its worker). */
-	| { kind: 'label'; pr: number; label: string }
 	/** I-262: one mail of a flow, sent once (its id is its mail actor's key). */
 	| { kind: 'mail'; mail: MailWrite }
 	/** I-264: a post to Zernio, keyed by our post id (its Idempotency-Key and externalId). */
@@ -64,7 +69,11 @@ export type Write =
 	| { kind: 'reschedule'; post: string; externalId: string; scheduledFor: string; timezone: string }
 	| { kind: 'cancel'; post: string; externalId: string }
 	/** I-264: a posted post's live URL as an artifact the post points at (our own store). */
-	| { kind: 'link'; post: string; platform: string; url: string };
+	| { kind: 'link'; post: string; platform: string; url: string }
+	/** I-267: one write to Polar, made by the billing actor. */
+	| PolarWrite
+	/** I-267: one cycle of the brain's upkeep (it runs only what is due). */
+	| { kind: 'upkeep' };
 
 /** The writes that are about one post: one unsent write of each kind per post. */
 const POST_WRITES = ['publish', 'read', 'reschedule', 'cancel', 'link'] as const;
@@ -89,21 +98,20 @@ export function keyOf(w: Write): string {
 	if (w.kind === 'fire') return `fire:${w.intent}`;
 	if (w.kind === 'mail') return `mail:${w.mail.id}`;
 	if (isPostWrite(w)) return `${w.kind}:${w.post}`;
+	if (w.kind === 'polar')
+		return `polar:${w.op}${'user' in w ? `:${w.user}` : 'order' in w ? `:${w.order}` : ''}`;
+	if (w.kind === 'upkeep') return 'upkeep:brain';
 	if (w.kind === 'automerge') return `automerge:${w.pr.number}`;
 	if (w.kind === 'heal') return `heal:${healSubject(w.action)}`;
-	if (w.kind === 'label') return `label:${w.pr}:${w.label}`;
 	return `dispatch:${w.event}:${w.subject ?? canonical(w.payload)}`;
 }
 
 type Row = { id: string; kind: Write['kind']; body: Write; attempts: number; seq: number };
 
 const serviceOf = adapterOf;
-/**
- * Whether this environment can send to the service at all (live only, or a test's recorder). Mail
- * always can: without a token it stays in the process (api/mail).
- */
+/** Whether this environment can send to the service at all; mail, posts and upkeep always can. */
 const reachable = (s: Service) =>
-	s === 'claudeTasks' ? !!getFire() : s === 'github' ? !!getForge() : true;
+	s === 'claudeTasks' ? !!getFire() : s === 'github' ? !!getForge() : s !== 'polar' || polarReady();
 
 /**
  * Who an effect's answer goes to: an actor instance and the message type it comes back as. I-275:
@@ -226,6 +234,10 @@ async function deliverPost(ctx: OpContext, w: PostWrite): Promise<unknown> {
 async function deliver(ctx: OpContext, w: Write): Promise<unknown> {
 	if (w.kind === 'mail') return deliverMail(w.mail);
 	if (isPostWrite(w)) return deliverPost(ctx, w);
+	// Loaded at call time: billing's webhook sends the billing actor messages (actors -> outbox), so a
+	// static import of billing-events would close an import cycle (I-183).
+	if (w.kind === 'polar') return (await import('./billing-events')).polarWrite(ctx, w);
+	if (w.kind === 'upkeep') return upkeep(ctx);
 	if (w.kind === 'fire') {
 		const fire = getFire();
 		if (!fire) throw new Error('no_fire');
@@ -241,10 +253,6 @@ async function deliver(ctx: OpContext, w: Write): Promise<unknown> {
 	if (w.kind === 'heal') {
 		if (!forge.heal) throw new Error('no_heal');
 		return forge.heal(w.action);
-	}
-	if (w.kind === 'label') {
-		if (!forge.label) throw new Error('no_label');
-		return forge.label(w.pr, w.label);
 	}
 	if (!forge.dispatch) throw new Error('no_dispatch');
 	return forge.dispatch(w.event, w.payload);
