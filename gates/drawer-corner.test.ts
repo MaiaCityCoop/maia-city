@@ -58,7 +58,13 @@ test('it keeps its label, aria-expanded and a 44 px round target', () => {
 	expect(markup).toMatch(/aria-label="Navigation"\s+aria-expanded=\{shell\.drawer === 'left'\}/);
 	expect(markup).toMatch(/aria-label="Details"\s+aria-expanded=\{shell\.drawer === 'right'\}/);
 	expect(pill).toBeGreaterThanOrEqual(44);
-	expect(style).toMatch(/\.round \{[^}]*width: var\(--pill-height\);[^}]*border-radius: 50%;/);
+	// I-326: a square button is round by every button's own pill radius (+layout.svelte), so the
+	// bar sets no radius of its own (G-353).
+	expect(style).toMatch(
+		/\.round \{[^}]*width: var\(--pill-height\);[^}]*height: var\(--pill-height\);/
+	);
+	expect(style).not.toMatch(/\.round \{[^}]*border-radius/);
+	expect(layout).toMatch(/:global\(button\) \{[^}]*border-radius: 999px;/);
 });
 
 test('each drawer holds its button in its own outer bottom corner', () => {

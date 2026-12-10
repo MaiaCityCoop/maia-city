@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { errorText } from './error-text';
+	import { errorText } from './data.svelte';
 	import Icon from './Icon.svelte';
 	// Voice input for the avenMAIA chat (I-39). Press to record, press again to stop: the audio
 	// goes to POST /api/voice/transcribe (the larger Qwen ASR on RedPill, receipt verified) and

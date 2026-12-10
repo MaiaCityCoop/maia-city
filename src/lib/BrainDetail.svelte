@@ -4,9 +4,8 @@
 	// line, five readings and the signed line; then See it in the mind, what it is tied to, the
 	// beliefs resting on it, the sessions it came back in and its words before. A person reading it
 	// changes nothing (brain.get, I-108). Correcting goes through the chat: no field here.
-	import { errorText } from './error-text';
+	import { errorText, op } from './data.svelte';
 	import Icon from './Icon.svelte';
-	import { op } from './intents.svelte';
 	import * as b from './brain';
 
 	let {

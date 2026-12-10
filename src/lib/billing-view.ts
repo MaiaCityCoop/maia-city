@@ -1,5 +1,6 @@
 // I-135: what the Membership view shows and offers, apart from how it is drawn. The answers come
 // from the billing.* self-serve ops; nothing here talks to Polar.
+import { day } from './format';
 
 export type Plan = { id: string; name: string; amount: number; currency: string; interval: string };
 export type Subscription = {
@@ -33,8 +34,6 @@ export function money(cents: number, currency: string, interval?: string | null)
 	const price = `${(cents / 100).toFixed(2)} ${currency.toUpperCase()}`;
 	return interval ? `${price} a ${interval}` : price;
 }
-
-const day = (iso: string) => iso.slice(0, 10);
 
 /** One line on where the membership stands. */
 export function standing(m: Membership): string {

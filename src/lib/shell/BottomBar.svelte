@@ -82,13 +82,13 @@
 	.end {
 		justify-content: flex-end;
 	}
-	/* The shape only: colour, shadow and hover are the dark control's. */
+	/* The shape only: colour, shadow and hover are the dark control's; the round corners are every
+	   button's (--radius-pill on a square). */
 	.round {
 		width: var(--pill-height);
 		height: var(--pill-height);
 		padding: 0;
 		border: 0;
-		border-radius: 50%;
 		display: grid;
 		place-items: center;
 	}
