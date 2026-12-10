@@ -4,10 +4,11 @@
 // gate.define takes the Skill, so a new gate does not land in 'No skill yet'.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import type { User } from '../api/identity';
 
 let run: (name: string, input?: object) => Promise<any>;
 let stop = async () => {};
-const person = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const person: User = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
 
 beforeAll(async () => {
 	const { startLocal } = await import('../api/local');

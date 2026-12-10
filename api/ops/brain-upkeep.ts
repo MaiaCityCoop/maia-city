@@ -31,7 +31,7 @@ const livedDays = async (q: Q) => {
 /** One decay pass over every active and dormant memory that is not standing (Brain 1's law). */
 export async function decayPass(q: Q, now: Date) {
 	const lived = await livedDays(q);
-	const [last] = await q<{ at: Date | null }>('SELECT max(at) AS at FROM brain_cycle');
+	const [last] = await q<{ at: string | null }>('SELECT max(at) AS at FROM brain_cycle');
 	const windowH = last.at ? livedHours(new Date(last.at), now, lived) : Infinity;
 	const rows = await q<Memory & { links: number }>(
 		`SELECT ${M_MEMORY_ROW}, (SELECT count(*)::int FROM brain_link l
@@ -243,11 +243,17 @@ export async function upkeep(ctx: OpContext, force?: Depth) {
 		);
 		if (!locked) return { ran: null as Depth | null, busy: true };
 		const now = new Date();
-		const [last] = await q<{ shallow: Date | null; deep: Date | null }>(
+		const [last] = await q<{ shallow: string | null; deep: string | null }>(
 			`SELECT max(at) FILTER (WHERE depth = 'shallow') AS shallow,
 			   max(at) FILTER (WHERE depth = 'deep') AS deep FROM brain_cycle`
 		);
-		const depth = force ?? due(last.shallow, last.deep, now);
+		const depth =
+			force ??
+			due(
+				last.shallow ? new Date(last.shallow) : null,
+				last.deep ? new Date(last.deep) : null,
+				now
+			);
 		if (!depth) return { ran: null as Depth | null };
 		const caps = UPKEEP[depth];
 		const decay = await decayPass(q, now);

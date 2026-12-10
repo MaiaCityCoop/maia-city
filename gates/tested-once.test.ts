@@ -8,11 +8,12 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { CiClaims } from '../api/ci';
 import { activeGate } from '../test/helpers/active-gate';
+import type { User } from '../api/identity';
 
 let run: (name: string, input?: object) => Promise<any>;
 let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
 let stop = async () => {};
-const person = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const person: User = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
 /** What GitHub knows: each commit's tree and parents. */
 const commits = new Map<string, { tree: string; parents: string[] }>();
 

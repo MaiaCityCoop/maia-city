@@ -66,7 +66,7 @@ export type Rates = Awaited<ReturnType<typeof rates>>;
  * active before the older one: active but unmeasured on main for more than one merge.
  */
 export async function unmeasuredOnMain(ctx: OpContext): Promise<string[]> {
-	const last = await ctx.db.query<{ commit_sha: string; first: Date }>(
+	const last = await ctx.db.query<{ commit_sha: string; first: string }>(
 		`SELECT commit_sha, min(at) AS first FROM verdict WHERE ref = 'refs/heads/main'
 		 GROUP BY commit_sha ORDER BY max(at) DESC LIMIT 2`
 	);

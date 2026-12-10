@@ -19,26 +19,31 @@ export type Secret = {
 	 * provides it (env pull). false: never deployed (dev and tests only).
 	 */
 	deploy?: 'neon' | false;
+	/**
+	 * I-382: live refuses to start without it (api/boot.ts), because nothing would stand in for it
+	 * but a fake that reports success.
+	 */
+	live?: 'required';
 };
 
 export const SECRETS = {
 	database: {
 		env: 'DATABASE_URL',
-		owners: ['api/adapters/index.ts', 'scripts/bundle-smoke.mjs'],
+		owners: ['api/adapters/index.ts', 'scripts/bundle-smoke.ts'],
 		hosts: ['neon.tech'],
 		deploy: 'neon',
 		description: "This environment's Postgres: the pool the Neon adapters open."
 	},
 	realtime: {
 		env: 'NEON_REALTIME_SECRET',
-		owners: ['api/adapters/index.ts', 'scripts/bundle-smoke.mjs'],
+		owners: ['api/adapters/index.ts', 'scripts/bundle-smoke.ts'],
 		hosts: [],
 		deploy: 'neon',
 		description: 'Seals the live queries a browser may subscribe to (Neon Realtime).'
 	},
 	auth: {
 		env: 'BETTER_AUTH_SECRET',
-		owners: ['api/auth.ts', 'api/judge-seal.ts', 'scripts/bundle-smoke.mjs'],
+		owners: ['api/auth.ts', 'api/judge-seal.ts', 'scripts/bundle-smoke.ts'],
 		hosts: [],
 		description:
 			"Better Auth's signing secret: the account system (live) refuses to start without it. The judge derives its verdict seal key from it (I-322)."
@@ -64,8 +69,9 @@ export const SECRETS = {
 	},
 	postmark: {
 		env: 'POSTMARK_SERVER_TOKEN',
-		owners: ['api/mail/index.ts'],
+		owners: ['api/mail/index.ts', 'scripts/bundle-smoke.ts'],
 		hosts: ['api.postmarkapp.com'],
+		live: 'required',
 		description: "Postmark's server token; its webhooks authenticate with a pair derived from it."
 	},
 	githubAppId: {
@@ -82,9 +88,11 @@ export const SECRETS = {
 	},
 	zernio: {
 		env: 'ZERNIO_API_KEY',
-		owners: ['api/zernio.ts', 'scripts/zernio-webhook.ts'],
+		owners: ['api/zernio.ts', 'scripts/zernio-webhook.ts', 'scripts/bundle-smoke.ts'],
 		hosts: ['api.zernio.com'],
-		description: 'Publishing through Zernio (live only); without it a fake publishes nowhere.'
+		live: 'required',
+		description:
+			'Publishing through Zernio (live only); without it a publish is an error (a fake only on PGlite).'
 	},
 	githubWebhook: {
 		env: 'MAIA_GITHUB_WEBHOOK_SECRET',
