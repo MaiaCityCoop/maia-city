@@ -134,7 +134,14 @@ export function pgliteAdapters(opts: {
 		// the socket pool serves Better Auth and the migrator.
 		db: {
 			pool,
-			query: async (sql, params) => (await opts.pglite.query(sql, params as never[])).rows as never
+			query: async (sql, params) => (await opts.pglite.query(sql, params as never[])).rows as never,
+			// I-289: PGlite runs one transaction at a time; other queries wait until it ends.
+			transaction: (fn) =>
+				opts.pglite.transaction((tx) =>
+					fn({
+						query: async (sql, params) => (await tx.query(sql, params as never[])).rows as never
+					})
+				)
 		},
 		live: pgliteLive(opts.pglite, opts.apiUrl),
 		files: diskFiles(opts.filesDir, opts.apiUrl)
