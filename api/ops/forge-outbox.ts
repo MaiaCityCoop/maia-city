@@ -80,7 +80,7 @@ async function unreachable(writes: Write[]): Promise<Map<Service, string>> {
 export async function failClosed<R extends { outcome: string; effects?: { write: Write }[] }>(
 	r: R
 ): Promise<R | { outcome: 'failed'; error: string }> {
-	if (r.outcome !== 'ok' || config.env !== 'live') return r;
+	if (r.outcome !== 'ok' || !config.isLive) return r;
 	const out = await unreachable(r.effects!.map((e) => e.write));
 	return out.size ? { outcome: 'failed', error: new Unreachable(out).message } : r;
 }
@@ -89,7 +89,7 @@ export async function failClosed<R extends { outcome: string; effects?: { write:
 async function mayRecord(ctx: OpContext, writes: Write[]): Promise<boolean> {
 	const out = await unreachable(writes);
 	if (!out.size) return true;
-	if (config.env !== 'live') return false;
+	if (!config.isLive) return false;
 	const err = new Unreachable(out);
 	log('error', 'outbox.unreachable', { kinds: writes.map((w) => w.kind), error: err.message });
 	for (const [s, needs] of out)
@@ -132,7 +132,7 @@ export type Exec = (sql: string, params?: unknown[]) => Promise<unknown>;
  */
 export async function enqueue(q: Exec, writes: { write: Write; reply?: Reply }[]) {
 	const out = await unreachable(writes.map((w) => w.write));
-	if (out.size && config.env === 'live') throw new Unreachable(out);
+	if (out.size && config.isLive) throw new Unreachable(out);
 	const ws = writes.filter((w) => !out.has(serviceOf(w.write.kind)));
 	if (!ws.length) return ws;
 	await q(
