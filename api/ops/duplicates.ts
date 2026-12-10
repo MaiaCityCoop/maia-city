@@ -3,6 +3,7 @@
 // so they can reuse it instead of adding a second one.
 import * as z from 'zod';
 import { defineOp, type OpContext } from './registry';
+import { IS_OPEN } from '../intent-lifecycle';
 import { offsetOf, paged, PAGING } from './page';
 
 type Twin = { id: string; name: string; title: string; state: string };
@@ -26,7 +27,7 @@ export function gateTwins(ctx: OpContext, gate: string, def_hash: string) {
 export function intentTwins(ctx: OpContext, intent: string, title: string) {
 	return ctx.db.query<Twin>(
 		`SELECT id, 'I-' || seq AS name, title, state FROM intent
-		 WHERE id <> $1 AND state <> 'archived'
+		 WHERE id <> $1 AND ${IS_OPEN('state')}
 		   AND ${TITLE_KEY} = trim(regexp_replace(lower($2), '[^a-z0-9]+', ' ', 'g'))
 		 ORDER BY seq`,
 		[intent, title]
@@ -54,7 +55,7 @@ export const duplicateOps = [
 				`SELECT ${TITLE_KEY} AS key,
 				        json_agg(json_build_object('id', id, 'name', 'I-' || seq, 'title', title, 'state', state)
 				                 ORDER BY seq) AS intents
-				 FROM intent WHERE state <> 'archived'
+				 FROM intent WHERE ${IS_OPEN('state')}
 				 GROUP BY ${TITLE_KEY} HAVING count(*) > 1 ORDER BY min(seq) LIMIT $1 OFFSET $2`,
 				[i.limit, offsetOf(i.cursor)]
 			);

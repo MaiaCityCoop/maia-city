@@ -3,10 +3,11 @@
 // and PR of a report always come from the verified token, never from the request body.
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose';
 import { OpError } from './ops/registry';
+import { REPOSITORY } from './urls';
 
 export const CI_ISSUER = 'https://token.actions.githubusercontent.com';
 export const CI_AUDIENCE = 'maia.city';
-export const CI_REPOSITORY = 'MaiaCityCoop/maia.city';
+export const CI_REPOSITORY = REPOSITORY;
 export const CI_RUNNER_WORKFLOW = `${CI_REPOSITORY}/.github/workflows/gate-runner.yml@refs/heads/main`;
 /** I-68: CI itself, from main, may report only that it passed on a push to main (ci.passed). */
 export const CI_WORKFLOW = `${CI_REPOSITORY}/.github/workflows/ci.yml@refs/heads/main`;

@@ -2,6 +2,7 @@
 // GitHub OIDC token): which gates to run, their sources by hash, and reports to the judge.
 import * as z from 'zod';
 import type { CiClaims } from '../ci';
+import { BUILDING, LANDING, STATE_IS, UNSIGNED } from '../intent-lifecycle';
 import { CHECK_NAME, getForge } from '../forge';
 import { applyGateChanges, judgeReport, restoreGateChanges } from '../judge';
 import { reuseVerdicts } from './reuse';
@@ -387,7 +388,7 @@ function pushedBranch(ci: CiClaims | undefined) {
 const ADVANCE: Record<'next' | 'live', { from: string[]; to: string }> = {
 	// I-78: on next an intent stays merged (next_at says next is checking it) until next is green.
 	next: { from: ['merged'], to: 'merged' },
-	live: { from: ['merged', 'proposal', 'shipping'], to: 'live' }
+	live: { from: [...LANDING], to: 'live' }
 };
 
 /**
@@ -503,7 +504,7 @@ export const stateOps = [
 				'SELECT id, seq, state FROM intent WHERE pr_number = $1',
 				[pr]
 			);
-			if (!i || !['defined', 'working'].includes(i.state)) return { moved: [] };
+			if (!i || !(BUILDING as readonly string[]).includes(i.state)) return { moved: [] };
 			// A runner that did not call gate.apply still lands the changes with the merge.
 			await applyGateChanges(ctx, pr);
 			await ctx.db.query(
@@ -549,7 +550,7 @@ export const stateOps = [
 				// I-78: on next a merged intent is being checked; it moves to proposal once next is green.
 				const rows = await ctx.db.query<{ id: string; seq: string }>(
 					`UPDATE intent SET next_at = now(), updated_at = now()
-					 WHERE merge_sha = ANY($1::text[]) AND state = 'merged' AND next_at IS NULL RETURNING id, seq`,
+					 WHERE merge_sha = ANY($1::text[]) AND ${STATE_IS('state', 'merged')} AND next_at IS NULL RETURNING id, seq`,
 					[shas]
 				);
 				for (const r of rows)
@@ -616,7 +617,7 @@ export const stateOps = [
 		run: async (ctx, { shas }) => {
 			if (pushedBranch(ctx.ci) !== 'next') throw new OpError(400, 'next_only');
 			const rows = await ctx.db.query<{ id: string; seq: string }>(
-				`SELECT id, seq FROM intent WHERE merge_sha = ANY($1::text[]) AND state = 'merged'`,
+				`SELECT id, seq FROM intent WHERE merge_sha = ANY($1::text[]) AND ${STATE_IS('state', 'merged')}`,
 				[shas]
 			);
 			for (const r of rows)
@@ -664,7 +665,7 @@ export const stateOps = [
 				'SELECT id, seq, state FROM intent WHERE pr_number = $1',
 				[pr]
 			);
-			if (!i || !['merged', 'proposal'].includes(i.state)) return { moved: [] };
+			if (!i || !(UNSIGNED as readonly string[]).includes(i.state)) return { moved: [] };
 			await appendTrace(ctx, {
 				about: [i.id],
 				kind: 'blocked',
@@ -693,7 +694,7 @@ export const stateOps = [
 				'SELECT id, seq, state FROM intent WHERE pr_number = $1',
 				[pr]
 			);
-			if (!i || !['merged', 'proposal'].includes(i.state)) return { moved: [] };
+			if (!i || !(UNSIGNED as readonly string[]).includes(i.state)) return { moved: [] };
 			await appendTrace(ctx, {
 				about: [i.id],
 				kind: 'blocked',

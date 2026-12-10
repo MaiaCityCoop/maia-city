@@ -21,7 +21,7 @@ export const claudeTasks = adapter<FireWrite>({
 	kinds: {
 		fire: {
 			key: (w) => `fire:${w.intent}`,
-			deliver: async (_ctx, w, left) => ({ task: await (await tasks()).deliverFire(w, left) })
+			deliver: async (ctx, w, left) => ({ task: await (await tasks()).deliverFire(ctx, w, left) })
 		}
 	}
 });
