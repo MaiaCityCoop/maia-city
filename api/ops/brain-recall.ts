@@ -4,10 +4,10 @@
 // Meaning is a rebuildable cache: with no embedder, or a failing one, recall ranks by words.
 import { config, isPglite } from '../config';
 import { attestedEmbeddings } from '../ai';
-import { configureEmbedder, embedAll, getEmbedder, sized } from '../brain/embed';
-import { searchWords } from '../brain/laws';
-import { passages, PASSAGE, SOURCE_HASH_SQL } from '../brain/passages';
-import { FUSION, fuse, meaningOrder, order, spread, type Link, type Node } from '../brain/rank';
+import { configureEmbedder, embedAll, getEmbedder, sized } from '../brain';
+import { searchWords } from '../brain';
+import { passages, PASSAGE, SOURCE_HASH_SQL } from '../brain';
+import { FUSION, fuse, meaningOrder, order, spread, type Link, type Node } from '../brain';
 import type { Q } from './brain-store';
 import { credential } from '../services';
 

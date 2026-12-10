@@ -12,7 +12,7 @@
 // until its environment serves the pushed commit, since Postmark checks a webhook by calling it.
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { postmarkWebhookAuth } from '../api/mail/webhook';
+import { postmarkWebhookAuth } from '../api/postmark-webhook';
 import { LIVE_API_URL, NEXT_API_URL } from '../api/urls';
 import { hookUrl } from '../scripts/postmark-state';
 import {

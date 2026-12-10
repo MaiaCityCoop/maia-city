@@ -69,6 +69,31 @@ describe('rule 2: the UI never reaches the database', () => {
 		for (const line of [1, 2, 3, 4]) expect(r.log).toContain(`src/lib/a.ts:${line} imports`);
 		expect(r.log).toContain('src/routes/b.svelte:1 imports db/seed.sql');
 	});
+	test('api/shared through its index is allowed; its files, and any import inside it, are not', () => {
+		const r = on(
+			{
+				'src/lib/a.ts': [
+					"import { COLUMNS } from '../../api/shared';",
+					"import { SKILLS } from '../../api/shared/index';",
+					"import { waitingReason } from '../../api/shared/waiting';"
+				].join('\n'),
+				'api/shared/index.ts': "export * from './waiting';",
+				'api/shared/waiting.ts': [
+					"import type { X } from './skills';",
+					"import { config } from '../config';",
+					"import * as z from 'zod';"
+				].join('\n')
+			},
+			'ui-reaches-db'
+		);
+		expect(r.count).toBe(3);
+		expect(r.log).toContain('src/lib/a.ts:3 imports api/shared/waiting');
+		expect(r.log).toContain('api/shared/waiting.ts:2 imports api/config: api/shared is pure');
+		expect(r.log).toContain('api/shared/waiting.ts:3 imports zod: api/shared is pure');
+		expect(r.log).not.toContain('a.ts:1');
+		expect(r.log).not.toContain('a.ts:2');
+		expect(r.log).not.toContain('waiting.ts:1');
+	});
 	test('this repository has none', () => expect(measure('ui-reaches-db').count).toBe(0));
 });
 
@@ -88,15 +113,13 @@ describe('rule 3: a module is used through its index', () => {
 				'api/judge.ts': "import { runOp } from './ops/registry';",
 				'scripts/c.ts': "const w = await import('../api/mail/webhook');"
 			},
-			'module-internals'
+			'boundaries'
 		);
 		expect(r.count).toBe(3);
-		expect(r.log).toContain('api/ops/a.ts:3 reaches into api/mail/flows');
-		expect(r.log).toContain('api/ops/a.ts:4 reaches into api/mail/templates');
-		expect(r.log).toContain('scripts/c.ts:1 reaches into api/mail/webhook');
+		expect(r.log).toContain('module: api/ops/a.ts:3 reaches into api/mail/flows');
+		expect(r.log).toContain('module: api/ops/a.ts:4 reaches into api/mail/templates');
+		expect(r.log).toContain('module: scripts/c.ts:1 reaches into api/mail/webhook');
 	});
-	test('this repository stays within its ratchet', () =>
-		expect(measure('module-internals').count).toBeLessThanOrEqual(46));
 });
 
 describe('rule 4: no import cycles', () => {
@@ -137,16 +160,19 @@ describe('rule 5: the API imports no higher layer', () => {
 					"import { retry } from '../retry';"
 				].join('\n')
 			},
-			'layer-imports'
+			'boundaries'
 		);
 		expect(r.count).toBe(4);
-		for (const line of [1, 2, 3, 4]) expect(r.log).toContain(`api/ops/a.ts:${line} imports`);
+		for (const line of [1, 2, 3, 4]) expect(r.log).toContain(`layer: api/ops/a.ts:${line} imports`);
 		expect(r.log).not.toContain('a.ts:5');
 	});
-	test('this repository stays within its ratchet, and api has the one retry', () => {
-		const r = measure('layer-imports');
-		expect(r.count).toBeLessThanOrEqual(8);
-		expect(r.log).not.toContain('scripts/retry');
+});
+
+describe('rules 3 and 5 are one boundaries measure, a rule at 0 (I-374)', () => {
+	test('this repository has no module or layer break', () => {
+		const r = measure('boundaries');
+		expect(r.log).toBe('');
+		expect(r.count).toBe(0);
 	});
 });
 
