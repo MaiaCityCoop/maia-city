@@ -18,7 +18,7 @@ let run: (name: string, input: object, user?: User) => Promise<any>;
 let zernio: typeof import('../api/zernio');
 let engine: typeof import('../api/ops/actors');
 let ctx: import('../api/ops/registry').OpContext;
-let app: { request: (path: string, init?: RequestInit) => Promise<Response> };
+let app: (typeof import('../api/index'))['app'];
 let sql: (q: string, p?: unknown[]) => Promise<any[]>;
 let stop = async () => {};
 const person: User = { id: 'u-sam', name: 'Sam', role: 'admin', liveRole: 'admin', agent: false };
