@@ -60,7 +60,9 @@ type Planned = { gate_id: string; def_hash: string; name: string };
 const plan = async (c: CiClaims) => (await ci('gate.plan', {}, c)).gates as Planned[];
 const report = (c: CiClaims, gates: Planned[]) =>
 	Promise.all(
-		gates.map((g) => ci('gate.report', { gate_id: g.gate_id, def_hash: g.def_hash, value: 1 }, c))
+		gates.map((g) =>
+			ci('gate.report', { sandboxed: true, gate_id: g.gate_id, def_hash: g.def_hash, value: 1 }, c)
+		)
 	);
 const finish = (c: CiClaims) => ci('gate.finish', { head_sha: 'f'.repeat(40) }, c);
 

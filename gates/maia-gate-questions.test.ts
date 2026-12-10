@@ -48,7 +48,11 @@ const define = (title: string, rule: string, runner = 'metric') =>
 	});
 
 const report = (g: { id: string; def_hash: string }, value: number, sha: string) =>
-	runCiOp('gate.report', { gate_id: g.id, def_hash: g.def_hash, value }, main(sha));
+	runCiOp(
+		'gate.report',
+		{ sandboxed: true, gate_id: g.id, def_hash: g.def_hash, value },
+		main(sha)
+	);
 
 test('gate.library { ratchet: true } answers only active ratchets, with rule, baseline and value on main', async () => {
 	const count = await define('q-count', '<= 14');

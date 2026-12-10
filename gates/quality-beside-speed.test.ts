@@ -70,7 +70,7 @@ test('quality numbers stand beside merges per day, against the window before, an
 		branch: 'main',
 		runId: 'q1'
 	};
-	await ci('gate.report', { gate_id: g.id, def_hash: g.def_hash, value: 0 }, main);
+	await ci('gate.report', { sandboxed: true, gate_id: g.id, def_hash: g.def_hash, value: 0 }, main);
 
 	const m = await run('harness.metrics', {
 		from: new Date(now - 24 * H).toISOString(),

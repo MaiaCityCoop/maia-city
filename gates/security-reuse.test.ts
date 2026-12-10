@@ -91,7 +91,7 @@ const READS = ['f:package.json', 'f:api/a.ts'];
 const report = (claims: CiClaims, g: { id: string; def_hash: string }, value: number) =>
 	ci(
 		'gate.report',
-		{ gate_id: g.id, def_hash: g.def_hash, value, inputs: { files: READS } },
+		{ sandboxed: true, gate_id: g.id, def_hash: g.def_hash, value, inputs: { files: READS } },
 		claims
 	);
 const reusedIds = async (claims: CiClaims) =>

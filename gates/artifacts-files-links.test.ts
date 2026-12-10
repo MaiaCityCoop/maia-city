@@ -100,7 +100,7 @@ test('a failing PR verdict lands in the trace naming its commit, without an arti
 	const sha = 'c'.repeat(40);
 	await ci(
 		'gate.report',
-		{ gate_id: g.id, def_hash: g.def_hash, value: 0 },
+		{ sandboxed: true, gate_id: g.id, def_hash: g.def_hash, value: 0 },
 		claims.pr(5050, sha, { runId: 'r1' })
 	);
 	const measured = (await run('intent.get', { intent: intent.id })).trace.find(

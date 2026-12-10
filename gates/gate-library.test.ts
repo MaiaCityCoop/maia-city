@@ -40,7 +40,7 @@ test('gate.library lists every gate, global first, with its latest verdict and u
 	const sha = 'c'.repeat(40);
 	await runCiOp(
 		'gate.report',
-		{ gate_id: g.id, def_hash: g.def_hash, value: 1 },
+		{ sandboxed: true, gate_id: g.id, def_hash: g.def_hash, value: 1 },
 		{ sha, ref: 'refs/heads/main', pr: null, event: 'push', runId: '1' }
 	);
 

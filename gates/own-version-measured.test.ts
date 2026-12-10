@@ -73,7 +73,11 @@ async function building(n: number) {
 async function judge(claims: CiClaims) {
 	const plan = (await ci('gate.plan', {}, claims)).gates as { gate_id: string; def_hash: string }[];
 	for (const g of plan)
-		await ci('gate.report', { gate_id: g.gate_id, def_hash: g.def_hash, value: 1 }, claims);
+		await ci(
+			'gate.report',
+			{ sandboxed: true, gate_id: g.gate_id, def_hash: g.def_hash, value: 1 },
+			claims
+		);
 	return ci('gate.finish', { head_sha: head }, claims);
 }
 

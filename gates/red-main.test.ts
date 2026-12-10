@@ -42,7 +42,11 @@ test('the last green commit of main is the newest one whose verdicts all passed'
 		source: { base64: b64('probe') }
 	});
 	const report = (sha: string, value: number) =>
-		runCiOp('gate.report', { gate_id: g.id, def_hash: g.def_hash, value }, push('main', sha));
+		runCiOp(
+			'gate.report',
+			{ sandboxed: true, gate_id: g.id, def_hash: g.def_hash, value },
+			push('main', sha)
+		);
 	expect((await runCiOp('state.last_green', {}, push('main', '9'.repeat(40)))).sha).toBeNull();
 	await report('1'.repeat(40), 0);
 	await report('2'.repeat(40), 0);

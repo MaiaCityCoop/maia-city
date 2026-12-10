@@ -60,7 +60,11 @@ test('useLocal runs ops as its actor, CI ops as a push to main, and SQL on its o
 	await run('intent.update', { intent: id, pr_number: 4242 });
 	const g = await run('gate.define', { ...gateDef('gates/fixture.test.ts'), intent: id });
 	expect(g.def_hash).toMatch(/^[0-9a-f]{64}$/);
-	await ci('gate.report', { gate_id: g.id, def_hash: g.def_hash, value: 1 }, claims.pr(4242));
+	await ci(
+		'gate.report',
+		{ sandboxed: true, gate_id: g.id, def_hash: g.def_hash, value: 1 },
+		claims.pr(4242)
+	);
 	const [v] = await sql('SELECT pass FROM verdict WHERE gate_id = $1', [g.id]);
 	expect(v.pass).toBe(true);
 });

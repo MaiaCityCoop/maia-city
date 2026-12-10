@@ -201,7 +201,12 @@ test('a gate run is one record on its intent; only failing verdicts are records 
 	await ci(
 		'gate.reports',
 		{
-			reports: gates.map((g, n) => ({ gate_id: g.id, def_hash: g.def_hash, value: n < 2 ? 0 : 1 }))
+			reports: gates.map((g, n) => ({
+				sandboxed: true,
+				gate_id: g.id,
+				def_hash: g.def_hash,
+				value: n < 2 ? 0 : 1
+			}))
 		},
 		claims
 	);

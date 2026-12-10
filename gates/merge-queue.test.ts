@@ -91,7 +91,7 @@ test("a queue run plans the PR's own gates and never moves a baseline", async ()
 	expect(plan.gates.map((x: { gate_id: string }) => x.gate_id)).toContain(g.id);
 	const v = (await runCiOp(
 		'gate.report',
-		{ gate_id: g.id, def_hash: g.def_hash, value: 2 },
+		{ sandboxed: true, gate_id: g.id, def_hash: g.def_hash, value: 2 },
 		c
 	)) as {
 		pass: boolean;

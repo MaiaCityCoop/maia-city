@@ -41,7 +41,7 @@ const report = async (claims: object, value: number) => {
 	await ci('gate.plan', {}, claims);
 	const { results } = await ci(
 		'gate.reports',
-		{ reports: [{ gate_id: gate.id, def_hash: gate.def_hash, value }] },
+		{ reports: [{ sandboxed: true, gate_id: gate.id, def_hash: gate.def_hash, value }] },
 		claims
 	);
 	if (results[0].error) throw new Error(results[0].error);

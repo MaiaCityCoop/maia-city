@@ -112,7 +112,13 @@ const report = (
 ) =>
 	ci(
 		'gate.report',
-		{ gate_id: g.id, def_hash: g.def_hash, value, ...(files ? { inputs: { files } } : {}) },
+		{
+			sandboxed: true,
+			gate_id: g.id,
+			def_hash: g.def_hash,
+			value,
+			...(files ? { inputs: { files } } : {})
+		},
 		claims
 	);
 const reuse = (claims: CiClaims) => ci('gate.reuse', {}, claims);
