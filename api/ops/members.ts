@@ -69,14 +69,12 @@ type Row = {
 	live_role: Role;
 	override: Role | null;
 	role: Role;
-	last_seen: string | Date | null;
+	last_seen: string | null;
 	citizen: boolean;
 	paid_incomplete: boolean;
-	invite_expires_at: string | Date | null;
+	invite_expires_at: string | null;
 	village: string | null;
 };
-
-const iso = (t: string | Date | null) => (t instanceof Date ? t.toISOString() : t);
 
 /** I-165: every change made on the Members page, kept as who, what, to whom and when. */
 export async function audit(
@@ -205,8 +203,8 @@ export const memberOps = [
 					);
 					return {
 						...r,
-						last_seen: iso(r.last_seen),
-						invite_expires_at: inviteValid(invite, now) ? iso(r.invite_expires_at) : null,
+						last_seen: r.last_seen,
+						invite_expires_at: inviteValid(invite, now) ? r.invite_expires_at : null,
 						stage,
 						invite: inviteFor(ctx, r, stage)
 					};
