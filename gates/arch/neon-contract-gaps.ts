@@ -5,37 +5,24 @@
 //   - a workflow step that runs the contract with CONTRACT_TARGET=neon without the
 //     object-storage variables (a `neon env pull` naming object-storage, loaded by its --env-file).
 // Must be 0.
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { files, report, text } from './lib';
 
 const findings: string[] = [];
-const read = (path: string) => {
-	try {
-		return readFileSync(path, 'utf8');
-	} catch {
-		return null; // a checkout without this file has nothing of it to skip
-	}
-};
 
 const CONTRACT = 'test/contract.test.ts';
-const contract = read(CONTRACT);
-contract?.split('\n').forEach((line, i) => {
-	if (/\b(?:test|it|describe)\.(?:skip|skipIf|todo|if|only)\b/.test(line))
-		findings.push(
-			`${CONTRACT}:${i + 1} a contract test that may not run: make it run on every target`
-		);
-});
+text(CONTRACT)
+	.split('\n')
+	.forEach((line, i) => {
+		if (/\b(?:test|it|describe)\.(?:skip|skipIf|todo|if|only)\b/.test(line))
+			findings.push(
+				`${CONTRACT}:${i + 1} a contract test that may not run: make it run on every target`
+			);
+	});
 
 const WORKFLOWS = '.github/workflows';
-let files: string[] = [];
-try {
-	files = readdirSync(WORKFLOWS).filter((f) => /\.ya?ml$/.test(f));
-} catch {
-	files = []; // no workflows, no step to check
-}
-for (const f of files) {
-	const path = join(WORKFLOWS, f);
-	const lines = (read(path) ?? '').split('\n');
+for (const path of files(WORKFLOWS)) {
+	if (!/^[^/]+\.ya?ml$/.test(path.slice(WORKFLOWS.length + 1))) continue;
+	const lines = text(path).split('\n');
 	lines.forEach((line, i) => {
 		if (!/CONTRACT_TARGET=neon\b/.test(line)) return;
 		// The step's own lines: from its `- name:` (or `- run:`) down to the next step.
@@ -58,5 +45,4 @@ for (const f of files) {
 	});
 }
 
-for (const f of findings) console.error(`${f} (I-199).`);
-console.log(findings.length);
+report(findings.map((f) => `${f} (I-199).`));

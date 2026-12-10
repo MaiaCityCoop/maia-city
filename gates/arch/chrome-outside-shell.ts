@@ -9,20 +9,7 @@
 //   - a NavPill or BottomBar drawn anywhere but the page and the shell, and a BackButton;
 //   - the environment's name shown anywhere but the account menu (no badge in the top bar).
 // Must be 0. Every violation is printed with its file, line and the fix.
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
-
-const walk = (dir: string): string[] => {
-	try {
-		return readdirSync(dir).flatMap((f) => {
-			if (f === 'node_modules' || f.startsWith('.')) return [];
-			const p = join(dir, f);
-			return statSync(p).isDirectory() ? walk(p) : [p];
-		});
-	} catch {
-		return []; // a folder this checkout does not have renders nothing
-	}
-};
+import { files, report, text } from './lib';
 
 const SHELL = 'src/lib/shell/';
 const PAGE = 'src/routes/+page.svelte';
@@ -35,15 +22,11 @@ const OWN_PAGE = [
 ];
 const ACCOUNT_MENU = 'src/lib/NavPill.svelte';
 
-let count = 0;
-const flag = (f: string, line: number, what: string) => {
-	count++;
-	console.error(`${f}:${line} ${what} (I-196).`);
-};
-for (const file of walk('src')) {
-	const f = file.replaceAll('\\', '/');
+const found: string[] = [];
+const flag = (f: string, line: number, what: string) => found.push(`${f}:${line} ${what} (I-196).`);
+for (const f of files('src')) {
 	if (!f.endsWith('.svelte') || f.startsWith(SHELL)) continue;
-	const lines = readFileSync(file, 'utf8').split('\n');
+	const lines = text(f).split('\n');
 	const ownPage = OWN_PAGE.some((p) => f.startsWith(p));
 	lines.forEach((text, i) => {
 		const at = i + 1;
@@ -64,4 +47,4 @@ for (const file of walk('src')) {
 			flag(f, at, "the environment's name: it is shown in the account menu only");
 	});
 }
-console.log(count);
+report(found);
