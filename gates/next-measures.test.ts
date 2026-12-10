@@ -3,50 +3,30 @@
 // the intents the push carries move from merged to proposal, where a person signs the release
 // (I-11). Until then they stay merged, marked as being checked on next (I-78); a failing gate holds
 // them there. Only main moves a baseline.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import type { CiClaims } from '../api/ci';
 import { activeGate } from '../test/helpers/active-gate';
 import type { User } from '../api/identity';
+import { b64, claims, gateDef } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let run: (name: string, input?: object) => Promise<any>;
-let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
-let stop = async () => {};
 const person: User = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const { run, ci } = useLocal('gate-next', { as: person });
 
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-next-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, person);
-	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
-});
-afterAll(() => stop());
-
-const push = (branch: 'main' | 'next', sha: string): CiClaims => ({
-	sha,
-	ref: `refs/heads/${branch}`,
-	pr: null,
-	event: 'push',
-	branch,
-	runId: `r-${branch}-${sha[0]}`
-});
+const push = (branch: 'main' | 'next', sha: string) =>
+	claims.main(sha, { branch, runId: `r-${branch}-${sha[0]}` });
 
 test('a report from next is judged, but only main moves the baseline', async () => {
-	const g = await activeGate(person, {
-		title: 'Fewer warnings',
-		runner: 'metric',
-		spec: { path: 'gates/warnings.ts' },
-		rule: '<= 10',
-		strength: 'measured',
-		scope: 'global',
-		source: { base64: Buffer.from('console.log(3)').toString('base64') }
-	});
+	const g = await activeGate(
+		person,
+		gateDef('gates/warnings.ts', {
+			title: 'Fewer warnings',
+			runner: 'metric',
+			rule: '<= 10',
+			scope: 'global',
+			source: { base64: b64('console.log(3)') }
+		})
+	);
 	const onNext = await ci(
 		'gate.report',
 		{ sandboxed: true, gate_id: g.id, def_hash: g.def_hash, value: 3 },

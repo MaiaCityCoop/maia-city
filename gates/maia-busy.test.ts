@@ -1,9 +1,9 @@
 // I-121: a busy model is waited out, then replaced; failing that, one plain sentence.
-import { afterAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { claimsAction } from '../api/maia-ground';
+import { useLocal } from '../test/helpers/local';
 
-let stop = async () => {};
-afterAll(() => stop());
+const { run } = useLocal('maia-busy');
 const busy = () => Object.assign(new Error('model at capacity'), { status: 429 });
 const sleep = async () => {};
 
@@ -23,15 +23,11 @@ test('retries, then the second model, then ai_busy; other errors pass at once', 
 });
 
 test('a message that met a busy model is not kept in the history', async () => {
-	const { startLocal } = await import('../api/local');
-	const filesDir = `/tmp/maia-busy-${process.pid}`;
-	stop = (await startLocal({ dataDir: 'memory://', apiUrl: 'http://localhost:0', filesDir })).stop;
-	const { runOp, OpError } = await import('../api/ops');
+	const { OpError } = await import('../api/ops');
 	const { setAiGateway } = await import('../api/ai');
 	setAiGateway({ chat: async () => Promise.reject(new OpError(400, 'ai_busy')) });
-	const admin = { id: 'u-a', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false } as const;
-	await expect(runOp('maia.chat', { message: 'hi' }, admin)).rejects.toThrow('ai_busy');
-	expect(await runOp('maia.history', {}, admin)).toEqual({ messages: [] });
+	await expect(run('maia.chat', { message: 'hi' })).rejects.toThrow('ai_busy');
+	expect(await run('maia.history', {})).toEqual({ messages: [] });
 	setAiGateway(null);
 });
 

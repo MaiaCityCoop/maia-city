@@ -4,52 +4,25 @@
 // close it, and each alone is not enough: a version proposed or withdrawn on an intent posts its
 // PR's check again (as a todo change does, I-166), and the open work counts an intent's gate green
 // only by a verdict of the version the intent proposes, not of any version.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import type { CiClaims } from '../api/ci';
+import type { User } from '../api/identity';
+import { b64, claims as ciClaims, gateDef, recordingForge } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let run: (name: string, input?: object) => Promise<any>;
-let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
-let stop = async () => {};
-type Check = { sha: string; name: string; conclusion: string; summary: string };
-const posted: Check[] = [];
-const person = { id: 'u-ov', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true } as const;
+const person: User = { id: 'u-ov', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
+const { forge, posted } = recordingForge();
+const { run, ci } = useLocal('gate-ownversion', { as: person, forge });
 
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	stop = (
-		await startLocal({
-			dataDir: 'memory://',
-			apiUrl: 'http://localhost:0',
-			filesDir: `/tmp/maia-gate-ownversion-${process.pid}`
-		})
-	).stop;
-	const ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, person as never);
-	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
-	const { setForge } = await import('../api/forge');
-	setForge({ check: async (c: Check) => void posted.push(c) } as never);
-});
-afterAll(() => stop());
-
-const pr = (n: number, sha: string): CiClaims => ({
-	sha,
-	ref: `refs/pull/${n}/merge`,
-	pr: n,
-	event: 'pull_request',
-	runId: `r${n}-${sha.slice(0, 4)}`
-});
+const pr = (n: number, sha: string): CiClaims =>
+	ciClaims.pr(n, sha, { runId: `r${n}-${sha.slice(0, 4)}` });
 const head = 'b'.repeat(40);
 
 const version = (n: number, intent: string, text: string, id?: string) =>
 	run('gate.define', {
 		...(id ? { id } : {}),
 		intent,
-		title: `own ${n}`,
-		runner: 'test',
-		strength: 'tested',
-		spec: { path: `gates/own-${n}.test.ts` },
-		rule: '== 1',
-		source: { base64: Buffer.from(text).toString('base64') }
+		...gateDef(`gates/own-${n}.test.ts`, { title: `own ${n}`, source: { base64: b64(text) } })
 	}) as Promise<{ id: string; def_hash: string }>;
 
 /** A working intent on PR n with one gate of its own and its one todo done. */

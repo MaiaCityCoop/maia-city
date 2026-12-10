@@ -5,35 +5,23 @@
 // of empty objects and she tried again. Now gate.library { ratchet: true } answers every active
 // ratchet with its rule, baseline and last value on main in one call; fields that match nothing are
 // refused, naming the keys the result has; and a tool result too long for her is cut saying so.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { beforeAll, expect, test } from 'bun:test';
 import { activeGate } from '../test/helpers/active-gate';
+import { claims } from '../test/helpers/fixtures';
+import type { User } from '../api/identity';
+import { useLocal } from '../test/helpers/local';
 
-let runOp: (name: string, input: unknown, user: any) => Promise<any>;
-let runCiOp: (name: string, input: unknown, ci: any) => Promise<any>;
 let setAiGateway: (g: any) => void;
-let stop = async () => {};
-const admin = { id: 'u-gate-q', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
-const main = (sha: string) => ({
-	sha: sha.repeat(40),
-	ref: 'refs/heads/main',
-	pr: null,
-	event: 'push',
-	runId: `q-${sha}`
+const admin: User = { id: 'u-gate-q', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const { run: runOp, ci: runCiOp } = useLocal('gate-questions', {
+	as: admin,
+	env: { REDPILL_API_KEY: 'rp-test' }
 });
+const main = (sha: string) => claims.main(sha.repeat(40), { runId: `q-${sha}` });
 
 beforeAll(async () => {
-	process.env.REDPILL_API_KEY = 'rp-test';
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-questions-${process.pid}`
-	});
-	stop = local.stop;
-	({ runOp, runCiOp } = await import('../api/ops'));
 	({ setAiGateway } = await import('../api/ai'));
 });
-afterAll(() => stop());
 
 const define = (title: string, rule: string, runner = 'metric') =>
 	activeGate(admin, {
