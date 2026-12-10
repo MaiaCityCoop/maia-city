@@ -1,6 +1,6 @@
 // I-214: the rules every agent session works by, as an op. A claude.ai connector drops the MCP's
-// instructions in the desktop app, so a session (or the maia mod for it) reads them here: the same
-// text the MCP sends on connect (api/mcp-brief.ts): the rules, then the shared brain's wake (I-279).
+// instructions in the desktop app, so a session reads them here, as CLAUDE.md tells it (I-278): the
+// same text the MCP sends on connect (api/mcp-brief.ts): the rules, then the shared brain's wake (I-279).
 import * as z from 'zod';
 import { DEFAULT_PROJECT } from '../brain/briefing';
 import { defineOp } from './registry';

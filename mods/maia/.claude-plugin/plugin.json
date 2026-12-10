@@ -1,7 +1,7 @@
 {
 	"name": "maia",
-	"version": "0.17.0",
-	"description": "Maia City in Claude Code, for what nothing else carries yet (I-217): live's rules (I-214), the shared brain's wake and cue (I-100, I-109), the held claim's lease and inbox (I-26) and session files on the intent (I-54).",
+	"version": "0.18.0",
+	"description": "Maia City in Claude Code, for what nothing else carries yet (I-217): the held claim's lease and inbox (I-26) and session files on the intent (I-54).",
 	"types": "./types/index.d.ts",
 	"homepage": "https://maia.city",
 	"privacyPolicyUrl": "https://maia.city/privacy-policy/"

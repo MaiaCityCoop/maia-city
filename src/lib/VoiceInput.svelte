@@ -88,22 +88,29 @@
 	disabled={(disabled && phase === 'idle') || phase === 'transcribing'}
 	aria-busy={phase === 'transcribing'}
 	aria-pressed={phase === 'recording'}
-	aria-label={phase === 'recording' ? 'Stop and send the voice message' : 'Record a voice message'}
+	aria-label={phase === 'recording' ? 'Stop and send the voice message' : 'Voice'}
 	title={phase === 'recording' ? 'Stop and send' : 'Speak instead of typing'}
 	onclick={() => (phase === 'recording' ? stop() : start())}
 >
-	<Icon name={phase === 'recording' ? 'recording' : 'mic'} size={16} />
-	<span>
-		{phase === 'recording' ? `${seconds} s` : phase === 'transcribing' ? 'Transcribing' : 'Voice'}
-	</span>
+	<!-- I-283: an icon; while recording, the seconds beside it. -->
+	<Icon name={phase === 'recording' ? 'recording' : 'mic'} size={20} />
+	{#if phase === 'recording'}<span>{seconds} s</span>{/if}
 </button>
 {#if error}<p class="voice-error" role="alert">{error}</p>{/if}
 
 <style>
+	/* I-283: round, a 44 px tap target; wider only while it counts the seconds. */
 	.voice {
+		min-width: 2.75rem;
+		height: 2.75rem;
+		padding: 0 0.6rem;
 		display: inline-flex;
 		align-items: center;
+		justify-content: center;
 		gap: 0.35rem;
+		border-color: transparent;
+		background: transparent;
+		color: var(--navy);
 	}
 	.voice.recording {
 		color: var(--red);

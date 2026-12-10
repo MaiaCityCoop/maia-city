@@ -106,7 +106,8 @@ test('no prompt leaves for a cue: the cue comes from the claimed intent, through
 	expect(src).toContain("op: 'brain.cue'");
 	expect(src).toMatch(/input: \{ project, prompt \}/);
 	expect(src).toMatch(/\[about\?\.title, about\?\.description\]/);
-	for (const f of ['register.tsx', 'rules.ts', 'inbox.ts', 'live.ts', 'media.ts'])
+	const { readdirSync } = await import('node:fs');
+	for (const f of readdirSync('mods/maia/hooks'))
 		expect(await Bun.file(`mods/maia/hooks/${f}`).text(), f).not.toContain('brain.cue');
 });
 

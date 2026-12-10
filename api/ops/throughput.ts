@@ -4,6 +4,7 @@
 import { config } from '../config';
 import { getForge, type Forge, type RunTime } from '../forge';
 import { BUDGET } from './forge-outbox';
+import { missedRuns } from './job-runs';
 import type { OpContext } from './registry';
 
 export const DAY = 86_400_000;
@@ -154,7 +155,8 @@ const ceiling = (
 	name,
 	used,
 	limit,
-	use: used === null ? null : ratio(used, limit),
+	// A limit of 0 (nothing may be missed) is met at 0 and reached at any use.
+	use: used === null ? null : limit ? ratio(used, limit) : Math.min(used, 1),
 	...(refused === undefined ? {} : { refused }),
 	source
 });
@@ -177,7 +179,7 @@ async function runTimes(since: number): Promise<RunTime[] | null> {
 
 /** What throughput reads: the marks, PR verdicts, fix rounds, the outbox and GitHub's run timing. */
 async function read(ctx: OpContext, w: Win, window: string[]) {
-	const [events, verdicts, fixes, outbox, runs] = await Promise.all([
+	const [events, verdicts, fixes, outbox, runs, missed] = await Promise.all([
 		ctx.db.query<{ intent: string; mark: Mark; at: Date }>(MARK_SQL, window),
 		ctx.db.query<{ n: number }>(
 			`SELECT count(*)::int AS n FROM verdict WHERE pr_number IS NOT NULL AND at >= $1 AND at < $2`,
@@ -192,14 +194,16 @@ async function read(ctx: OpContext, w: Win, window: string[]) {
 			 WHERE (sent_at >= $1 AND sent_at < $2) OR (attempts > 0 AND created_at >= $1 AND created_at < $2)`,
 			window
 		),
-		runTimes(w.start)
+		runTimes(w.start),
+		missedRuns(ctx, w)
 	]);
 	return {
 		events: events.map((e) => ({ ...e, at: new Date(e.at).getTime() })),
 		verdicts: verdicts[0]!.n,
 		fixes: fixes[0]!.n,
 		outbox,
-		runs
+		runs,
+		missed
 	};
 }
 type Read = Awaited<ReturnType<typeof read>>;
@@ -248,6 +252,13 @@ function costOf(r: Read, w: Win, merged: number, spans: ReturnType<typeof workSp
 		source: `verdicts and 'Fix round' records on live; worker minutes from claim to merge; CI minutes from ${ci ? github : 'nowhere (no forge here)'}`
 	};
 }
+
+const missedBy = (by: Record<string, number>) =>
+	Object.keys(by).length
+		? ` (${Object.entries(by)
+				.map(([p, n]) => `${p} ${n}`)
+				.join(', ')})`
+		: '';
 
 const OUTBOX = 'the outbox (live keeps sent rows a day)';
 
@@ -314,9 +325,11 @@ function ceilingsOf(r: Read, w: Win): Ceiling[] {
 		),
 		ceiling(
 			'neon_schedule_missed',
-			null,
+			r.missed?.total ?? null,
 			0,
-			'not recorded yet: live keeps no log of its scheduled runs'
+			r.missed === null
+				? 'unknown: the job run log is empty'
+				: `the job run log: cron slots with no run${missedBy(r.missed.by_path)}`
 		)
 	];
 }

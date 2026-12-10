@@ -1,9 +1,9 @@
-// Maia City inside Claude Code (I-31), for what nothing else carries yet (I-217): live's rules as
-// context (I-214), the held claim kept
+// Maia City inside Claude Code (I-31), for what nothing else carries yet (I-217): the held claim kept
 // alive with board messages delivered mid-turn (I-26), and the session's images, sent files and
 // published artifacts put on the held intent (I-54). Cloud workers (cloud/worker.md) take, build and
 // own delegated intents; the board is on the web; live links PRs by branch; a cloud task dreams;
-// live's MCP briefs every session from the shared brain itself (I-279).
+// live's rules reach a session through CLAUDE.md and rules.get (I-278), and live's MCP briefs it
+// from the shared brain itself (I-279), so the mod adds no context of its own.
 // Everything goes through the live Maia City MCP the session already has (I-200, live.ts), so it
 // needs no token or connection of its own, and no bytes pass through the model.
 import { atom, read, update } from 'claude-code';
@@ -12,7 +12,6 @@ import type { Register } from 'claude-code';
 import type { HeldClaim, MediaState } from '../types';
 import { deliverInbox, type InboxStep } from './inbox';
 import { executeTool, findLive, NO_LIVE } from './live';
-import { rules, RULES_BLOCK } from './rules';
 import {
 	MAX_MEDIA,
 	artifactLinks,
@@ -24,12 +23,8 @@ import {
 
 /** I-200: the live Maia City MCP as this session connects it (live.ts); null until found. */
 let SERVER: string | null = null;
-/** I-214: the context went out before the live server was found; it is read again once it is. */
-let OWED = false;
 const PANE = 'maia-board';
 const HEARTBEAT_MS = 4 * 60_000;
-/** I-214: while the rules are owed, how often to look for a connector that joined late. */
-const FIND_MS = 60_000;
 
 const claim = atom({ plugin: 'maia', key: 'claim' } as const, null as HeldClaim | null, {
 	shape: 'claim-1'
@@ -51,12 +46,6 @@ type Api = any;
 async function live($: Api): Promise<string | null> {
 	if (SERVER) return SERVER;
 	SERVER = await findLive($);
-	// I-214: the engine asks for the context once per conversation; when the connector joined after
-	// that, the rules were owed, and the engine reads the context again now.
-	if (SERVER && OWED) {
-		OWED = false;
-		$.ui.invalidate('prompt.context');
-	}
 	return SERVER;
 }
 
@@ -256,22 +245,7 @@ export const register: Register = (on) => {
 			description: 'Show the intent this session holds and the session-files switch'
 		});
 		$.clock.every(HEARTBEAT_MS, () => void keepAlive($));
-		$.clock.every(FIND_MS, () => void (OWED && live($)));
 		return next(e);
-	});
-
-	// I-214: live's rules ride as a context block on the first request and again after each
-	// compaction (the engine asks again then), so a client that drops the MCP's instructions still
-	// has them. Silent while missing; with no live server yet they are owed, and live() has the
-	// engine read the context again once the server is found.
-	on('prompt.context', async ($, e, next) => {
-		const r = await next(e);
-		if (!(await live($))) {
-			OWED = true;
-			return r;
-		}
-		const law = await rules((calls: Call[]) => execute($, calls));
-		return law ? { ...r, blocks: [...r.blocks, { name: RULES_BLOCK, text: law }] } : r;
 	});
 
 	// I-217: the board is on the web; the pane keeps the held claim and the session-files switch (I-54).

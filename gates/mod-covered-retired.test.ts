@@ -3,10 +3,11 @@
 // scripts/pr.ts, which live links by branch (I-204); the board on the web shows the queue; the
 // 'Maia dreaming' cloud task dreams through the connector (brain.dream_claim, claude_only). So the
 // mod's local worker loop, the board in its pane (Take, the queue), its PR recording, its per-turn trace notes
-// and its dreaming are gone. I-279: live's MCP briefs every session from the shared brain itself
-// (the wake on connect and in rules.get, a cue on intent.claim), so the mod's wake and cue are gone
-// too. What stays: live's rules as context (I-214), the held claim's heartbeat and inbox (I-26)
-// and session files with their switch in the /maia pane (I-54).
+// and its dreaming are gone. I-278: live's rules reach a session through CLAUDE.md and rules.get.
+// I-279: live's MCP briefs every session from the shared brain itself (the wake on connect and in
+// rules.get, a cue on intent.claim), so the mod's wake and cue are gone too, and with them every
+// context block. What stays: the held claim's heartbeat and inbox (I-26) and session files with
+// their switch in the /maia pane (I-54).
 import { expect, mock, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 
@@ -43,10 +44,11 @@ test('only the cloud task dreams: nothing in the mod asks for a dream', () => {
 		expect(readFileSync(`${MOD}/hooks/${f}`, 'utf8'), f).not.toMatch(/dream_claim|dreamTick/);
 });
 
-test('what nothing else carries yet stays: rules, heartbeat, inbox, session files; no wake, no cue', () => {
+test('what nothing else carries yet stays: heartbeat, inbox, session files; no rules, wake or cue', () => {
 	const s = src();
-	expect(s).toMatch(/on\('prompt\.context'[\s\S]*RULES_BLOCK/);
-	expect(s).not.toMatch(/maiaBrain|from '\.\/brain'|\bcue\(|session\.compact/);
+	expect(s).not.toMatch(
+		/prompt\.context|maiaBrain|RULES_BLOCK|from '\.\/brain'|\bcue\(|session\.compact/
+	);
 	expect(existsSync(`${MOD}/hooks/brain.ts`)).toBe(false);
 	expect(s).toMatch(/'intent\.heartbeat'/);
 	expect(s).toMatch(/deliverInbox\(/);
