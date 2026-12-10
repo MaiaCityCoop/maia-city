@@ -18,7 +18,7 @@ import { actors, useLocal } from '../test/helpers/local';
 
 let zernio: typeof import('../api/zernio');
 let engine: typeof import('../api/ops/actors');
-let app: (typeof import('../api/index'))['app'];
+let app: typeof import('../api/index')['app'];
 const person = actors.admin;
 const agent: User = { ...actors.agent, session: 'mcp-stories-actor' };
 

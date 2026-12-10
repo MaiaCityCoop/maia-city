@@ -14,7 +14,8 @@ export type Forge = {
 };
 
 export type PromoteResult =
-	{ pr: number } | { skipped: 'up_to_date' | 'conflict' | 'unknown_sha' | 'open' };
+	| { pr: number }
+	| { skipped: 'up_to_date' | 'conflict' | 'unknown_sha' | 'open' };
 
 /** Opens the PR that brings `sha` (tested on `from`) into `to`; `to` is origin/<to> or a branch. */
 export async function promote(o: {

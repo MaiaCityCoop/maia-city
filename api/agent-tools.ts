@@ -20,7 +20,8 @@ export type OpCall = {
 	fields?: string[];
 };
 export type OpResult =
-	{ op: string; ok: true; result: unknown } | { op: string; ok: false; error: string };
+	| { op: string; ok: true; result: unknown }
+	| { op: string; ok: false; error: string };
 
 export function searchOps(user: User, query?: string) {
 	return {

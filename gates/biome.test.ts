@@ -1,6 +1,6 @@
-// G (I-357) Biome lints and formats: slice 1 of I-315. One biome.jsonc holds the house style (tabs,
-// width 100, single quotes, no trailing commas), Biome lints every non-Svelte file and formats all
-// but .ts and .svelte, which Prettier keeps until their slices. `lint` and `format` call Biome
+// G (I-357, I-358) Biome lints and formats: slices 1 and 2 of I-315. One biome.jsonc holds the house
+// style (tabs, width 100, single quotes, no trailing commas), Biome lints every non-Svelte file and
+// formats all but .svelte, which Prettier keeps until its slices. `lint` and `format` call Biome
 // first, and `biome ci .` passes on the tree; no lint rule is switched off without its reason.
 import { expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
@@ -26,14 +26,26 @@ test('Biome is pinned exactly and lint and format call it first', () => {
 	expect(pkg.scripts.format).toMatch(/^biome check --write \. && prettier --write \.$/);
 });
 
-test('Prettier keeps only TypeScript and Svelte', () => {
+test('Prettier keeps only Svelte', () => {
 	const ignore = readFileSync('.prettierignore', 'utf8')
 		.split('\n')
 		.map((l) => l.trim());
-	// Everything is ignored, then .ts and .svelte are let back in.
+	// Everything is ignored, then only .svelte is let back in.
 	expect(ignore).toContain('*');
-	expect(ignore).toContain('!*.ts');
 	expect(ignore).toContain('!*.svelte');
+	expect(ignore.filter((l) => /^!.*\.\w+$/.test(l))).toEqual(['!*.svelte']);
+});
+
+test('Biome formats TypeScript: no override turns its formatter off for .ts', () => {
+	const c = config();
+	expect(c.formatter?.enabled).not.toBe(false);
+	expect(c.javascript?.formatter?.enabled).not.toBe(false);
+	const off = (c.overrides ?? []).filter(
+		(o: any) =>
+			(o.formatter?.enabled === false || o.javascript?.formatter?.enabled === false) &&
+			(o.includes ?? []).some((g: string) => /\.ts\b|\*\*\/\*$/.test(g))
+	);
+	expect(off).toEqual([]);
 });
 
 test('every rule switched off says why, in a comment on its line or the line above', () => {
@@ -47,9 +59,20 @@ test('every rule switched off says why, in a comment on its line or the line abo
 	expect(unexplained).toEqual([]);
 });
 
+// The repository's own files: a gate source that lives only on live and that CI writes into the
+// workspace for its run is not the tree (I-358).
+const tracked = () => {
+	const r = spawnSync('git', ['ls-files', '-z'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+	if (r.status !== 0) return ['.'];
+	return r.stdout.split('\0').filter((f) => f && existsSync(f));
+};
+
 test('biome ci passes on the tree', () => {
 	const bin = 'node_modules/.bin/biome';
 	expect(existsSync(bin), 'Biome is not installed').toBe(true);
-	const r = spawnSync(bin, ['ci', '.', '--colors=off'], { encoding: 'utf8' });
+	const r = spawnSync(bin, ['ci', '--colors=off', '--no-errors-on-unmatched', ...tracked()], {
+		encoding: 'utf8',
+		maxBuffer: 64 * 1024 * 1024
+	});
 	expect(r.status, `${r.stdout}\n${r.stderr}`.slice(-4000)).toBe(0);
 });

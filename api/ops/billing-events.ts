@@ -73,7 +73,8 @@ const userOf = (e: Event) => {
 	const d = e.data ?? {};
 	if (e.type === 'customer.state_changed') return (d.external_id as string | null) ?? null;
 	return ((d.customer as { external_id?: string | null } | undefined)?.external_id ?? null) as
-		string | null;
+		| string
+		| null;
 };
 
 /**

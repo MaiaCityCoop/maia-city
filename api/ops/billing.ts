@@ -20,7 +20,8 @@ const price = (w: Wanted) => ({
 
 function matches(have: Existing, w: Wanted) {
 	const current = have.prices.find((p) => !('is_archived' in p && p.is_archived)) as
-		Partial<ReturnType<typeof price>> | undefined;
+		| Partial<ReturnType<typeof price>>
+		| undefined;
 	const wanted = price(w);
 	return (
 		!have.is_archived &&

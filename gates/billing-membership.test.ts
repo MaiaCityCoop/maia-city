@@ -53,14 +53,12 @@ async function fakePolar() {
 		},
 		checkouts: {
 			create: async (body: object) => (
-				calls.push(['checkout', body]),
-				{ url: 'https://sandbox/co/1' }
+				calls.push(['checkout', body]), { url: 'https://sandbox/co/1' }
 			)
 		},
 		subscriptions: {
 			update: async (id: string, body: Record<string, unknown>) => (
-				calls.push(['update', id, body]),
-				sub(id, body)
+				calls.push(['update', id, body]), sub(id, body)
 			)
 		}
 	};

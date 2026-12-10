@@ -92,8 +92,9 @@ if (config.isAccountSystem && !accounts) {
 if (accounts) {
 	const { auth } = accounts;
 	// OAuth discovery for MCP clients (RFC 8414): live is the authorization server.
-	const { oauthProviderAuthServerMetadata, oauthProviderOpenIdConfigMetadata } =
-		await import('@better-auth/oauth-provider');
+	const { oauthProviderAuthServerMetadata, oauthProviderOpenIdConfigMetadata } = await import(
+		'@better-auth/oauth-provider'
+	);
 	app.get('/.well-known/oauth-authorization-server', (c) =>
 		oauthProviderAuthServerMetadata(auth)(c.req.raw)
 	);
