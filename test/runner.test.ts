@@ -234,15 +234,17 @@ test('a red main blames the PR that broke it and hands its intent back (I-10)', 
 test('a runner that did not measure in the sandbox is refused by the judge (I-397)', async () => {
 	for (const g of await run('gate.list')) await retiredGate(admin, g.id);
 	oidc = { event_name: 'pull_request', ref: 'refs/pull/90/merge', sha: 'c'.repeat(40) };
-	const g = await activeGate(admin, {
-		title: 'Unsandboxed probe',
-		runner: 'metric',
-		scope: 'global',
-		spec: { path: 'gates/unsandboxed.ts' },
-		rule: '== 0',
-		strength: 'measured',
-		source: src('console.log(0)\n')
-	});
+	const g = await activeGate(
+		admin,
+		gateDef('gates/unsandboxed.ts', {
+			title: 'Unsandboxed probe',
+			runner: 'metric',
+			scope: 'global',
+			rule: '== 0',
+			strength: MEASURED,
+			source: src('console.log(0)\n')
+		})
+	);
 	const ws = mkdtempSync(join(tmpdir(), 'maia-unsandboxed-'));
 	sandboxStandIn = false;
 	try {
