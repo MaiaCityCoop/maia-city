@@ -110,7 +110,13 @@ test('the Proposal shows each intent principles, gate changes with rules, risk a
 	expect(gates.new).toMatchObject({ rule: '== 1', prev_rule: null, loosens: false });
 	expect(gates.retired).toMatchObject({ rule: null, prev_rule: '<= 10', loosens: true });
 	expect(r.areas.sort()).toEqual(
-		['access', 'billing', 'database migrations', 'maia mod and worker', 'workflows and deploy'].sort()
+		[
+			'access',
+			'billing',
+			'database migrations',
+			'maia mod and worker',
+			'workflows and deploy'
+		].sort()
 	);
 	expect(r.quiet).toBe(false);
 	expect(r.numbers).toMatchObject({ fix_rounds: 2, reverts: 1 });
@@ -139,9 +145,7 @@ test('risk areas are classified from paths in one place', async () => {
 });
 
 test("main's runner reports the merge's paths, and the sign button shows the review", () => {
-	expect(readFileSync('scripts/gate-runner.ts', 'utf8')).toMatch(
-		/'state\.merged', \{ pr, paths/
-	);
+	expect(readFileSync('scripts/gate-runner.ts', 'utf8')).toMatch(/'state\.merged', \{ pr, paths/);
 	const ui = readFileSync('src/lib/SignRelease.svelte', 'utf8');
 	for (const word of ['principles', 'loosens', 'areas', 'quiet', 'fix_rounds'])
 		expect(ui).toContain(word);
