@@ -92,7 +92,7 @@ export const auth = betterAuth({
 	hooks: {
 		before: createAuthMiddleware(async (ctx) => {
 			if (FOREIGN_SESSION_PATHS.has(ctx.path)) return;
-			const s = await getSessionFromCtx(ctx).catch(() => null);
+			const s = await getSessionFromCtx(ctx);
 			if (s && (s.session as { audience?: unknown }).audience !== config.audience)
 				throw new APIError('FORBIDDEN', { message: 'session_foreign: sign in on this page' });
 		})
