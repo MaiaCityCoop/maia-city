@@ -8,8 +8,10 @@ import { config } from '../config';
 import { RELEASE_CHECK_NAME } from '../forge';
 import { tx } from './brain-store';
 import { send } from './forge-outbox';
+import { isLooser } from '../gates';
 import { appendTrace, moveIntent } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
+import { isQuiet, principlesOf, riskAreas } from './release-review';
 
 const CHALLENGE_MS = 5 * 60_000;
 const uuid = z.uuid();
@@ -111,6 +113,86 @@ const STATUS_COLUMNS = `r.id, 'R-' || r.seq AS name, r.next_sha, r.state, r.dige
 	          WHERE c.intent_id = i.id AND c.applied_at IS NOT NULL)) ORDER BY i.seq), '[]')
 	   FROM intent i WHERE i.id = ANY(r.intents)) AS intents`;
 
+/** I-272: what each intent carries beyond the signed record, for the person reviewing it. */
+const REVIEW_COLUMNS = `i.id, i.goal, i.merge_paths, i.created_at,
+	(SELECT coalesce(json_agg(json_build_object('name', 'G-' || g.seq, 'rule', d.rule,
+	        'tolerance', d.tolerance, 'prev_rule', p.rule, 'prev_tolerance', p.tolerance) ORDER BY g.seq), '[]')
+	   FROM gate_change c JOIN gate g ON g.id = c.gate_id
+	   LEFT JOIN gate_def d ON d.def_hash = c.def_hash LEFT JOIN gate_def p ON p.def_hash = c.prev_def_hash
+	  WHERE c.intent_id = i.id AND c.applied_at IS NOT NULL) AS rules,
+	(SELECT count(*)::int FROM ref r JOIN trace t ON t.id = r.from_id
+	  WHERE r.to_id = i.id AND r.rel = 'about' AND t.title LIKE 'Fix round%') AS fix_rounds,
+	(SELECT count(*)::int FROM ref r JOIN trace t ON t.id = r.from_id
+	  WHERE r.to_id = i.id AND r.rel = 'about' AND t.title LIKE 'Reverted%') AS reverts,
+	(SELECT max(t.at) FROM ref r JOIN trace t ON t.id = r.from_id
+	  WHERE r.to_id = i.id AND r.rel = 'about' AND t.kind = 'state' AND t.title LIKE '%-> proposal')
+	  AS proposed_at`;
+
+type Rules = {
+	name: string;
+	rule: string | null;
+	tolerance: number | null;
+	prev_rule: string | null;
+	prev_tolerance: number | null;
+};
+type ReviewRow = {
+	id: string;
+	goal: string;
+	merge_paths: string[] | null;
+	created_at: string;
+	rules: Rules[];
+	fix_rounds: number;
+	reverts: number;
+	proposed_at: string | null;
+};
+type Shown = { id: string; gates: { name: string }[] };
+
+/** A retirement, a looser rule or more slack loosens what the gate held. */
+function loosens(r: Rules) {
+	if (!r.prev_rule) return false;
+	if (!r.rule) return true;
+	return isLooser(r.rule, r.prev_rule) || Number(r.tolerance) > Number(r.prev_tolerance);
+}
+
+/** I-272: each intent with its principles, gate rules, touched areas and numbers. */
+async function reviewed(ctx: OpContext, intents: Shown[]) {
+	const rows = await ctx.db.query<ReviewRow>(
+		`SELECT ${REVIEW_COLUMNS} FROM intent i WHERE i.id = ANY($1::uuid[])`,
+		[intents.map((i) => i.id)]
+	);
+	const by = new Map(rows.map((r) => [r.id, r]));
+	return intents.map((i) => {
+		const r = by.get(i.id);
+		if (!r) return i;
+		const rules = new Map(r.rules.map((x) => [x.name, x]));
+		const paths = r.merge_paths;
+		const proposed = r.proposed_at ? new Date(r.proposed_at).getTime() : Date.now();
+		return {
+			...i,
+			principles: principlesOf(r.goal),
+			gates: i.gates.map((g) => {
+				const x = rules.get(g.name);
+				return {
+					...g,
+					rule: x?.rule ?? null,
+					prev_rule: x?.prev_rule ?? null,
+					loosens: !!x && loosens(x)
+				};
+			}),
+			areas: paths ? riskAreas(paths) : null,
+			quiet: paths ? isQuiet(paths) : false,
+			numbers: {
+				fix_rounds: r.fix_rounds,
+				reverts: r.reverts,
+				idea_to_proposal_s: Math.max(
+					0,
+					Math.round((proposed - new Date(r.created_at).getTime()) / 1000)
+				)
+			}
+		};
+	});
+}
+
 /** The signed release for a next commit, for the deploy check and anyone verifying it. */
 export async function releaseStatus(ctx: OpContext, sha: string | null) {
 	const [r] = await ctx.db.query<Record<string, unknown>>(
@@ -197,13 +279,13 @@ export const releaseOps = [
 		name: 'release.pending',
 		kind: 'query',
 		description:
-			'The release waiting in Proposal for a passkey signature: its next commit and the intents it carries; null when none.',
+			"The release waiting in Proposal for a passkey signature: its next commit and the intents it carries, each with what the signer reviews (I-272): the goal's First principles, its gate changes with rule, the rule replaced and loosens, the risk areas its merge touched (null: unknown), quiet (tests and gates only) and numbers (fix rounds, reverts, idea to proposal in seconds); null when none.",
 		input: z.object({}),
 		run: async (ctx) => {
-			const [r] = await ctx.db.query(
+			const [r] = await ctx.db.query<{ intents: Shown[] }>(
 				`SELECT ${STATUS_COLUMNS} FROM release r WHERE r.state = 'pending' ORDER BY r.seq DESC LIMIT 1`
 			);
-			return r ?? null;
+			return r ? { ...r, intents: await reviewed(ctx, r.intents) } : null;
 		}
 	}),
 	defineOp({
