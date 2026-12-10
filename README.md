@@ -89,6 +89,11 @@ the client registers itself, opens `maia.city/login/` (passkey, or "Continue as"
 signed in) and `maia.city/consent/`, and receives a short-lived token bound to that one
 environment's MCP URL, carrying your name and live role.
 
+Each session is briefed from the shared brain on connect (I-279): the MCP's instructions carry
+live's rules and then the wake packet for `maia.city`; for another repository's memory, add
+`?project=<repository folder name>` to the URL. Claiming an intent answers with a short cue of
+what the brain holds about it.
+
 ## Changing the database
 
 1. Add `db/migrations/env/NNNN_what.sql` (or `accounts/` for account-only tables, live only).

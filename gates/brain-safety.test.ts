@@ -37,16 +37,19 @@ test('no longer true archives: gone from recall, still there by id', async () =>
 	expect((await brain.run('brain.get', { id })).state).toBe('archived');
 });
 
-test('a reply is delivered once the mod has shown it, not when it is fetched', async () => {
+test('a reply stays waiting until the agent marks it read, not when it is fetched or shown', async () => {
 	const { mail } = await brain.run('brain.mail', { text: 'Keep it short.' }, sam);
 	const input = { session: 's-1', project: 'maia.city' };
-	const waiting = async () => (await brain.run('brain.wake', input)).replies.length;
-	expect(await waiting()).toBe(1);
-	expect(await waiting()).toBe(1);
-	const { wake, newBrainSession } = await import('../mods/maia/hooks/brain');
-	const exec = (calls: { op: string; input?: object }[]) =>
-		Promise.all(calls.map(async (c) => JSON.parse(JSON.stringify(await brain.run(c.op, c.input)))));
-	// I-109: the mod sends no session; the server keys on the MCP session of the call.
-	expect(await wake(exec, newBrainSession(), 'maia.city')).toContain(mail);
-	expect(await waiting()).toBe(0);
+	const wake = async () => JSON.parse(JSON.stringify(await brain.run('brain.wake', input)));
+	expect((await wake()).replies).toHaveLength(1);
+	// I-279: live renders it into the instructions, and a client may drop those (I-214): rendering
+	// marks nothing; the packet lists the reply's id for brain.shown.
+	const { renderWake } = await import('../api/brain/briefing');
+	const w = await wake();
+	const text = renderWake(w, 'maia.city')!;
+	expect(text).toContain(mail);
+	expect(text).toContain(`reply ids: ${w.replies[0].id}. Mark them read with brain.shown`);
+	expect((await wake()).replies).toHaveLength(1);
+	await brain.run('brain.shown', { ids: [w.replies[0].id] });
+	expect((await wake()).replies).toHaveLength(0);
 });
