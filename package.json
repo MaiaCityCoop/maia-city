@@ -26,6 +26,7 @@
 		"test:bundle": "bun run build:fn && bun scripts/bundle-smoke.mjs",
 		"check:neon": "bun --no-env-file scripts/check-neon-config.ts",
 		"ci:lanes": "bun scripts/ci-lanes.ts",
+		"gates:changed": "bun scripts/gates-changed.ts",
 		"build:fn": "bun scripts/build-fn.mjs"
 	},
 	"devDependencies": {

@@ -21,15 +21,8 @@ import { availableParallelism } from 'node:os';
 import { dirname, join, normalize } from 'node:path';
 import { judgeValue } from '../api/gates';
 import { findGuilty, type Guilty } from './bisect';
-import {
-	acceptResults,
-	GATE_TIMEOUT_MS,
-	readReport,
-	testCommand,
-	testFiles,
-	testValue,
-	type Result
-} from './gate-results';
+import { acceptResults, type Result } from './gate-results';
+import { measure as measureIn, run as runIn } from './gate-measure';
 import { callLive, LIVE } from './live-call';
 import { inParallel } from './pool';
 import { retry } from '../api/retry';
@@ -43,10 +36,8 @@ import { commitStatuses, deployedAt, neonSwitch } from './neon-switch';
 const MODE = /^--(plan|measure|report)$/.exec(process.argv[2] ?? '')?.[1] ?? null;
 const ARGS = MODE ? process.argv.slice(3) : process.argv.slice(2);
 const WS = MODE === 'measure' ? ARGS[0] : MODE ? '.' : (ARGS[0] ?? '.');
-const TIMEOUT_MS = GATE_TIMEOUT_MS;
 /** I-66: gates run side by side, one per core; each still has its own 60 s limit. */
 const PARALLEL = Math.max(2, availableParallelism());
-const MAX_LOG = 1024 * 1024;
 
 type Gate = {
 	gate_id: string;
@@ -60,47 +51,8 @@ type Gate = {
 };
 type Verdict = { gate: string; value: number; limit: number; pass: boolean; tightened: boolean };
 
-/** Runs a command in the workspace with nothing from CI in its environment. */
-async function run(cmd: string[]) {
-	const started = performance.now();
-	const p = Bun.spawn(cmd, {
-		cwd: WS,
-		timeout: TIMEOUT_MS,
-		stdout: 'pipe',
-		stderr: 'pipe',
-		env: {
-			PATH: process.env.PATH ?? '',
-			HOME: process.env.HOME ?? '/tmp',
-			TZ: 'UTC',
-			MAIA_SEED: '1',
-			CI: 'true'
-		}
-	});
-	const [stdout, stderr] = await Promise.all([
-		new Response(p.stdout).text(),
-		new Response(p.stderr).text()
-	]);
-	const code = await p.exited;
-	return {
-		code,
-		signal: p.signalCode,
-		out: stdout,
-		log: `${stdout}\n${stderr}`.slice(-MAX_LOG),
-		ms: Math.round(performance.now() - started)
-	};
-}
-
-async function measure(g: Gate) {
-	if (g.runner === 'test') {
-		const files = testFiles();
-		const r = await run(testCommand(g.spec, files));
-		return { value: testValue(r.code, readReport(files), g.spec), ms: r.ms, log: r.log };
-	}
-	const r = await run(['bun', g.spec.path]);
-	const last = r.out.trim().split('\n').at(-1)?.trim() ?? '';
-	const value = r.code === 0 && /^-?\d+(\.\d+)?$/.test(last) ? Number(last) : Number.NaN;
-	return { value, ms: r.ms, log: r.log };
-}
+const run = (cmd: string[]) => runIn(WS, cmd);
+const measure = (g: Gate) => measureIn(WS, g);
 
 // The measuring job has no token, and must not need one. I-246: the others hold none either: each
 // call to live asks live-call.ts for one, fetched again before it expires.

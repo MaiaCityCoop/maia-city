@@ -84,6 +84,7 @@
 				"gate.get",
 				"gate.library",
 				"gate.list",
+				"gate.preview",
 				"gate.retire",
 				"gate.skill",
 				"gate.withdraw",
