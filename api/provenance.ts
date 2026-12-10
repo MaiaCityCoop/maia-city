@@ -5,8 +5,9 @@
 // pass runs it on its own bundle and next's (api/ops/reconcile-live.ts); scripts/provenance.ts runs
 // it by hand.
 import * as z from 'zod';
+import { REPOSITORY } from './urls';
 
-export const REPO = 'MaiaCityCoop/maia.city';
+export const REPO = REPOSITORY;
 export const WORKFLOW = '.github/workflows/deploy.yml';
 export const API: Record<'next' | 'live', string> = {
 	next: 'https://br-wild-fog-bhxug8xx-api.compute.c-10.eu-central-1.aws.neon.tech',
