@@ -25,6 +25,7 @@
 	// A mail actor also shows the mail it sends, rendered with sample values (mail.flows).
 	import AsideMeta, { type MetaRow } from '../shell/AsideMeta.svelte';
 	import AsideSection from '../shell/AsideSection.svelte';
+	import { stamp } from '../format';
 	import { TYPES } from './FlowNode.svelte';
 	import type { FlowNode, Lane, Outbox } from './graph';
 	import type { Lit, Route } from './route';
@@ -45,7 +46,7 @@
 		mail: MailFlow | null;
 	} = $props();
 
-	const when = (at: string | null) => (at ? at.slice(0, 16).replace('T', ' ') : 'never');
+	const when = (at: string | null) => (at ? stamp(at) : 'never');
 	const ad = $derived(outbox.adapters.find((a) => a.adapter === n.name));
 	const numbers = $derived(lane?.numbers.states.find((s) => s.state === n.name));
 	const taken = (from: string, to: string) =>
@@ -167,20 +168,20 @@
 	ol {
 		margin: 0;
 		padding-left: 1.1rem;
-		font-size: 0.85rem;
+		font-size: var(--text-sm);
 		overflow-wrap: anywhere;
 	}
 	.why {
 		margin: 0;
 		color: var(--amber-dark);
-		font-size: 0.85rem;
+		font-size: var(--text-sm);
 	}
 	.bad {
 		color: var(--red);
 	}
 	.meta {
 		color: var(--muted);
-		font-size: 0.8rem;
+		font-size: var(--text-sm);
 	}
 	pre {
 		max-height: 14rem;

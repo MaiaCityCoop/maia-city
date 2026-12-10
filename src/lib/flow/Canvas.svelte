@@ -241,7 +241,7 @@
 	}
 	text {
 		fill: var(--muted);
-		font-size: 11px;
+		font-size: var(--text-xs);
 		text-anchor: middle;
 		paint-order: stroke;
 		stroke: var(--card);
@@ -267,7 +267,7 @@
 		background: var(--card-2);
 		color: var(--text);
 		font: inherit;
-		font-size: 0.85rem;
+		font-size: var(--text-sm);
 	}
 	.minimap {
 		position: absolute;

@@ -1,6 +1,7 @@
 // I-317: one subject's route on the flow canvas: what it lights (the triggers, states and
 // transitions its steps went through, in every actor its round trips reached), the node where it
 // rests, and what waits where, with why. Pure, tested by gates/flow-canvas.test.ts.
+import { stamp } from '../format';
 import type { Graph } from './graph';
 
 /** One subject's route as actor.route answers it (the fields the canvas reads). */
@@ -30,7 +31,6 @@ const WHY = {
 	due: 'due now, for the next pass, since'
 } as const;
 const kindOf = (subject: string) => subject.slice(0, Math.max(0, subject.indexOf(':')));
-const when = (at: string) => at.slice(0, 16).replace('T', ' ');
 
 /**
  * What a route lights: the triggers, states and transitions its steps went through (in every actor
@@ -55,7 +55,7 @@ export function litOf(g: Graph, route: Route | null): Lit {
 		lit.nodes.add(here);
 	}
 	for (const w of route.waiting) {
-		const at = when(w.why === 'retry' && w.retry_at ? w.retry_at : w.deliver_at);
+		const at = stamp(w.why === 'retry' && w.retry_at ? w.retry_at : w.deliver_at);
 		const why = `${w.type} waits for ${WHY[w.why]} ${at}${w.error ? ` (${w.error})` : ''}`;
 		const trigger = `trigger:${kindOf(w.subject)}:${w.type}`;
 		if (add(lit.nodes, trigger)) lit.waits.set(trigger, why);

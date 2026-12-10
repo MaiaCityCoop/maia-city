@@ -9,6 +9,8 @@
 // `gate.preview { intent, sources }` answer, put in place for the run and the workspace put back
 // after. A gate whose source is not at hand is not measured (never a FAIL); the summary names the
 // one call that fetches them, and the exit code is 3 until it is run.
+// I-323: and only in the PR's own tree (scripts/pr-tree.ts): a workspace with uncommitted files, or
+// whose HEAD does not hold main's tip, is refused with exit 4 before anything is measured.
 import { blake3 } from '@noble/hashes/blake3.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -17,6 +19,7 @@ import { dirname, join } from 'node:path';
 import { judgeChange } from '../api/gates';
 import { measure, type Measurable } from './gate-measure';
 import { inParallel } from './pool';
+import { prTree } from './pr-tree';
 
 type Row = (string | number | null)[];
 type Preview = { intent: string; columns: string[]; gates: Row[] };
@@ -219,6 +222,15 @@ async function main(args: string[]) {
 	const jsons = files.map((f) => JSON.parse(readFileSync(f, 'utf8')) as unknown);
 	const wanted = only ? new Set(only.split(',').map((n) => n.trim().toUpperCase())) : undefined;
 	const { preview } = readAnswers(jsons);
+	const tree = prTree(process.cwd());
+	if (tree.problems.length) {
+		console.log(
+			`Not the PR's tree, so nothing is measured (the judge measures HEAD merged into main):`
+		);
+		for (const p of tree.problems) console.log(`- ${p}`);
+		process.exit(4);
+	}
+	console.log(`PR tree ${tree.head.slice(0, 7)}, holding main ${tree.main?.slice(0, 7)}`);
 	console.log(`Measuring ${preview.gates.length} planned gates of ${preview.intent}'s PR here`);
 	const results = await checkGates(process.cwd(), jsons, wanted);
 	for (const line of summary(results, preview.intent)) console.log(line);

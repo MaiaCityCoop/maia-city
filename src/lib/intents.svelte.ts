@@ -1,4 +1,5 @@
-import { apiJson } from './api';
+import { op } from './data.svelte';
+import { bytes, short } from './format';
 import { subscribeLive, type LiveHandle, type LiveStatus, type LiveSubscription } from './live';
 import { seedKey, seeded } from './live/seed';
 import { SCHEMA, seedStore, takeHandle, userKey } from './session';
@@ -119,23 +120,6 @@ export type IntentDetail = IntentCard & {
 
 export type Write = { id: string; txid: string };
 
-/** Runs one op through the API (the same ops the MCP offers). */
-export const op = <T>(name: string, input: object = {}) =>
-	apiJson<T>(`/api/op/${name}`, { method: 'POST', body: JSON.stringify(input) });
-
-/**
- * I-198: every row of a paged list op (G-230), in order: asks page after page until a page comes
- * back shorter than the limit. For a view that shows the whole list.
- */
-export async function allPages<T>(name: string, input: object = {}, limit = 500): Promise<T[]> {
-	const rows: T[] = [];
-	for (let offset = 0; ; offset += limit) {
-		const page = await op<T[]>(name, { ...input, limit, cursor: String(offset) });
-		rows.push(...page);
-		if (page.length < limit) return rows;
-	}
-}
-
 /** The intent board as live queries; transport-agnostic (see src/lib/live). */
 export class Board {
 	intents = $state<IntentCard[]>([]);
@@ -205,31 +189,15 @@ function firstFromBoot(name: string) {
 	};
 }
 
-/** "3h", "2d": how long ago, compact. */
-export function since(iso: string, now = Date.now()) {
-	const s = Math.max(0, (now - new Date(iso).getTime()) / 1000);
-	if (s < 60) return `${Math.floor(s)}s`;
-	if (s < 3600) return `${Math.floor(s / 60)}m`;
-	if (s < 86400) return `${Math.floor(s / 3600)}h`;
-	return `${Math.floor(s / 86400)}d`;
-}
-
 /** An artifact as the library lists it. */
 export type LibraryArtifact = Artifact & { created_at: string; refs: number };
 
 export { artifactGroup, type ArtifactGroup } from './artifact-group';
 
-export function formatBytes(n: number | null | undefined) {
-	if (n == null) return '';
-	if (n < 1024) return `${n} B`;
-	if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`;
-	return `${(n / 1024 / 1024).toFixed(1)} MB`;
-}
-
 /** One line saying where an artifact comes from: its site, or its hash and size. */
 export function artifactSource(r: Artifact): string {
 	if (r.blob_hash)
-		return [`b3:${r.blob_hash.slice(0, 10)}`, formatBytes(r.blob_size), r.blob_type]
+		return [`b3:${short(r.blob_hash, 10)}`, bytes(r.blob_size), r.blob_type]
 			.filter(Boolean)
 			.join(' · ');
 	if (r.url) {

@@ -5,6 +5,7 @@
 //   effects wait, under each adapter's budget) -> the adapters (the outside systems), whose answers
 //   come back to the triggers named after them.
 // Pure and deterministic: the same declarations give the same drawing, whatever their order.
+import { duration } from '../format';
 
 /** One actor kind as actor.flows answers it (I-263, I-317). */
 export type Lane = {
@@ -90,8 +91,7 @@ const GAP = { col: 80, state: 80, row: 16, lane: 56 };
 const FRAME = { pad: 16, head: 40 };
 
 /** A period in words: every 10 min, every 2 h. */
-const every = (s: number) =>
-	s < 3600 ? `every ${Math.round(s / 60)} min` : `every ${Math.round(s / 3600)} h`;
+const every = (s: number) => `every ${duration(s)}`;
 
 /** Where a kind's message comes from, from its declaration alone. */
 export function sourceOf(lane: Lane, message: string): Source {

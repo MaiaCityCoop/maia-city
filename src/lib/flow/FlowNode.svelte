@@ -84,7 +84,7 @@
 		background: var(--card-2);
 		color: var(--text);
 		font: inherit;
-		font-size: 0.8rem;
+		font-size: var(--text-sm);
 		text-align: left;
 		cursor: pointer;
 		overflow: hidden;
@@ -103,17 +103,17 @@
 	.type {
 		flex: none;
 		color: var(--tone);
-		font-size: 0.65rem;
+		font-size: var(--text-xs);
 		font-weight: 600;
 		text-transform: uppercase;
-		letter-spacing: 0.04em;
+		letter-spacing: var(--tracking-label);
 	}
 	strong {
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		font-family: var(--mono);
-		font-size: 0.78rem;
+		font-size: var(--text-xs);
 	}
 	.sub,
 	.why {
@@ -121,7 +121,7 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		color: var(--muted);
-		font-size: 0.72rem;
+		font-size: var(--text-xs);
 	}
 	.why {
 		color: var(--amber-dark);
@@ -132,7 +132,7 @@
 	/* Each type its own shape and tone. */
 	.trigger {
 		--tone: var(--coral);
-		border-radius: 26px var(--radius-sm) var(--radius-sm) 26px;
+		border-radius: var(--radius) var(--radius-sm) var(--radius-sm) var(--radius);
 		padding-left: 0.9rem;
 	}
 	.trigger[data-source='schedule'] {
@@ -162,7 +162,7 @@
 	}
 	.adapter {
 		--tone: var(--green);
-		border-radius: var(--radius-sm) 26px 26px var(--radius-sm);
+		border-radius: var(--radius-sm) var(--radius) var(--radius) var(--radius-sm);
 	}
 	.lit {
 		border-color: var(--amber);
