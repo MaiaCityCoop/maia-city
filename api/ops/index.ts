@@ -2,6 +2,7 @@ import * as z from 'zod';
 import { authorize, authorizeCi, checkOp, forAgents, listedFor } from '../access';
 import { config } from '../config';
 import { getAdapters } from '../adapters';
+import { getForge } from '../forge';
 import type { CiClaims } from '../ci';
 import type { User } from '../identity';
 import { systemPrincipal } from '../principal';
@@ -58,7 +59,13 @@ export { OpError };
 export type { Emit, Op };
 
 export function contextFor(user: User): OpContext {
-	return { ...getAdapters(), user, env: config.env, isAccountSystem: config.isAccountSystem };
+	return {
+		...getAdapters(),
+		user,
+		env: config.env,
+		isAccountSystem: config.isAccountSystem,
+		forge: getForge()
+	};
 }
 
 /**

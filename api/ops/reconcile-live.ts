@@ -11,7 +11,7 @@
 // read GitHub refuses or a next that does not answer is a warning, never drift.
 import { BRANCHES, requiredOn } from '../checks';
 import { config, NEXT_API_URL } from '../config';
-import { getForge, type Forge } from '../forge';
+import type { Forge } from '../forge';
 import { log } from '../log';
 import { verify, type Health } from '../provenance';
 import { reconcile, type Action } from '../reconcile';
@@ -37,7 +37,6 @@ async function nextHealth(): Promise<Health | null> {
 
 /** I-255: GitHub's rulesets against the repository's; each difference an alarm. Counts them. */
 async function checkRulesets(forge: Forge): Promise<number> {
-	if (!forge.rulesets) return 0;
 	const have = await forge.rulesets().catch((error: unknown) => {
 		log('warn', 'reconcile.unchecked', { check: 'rulesets', error });
 		return null;
@@ -50,7 +49,6 @@ async function checkRulesets(forge: Forge): Promise<number> {
 
 /** I-255: each environment's bundle against its attestations; each untraced one an alarm. */
 async function checkProvenance(forge: Forge, served: { next: Health | null; live: Health }) {
-	if (!forge.attestations) return 0;
 	let unproven = 0;
 	for (const branch of ['live', 'next'] as const) {
 		const health = served[branch];
@@ -74,8 +72,8 @@ async function checkProvenance(forge: Forge, served: { next: Health | null; live
 
 /** One healing pass. Counts out: how many actions it planned and sent, and the alarms. */
 export async function reconcileLive(ctx: OpContext) {
-	const forge = getForge();
-	if (!forge?.pipelineFacts) return { planned: 0, sent: 0, alarms: 0, refreshed: 0 };
+	const forge = ctx.forge;
+	if (!forge) return { planned: 0, sent: 0, alarms: 0, refreshed: 0 };
 	const next = await nextHealth();
 	const live: Health = { commit: config.commit, bundle: config.bundle };
 	const facts = {

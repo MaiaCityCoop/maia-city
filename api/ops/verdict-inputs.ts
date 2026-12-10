@@ -2,7 +2,6 @@
 // inputs, and which earlier verdict a run may reuse because its inputs are unchanged. The judge
 // (api/judge.ts) alone calls these; the hashing itself is pure (api/gates).
 import type { CiClaims } from '../ci';
-import { getForge } from '../forge';
 import { indexTree, inputHash, type TreeIndex } from '../gates';
 import { log } from '../log';
 import type { OpContext } from './registry';
@@ -33,8 +32,8 @@ export function recordsInputs(ci: CiClaims) {
 
 /** Each commit's git tree, asked of GitHub once per commit and instance. */
 const trees = new Map<string, Promise<TreeIndex | null>>();
-function treeOf(sha: string): Promise<TreeIndex | null> {
-	const tree = getForge()?.tree;
+function treeOf(ctx: OpContext, sha: string): Promise<TreeIndex | null> {
+	const tree = ctx.forge?.tree;
 	if (!tree) return Promise.resolve(null);
 	if (!trees.has(sha)) {
 		if (trees.size >= 20) trees.delete(trees.keys().next().value!);
@@ -61,7 +60,7 @@ export async function keptInputs(
 ) {
 	if (!r.inputs || !recordsInputs(ci)) return null;
 	if ('hash' in r.inputs) return r.inputs.hash;
-	const tree = await treeOf(ci.sha);
+	const tree = await treeOf(ctx, ci.sha);
 	const hash = tree && inputHash(r.inputs.files, tree);
 	if (!hash) return null;
 	await ctx.db.query(
@@ -101,7 +100,7 @@ export async function sameInputs(ctx: OpContext, ci: CiClaims, all: Planned[]) {
 		 ) m WHERE n <= 2`,
 		[gates.map((g) => g.gate_id), gates.map((g) => g.def_hash), PUSHED]
 	);
-	const tree = manifests.length ? await treeOf(ci.sha) : null;
+	const tree = manifests.length ? await treeOf(ctx, ci.sha) : null;
 	if (!tree) return found;
 	const asked = manifests.flatMap((m) => {
 		const hash = inputHash(m.files, tree);

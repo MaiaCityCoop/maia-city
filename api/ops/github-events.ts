@@ -8,7 +8,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import * as z from 'zod';
 import { config } from '../config';
-import { getForge } from '../forge';
 import { log } from '../log';
 import { send } from './forge-outbox';
 import { linkPrByTitle } from './intents';
@@ -76,7 +75,7 @@ export async function refresh(
 	if (closed.length)
 		await ctx.db.query('DELETE FROM pr_facts WHERE pr_number = ANY($1::int[])', [closed]);
 	const open = prs.filter((p) => !closed.includes(p.number));
-	const forge = getForge();
+	const forge = ctx.forge;
 	if (!forge || !open.length) return 0;
 	const facts = await forge.pulls(open.map((p) => p.number));
 	const rows = open

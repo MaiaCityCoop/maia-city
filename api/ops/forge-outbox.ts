@@ -16,7 +16,7 @@
 import { type Adapter, adapterOf } from '../actors';
 import { getFire } from '../cloud-worker';
 import { config } from '../config';
-import { type AutoMerge, type Check, getForge, noOpenPr, type PrWrite } from '../forge';
+import type { AutoMerge, Check, PrWrite } from '../forge';
 import type { Action } from '../reconcile';
 import { canonical } from '../gates';
 import { log } from '../log';
@@ -115,8 +115,8 @@ type Row = { id: string; kind: Write['kind']; body: Write; attempts: number; seq
 
 const serviceOf = adapterOf;
 /** Whether this environment can send to the service at all; mail, posts and upkeep always can. */
-const reachable = (s: Service) =>
-	s === 'claudeTasks' ? !!getFire() : s === 'github' ? !!getForge() : s !== 'polar' || polarReady();
+const reachable = (ctx: Pick<OpContext, 'forge'>, s: Service) =>
+	s === 'claudeTasks' ? !!getFire() : s === 'github' ? !!ctx.forge : s !== 'polar' || polarReady();
 
 /**
  * Who an effect's answer goes to: an actor instance and the message type it comes back as. I-275:
@@ -138,8 +138,12 @@ export type Exec = (sql: string, params?: unknown[]) => Promise<unknown>;
  * Records writes in one statement, without sending: unsent duplicates merge (the newest body wins, a
  * reply is kept). Writes to a service this environment cannot reach are left out; says which were kept.
  */
-export async function enqueue(q: Exec, writes: { write: Write; reply?: Reply }[]) {
-	const ws = writes.filter((w) => reachable(serviceOf(w.write.kind)));
+export async function enqueue(
+	ctx: Pick<OpContext, 'forge'>,
+	q: Exec,
+	writes: { write: Write; reply?: Reply }[]
+) {
+	const ws = writes.filter((w) => reachable(ctx, serviceOf(w.write.kind)));
 	if (!ws.length) return ws;
 	await q(
 		`INSERT INTO forge_outbox (key, kind, adapter, body, reply)
@@ -161,7 +165,7 @@ export async function enqueue(q: Exec, writes: { write: Write; reply?: Reply }[]
 
 /** Records the write and sends what the budget allows now. */
 export async function send(ctx: OpContext, w: Write): Promise<Sent> {
-	if (!reachable(serviceOf(w.kind))) return 'none';
+	if (!reachable(ctx, serviceOf(w.kind))) return 'none';
 	const [row] = await ctx.db.query<{ id: string }>(
 		`INSERT INTO forge_outbox (key, kind, adapter, body) VALUES ($1, $2, $3, $4::jsonb)
 		 ON CONFLICT (key) WHERE sent_at IS NULL DO UPDATE SET body = excluded.body
@@ -182,6 +186,7 @@ export async function send(ctx: OpContext, w: Write): Promise<Sent> {
  */
 export async function sendAll(ctx: OpContext, writes: Write[]): Promise<number> {
 	const ws = await enqueue(
+		ctx,
 		(sql, params) => ctx.db.query(sql, params),
 		writes.map((write) => ({ write }))
 	);
@@ -245,19 +250,12 @@ async function deliver(ctx: OpContext, w: Write, left: Map<string, number>): Pro
 	if (w.kind === 'upkeep') return upkeep(ctx);
 	// I-287: the worker task with the most left takes it; its answer names the task.
 	if (w.kind === 'fire') return { task: await deliverFire(w, left) };
-	const forge = getForge();
+	const forge = ctx.forge;
 	if (!forge) throw new Error('no_forge');
 	if (w.kind === 'check') return forge.check(w.check);
-	if (w.kind === 'automerge') {
-		if (!forge.autoMerge) throw new Error('no_auto_merge');
-		return forge.autoMerge(w.pr);
-	}
-	if (w.kind === 'heal') {
-		if (!forge.heal) throw new Error('no_heal');
-		return forge.heal(w.action);
-	}
-	if (w.kind === 'pr') return { number: await (forge.openPr ?? noOpenPr)(w) };
-	if (!forge.dispatch) throw new Error('no_dispatch');
+	if (w.kind === 'automerge') return forge.autoMerge(w.pr);
+	if (w.kind === 'heal') return forge.heal(w.action);
+	if (w.kind === 'pr') return { number: await forge.openPr(w) };
 	return forge.dispatch(w.event, w.payload);
 }
 
@@ -375,7 +373,7 @@ async function drainService(ctx: OpContext, s: Service, max: number) {
  */
 export async function drain(ctx: OpContext, max = 20) {
 	const done = { sent: 0, failed: 0 };
-	for (const s of (Object.keys(SERVICE) as Service[]).filter(reachable)) {
+	for (const s of (Object.keys(SERVICE) as Service[]).filter((s) => reachable(ctx, s))) {
 		const go = (c: OpContext) => drainService(c, s, max);
 		// I-350: a service drained alone is skipped while another drain holds it.
 		const r = SERVICE[s].alone ? await alone(ctx, `outbox:${s}`, go, NONE) : await go(ctx);

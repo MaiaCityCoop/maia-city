@@ -8,8 +8,8 @@ import { CHECK } from './checks';
 import { config } from './config';
 import { API, gh } from './forge-http';
 import { pipelineMethods } from './forge-pipeline';
-import { noOpenPr, prMethods, type PrWrite } from './forge-pr';
-export { noOpenPr, type PrWrite };
+import { prMethods, type PrWrite } from './forge-pr';
+export type { PrWrite };
 import type { Statement } from './provenance';
 import type { Action, Facts } from './reconcile';
 import type { TreeEntry } from './gates';
@@ -35,38 +35,38 @@ export type Forge = {
 	/** I-61: what these PRs wait on, by number. */
 	pulls(numbers: number[]): Promise<Record<number, PrFacts>>;
 	/** I-66: a commit's tree and parents, so the judge can tell when a tree was already judged. */
-	commit?(sha: string): Promise<{ tree: string; parents: string[] }>;
+	commit(sha: string): Promise<{ tree: string; parents: string[] }>;
 	/** I-239: a commit's whole git tree (paths, types, modes, object ids); throws when truncated. */
-	tree?(sha: string): Promise<TreeEntry[]>;
+	tree(sha: string): Promise<TreeEntry[]>;
 	/** I-94: the commits a branch or commit holds, newest first, up to pages of 100. */
-	history?(ref: string, pages: number): Promise<string[]>;
+	history(ref: string, pages: number): Promise<string[]>;
 	/** I-81: starts a workflow by repository_dispatch (release-signed starts the promotion). */
-	dispatch?(event: string, payload: Record<string, unknown>): Promise<void>;
+	dispatch(event: string, payload: Record<string, unknown>): Promise<void>;
 	/** I-161: a PR's title, which names its intent ("... (I-123)"). */
-	title?(pr: number): Promise<string>;
+	title(pr: number): Promise<string>;
 	/** I-204: the branch a PR comes from, to tell the claim holder's PR from another session's. */
-	branch?(pr: number): Promise<string>;
+	branch(pr: number): Promise<string>;
 	/** I-228: the files a commit changes against a base (GitHub's three-dot compare). */
-	compare?(base: string, head: string): Promise<{ path: string; status: string }[]>;
+	compare(base: string, head: string): Promise<{ path: string; status: string }[]>;
 	/** I-228: one file's bytes at a commit. */
-	raw?(path: string, sha: string): Promise<Uint8Array>;
+	raw(path: string, sha: string): Promise<Uint8Array>;
 	/**
 	 * I-251: switches GitHub's squash auto-merge on for a PR; one GitHub refuses because it is
 	 * already clean to merge is merged at the head live saw.
 	 */
-	autoMerge?(pr: AutoMerge): Promise<'enabled' | 'merged'>;
+	autoMerge(pr: AutoMerge): Promise<'enabled' | 'merged'>;
 	/** I-299: opens (or updates, and marks ready) the PR of an intent's branch as the App. */
-	openPr?(o: PrWrite): Promise<number>;
+	openPr(o: PrWrite): Promise<number>;
 	/** I-252: what the healing pass reads: branch heads, open PRs, recent workflow runs. */
-	pipelineFacts?(): Promise<Pick<Facts, 'branches' | 'prs' | 'runs'>>;
+	pipelineFacts(): Promise<Pick<Facts, 'branches' | 'prs' | 'runs'>>;
 	/** I-252: carries out one healing action (an alarm is live's to raise, not GitHub's). */
-	heal?(a: Exclude<Action, { do: 'alarm' }>): Promise<void>;
+	heal(a: Exclude<Action, { do: 'alarm' }>): Promise<void>;
 	/** I-274: when each workflow run created since then started and ended (read-only). */
-	runTimes?(since: number): Promise<RunTime[]>;
+	runTimes(since: number): Promise<RunTime[]>;
 	/** I-255: the repository's rulesets on GitHub, each read whole. */
-	rulesets?(): Promise<Ruleset[]>;
+	rulesets(): Promise<Ruleset[]>;
 	/** I-255: the attestation statements GitHub holds for a sha256 digest; none is []. */
-	attestations?(digest: string): Promise<Statement[]>;
+	attestations(digest: string): Promise<Statement[]>;
 };
 
 /** I-274: one workflow run's timing, in ms since the epoch; ended is null while it runs. */
@@ -80,12 +80,48 @@ const AUTO_MERGE = `mutation($id: ID!) { enablePullRequestAutoMerge(input: { pul
 
 let installed: Forge | null = null;
 
-/** Tests (and only tests) swap the forge. */
-export function setForge(f: Forge | null) {
-	installed = f;
+/**
+ * I-336: a whole Forge for tests, from the methods a test fakes; one it did not fake throws its
+ * name when called, so a test never passes on a method it forgot.
+ */
+export function fakeForge(overrides: Partial<Forge>): Forge {
+	const missing = (name: string) => () => Promise.reject(new Error(`fake_forge: ${name}`));
+	const whole = Object.fromEntries(
+		Object.keys(FORGE_METHODS).map((m) => [m, missing(m)])
+	) as unknown as Forge;
+	return { ...whole, ...overrides };
 }
 
-/** The forge, or null where no App key is set (everywhere but live). */
+/** Every method of the Forge port, so a fake has them all (the type checks the list is whole). */
+const FORGE_METHODS: Record<keyof Forge, true> = {
+	check: true,
+	pulls: true,
+	commit: true,
+	tree: true,
+	history: true,
+	dispatch: true,
+	title: true,
+	branch: true,
+	compare: true,
+	raw: true,
+	autoMerge: true,
+	openPr: true,
+	pipelineFacts: true,
+	heal: true,
+	runTimes: true,
+	rulesets: true,
+	attestations: true
+};
+
+/**
+ * Tests (and only tests) swap the forge; a partial one is filled by fakeForge, until the tests pass
+ * a fakeForge on the context themselves (I-337, I-338).
+ */
+export function setForge(f: Partial<Forge> | null) {
+	installed = f ? fakeForge(f) : null;
+}
+
+/** The forge, or null where no App key is set (everywhere but live); contextFor reads it (I-336). */
 export function getForge(): Forge | null {
 	if (installed) return installed;
 	const appId = credential('githubAppId');

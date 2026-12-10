@@ -2,7 +2,7 @@
 // every hard ceiling with its use. From live's own records first (trace, verdicts, outbox); GitHub's
 // run timing only where live has none, read through the forge. Each block names its source.
 import { config } from '../config';
-import { getForge, type Forge, type RunTime } from '../forge';
+import { type Forge, type RunTime } from '../forge';
 import { BUDGET } from './forge-outbox';
 import { missedRuns } from './job-runs';
 import type { OpContext } from './registry';
@@ -164,9 +164,9 @@ const ceiling = (
 /** GitHub's run timing, read once per forge and window start (to the ten minutes), read-only. */
 const RUNS_TTL = 10 * 60_000;
 const runCache = new WeakMap<Forge, Map<number, { at: number; runs: RunTime[] }>>();
-async function runTimes(since: number): Promise<RunTime[] | null> {
-	const forge = getForge();
-	if (!forge?.runTimes) return null;
+async function runTimes(ctx: OpContext, since: number): Promise<RunTime[] | null> {
+	const forge = ctx.forge;
+	if (!forge) return null;
 	const key = Math.floor(since / RUNS_TTL);
 	const cache = runCache.get(forge) ?? new Map();
 	runCache.set(forge, cache);
@@ -194,7 +194,7 @@ async function read(ctx: OpContext, w: Win, window: string[]) {
 			 WHERE (sent_at >= $1 AND sent_at < $2) OR (attempts > 0 AND created_at >= $1 AND created_at < $2)`,
 			window
 		),
-		runTimes(w.start),
+		runTimes(ctx, w.start),
 		missedRuns(ctx, w)
 	]);
 	return {
