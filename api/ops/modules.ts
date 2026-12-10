@@ -1,0 +1,37 @@
+// I-356: every plain op module, one line each, sorted by file. Adding a module adds its line in
+// its sorted place here and touches nothing else, so two branches that each add one merge cleanly
+// (unless both land between the same two lines). index.ts collects whatever this file exports.
+// A module whose ops need wrapping (fenced for agents, renamed) stays named in index.ts.
+export { actorFlowOps } from './actor-flows';
+export { actorOps } from './actors';
+export { artifactFromBranchOps } from './artifact-from-branch';
+export { billingOps } from './billing';
+export { billingEventOps } from './billing-events';
+export { billingSelfOps } from './billing-self';
+export { bootOps } from './boot';
+export { brainJobOps } from './brain-jobs';
+export { brainUpkeepOps } from './brain-upkeep';
+export { ciOps, stateOps } from './ci';
+export { claimOps } from './claims';
+export { duplicateOps } from './duplicates';
+export { gateFromBranchOps } from './gate-from-branch';
+export { previewOps } from './gate-preview';
+export { gateOps } from './gates';
+export { githubOps } from './github-events';
+export { harnessOps } from './harness';
+export { identityOps } from './identities';
+export { intentPrOps } from './intent-pr';
+export { intentOps } from './intents';
+export { libraryOps } from './library';
+export { maiaOps } from './maia';
+export { mailOps } from './mail';
+export { mailFlowOps } from './mail-flows';
+export { memberOps } from './members';
+export { onboardingOps } from './onboarding';
+export { prOps } from './prs';
+export { releaseOps } from './release';
+export { rulesOps } from './rules';
+export { storageOps } from './storage';
+export { syncOps } from './sync';
+export { traceOps } from './trace';
+export { watchOps } from './watch';

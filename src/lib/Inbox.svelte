@@ -1,8 +1,7 @@
 <script lang="ts">
 	// I-148: every mail this environment sent or received, for admins only. Read-only: no compose,
 	// no reply, no input fields; a mail's HTML is never rendered, only its text is shown.
-	import { errorText } from './error-text';
-	import { op } from './intents.svelte';
+	import { errorText, op } from './data.svelte';
 	import AsideNav from './shell/AsideNav.svelte';
 	import { useShell } from './shell/slots.svelte';
 
