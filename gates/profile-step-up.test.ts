@@ -14,7 +14,7 @@ const read = (f: string) => readFileSync(f, 'utf8');
 const ok = <T>(data: T) => Promise.resolve({ data, error: null });
 const refused = (code: string, message: string) =>
 	Promise.resolve({ data: null, error: { code, message, status: 403 } });
-const account = { name: 'Samuel', email: 's@example.org', emailVerified: true };
+const account = { id: 'u1', name: 'Samuel', email: 's@example.org', emailVerified: true };
 const keys = [{ id: 'k1', name: 'iPhone', createdAt: '2026-12-01' }];
 
 test('a session older than freshAge still shows name, email and passkeys', async () => {
