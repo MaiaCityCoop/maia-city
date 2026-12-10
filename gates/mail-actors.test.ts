@@ -26,7 +26,7 @@ const actors = () => import('../api/mail/actors');
 
 async function event(body: Record<string, unknown>) {
 	const { postmarkWebhook } = await import('../api/routes/postmark');
-	const { postmarkWebhookAuth } = await import('../api/mail/webhook');
+	const { postmarkWebhookAuth } = await import('../api/postmark-webhook');
 	const { Username, Password } = postmarkWebhookAuth(TOKEN);
 	const before = process.env.POSTMARK_SERVER_TOKEN;
 	process.env.POSTMARK_SERVER_TOKEN = TOKEN;

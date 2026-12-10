@@ -3,8 +3,8 @@
 // is it still true), on new memories with no impact (what did it change) and on beliefs not
 // held again for 30 lived days. The engine words only the question, never an answer. An answer's
 // words are kept on its question whatever the verdict.
-import { UPKEEP } from '../brain/consolidate';
-import { livedHours } from '../brain/laws';
+import { UPKEEP } from '../brain';
+import { livedHours } from '../brain';
 import type { Q } from './brain-store';
 
 export const ASK = {

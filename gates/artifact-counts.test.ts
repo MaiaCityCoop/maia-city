@@ -47,7 +47,7 @@ test('stored blobs that are no artifact are not counted; files and links match t
 	expect(summary.blobs).toBeUndefined();
 
 	// The same rule as the Artifacts page.
-	const { artifactGroup } = await import('../src/lib/artifact-group');
+	const { artifactGroup } = await import('../api/shared');
 	const page: Record<string, number> = {};
 	for (const r of await run('artifact.library'))
 		page[artifactGroup(r)] = (page[artifactGroup(r)] ?? 0) + 1;

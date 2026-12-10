@@ -2,7 +2,7 @@
 // each is run on a fresh local environment and its answer checked, so a change that breaks one fails
 // here instead of on live.
 import { expect, test } from 'bun:test';
-import { DESTINATIONS, TYPES } from '../src/lib/content';
+import { DESTINATIONS, TYPES } from '../api/shared';
 import { ada, useBrain } from './helpers/brain';
 
 const { run } = useBrain('op-coverage');

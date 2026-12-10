@@ -1,6 +1,6 @@
 // I-126: a story derives posts; limits are checked at draft time; only a person approves.
 import { expect, test } from 'bun:test';
-import { columnOf, problems } from '../src/lib/content';
+import { columnOf, problems } from '../api/shared';
 import { ada, useBrain } from '../test/helpers/brain';
 
 const app = useBrain('content');

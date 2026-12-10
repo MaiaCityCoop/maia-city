@@ -10,7 +10,7 @@ const pr = { conflict: false, review: false, queued: false, checks: green };
 const check = (state: string) => [{ name: 'ci', state }, ...green.slice(1)];
 
 test('each blocker is named, and no open PR is without a reason', async () => {
-	const { waitingReason } = await import('../src/lib/waiting');
+	const { waitingReason } = await import('../api/shared');
 	const cases: [any, RegExp][] = [
 		[{ ...pr, conflict: true }, /merge conflict/],
 		[{ ...pr, review: true }, /person.*approv/],

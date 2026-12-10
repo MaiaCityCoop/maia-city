@@ -8,7 +8,13 @@
 	import AsideNav from './shell/AsideNav.svelte';
 	import { useShell } from './shell/slots.svelte';
 	import { subtypeLabel } from './intents.svelte';
-	import { KIND_LABEL, KINDS, PLATFORM_LABEL, type IdentityKind, type Platform } from './accounts';
+	import {
+		KIND_LABEL,
+		KINDS,
+		PLATFORM_LABEL,
+		type IdentityKind,
+		type Platform
+	} from '../../api/shared';
 
 	let {
 		identity,

@@ -5,7 +5,7 @@
 // and view say Skills and list gates by Skill.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { SKILLS } from '../src/lib/skills';
+import { SKILLS } from '../api/shared';
 import { activeGate } from '../test/helpers/active-gate';
 
 let run: (name: string, input?: object) => Promise<any>;

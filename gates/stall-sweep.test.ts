@@ -17,7 +17,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { Forge } from '../api/forge';
 import type { User } from '../api/identity';
-import type { PrFacts } from '../src/lib/waiting';
+import type { PrFacts } from '../api/shared';
 
 const SECRET = 'test-stall-sweep-secret';
 const admin: User = { id: 'u-stall', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };

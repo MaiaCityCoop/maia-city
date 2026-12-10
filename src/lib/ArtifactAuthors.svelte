@@ -2,7 +2,7 @@
 	import AsideSection from './shell/AsideSection.svelte';
 	// I-189: who made an artifact, in order: each account it came from and the identity behind it,
 	// which opens on the Identities page.
-	import { PLATFORM_LABEL, type Platform } from './accounts';
+	import { PLATFORM_LABEL, type Platform } from '../../api/shared';
 
 	export type Author = {
 		account_id: string;

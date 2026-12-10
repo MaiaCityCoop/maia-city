@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { ada, useBrain } from '../test/helpers/brain';
 import { APPS } from '../src/lib/apps';
 import { BACK } from '../src/lib/back';
-import { COLUMNS } from '../src/lib/content';
+import { COLUMNS } from '../api/shared';
 import { readStoriesRoute } from '../src/lib/stories-view';
 import { canonicalView } from '../src/lib/views';
 

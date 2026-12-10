@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import * as z from 'zod';
-import { inviteValid, levelOf } from '../onboarding/levels';
+import { inviteValid, levelOf } from '../onboarding';
 import { CITIZEN_SQL, PAID_SQL } from './citizen';
 import { defineOp, OpError, type OpContext } from './registry';
 import { may, roleGroups } from '../access';

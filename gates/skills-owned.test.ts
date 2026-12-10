@@ -1,7 +1,7 @@
 // I-130: Stories and Billing are Skills, and a gate of theirs (by its path) is in them only.
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { SKILLS } from '../src/lib/skills';
+import { SKILLS } from '../api/shared';
 import { ada, useBrain } from '../test/helpers/brain';
 
 const app = useBrain('owned');
