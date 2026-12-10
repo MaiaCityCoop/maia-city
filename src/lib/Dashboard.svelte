@@ -8,7 +8,7 @@
 	import { appsFor, type AppView } from './apps';
 	import Icon from './Icon.svelte';
 	import { STATE_LABEL, STATES } from './intents.svelte';
-	import { COLUMNS, type Column } from './content';
+	import { COLUMNS, type Column } from '../../api/shared';
 	import { COLUMN_LABEL } from './stories-view';
 	import { throughputLines, type Throughput } from './throughput';
 	import { healthLines, type PipelineHealth } from './pipeline-health';

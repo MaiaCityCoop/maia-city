@@ -3,8 +3,8 @@
 // prints the hit rate, and how true hits and the best wrong answers are spread. The floor to keep
 // is the highest one that loses no hit; set MEANING.floor in api/brain/rank.ts to it.
 //   bun scripts/brain-calibrate.ts
-import { passages } from '../api/brain/passages';
-import { meaningOrder, MEANING } from '../api/brain/rank';
+import { passages } from '../api/brain';
+import { meaningOrder, MEANING } from '../api/brain';
 import { loadRecording, loadSet, replay } from '../test/brain/recall-set';
 
 const set = loadSet();

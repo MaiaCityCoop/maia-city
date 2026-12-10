@@ -1,7 +1,7 @@
 // The gate library (I-6): gates are standalone and versioned. Every version is immutable
 // and named by its def_hash; activating a version may never loosen the gate's rule.
 import * as z from 'zod';
-import { owningSkill, SKILLS, type Skill } from '../../src/lib/skills';
+import { owningSkill, SKILLS, type Skill } from '../shared';
 import { gateTwins } from './duplicates';
 import { IS_DELIVERED, IS_OPEN } from '../intent-lifecycle';
 import { defHash, direction, isLooser, parseRule } from '../gates';

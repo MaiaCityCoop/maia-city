@@ -1,7 +1,7 @@
 // I-112 What the brain could not do before: take a handoff down, correct a belief, and find
 // handoffs and journal entries by their words (spec brain-engine.md 5.7 and 8).
 import * as z from 'zod';
-import { searchWords } from '../brain/laws';
+import { searchWords } from '../brain';
 import { author, id, live, text, tx, type Q } from './brain-store';
 import { defineOp, one } from './registry';
 
