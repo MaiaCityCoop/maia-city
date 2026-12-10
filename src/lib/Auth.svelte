@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { errorText } from './error-text';
+	import { errorText } from './data.svelte';
 	import '@fontsource-variable/bricolage-grotesque';
 	import '@fontsource-variable/unbounded';
 	import '@fontsource/ibm-plex-mono/400.css';

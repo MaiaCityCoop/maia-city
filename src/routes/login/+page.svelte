@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { errorText } from '../../lib/error-text';
+	import { errorText } from '../../lib/data.svelte';
 	import { onMount } from 'svelte';
 	import { authClient } from '#lib/api.ts';
 	import { continueAs, isOAuthRequest } from '#lib/oauth.ts';

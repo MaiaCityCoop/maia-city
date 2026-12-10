@@ -1,6 +1,7 @@
 // I-291: the Proposal review at a glance. One compact card per intent the release carries: what
 // needs attention (a loosened or retired gate) stands out and comes first; everything else is
 // quiet and one tap away. The rules for the card live here; SignRelease.svelte only draws them.
+import { duration, plural } from './format';
 
 export type GateChange = {
 	name: string;
@@ -59,21 +60,19 @@ export function gateLine(g: GateChange): string {
 export function chips(i: ReleaseIntent): { text: string; loud?: boolean }[] {
 	const out: { text: string; loud?: boolean }[] = [];
 	if (loosensAny(i)) out.push({ text: 'loosens', loud: true });
-	if (i.gates.length)
-		out.push({ text: `${i.gates.length} gate${i.gates.length === 1 ? '' : 's'}` });
+	if (i.gates.length) out.push({ text: plural(i.gates.length, 'gate') });
 	if (i.quiet) out.push({ text: 'tests only' });
 	for (const a of i.areas ?? []) out.push({ text: a });
 	return out;
 }
 
-const hours = (s: number) =>
-	s < 86400 ? `${Math.max(1, Math.round(s / 3600))} h` : `${Math.round(s / 86400)} d`;
+/** At least an hour: a proposal is never "0 h" or minutes from its idea. */
+const hours = (s: number) => duration(Math.max(3600, s));
 
 /** The muted numbers line: fix rounds, reverts, time from idea. */
 export function numbersLine(i: ReleaseIntent): string {
 	const n = i.numbers;
 	if (!n) return '';
-	const plural = (k: number, w: string) => `${k} ${w}${k === 1 ? '' : 's'}`;
 	return [
 		plural(n.fix_rounds, 'fix round'),
 		plural(n.reverts, 'revert'),

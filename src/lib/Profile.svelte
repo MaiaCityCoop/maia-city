@@ -9,7 +9,7 @@
 	import { onMount } from 'svelte';
 	import { authClient, confirmWithPasskey, refreshToken } from './api';
 	import EmailLevel from './EmailLevel.svelte';
-	import { errorText } from './error-text';
+	import { errorText } from './data.svelte';
 	import {
 		loadProfile,
 		loadSessions,

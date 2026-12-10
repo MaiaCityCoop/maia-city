@@ -2,10 +2,10 @@
 	// I-127: the Stories view (named so in I-139), read only but for approving. Stories run through the columns of
 	// their least advanced post (I-125); agents draft through MCP, a person approves on a story's
 	// page. Loaded as its own chunk when opened.
-	import { errorText } from './error-text';
+	import { errorText, op } from './data.svelte';
+	import { ago } from './format';
 	import StoryPage from './StoryPage.svelte';
 	import ProgressBar from './ProgressBar.svelte';
-	import { op, since } from './intents.svelte';
 	import { COLUMNS } from './content';
 	import * as v from './stories-view';
 
@@ -53,7 +53,7 @@
 							aria-label={`Open the story ${s.title}`}
 							onclick={() => onStory(s.id)}
 						>
-							<span class="eyebrow">{v.postCount(s)} · {since(s.updated_at, now)}</span>
+							<span class="eyebrow">{v.postCount(s)} · {ago(s.updated_at, now)}</span>
 							<span class="title">{s.title}</span>
 							{#if s.failed}<span class="failed">{v.failures(s)}</span>{/if}
 							<ProgressBar
