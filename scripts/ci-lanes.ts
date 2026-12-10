@@ -62,7 +62,7 @@ export async function lane(scripts: string[], cmd: (s: string) => string[] = run
 }
 
 if (import.meta.main) {
-	const results = await inParallel(LANES, LANES.length, lane);
+	const results = await inParallel(LANES, LANES.length, (l) => lane(l));
 	for (const r of results) {
 		console.log(
 			`::group::${r.ok ? 'ok  ' : 'FAIL'} ${r.scripts.join(' -> ')} (${r.s.toFixed(0)} s)`
