@@ -155,12 +155,14 @@ describe('what git tracks and tsc reads', () => {
 			{
 				'gates/reads.test.ts': "import { readFileSync } from 'node:fs';\nreadFileSync('api/x.ts');",
 				'gates/runs.test.ts': "import { runOp } from '../api/ops';",
+				'gates/local.test.ts':
+					"import { useLocal } from '../test/helpers/local';\nconst { run } = useLocal('x');",
 				'gates/untracked.test.ts': "import { readFileSync } from 'node:fs';"
 			},
 			'source-only-gates',
 			(dir) => {
 				git(dir, 'init', '-q');
-				git(dir, 'add', 'gates/reads.test.ts', 'gates/runs.test.ts');
+				git(dir, 'add', 'gates/reads.test.ts', 'gates/runs.test.ts', 'gates/local.test.ts');
 			}
 		);
 		expect(r.count).toBe(1);
