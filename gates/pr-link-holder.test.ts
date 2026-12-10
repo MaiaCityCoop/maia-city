@@ -26,7 +26,7 @@ const plan = async (pr: number) =>
 
 /** A fake GitHub that knows each PR's title and the branch it comes from. */
 async function pulls(byPr: Record<number, { title: string; branch: string | null }>) {
-	const forge: Forge = {
+	const forge: Partial<Forge> = {
 		check: async () => {},
 		pulls: async () => ({}),
 		title: async (pr) => byPr[pr].title,

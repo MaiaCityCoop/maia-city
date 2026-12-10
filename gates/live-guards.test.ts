@@ -23,7 +23,7 @@ const NEXT_BUNDLE = 'e'.repeat(64);
 
 let ctx: OpContext;
 let stop = async () => {};
-let setForge: (f: Forge | null) => void = () => {};
+let setForge: (f: Partial<Forge> | null) => void = () => {};
 let live: typeof import('../api/ops/reconcile-live');
 let rules: typeof import('../api/rulesets');
 let nextHealth: Response | null = null;
@@ -45,7 +45,7 @@ const statement = (digest: string, commit: string, branch: 'next' | 'live') => (
 });
 
 /** A forge with nothing to heal, whose rulesets and attestations the test sets. */
-const forge = (over: Partial<Forge>): Forge => ({
+const forge = (over: Partial<Forge>): Partial<Forge> => ({
 	check: async () => {},
 	pulls: async () => ({}),
 	pipelineFacts: async () => ({ branches: [], prs: [], runs: [] }),

@@ -32,7 +32,7 @@ let actors: typeof import('../api/actors');
 const fired: string[] = [];
 const github = new Map<number, object>();
 const fire: Fire = async (text) => void fired.push(text);
-const forge: Forge = {
+const forge: Partial<Forge> = {
 	check: async () => {},
 	pulls: async (ns) =>
 		Object.fromEntries(ns.filter((n) => github.has(n)).map((n) => [n, github.get(n)!])) as never,

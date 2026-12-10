@@ -17,12 +17,12 @@ const REPO = 'MaiaCityCoop/maia.city';
 let ctx: OpContext;
 let sql: (q: string, p?: unknown[]) => Promise<any[]>;
 let stop = async () => {};
-let setForge: (f: Forge | null) => void = () => {};
+let setForge: (f: Partial<Forge> | null) => void = () => {};
 let events: typeof import('../api/ops/github-events');
 
 const switched: AutoMerge[] = [];
 let refuse = false;
-const forge: Forge = {
+const forge: Partial<Forge> = {
 	check: async () => {},
 	pulls: async () => ({}),
 	autoMerge: async (pr) => {

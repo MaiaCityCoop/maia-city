@@ -19,7 +19,7 @@ let run: (name: string, input: object) => Promise<any>;
 let sql: (q: string, p?: unknown[]) => Promise<any[]>;
 let ctx: OpContext;
 let stop = async () => {};
-let setForge: (f: Forge | null) => void = () => {};
+let setForge: (f: Partial<Forge> | null) => void = () => {};
 let setFire: (f: Fire | null) => void = () => {};
 let outbox: typeof import('../api/ops/forge-outbox');
 let cfg: typeof import('../api/config').config;
@@ -33,7 +33,7 @@ const fire: Fire = async (text) => {
 	fired.push(text);
 	if (taskSays !== 200) throw new Error(`claude /fire: ${taskSays}`);
 };
-const forge: Forge = {
+const forge: Partial<Forge> = {
 	check: async (c) => void posted.push(c),
 	pulls: async () => ({}),
 	dispatch: async (event) => void dispatched.push(event)

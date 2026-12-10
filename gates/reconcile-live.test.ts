@@ -20,7 +20,7 @@ const admin: User = { id: 'u-heal', name: 'Ada', role: 'admin', liveRole: 'admin
 let ctx: OpContext;
 let sql: (q: string, p?: unknown[]) => Promise<any[]>;
 let stop = async () => {};
-let setForge: (f: Forge | null) => void = () => {};
+let setForge: (f: Partial<Forge> | null) => void = () => {};
 let live: typeof import('../api/ops/reconcile-live');
 
 const MIN = 60_000;
@@ -102,7 +102,7 @@ const facts = (): Pick<Facts, 'branches' | 'prs' | 'runs'> => ({
 
 const healed: Action[] = [];
 let refuse = false;
-const forge: Forge = {
+const forge: Partial<Forge> = {
 	check: async () => {},
 	pulls: async () => ({}),
 	pipelineFacts: async () => facts(),

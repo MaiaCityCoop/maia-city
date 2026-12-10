@@ -27,7 +27,7 @@ const admin: User = { id: 'u-sim', name: 'Sim', role: 'admin', liveRole: 'admin'
 let ctx: OpContext;
 let sql: (q: string, p?: unknown[]) => Promise<any[]>;
 let stop = async () => {};
-let setForge: (f: Forge | null) => void = () => {};
+let setForge: (f: Partial<Forge> | null) => void = () => {};
 let engine: typeof import('../api/ops/actors');
 let runOp: typeof import('../api/ops').runOp;
 
@@ -105,7 +105,7 @@ function faulty(base: OpContext): OpContext {
 
 const received: Check[] = [];
 let refuse = false;
-const forge: Forge = {
+const forge: Partial<Forge> = {
 	check: async (c) => {
 		if (refuse) throw new Error('github /repos/o/r/check-runs: 403');
 		received.push(c);

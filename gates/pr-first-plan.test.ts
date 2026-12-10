@@ -31,7 +31,7 @@ async function plan(pr: number, runId: string) {
 /** A fake GitHub that knows each PR's title; null stands for GitHub out of reach. */
 async function titles(byPr: Record<number, string | null>) {
 	const { setForge } = await import('../api/forge');
-	const forge: Forge = {
+	const forge: Partial<Forge> = {
 		check: async () => {},
 		pulls: async () => ({}),
 		title: async (pr) => {

@@ -26,7 +26,7 @@ let stop = async () => {};
 let engine: typeof import('../api/ops/actors');
 
 const posted: Check[] = [];
-const recorder: Forge = {
+const recorder: Partial<Forge> = {
 	check: async (c) => {
 		posted.push(c);
 	},

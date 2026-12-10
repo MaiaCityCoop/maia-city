@@ -30,7 +30,7 @@ const plan = (pr: number, attempt: number) =>
 
 async function forge(titles: Record<number, string>) {
 	const { setForge } = await import('../api/forge');
-	const f: Forge = {
+	const f: Partial<Forge> = {
 		check: async () => {},
 		pulls: async () => ({}),
 		title: async (pr) => {

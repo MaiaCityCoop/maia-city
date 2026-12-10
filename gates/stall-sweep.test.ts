@@ -47,7 +47,7 @@ let refuse = false;
 const woken = () =>
 	fired.flatMap((t) => (/^Wake intent .*: PR #(\d+) /.exec(t) ? [Number(RegExp.$1)] : []));
 
-const forge: Forge = {
+const forge: Partial<Forge> = {
 	check: async () => {},
 	pulls: async (numbers) =>
 		Object.fromEntries(numbers.filter((n) => github.has(n)).map((n) => [n, github.get(n)!])),

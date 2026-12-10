@@ -28,7 +28,7 @@ const admin: User = { id: 'u-fire', name: 'Ada', role: 'admin', liveRole: 'admin
 let run: (name: string, input: object) => Promise<any>;
 let sql: (q: string, p?: unknown[]) => Promise<unknown[]>;
 let stop = async () => {};
-let setForge: (f: Forge | null) => void = () => {};
+let setForge: (f: Partial<Forge> | null) => void = () => {};
 let setFire: (f: Fire | null) => void = () => {};
 
 const fired: string[] = [];
@@ -38,7 +38,7 @@ const fire: Fire = async (text) => {
 	fired.push(text);
 	if (refuse) throw new Error('claude /fire: 429');
 };
-const forge: Forge = {
+const forge: Partial<Forge> = {
 	check: async () => {},
 	pulls: async () => ({}),
 	dispatch: async (event) => void dispatched.push(event)

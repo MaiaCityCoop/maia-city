@@ -29,7 +29,7 @@ const AT_PUSHED: Record<string, Uint8Array> = {
 };
 
 async function fakeGithub() {
-	const forge: Forge = {
+	const forge: Partial<Forge> = {
 		check: async () => {},
 		pulls: async () => ({}),
 		history: async (ref) => (ref === BRANCH ? [PUSHED] : [ELSEWHERE]),
