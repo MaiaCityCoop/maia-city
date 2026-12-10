@@ -6,7 +6,6 @@ import type { User } from '../identity';
 import { contextFor } from '../ops';
 import { upkeep } from '../ops/brain-upkeep';
 import { reconcile as billingReconcile } from '../ops/billing-events';
-import { reconcile } from '../ops/content-publish';
 import { run as runActors } from '../ops/actors';
 import { refreshOpen } from '../ops/github-events';
 import { reconcileLive } from '../ops/reconcile-live';
@@ -23,11 +22,6 @@ const SCHEDULE: User = {
 export const jobs = new Hono();
 
 jobs.on(['GET', 'POST'], '/brain-upkeep', async (c) => c.json(await upkeep(contextFor(SCHEDULE))));
-
-// I-128: posts Zernio holds are read back, in case a webhook was missed; counts out.
-jobs.on(['GET', 'POST'], '/content-reconcile', async (c) =>
-	c.json(await reconcile(contextFor(SCHEDULE)))
-);
 
 // I-220: every open PR's state read again, in case a GitHub delivery was lost; called by the
 // reconcile pass each run. Counts out.
