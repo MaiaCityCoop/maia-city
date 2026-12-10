@@ -1,6 +1,7 @@
 import { audienceFor, isLocalOrigin, passkeyOriginsFor, signOriginsFor } from './audience';
 import {
 	LIVE_API_URL,
+	REPOSITORY,
 	LIVE_ORIGIN,
 	NEXT_API_URL,
 	STAGING_ORIGIN,
@@ -156,7 +157,7 @@ export const config = {
 	},
 	/** The GitHub App the judge posts its check with (I-53). Set on live only. */
 	github: {
-		repository: 'MaiaCityCoop/maia.city',
+		repository: REPOSITORY,
 		/** I-274: Actions jobs that may run at once on the organisation's plan (GitHub Free: 20). */
 		actionsAtOnce: 20
 	},
