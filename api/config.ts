@@ -179,7 +179,13 @@ export const config = {
 		 * I-287: all fires together, an hour: under the account's 100, leaving room for a person's own
 		 * runs. Each task also keeps its own taskPerHour; a fire a task refuses (429) goes to the next.
 		 */
-		firesPerHour: 90
+		firesPerHour: 90,
+		/**
+		 * I-362: cloud workers at work at once. Each worker's push starts two workflow runs on its PR
+		 * (ci, gates) and main's own pipeline needs four (ci, gates, promote, deploy), so
+		 * (actionsAtOnce 20 - 4) / 2 = 8 keep every run within GitHub's plan even if all push at once.
+		 */
+		atOnce: 8
 	},
 	/**
 	 * I-128: publishing through Zernio. The key and the webhook secret are set on live only; without
