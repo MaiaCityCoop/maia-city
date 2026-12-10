@@ -71,7 +71,8 @@ export default defineConfig({
 	buckets: {
 		data: { access: 'private' }
 	},
-	// I-267: the brain's upkeep and billing's reconcile are actor ticks, kept by the engine's pass.
+	// I-267: the brain's upkeep and billing's reconcile are actor ticks, kept by the engine's pass;
+	// I-266: so is the pipeline's healing pass.
 	triggers: {
 		// I-261: the actor engine's pass: due messages, then the one outbox (I-249) drains. I-264: a
 		// post's own tick reads Zernio back there (no schedule of its own any more).
@@ -81,14 +82,7 @@ export default defineConfig({
 			cron: '* * * * *',
 			functionPath: '/jobs/actors'
 		},
-		// I-252: the pipeline's healing pass, from live (it replaces reconcile.yml's schedule).
-		reconcile: {
-			type: 'schedule',
-			function: 'api',
-			cron: '*/10 * * * *',
-			functionPath: '/jobs/reconcile'
-		},
-		// I-271: the pipeline watch, between the healing passes: every signal measured, a crossed one
+		// I-271: the pipeline watch: every signal measured, a crossed one
 		// traced and the watcher fired.
 		watch: {
 			type: 'schedule',

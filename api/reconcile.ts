@@ -1,5 +1,5 @@
 // I-60, I-252: the pipeline's healing pass, decided from facts alone. One planner for both runners:
-// live's Neon job (api/ops/reconcile-live.ts) and the script that ran it in a workflow
+// live's pipeline actor (api/ops/pipeline-actor.ts, I-266) and the script that ran it in a workflow
 // (scripts/reconcile.ts). It compares what should be true (main checked, next and live checked and
 // serving their branch's head, every open PR into main with checks) with what is, and names what to
 // start, re-run, cancel, reopen, land, drop or raise. No imports: the script's job never installs.

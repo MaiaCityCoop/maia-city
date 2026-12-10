@@ -7,7 +7,6 @@ import { contextFor } from '../ops';
 import { run as runActors } from '../ops/actors';
 import { keepTicks } from '../ops/actor-ticks';
 import { refreshOpen } from '../ops/github-events';
-import { reconcileLive } from '../ops/reconcile-live';
 import { logRun } from '../ops/job-runs';
 import { backfillThumbnails } from '../ops/thumbnails';
 import { watch } from '../ops/watch';
@@ -32,22 +31,18 @@ jobs.use('*', async (c, next) => {
 });
 
 // I-220: every open PR's state read again, in case a GitHub delivery was lost; called by the
-// reconcile pass each run. Counts out.
+// pipeline actor's survey each pass (I-266). Counts out.
 jobs.on(['GET', 'POST'], '/pr-facts', async (c) => c.json(await refreshOpen(contextFor(SCHEDULE))));
 
 // I-261: the actor engine's pass, every minute: due messages are handled within a time budget, then
 // the one outbox (I-249) sends what waits; counts out. I-267: then every ticking actor's next tick is
-// kept (billing's hourly reconcile, the brain's upkeep), due on a later pass.
+// kept (billing's hourly reconcile, the brain's upkeep; I-266: the pipeline's healing pass), due on a
+// later pass.
 jobs.on(['GET', 'POST'], '/actors', async (c) => {
 	const ctx = contextFor(SCHEDULE);
 	const pass = await runActors(ctx, { budgetMs: 30_000 });
 	return c.json({ ...pass, ticks: await keepTicks(ctx) });
 });
-
-// I-252: the healing pass, from live: re-runs, cancels and starts what the pipeline misses; counts out.
-jobs.on(['GET', 'POST'], '/reconcile', async (c) =>
-	c.json(await reconcileLive(contextFor(SCHEDULE)))
-);
 
 // I-271: the pipeline watch: every signal measured, a crossed one traced and the watcher fired.
 jobs.on(['GET', 'POST'], '/watch', async (c) => c.json(await watch(contextFor(SCHEDULE))));

@@ -77,18 +77,18 @@ test('a scheduled run is logged with its path, times and outcome; other paths ar
 test('missed runs: the closed cron slots in the window with no run, from the first logged run', async () => {
 	await sql(`DELETE FROM job_run`);
 	const t0 = Date.parse('2025-03-02T00:00:00Z');
-	// /jobs/reconcile runs every 10 minutes: logged from 00:10 to 01:50, but 00:40 and 01:20 are missing
+	// /jobs/thumbnails runs every 10 minutes: logged from 00:10 to 01:50, but 00:40 and 01:20 are missing
 	// (a few seconds late is still its slot). Before 00:10 nothing was logging, so 00:00 is not missed.
 	for (let m = 10; m <= 110; m += 10) {
 		if (m === 40 || m === 80) continue;
 		await sql(
-			`INSERT INTO job_run (path, started_at, ended_at, ok) VALUES ('/jobs/reconcile', $1, $2, true)`,
+			`INSERT INTO job_run (path, started_at, ended_at, ok) VALUES ('/jobs/thumbnails', $1, $2, true)`,
 			[iso(t0 + m * M + 3000), iso(t0 + m * M + 9000)]
 		);
 	}
 	const c = await missed(t0, t0 + 120 * M);
 	expect(c).toMatchObject({ used: 2, limit: 0, use: 1 });
-	expect(c.source).toContain('/jobs/reconcile 2');
+	expect(c.source).toContain('/jobs/thumbnails 2');
 	// A window with every slot run reads 0, at no use.
 	expect(await missed(t0 + 50 * M, t0 + 80 * M)).toMatchObject({ used: 0, use: 0 });
 });

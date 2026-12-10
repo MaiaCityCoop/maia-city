@@ -180,12 +180,15 @@ test("the pipeline's tick surveys, and its answer is planned into exactly one he
 	expect(plan).toContain('#8');
 });
 
-test('without a forge the tick sends nothing out and the survey waits in the outbox', async () => {
+test('without a forge (next, a session) the tick asks nothing and plans nothing', async () => {
 	await engine.send(ctx, { kind: 'pipeline', key: 'main', type: 'tick', payload: {} });
 	await settle();
 	expect(healed).toEqual([]);
-	const waiting = await sql(`SELECT kind FROM forge_outbox WHERE sent_at IS NULL`);
-	expect(waiting.map((w) => w.kind)).toEqual(['survey']);
+	expect(await sql(`SELECT kind FROM forge_outbox`)).toEqual([]);
+	const steps = await sql(
+		`SELECT title FROM trace WHERE kind = 'step' AND subject = 'pipeline:main'`
+	);
+	expect(steps.map((s) => s.title)).toContain('Surveys the pipeline');
 });
 
 test("a PR's actor switches a ready PR's auto-merge on, and is closed with the PR", async () => {

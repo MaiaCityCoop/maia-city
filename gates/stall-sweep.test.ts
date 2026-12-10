@@ -6,7 +6,7 @@
 //   - by event: a delivery that says main moved (a push to main, main's check suite) reads every open
 //     intent PR again, and one that now conflicts wakes its worker at once; a failed check suite or
 //     run of a PR wakes it at once;
-//   - by schedule: /jobs/reconcile (Neon) sweeps every open intent PR, and fires the worker again for
+//   - by schedule: the pipeline actor's survey (I-266) sweeps every open intent PR, and fires the worker again for
 //     a delegation whose PR never opened, at most once per 20 minutes;
 //   - a wake is a fire of the task through the outbox (the claudeTasks adapter and its budget) naming
 //     the intent, its PR and why, and a trace record on the intent; no label is written;
@@ -26,6 +26,8 @@ let run: (name: string, input?: object) => Promise<any>;
 let sql: (q: string, p?: unknown[]) => Promise<any[]>;
 let app: { request: (path: string, init?: RequestInit) => Promise<Response> };
 let stop = async () => {};
+/** I-266: the pipeline actor's survey, the schedule's sweep (every 10 minutes on live). */
+let pass: () => Promise<{ swept: { woken: string[]; refired: unknown[] } }>;
 
 const HOUR = 60 * 60_000;
 const clean = (more: Partial<PrFacts> = {}): PrFacts => ({
@@ -93,6 +95,8 @@ beforeAll(async () => {
 	sql = (q, p = []) => local.adapters.db.query(q, p);
 	const ops = await import('../api/ops');
 	run = (name, input = {}) => ops.runOp(name, input, admin);
+	const { survey } = await import('../api/ops/pipeline-survey');
+	pass = () => survey(ops.contextFor(admin));
 	app = (await import('../api/index')).app as never;
 	(await import('../api/forge')).setForge(forge);
 	(await import('../api/cloud-worker')).setFire(async (text) => {
@@ -197,7 +201,7 @@ test("Neon's schedule sweeps what no event woke: a quiet draft, and a delegation
 		`UPDATE forge_outbox SET sent_at = now() - interval '30 minutes' WHERE key = 'fire:' || $1`,
 		[id]
 	);
-	const r = await (await app.request('/jobs/reconcile', { method: 'POST' })).json();
+	const r = await pass();
 	expect(woken()).toEqual([931]);
 	expect(fired.filter((t) => t.startsWith('Start intent'))).toHaveLength(1);
 	expect(fired.find((t) => t.startsWith('Start intent'))).toContain(id);
@@ -205,17 +209,17 @@ test("Neon's schedule sweeps what no event woke: a quiet draft, and a delegation
 	expect(r.swept.refired).toHaveLength(1);
 	// The next pass, ten minutes on: fired within 20 minutes, nothing is fired again.
 	fired.length = 0;
-	await app.request('/jobs/reconcile', { method: 'POST' });
+	await pass();
 	expect(fired).toEqual([]);
-	expect(read('neon.ts')).toContain("functionPath: '/jobs/reconcile'");
+	expect(read('api/ops/pipeline-survey.ts')).toContain('sweepAll(ctx)');
 });
 
 test('while the task refuses, the wake waits in the outbox and a second sweep adds no fire', async () => {
 	const id = await intentWithPr(941);
 	github.set(941, clean({ conflict: true }));
 	refuse = true;
-	await app.request('/jobs/reconcile', { method: 'POST' });
-	await app.request('/jobs/reconcile', { method: 'POST' });
+	await pass();
+	await pass();
 	const rows = await sql(`SELECT sent_at FROM forge_outbox WHERE key = 'fire:' || $1`, [id]);
 	expect(rows).toEqual([{ sent_at: null }]);
 });
@@ -226,7 +230,7 @@ test('without the task token nothing is fired, and nothing asks GitHub', async (
 	try {
 		const id = await intentWithPr(951);
 		github.set(951, clean({ conflict: true }));
-		const r = await (await app.request('/jobs/reconcile', { method: 'POST' })).json();
+		const r = await pass();
 		expect(r.swept).toEqual({ woken: [], refired: [] });
 		expect(await sql(`SELECT 1 FROM forge_outbox WHERE key = 'fire:' || $1`, [id])).toEqual([]);
 		expect(fired).toEqual([]);
