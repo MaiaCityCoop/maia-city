@@ -27,6 +27,7 @@ import {
 import { log } from '../log';
 import { throttled } from './fire-tasks';
 import type { OpContext } from './registry';
+import { alone } from './tx';
 
 export type { Write };
 
@@ -164,6 +165,7 @@ const deliver = (ctx: OpContext, w: Write, left: Map<string, number>): Promise<u
 	kindSpec(w.kind).deliver(ctx, w, left);
 
 type Failed = { id: string; error: string; wait: number };
+const NONE = { sent: [] as Delivered[], failed: [] as Failed[] };
 /** A sent row with what its service answered, as the reply carries it (an object, or nothing). */
 type Delivered = Row & { result: Record<string, unknown> | null; task?: string };
 const answerOf = (r: unknown) =>
@@ -250,7 +252,6 @@ async function record(ctx: OpContext, sent: Delivered[], failed: Failed[]) {
 
 /** Sends one service's due writes, oldest first, as far as its budget allows; up to max. */
 async function drainService(ctx: OpContext, s: Service, max: number) {
-	if (!(await reachable(s))) return { sent: 0, failed: 0 };
 	const n = Math.min(max, await room(ctx, s));
 	const rows = n
 		? await ctx.db.query<Row>(
@@ -266,10 +267,9 @@ async function drainService(ctx: OpContext, s: Service, max: number) {
 	rows.sort((a, b) => a.seq - b.seq);
 	const a = outboxAdapter(s);
 	const left = a.room && rows.length ? await a.room(ctx) : new Map<string, number>();
-	const { sent, failed } = await deliverAll(ctx, rows, left);
-	await record(ctx, sent, failed);
-	await a.sent?.(ctx, sent);
-	return { sent: sent.length, failed: failed.length };
+	const done = await deliverAll(ctx, rows, left);
+	await record(ctx, done.sent, done.failed);
+	return done;
 }
 
 /**
@@ -280,9 +280,14 @@ async function drainService(ctx: OpContext, s: Service, max: number) {
 export async function drain(ctx: OpContext, max = 20) {
 	const done = { sent: 0, failed: 0 };
 	for (const s of Object.keys(OUTBOX) as Service[]) {
-		const r = await drainService(ctx, s, max);
-		done.sent += r.sent;
-		done.failed += r.failed;
+		if (!(await reachable(s))) continue;
+		const a = outboxAdapter(s);
+		const go = (c: OpContext) => drainService(c, s, max);
+		// I-350: an adapter drained alone is skipped while another drain holds it.
+		const r = a.alone ? await alone(ctx, `outbox:${s}`, go, NONE) : await go(ctx);
+		await a.sent?.(ctx, r.sent);
+		done.sent += r.sent.length;
+		done.failed += r.failed.length;
 	}
 	const [left] = await ctx.db.query<{ n: number }>(
 		'SELECT count(*)::int AS n FROM forge_outbox WHERE sent_at IS NULL'

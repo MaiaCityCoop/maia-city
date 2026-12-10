@@ -13,6 +13,7 @@ export const claudeTasks = adapter<FireWrite>({
 		perHour: (await import('../config')).config.cloudWorker.firesPerHour
 	}),
 	reachable: async () => !!(await import('../cloud-worker')).getFire(),
+	alone: true,
 	// I-287: fires also stay within what the worker tasks have left this hour, together; the task
 	// with the most left takes each, and its answer names the task.
 	room: async (ctx) => (await tasks()).taskRoom(ctx),

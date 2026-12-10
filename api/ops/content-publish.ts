@@ -11,7 +11,7 @@ import { getPublisher, publicationOf, ZERNIO_PLATFORM, type ZernioPost } from '.
 import { read, run as runActors, send, sendMany } from './actors';
 import { POSTS } from './content';
 import './post-actor';
-import { defineOp, OpError, type OpContext } from './registry';
+import { defineOp, OpError, type OpContext, one } from './registry';
 
 type PostRow = {
 	id: string;
@@ -23,11 +23,12 @@ type PostRow = {
 };
 
 async function postOf(ctx: OpContext, id: string): Promise<PostRow> {
-	const [p] = await ctx.db.query<PostRow>(
-		`SELECT id, platform, content, scheduled_at, state, approved_at FROM ${POSTS} WHERE id = $1`,
-		[id]
+	const p = await one(
+		ctx.db.query<PostRow>(
+			`SELECT id, platform, content, scheduled_at, state, approved_at FROM ${POSTS} WHERE id = $1`,
+			[id]
+		)
 	);
-	if (!p) throw new OpError(404, 'not_found');
 	return p;
 }
 

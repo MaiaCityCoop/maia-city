@@ -27,6 +27,8 @@ export type Common = {
 	 * drain passes it to deliver as left.
 	 */
 	room?: (ctx: OpContext) => Promise<Map<string, number>>;
+	/** I-350: one drain at a time reads its room and sends, or two would both spend it. */
+	alone?: true;
 	/** What a drain does after its rows were sent (a fire's trace). */
 	sent?: (ctx: OpContext, rows: { body: { kind: string }; task?: string }[]) => Promise<void>;
 };
