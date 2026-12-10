@@ -1,4 +1,5 @@
 import { defineConfig } from '@neon/config/v1';
+import { JOBS } from './api/jobs';
 
 /**
  * Neon services for Maia City. Two cloud environments, one Neon branch each:
@@ -71,33 +72,22 @@ export default defineConfig({
 	buckets: {
 		data: { access: 'private' }
 	},
-	// I-267: the brain's upkeep and billing's reconcile are actor ticks, kept by the engine's pass;
-	// I-266: so is the pipeline's healing pass.
-	triggers: {
-		// I-261: the actor engine's pass: due messages, then the one outbox (I-249) drains. I-264: a
-		// post's own tick reads Zernio back there (no schedule of its own any more).
-		actors: {
-			type: 'schedule',
-			function: 'api',
-			cron: '* * * * *',
-			functionPath: '/jobs/actors'
-		},
-		// I-271: the pipeline watch: every signal measured, a crossed one
-		// traced and the watcher fired.
-		watch: {
-			type: 'schedule',
-			function: 'api',
-			cron: '5-59/10 * * * *',
-			functionPath: '/jobs/watch'
-		},
-		// I-284: image artifacts stored before thumbnails existed get theirs, a few each pass.
-		thumbnails: {
-			type: 'schedule',
-			function: 'api',
-			cron: '*/10 * * * *',
-			functionPath: '/jobs/thumbnails'
-		}
-	},
+	// I-335: one trigger per scheduled row of the JOBS table (api/jobs.ts), named by its path's last
+	// part: the actor engine's pass every minute (I-261: the outbox drains there; I-267: the brain's
+	// upkeep and billing's reconcile are actor ticks; I-266: so is the pipeline's healing pass), the
+	// pipeline watch (I-271) and the thumbnails (I-284).
+	triggers: Object.fromEntries(
+		Object.entries(JOBS).flatMap(([path, job]) =>
+			job.cron
+				? [
+						[
+							path.slice('/jobs/'.length),
+							{ type: 'schedule' as const, function: 'api', cron: job.cron, functionPath: path }
+						]
+					]
+				: []
+		)
+	),
 	branch: (branch) => {
 		if (branch.isDefault) return {};
 		if (!branch.exists) return { ttl: '7d' };

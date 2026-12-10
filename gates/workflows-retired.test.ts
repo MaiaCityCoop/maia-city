@@ -83,7 +83,8 @@ test('no GitHub delivery makes live dispatch a workflow', async () => {
 });
 
 test("live's own pass is what heals: the engine's schedule ticks the pipeline actor (I-266)", async () => {
-	expect(readFileSync('neon.ts', 'utf8')).toMatch(/functionPath: '\/jobs\/actors'/);
+	// I-335: neon.ts schedules the JOBS table; the actor engine's pass is its every-minute row.
+	expect((await import('../neon')).default.triggers?.actors?.functionPath).toBe('/jobs/actors');
 	const { ticking } = await import('../api/actors');
 	await import('../api/ops/actors');
 	expect(ticking()).toContainEqual({ kind: 'pipeline', every_s: 600, deploy: false });

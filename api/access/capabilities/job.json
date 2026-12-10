@@ -1,0 +1,18 @@
+{
+	"job.actors": {
+		"description": "The actor engine's pass: due messages, the outbox, the ticks kept (I-261, I-267)",
+		"groups": ["system-schedule"]
+	},
+	"job.pr_facts": {
+		"description": "Every open PR's state read again, in case a delivery was lost (I-220)",
+		"groups": ["system-schedule"]
+	},
+	"job.thumbnails": {
+		"description": "Image artifacts without a thumbnail get theirs, a few each pass (I-284)",
+		"groups": ["system-schedule"]
+	},
+	"job.watch": {
+		"description": "The pipeline watch: every signal measured, a crossed one traced (I-271)",
+		"groups": ["system-schedule"]
+	}
+}

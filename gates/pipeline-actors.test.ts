@@ -222,5 +222,6 @@ test('/jobs/reconcile, its schedule and its job are gone: the engine runs the pi
 	expect(existsSync('api/ops/reconcile-live.ts')).toBe(false);
 	expect(readFileSync('neon.ts', 'utf8')).not.toContain('/jobs/reconcile');
 	expect(readFileSync('api/ops/job-runs.ts', 'utf8')).not.toContain('/jobs/reconcile');
+	expect(Object.keys((await import('../api/jobs')).JOBS)).not.toContain('/jobs/reconcile');
 	expect((await app.request('/jobs/reconcile', { method: 'POST' })).status).toBe(404);
 });

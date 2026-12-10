@@ -205,7 +205,8 @@ test("one planner: the script's reconcile is live's", async () => {
 });
 
 test("the engine's schedule runs the pass: the pipeline actor ticks every 10 minutes", async () => {
-	expect(readFileSync('neon.ts', 'utf8')).toMatch(/functionPath: '\/jobs\/actors'/);
+	// I-335: neon.ts schedules the JOBS table; the actor engine's pass is its every-minute row.
+	expect((await import('../neon')).default.triggers?.actors?.functionPath).toBe('/jobs/actors');
 	const { ticking } = await import('../api/actors');
 	expect(ticking()).toContainEqual({ kind: 'pipeline', every_s: 600, deploy: false });
 });
