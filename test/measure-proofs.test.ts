@@ -166,6 +166,30 @@ describe('what git tracks and tsc reads', () => {
 		expect(r.count).toBe(1);
 		expect(r.log).toContain('gates/reads.test.ts');
 	});
+	test('intent-state-copies counts state writes, lists and predicates outside the lifecycle (I-294)', () => {
+		const r = on(
+			{
+				'api/ops/a.ts':
+					"q(`UPDATE intent SET state = $2 WHERE id = $1`);\nconst L = ['merged', 'live'];\nq(`SELECT 1 FROM intent WHERE state IN ('idea', 'defined')`);\nq(`SELECT 1 FROM intent WHERE state = 'proposal'`);",
+				'api/ops/b.ts':
+					"q(`SELECT 1 FROM intent WHERE ${IS_OPEN('state')}`);\nconst one = ['live'];",
+				'api/intent-lifecycle.ts': "export const S = ['idea', 'defined'];",
+				'api/ops/brain-x.ts': "q(`SELECT 1 FROM memory WHERE state = 'live'`);",
+				'src/lib/c.svelte': "const F = ['idea', 'working'];"
+			},
+			'intent-state-copies',
+			(dir) => {
+				git(dir, 'init', '-q');
+				git(dir, 'add', '.');
+			}
+		);
+		expect(r.count).toBe(5);
+		expect(r.log).toContain('api/ops/a.ts: 4 copies');
+		expect(r.log).toContain('src/lib/c.svelte: 1 copies');
+		expect(r.log).not.toContain('b.ts');
+		expect(r.log).not.toContain('intent-lifecycle');
+		expect(r.log).not.toContain('brain');
+	});
 	const strict = JSON.stringify({ compilerOptions: { strict: true, noEmit: true, types: [] } });
 	const linked = (dir: string) =>
 		symlinkSync(join(ROOT, 'node_modules'), join(dir, 'node_modules'));
@@ -223,6 +247,34 @@ describe('dead code (I-208)', () => {
 		expect(r.log).not.toContain('self');
 		expect(r.log).not.toContain('+layout');
 		expect(r.log).not.toContain('scripts/run.ts');
+	});
+});
+
+describe('the pipeline declared once (I-318)', () => {
+	test('pipeline-second-paths counts mints, schedules beyond one, script re-exports, check readers beyond one and repository names beyond one', () => {
+		const repo = "'MaiaCityCoop/maia.city'";
+		const r = on(
+			{
+				'.github/workflows/a.yml':
+					'on:\n  schedule:\n    - cron: "0 * * * *"\njobs:\n  a:\n    steps:\n      - uses: actions/create-github-app-token@v1\n',
+				'neon.ts': "export default { a: { cron: '* * * * *' }, b: { cron: '0 * * * *' } };\n",
+				'scripts/shim.ts': "export * from '../api/x';\n",
+				'scripts/caller.ts': "import { x } from '../api/x';\nexport const y = x;\n",
+				'api/x.ts': `export const x = ${repo};\nexport const z = 'check-runs?per_page=1';\n`,
+				'scripts/one.ts': `const R = process.env.GITHUB_REPOSITORY ?? ${repo};\nconst c = 'statusCheckRollup';\n`,
+				'docs/readme.ts': `const r = ${repo};\n`
+			},
+			'pipeline-second-paths',
+			(dir) => {
+				git(dir, 'init', '-q');
+				git(dir, 'add', '.');
+			}
+		);
+		// 1 mint, 1 cron + 1 Neon trigger beyond one, 1 shim, 1 reader beyond one, 1 name beyond one.
+		expect(r.count).toBe(6);
+		expect(r.log).toContain('scripts/shim.ts');
+		expect(r.log).not.toContain('scripts/caller.ts');
+		expect(r.log).toContain('1 repository names written out beyond one declaration');
 	});
 });
 
