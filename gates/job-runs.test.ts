@@ -1,34 +1,20 @@
 // G (I-277) Live keeps a log of its Neon scheduled runs. Every /jobs/* run the schedule makes is
 // written (path, started, ended, ok), and harness.metrics' ceiling neon_schedule_missed counts the
 // cron slots in its window that had no run, from live's own log: no polling of Neon's API.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { beforeAll, expect, test } from 'bun:test';
 import neon from '../neon';
 import type { User } from '../api/identity';
 import { cronMatcher, SCHEDULE, slots } from '../api/ops/job-runs';
+import { useLocal } from '../test/helpers/local';
 
-let run: (name: string, input?: object) => Promise<any>;
-let sql: (q: string, p?: unknown[]) => Promise<any>;
 let app: { request: (path: string, init?: RequestInit) => Response | Promise<Response> };
-let stop = async () => {};
 const person: User = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const { run, sql } = useLocal('gate-job-runs', { as: person });
 const M = 60_000;
 const iso = (ms: number) => new Date(ms).toISOString();
 
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-job-runs-${process.pid}`
-	});
-	stop = local.stop;
-	sql = async (q, p = []) => (await local.adapters.db.pool.query(q, p)).rows ?? [];
-	const ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, person);
 	app = (await import('../api/index')).app;
-});
-afterAll(async () => {
-	await stop();
 });
 
 const missed = async (from: number, to: number) =>
