@@ -1,3 +1,4 @@
+import { CAPACITY } from './capacity';
 import { audienceFor, isLocalOrigin, passkeyOriginsFor, signOriginsFor } from './audience';
 import {
 	LIVE_API_URL,
@@ -188,36 +189,17 @@ export const config = {
 	/** The GitHub App the judge posts its check with (I-53). Set on live only. */
 	github: {
 		repository: REPOSITORY,
-		/** I-274: Actions jobs that may run at once on the organisation's plan (GitHub Free: 20). */
-		actionsAtOnce: 20
+		/** I-274: Actions jobs that may run at once on the organisation's plan (api/capacity.ts). */
+		actionsAtOnce: CAPACITY.github.actionsAtOnce
 	},
 	/**
 	 * I-250: the cloud worker's scheduled tasks and their run API. Live fires one with a text naming the
-	 * intent. I-287: three identical tasks (same prompt, environment and connector, no GitHub
-	 * triggers), each with its own token, so starts spread over three limits of 30 an hour.
+	 * intent. The tasks and their limits are api/capacity.ts's (I-368): taskPerHour, accountPerHour,
+	 * firesPerHour and queuedChecks.
 	 */
 	cloudWorker: {
-		tasks: [
-			{ id: 'trig_01CDpCSTw3HzbKjYNHE81kqi', credential: 'cloudWorkerFire' },
-			{ id: 'trig_015gg5CxjJ1bETdQSabGSHnx', credential: 'cloudWorkerFire2' },
-			{ id: 'trig_01FJT3NQJdgoWa7wzLbD7tTj', credential: 'cloudWorkerFire3' }
-		] as const,
-		fireUrl: 'https://api.anthropic.com/v1/claude_code/routines',
-		/** I-274: Claude's own limits on routine runs: 30 an hour per task, 100 per account. */
-		taskPerHour: 30,
-		accountPerHour: 100,
-		/**
-		 * I-287: all fires together, an hour: under the account's 100, leaving room for a person's own
-		 * runs. Each task also keeps its own taskPerHour; a fire a task refuses (429) goes to the next.
-		 */
-		firesPerHour: 90,
-		/**
-		 * I-366: an intent's start waits while more than this many PR check runs wait for a runner
-		 * (pr_facts). GitHub queues runs over actionsAtOnce rather than failing them, and a worker holds
-		 * runners only while its PR's checks run, so the bound is the real queue, not workers at work.
-		 * 4: main's own pipeline (ci, gates, promote, deploy) may queue behind a burst for a moment.
-		 */
-		queuedChecks: 4
+		...CAPACITY.cloudWorker,
+		fireUrl: 'https://api.anthropic.com/v1/claude_code/routines'
 	},
 	/**
 	 * I-128: publishing through Zernio. The key and the webhook secret are set on live only; without

@@ -9,6 +9,7 @@
 //     writes: a refused fire waits in the outbox;
 //   - the fire is one POST to the task's run API with its token, never retried by the transport.
 import { afterEach, beforeAll, expect, test } from 'bun:test';
+import { useNetwork } from '../api/services/transport';
 import type { Fire } from '../api/cloud-worker';
 import type { Forge } from '../api/forge';
 import type { User } from '../api/identity';
@@ -126,14 +127,13 @@ test("the fire is one POST to the task's run API with its token, never retried",
 	const task = worker().tasks[0];
 	const { config } = await import('../api/config');
 	const calls: { url: string; init: RequestInit }[] = [];
-	const real = globalThis.fetch;
 	const before = process.env.MAIA_CLOUD_WORKER_FIRE_TOKEN;
 	process.env.MAIA_CLOUD_WORKER_FIRE_TOKEN = 'sk-test-task';
 	let status = 200;
-	globalThis.fetch = (async (url: string | URL, init: RequestInit) => {
+	useNetwork(async (url: string | URL, init: RequestInit) => {
 		calls.push({ url: String(url), init });
 		return new Response('{}', { status });
-	}) as typeof fetch;
+	});
 	try {
 		const live = getFire();
 		expect(live).not.toBeNull();
@@ -147,7 +147,7 @@ test("the fire is one POST to the task's run API with its token, never retried",
 		await expect(live!('again', task)).rejects.toThrow('claude /fire: 503');
 		expect(calls).toHaveLength(2);
 	} finally {
-		globalThis.fetch = real;
+		useNetwork(null);
 		if (before === undefined) delete process.env.MAIA_CLOUD_WORKER_FIRE_TOKEN;
 		else process.env.MAIA_CLOUD_WORKER_FIRE_TOKEN = before;
 	}

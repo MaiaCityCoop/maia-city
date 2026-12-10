@@ -4,7 +4,6 @@
 // I-322: one shared store. Every run measured by main's runner in the sandbox (I-306) is kept under
 // its input hash, a PR's too; only push runs' manifests say which files a verdict depends on.
 import type { CiClaims } from '../ci';
-import { getForge } from '../forge';
 import { indexTree, inputHash, type TreeIndex } from '../gates';
 import { judgeSealed } from '../judge-seal';
 import { log } from '../log';
@@ -47,8 +46,8 @@ export function recordsInputs(ci: CiClaims) {
 
 /** Each commit's git tree, asked of GitHub once per commit and instance. */
 const trees = new Map<string, Promise<TreeIndex | null>>();
-export function treeOf(sha: string): Promise<TreeIndex | null> {
-	const tree = getForge()?.tree;
+export function treeOf(ctx: OpContext, sha: string): Promise<TreeIndex | null> {
+	const tree = ctx.forge?.tree;
 	if (!tree) return Promise.resolve(null);
 	if (!trees.has(sha)) {
 		if (trees.size >= 20) trees.delete(trees.keys().next().value!);
@@ -77,7 +76,7 @@ export async function keptInputs(
 ) {
 	if (!r.inputs) return null;
 	if ('hash' in r.inputs) return r.inputs.hash;
-	const tree = await treeOf(ci.sha);
+	const tree = await treeOf(ctx, ci.sha);
 	const hash = tree && inputHash(r.inputs.files, tree);
 	if (!hash || !recordsInputs(ci)) return hash || null;
 	await ctx.db.query(
@@ -121,7 +120,7 @@ export async function sameInputs(ctx: OpContext, ci: CiClaims, all: Planned[]) {
 		 ) m WHERE n <= 2`,
 		[gates.map((g) => g.gate_id), gates.map((g) => g.def_hash), PUSHED]
 	);
-	const tree = manifests.length ? await treeOf(ci.sha) : null;
+	const tree = manifests.length ? await treeOf(ctx, ci.sha) : null;
 	if (!tree) return found;
 	const asked = manifests.flatMap((m) => {
 		const hash = inputHash(m.files, tree);

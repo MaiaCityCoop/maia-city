@@ -23,7 +23,14 @@ export type User = {
 	/** I-146: the verified email live's token carries (level 2); null without one. */
 	email?: string | null;
 };
-export type AppEnv = { Variables: { user: User } };
+/**
+ * I-410: Bindings are what the caller of app.fetch hands in. Deployed, nobody hands any; a test
+ * passes the key set its CI tokens are signed with.
+ */
+export type AppEnv = {
+	Bindings: { ciKeys?: JWTVerifyGetKey };
+	Variables: { user: User };
+};
 
 const jwks = createRemoteJWKSet(new URL(`${config.authUrl}/api/auth/jwks`), {
 	cacheMaxAge: 10 * 60_000
