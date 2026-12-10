@@ -3,7 +3,8 @@
 import type { CiClaims } from '../ci';
 import { getForge } from '../forge';
 import { judgeValue } from '../gates';
-import { judgeReport, judgeSealed } from '../judge';
+import { judgeReport } from '../judge';
+import { judgeSealed } from '../judge-seal';
 import type { OpContext } from './registry';
 import { EARLIER, type Earlier, sameInputs } from './verdict-inputs';
 

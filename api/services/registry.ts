@@ -38,7 +38,7 @@ export const SECRETS = {
 	},
 	auth: {
 		env: 'BETTER_AUTH_SECRET',
-		owners: ['api/auth.ts', 'api/judge.ts', 'scripts/bundle-smoke.mjs'],
+		owners: ['api/auth.ts', 'api/judge-seal.ts', 'scripts/bundle-smoke.mjs'],
 		hosts: [],
 		description:
 			"Better Auth's signing secret: the account system (live) refuses to start without it. The judge derives its verdict seal key from it (I-322)."

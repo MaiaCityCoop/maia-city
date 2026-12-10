@@ -6,7 +6,7 @@
 import type { CiClaims } from '../ci';
 import { getForge } from '../forge';
 import { indexTree, inputHash, type TreeIndex } from '../gates';
-import { judgeSealed } from '../judge';
+import { judgeSealed } from '../judge-seal';
 import { log } from '../log';
 import type { OpContext } from './registry';
 

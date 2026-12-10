@@ -1,9 +1,8 @@
 // The judge (I-1): the only code that writes verdicts and baselines. CI reports a
 // measurement; the judge checks it against the active gate version and decides.
 import type { CiClaims } from './ci';
-import { improves, judgeChange, sealHolds, sealKey, sealOf, type Sealed } from './gates';
-import { isPglite } from './config';
-import { credential } from './services';
+import { improves, judgeChange, sealOf } from './gates';
+import { judgeKey } from './judge-seal';
 import { keptInputs } from './ops/verdict-inputs';
 import { proposedChanges } from './ops/gate-changes';
 import { appendTrace, storeBlob } from './ops/intents';
@@ -14,26 +13,6 @@ export const JUDGE = 'judge-v3';
 /** I-67: a duration gate is judged by the median of this many latest times. */
 export const WINDOW = 5;
 const MAX_LOG = 1024 * 1024;
-
-/** I-322: a local database's key: this process's own, so its seals hold only while it runs. */
-const localKey = crypto.getRandomValues(new Uint8Array(32));
-
-/**
- * I-322: the key the judge seals verdicts with, derived from the auth secret under its own label.
- * Locally (PGlite) without one, the process's own random key. Elsewhere without a secret there is
- * no key: nothing is sealed, so nothing is reused and every gate is measured.
- */
-function judgeKey() {
-	const secret = credential('auth');
-	if (secret) return sealKey(secret);
-	return isPglite ? localKey : null;
-}
-
-/** I-322: whether a verdict row is one the judge wrote and nothing changed since. */
-export function judgeSealed(row: Sealed & { seal: string | null }) {
-	const key = judgeKey();
-	return !!key && sealHolds(key, row);
-}
 
 export type Report = {
 	gate_id: string;
