@@ -3,6 +3,6 @@
 process.setSourceMapsEnabled?.(true);
 // I-382: a deployed function refuses to start on a guess (no branch name, a test setting, a key
 // live needs); the error names the setting.
-(await import('./boot')).assertDeployed();
+(await import('./adapters')).assertDeployed();
 const { app } = await import('./index');
 export default app;

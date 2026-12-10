@@ -2,8 +2,8 @@
 // function (api/fn.ts) and the migration or reset that open a real database (getAdapters). PGlite
 // (dev, tests, CI) installs its own adapters and never comes here, so it keeps its localhost
 // default, its test settings and its fakes. Names settings only; never a value.
-import { config, deployedProblems } from './config';
-import { credential, SECRETS, type SecretName } from './services';
+import { config, deployedProblems } from '../config';
+import { credential, SECRETS, type SecretName } from '../services';
 
 /** Each reason this process may not serve as a deployed environment; empty when it may. */
 export function bootProblems(): string[] {

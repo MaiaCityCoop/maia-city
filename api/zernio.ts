@@ -336,7 +336,7 @@ export function setPublisher(p: Publisher | null) {
 /** I-382: without the key off PGlite (next) every call is an error naming it, never a fake. */
 function unconfigured(): Publisher {
 	const no = async (): Promise<never> => {
-		throw new Error(`${SECRETS.zernio.env} is not set on ${config.env}: no Zernio here`);
+		throw new Error(`${SECRETS.zernio.env} is not set: Zernio is not configured here`);
 	};
 	return {
 		real: false,

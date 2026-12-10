@@ -3,7 +3,7 @@ import { config } from '../config';
 import { neonAdapters } from './neon';
 import type { Adapters } from './types';
 import { requiredCredential } from '../services';
-import { assertDeployed } from '../boot';
+import { assertDeployed } from './boot';
 
 let current: Adapters | undefined;
 
@@ -26,3 +26,4 @@ export function getAdapters(): Adapters {
 }
 
 export type { Adapters, Database, FileStore, LiveHandle, LiveQueries, LiveQuery } from './types';
+export { assertDeployed } from './boot';
