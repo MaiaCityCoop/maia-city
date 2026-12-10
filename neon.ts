@@ -50,6 +50,15 @@ export default defineConfig({
 					value: process.env.MAIA_CLOUD_WORKER_FIRE_TOKEN,
 					required: false
 				},
+				// I-287: the second and third worker tasks; unset, that task is skipped.
+				MAIA_CLOUD_WORKER_FIRE_TOKEN_2: {
+					value: process.env.MAIA_CLOUD_WORKER_FIRE_TOKEN_2,
+					required: false
+				},
+				MAIA_CLOUD_WORKER_FIRE_TOKEN_3: {
+					value: process.env.MAIA_CLOUD_WORKER_FIRE_TOKEN_3,
+					required: false
+				},
 				// I-169: Supadata transcripts for videos not on our channel; unset, they are kept partial.
 				SUPADATA_API_KEY: { value: process.env.SUPADATA_API_KEY, required: false },
 				// I-147: the environment's Postmark server token (next sandbox, live production).
@@ -62,15 +71,8 @@ export default defineConfig({
 	buckets: {
 		data: { access: 'private' }
 	},
-	// I-101: the shared brain keeps itself. Every 4 hours the API runs what is due: decay, linking
-	// and lessons, deep once a day. The opt-in jobs (dream, own hour, day's work) stay off.
+	// I-267: the brain's upkeep and billing's reconcile are actor ticks, kept by the engine's pass.
 	triggers: {
-		'brain-upkeep': {
-			type: 'schedule',
-			function: 'api',
-			cron: '7 */4 * * *',
-			functionPath: '/jobs/brain-upkeep'
-		},
 		// I-261: the actor engine's pass: due messages, then the one outbox (I-249) drains. I-264: a
 		// post's own tick reads Zernio back there (no schedule of its own any more).
 		actors: {
@@ -86,19 +88,20 @@ export default defineConfig({
 			cron: '*/10 * * * *',
 			functionPath: '/jobs/reconcile'
 		},
+		// I-271: the pipeline watch, between the healing passes: every signal measured, a crossed one
+		// traced and the watcher fired.
+		watch: {
+			type: 'schedule',
+			function: 'api',
+			cron: '5-59/10 * * * *',
+			functionPath: '/jobs/watch'
+		},
 		// I-284: image artifacts stored before thumbnails existed get theirs, a few each pass.
 		thumbnails: {
 			type: 'schedule',
 			function: 'api',
 			cron: '*/10 * * * *',
 			functionPath: '/jobs/thumbnails'
-		},
-		// I-134: read citizenship back from Polar (webhooks can be missed); next only has a key.
-		'billing-reconcile': {
-			type: 'schedule',
-			function: 'api',
-			cron: '23 * * * *',
-			functionPath: '/jobs/billing-reconcile'
 		}
 	},
 	branch: (branch) => {

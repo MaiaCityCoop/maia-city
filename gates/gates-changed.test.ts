@@ -5,6 +5,7 @@
 // the judge holds each one to (rule, tolerance, baseline, main's last value). `bun run
 // gates:changed <preview.json>` measures those gates in the workspace and judges them as the judge
 // would judge the PR (judgeChange: the looser of the baseline and main's value, never past the rule).
+// I-300: the preview is one short row per gate, read here by its own columns.
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { useBrain } from '../test/helpers/brain';
@@ -12,17 +13,6 @@ import { useBrain } from '../test/helpers/brain';
 const { run, sql } = useBrain('gates-changed');
 
 const source = (s: string) => ({ base64: Buffer.from(`// ${s}`).toString('base64') });
-type Previewed = {
-	gate_id: string;
-	name: string;
-	def_hash: string;
-	rule: string;
-	tolerance: number;
-	baseline: number | null;
-	main: number | null;
-	source_hash: string;
-	spec: { path: string };
-};
 
 async function defined(title: string) {
 	const intent = await run('intent.create', { title });
@@ -69,25 +59,31 @@ test("gate.preview answers a person with the intent's PR plan and what each gate
 	});
 	const other = await defined('Someone else');
 
-	const preview = (await run('gate.preview', { intent: mine })) as {
-		intent: string;
-		gates: Previewed[];
-	};
+	// I-300: one short row per gate, in the answer's own columns.
+	type Preview = { intent: string; columns: string[]; gates: unknown[][] };
+	const rowsOf = (p: Preview) =>
+		p.gates.map((r) => Object.fromEntries(p.columns.map((c, i) => [c, r[i]])));
+	const preview = (await run('gate.preview', { intent: mine })) as Preview;
 	expect(preview.intent).toMatch(/^I-\d+$/);
-	const size = preview.gates.find((x) => x.gate_id === g.id)!;
+	const name = (seq: string) => `G-${seq}`;
+	const [gSeq] = await sql('SELECT seq FROM gate WHERE id = $1', [g.id]);
+	const [ownSeq] = await sql('SELECT seq FROM gate WHERE id = $1', [own.id]);
+	const rows = rowsOf(preview);
+	const size = rows.find((x) => x.name === name(gSeq.seq))!;
 	expect(size).toMatchObject({
-		def_hash: g.def_hash,
 		rule: '<= 10',
 		baseline: 5,
 		main: 7,
-		spec: { path: 'scripts/bundle-size.ts' }
+		path: 'scripts/bundle-size.ts'
 	});
-	expect(size.source_hash).toMatch(/^[0-9a-f]{64}$/);
+	expect(String(g.def_hash).startsWith(size.def as string)).toBe(true);
+	expect(size.source).toMatch(/^[0-9a-f]{12}$/);
 	// The intent's own gate, at the version it proposes, is planned for it and nobody else.
-	expect(preview.gates.find((x) => x.gate_id === own.id)?.def_hash).toBe(own.def_hash);
-	const theirs = (await run('gate.preview', { intent: other })) as { gates: Previewed[] };
-	expect(theirs.gates.some((x) => x.gate_id === own.id)).toBe(false);
-	expect(theirs.gates.some((x) => x.gate_id === g.id)).toBe(true);
+	const mineRow = rows.find((x) => x.name === name(ownSeq.seq));
+	expect(String(own.def_hash).startsWith(mineRow?.def as string)).toBe(true);
+	const theirs = rowsOf((await run('gate.preview', { intent: other })) as Preview);
+	expect(theirs.some((x) => x.name === name(ownSeq.seq))).toBe(false);
+	expect(theirs.some((x) => x.name === name(gSeq.seq))).toBe(true);
 });
 
 test('gates:changed judges a local value as the judge judges the PR', async () => {

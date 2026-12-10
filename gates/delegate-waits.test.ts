@@ -7,7 +7,8 @@
 //   - one function answers what an intent still waits for; an archived need never lands;
 //   - a delegation to Claude that waits for nothing starts its worker at once; one that waits starts
 //     nothing and says so ("Waits for I-x"), and starts once when its last need reaches its level;
-//   - cloud.pending (the sweep), intent.queue (the mod) and the board's card read the same answer;
+//   - the schedule's relaunch (I-285: it fires the task), intent.queue (the mod) and the board's card
+//     read the same answer;
 //   - a migration turned today's description phrases into links once, and the phrase parser is gone.
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -17,7 +18,6 @@ import type { OpContext } from '../api/ops/registry';
 
 const admin: User = { id: 'u-waits', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
 let run: (name: string, input: object) => Promise<any>;
-let runCi: (name: string, input: object, ci: object) => Promise<any>;
 let sql: (q: string, p?: unknown[]) => Promise<any[]>;
 let ctx: OpContext;
 let move: (id: string, from: string, to: string) => Promise<unknown>;
@@ -37,7 +37,6 @@ beforeAll(async () => {
 	stop = local.stop;
 	const ops = await import('../api/ops');
 	run = (name, input) => ops.runOp(name, input, admin);
-	runCi = (name, input, ci) => ops.runCiOp(name, input, ci as never);
 	ctx = ops.contextFor(admin);
 	sql = (q, p = []) => ctx.db.query(q, p);
 	({ setFire } = await import('../api/cloud-worker'));
@@ -174,35 +173,30 @@ test('an archived need never lands: the card says so', async () => {
 	expect(board).toMatch(/waits for \{waits\[i\.id\]\}/);
 });
 
-test('cloud.pending and intent.queue read the same answer', async () => {
+test("the schedule's relaunch and intent.queue read the same answer", async () => {
+	setFire(fire);
 	const need = await idea('Not landed yet');
 	const waiting = await idea('Waits');
 	const due = await idea('Free and due');
 	await needs(waiting.id, [{ intent: need.id }]);
 	for (const i of [waiting, due]) await run('intent.delegate', { intent: i.id, to: 'claude' });
+	// Fired (or not) half an hour ago, and still no PR.
 	await sql(
 		`UPDATE intent SET delegated_at = now() - interval '30 minutes' WHERE id = ANY($1::uuid[])`,
 		[[waiting.id, due.id]]
 	);
-	const cloudRun = {
-		sha: 'a'.repeat(40),
-		ref: 'refs/heads/main',
-		pr: null,
-		event: 'push',
-		runId: '7',
-		branch: 'main',
-		runner: 'cloud'
-	};
-	const pending = async () =>
-		((await runCi('cloud.pending', {}, cloudRun)).intents as { name: string }[]).map((i) => i.name);
-	expect(await pending()).toContain(due.name);
-	expect(await pending()).not.toContain(waiting.name);
+	await sql(`UPDATE forge_outbox SET sent_at = now() - interval '30 minutes'`);
+	const { relaunchPending } = await import('../api/ops/worker');
+	const again = await relaunchPending(ctx);
+	expect(again).toContain(due.name);
+	expect(again).not.toContain(waiting.name);
 	const q = await run('intent.queue', {});
 	expect(q.intents.find((i: { id: string }) => i.id === waiting.id).needs).toEqual([need.name]);
 	expect(q.pending).toContain(need.name);
 
+	fired.length = 0;
 	await land(need.id);
-	expect(await pending()).toContain(waiting.name);
+	expect(fired.some((t) => t.includes(waiting.id))).toBe(true);
 	const after = await run('intent.queue', {});
 	expect(after.intents.find((i: { id: string }) => i.id === waiting.id).needs).toEqual([]);
 });

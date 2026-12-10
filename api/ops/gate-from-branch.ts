@@ -6,7 +6,7 @@ import { getForge, type Forge } from '../forge';
 import { defHash, type GateDef } from '../gates';
 import { D_DEF_ROW } from './gate-columns';
 import { proposeOn, storeVersion } from './gate-changes';
-import { editable, holderOf, intentKey, storeBlob } from './intents';
+import { editing, holderOf, intentKey, storeBlob } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
 
 type Active = GateDef & {
@@ -21,8 +21,7 @@ type Active = GateDef & {
  * I-228: only the session holding the intent's live claim reads its branch, not merely one the
  * fence lets through (an unclaimed intent is editable by anyone).
  */
-async function heldIntent(ctx: OpContext, key: z.infer<typeof intentKey>) {
-	const id = await editable(ctx, key);
+export async function heldBranch(ctx: OpContext, id: string) {
 	const [row] = await ctx.db.query<{ branch: string | null; held: boolean }>(
 		`SELECT i.branch, EXISTS (SELECT 1 FROM claim c WHERE c.intent_id = i.id AND c.holder = $2
 		   AND c.expires_at > now()) AS held
@@ -36,7 +35,7 @@ async function heldIntent(ctx: OpContext, key: z.infer<typeof intentKey>) {
 		);
 	if (!row.branch)
 		throw new OpError(400, 'bad_input: the intent has no branch; set it with intent.update first');
-	return { id, branch: row.branch };
+	return row.branch;
 }
 
 type FromBranch = {
@@ -105,16 +104,20 @@ export const gateFromBranchOps = [
 		description:
 			"I-228: propose new versions of existing gates from the intent's own branch, so no source passes through the session. Live compares the intent's branch at commit (a full SHA you pushed, which must be in intent.branch's history) with main and, for every changed file under gates/ that an active gate's spec.path names, reads the file's bytes at that commit and proposes a new version of that gate on the intent: same runner, spec, rule and tolerance, the source stored by hash. Only the session holding the intent's claim may call it (not_holder). Answers proposed [{ gate, name, path, def_hash, source_hash }] (compare source_hash with blobHash of your local file) and skipped [{ path, why }] (unchanged, removed, or no gate: a new gate still goes through gate.define). Like gate.define, a version is measured on that intent's PR and applied by the judge at merge. no_forge where live cannot reach GitHub.",
 		input: z.object({ intent: intentKey, commit: z.string().regex(/^[0-9a-f]{40}$/) }),
-		run: async (ctx, i) => {
-			const { id, branch } = await heldIntent(ctx, i.intent);
-			const forge = getForge();
-			if (!forge?.history || !forge.compare || !forge.raw)
-				throw new OpError(400, 'no_forge: live cannot read GitHub here');
-			if (!(await forge.history(branch, 5)).includes(i.commit))
-				throw new OpError(400, `bad_input: ${i.commit} is not on the intent's branch ${branch}`);
-			const out = await fromBranch(ctx, id, { compare: forge.compare, raw: forge.raw }, i.commit);
-			const [w] = await ctx.db.query<{ txid: string }>(`SELECT pg_current_xact_id()::text AS txid`);
-			return { ...out, commit: i.commit, txid: w.txid };
-		}
+		run: (ctx, i) =>
+			// I-289: fenced, the transaction spans the forge's reads: no claim lands meanwhile.
+			editing(ctx, i.intent, async (ctx, id) => {
+				const branch = await heldBranch(ctx, id);
+				const forge = getForge();
+				if (!forge?.history || !forge.compare || !forge.raw)
+					throw new OpError(400, 'no_forge: live cannot read GitHub here');
+				if (!(await forge.history(branch, 5)).includes(i.commit))
+					throw new OpError(400, `bad_input: ${i.commit} is not on the intent's branch ${branch}`);
+				const out = await fromBranch(ctx, id, { compare: forge.compare, raw: forge.raw }, i.commit);
+				const [w] = await ctx.db.query<{ txid: string }>(
+					`SELECT pg_current_xact_id()::text AS txid`
+				);
+				return { ...out, commit: i.commit, txid: w.txid };
+			})
 	})
 ];

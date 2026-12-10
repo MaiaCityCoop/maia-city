@@ -189,8 +189,8 @@ async function read(ctx: OpContext, w: Win, window: string[]) {
 			`SELECT count(*)::int AS n FROM trace WHERE title LIKE 'Fix round%' AND at >= $1 AND at < $2`,
 			window
 		),
-		ctx.db.query<{ adapter: string; sent_at: Date | null; attempts: number }>(
-			`SELECT adapter, sent_at, attempts FROM forge_outbox
+		ctx.db.query<{ adapter: string; sent_at: Date | null; attempts: number; task: string | null }>(
+			`SELECT adapter, sent_at, attempts, task FROM forge_outbox
 			 WHERE (sent_at >= $1 AND sent_at < $2) OR (attempts > 0 AND created_at >= $1 AND created_at < $2)`,
 			window
 		),
@@ -262,6 +262,17 @@ const missedBy = (by: Record<string, number>) =>
 
 const OUTBOX = 'the outbox (live keeps sent rows a day)';
 
+/** I-287: the busiest worker task's fires in an hour; one sent before tasks were named went to the first. */
+function busiestTask(r: Read) {
+	const { tasks } = config.cloudWorker;
+	const times = (id: string) =>
+		r.outbox
+			.filter((o) => o.adapter === 'claudeTasks' && o.sent_at && (o.task ?? tasks[0].id) === id)
+			.map((o) => new Date(o.sent_at!).getTime())
+			.sort((a, b) => a - b);
+	return Math.max(...tasks.map((t) => busiest(times(t.id), 3_600_000)));
+}
+
 /** Every hard ceiling with its busiest use in the window. */
 function ceilingsOf(r: Read, w: Win): Ceiling[] {
 	const sent = (adapter: string) =>
@@ -272,6 +283,8 @@ function ceilingsOf(r: Read, w: Win): Ceiling[] {
 	const refused = (adapter: string) =>
 		r.outbox.filter((o) => o.adapter === adapter && o.attempts > 0).length;
 	const fires = busiest(sent('claudeTasks'), 3_600_000);
+	const cw = config.cloudWorker;
+	const perTask = busiestTask(r);
 	const github = sent('github');
 	const now = Date.now();
 	const actions = r.runs
@@ -280,7 +293,6 @@ function ceilingsOf(r: Read, w: Win): Ceiling[] {
 				w
 			)
 		: null;
-	const cw = config.cloudWorker;
 	return [
 		ceiling(
 			'worker_fires_per_hour',
@@ -291,9 +303,9 @@ function ceilingsOf(r: Read, w: Win): Ceiling[] {
 		),
 		ceiling(
 			'claude_task_per_hour',
-			fires,
+			perTask,
 			cw.taskPerHour,
-			`${OUTBOX}: our fires against Claude's limit per task`
+			`${OUTBOX}: the busiest task's fires against Claude's limit per task`
 		),
 		ceiling(
 			'claude_account_per_hour',

@@ -277,7 +277,7 @@ export const releaseOps = [
 			const v = await verifyAuthenticationResponse({
 				response: response as never,
 				expectedChallenge: r.challenge,
-				expectedOrigin: config.passkeyOrigins,
+				expectedOrigin: config.signOrigins,
 				expectedRPID: config.rpID,
 				credential: {
 					id: key.credentialID,

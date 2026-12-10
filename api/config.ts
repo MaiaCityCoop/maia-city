@@ -1,4 +1,11 @@
-import { LIVE_API_URL, NEXT_API_URL, ZERNIO_WEBHOOK_URL } from './urls';
+import { audienceFor, isLocalOrigin, passkeyOriginsFor, signOriginsFor } from './audience';
+import {
+	LIVE_API_URL,
+	LIVE_ORIGIN,
+	NEXT_API_URL,
+	STAGING_ORIGIN,
+	ZERNIO_WEBHOOK_URL
+} from './urls';
 
 /**
  * One codebase, two modes:
@@ -7,18 +14,11 @@ import { LIVE_API_URL, NEXT_API_URL, ZERNIO_WEBHOOK_URL } from './urls';
  *  - environment (next, main, preview/*, localhost): no accounts of its own;
  *    trusts JWTs from the account system and keeps only its own roles + data.
  */
-/** live only. */
-export const LIVE_ORIGIN = 'https://maia.city';
-/** next at /, main at /main/, PR previews at /pr-N/. */
-export const STAGING_ORIGIN = 'https://next.maia.city';
 /** Passkeys are bound to maia.city, so they work on maia.city and next.maia.city. */
 export const RP_ID = 'maia.city';
-export { LIVE_API_URL, NEXT_API_URL };
-export const JWT_AUDIENCE = 'maia-city';
+export { LIVE_API_URL, LIVE_ORIGIN, NEXT_API_URL, STAGING_ORIGIN };
 /** Local environment API (bun run dev:api) and its MCP. */
 export const LOCAL_API_URL = 'http://localhost:8787';
-
-const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1):\d{2,5}$/;
 
 /**
  * I-188: the one reader of the environment (G-217). Secrets are not read here but through
@@ -61,10 +61,14 @@ export const config = {
 		origin === process.env.APP_ORIGIN ||
 		(isAccountSystem
 			? origin === LIVE_ORIGIN ||
-				(path.startsWith('/api/auth/') && (origin === STAGING_ORIGIN || LOCAL_ORIGIN.test(origin)))
-			: origin === STAGING_ORIGIN || (isLocal && LOCAL_ORIGIN.test(origin))),
-	/** Pages where passkey ceremonies run (localhost only in local tests). */
-	passkeyOrigins: process.env.APP_ORIGIN ? [process.env.APP_ORIGIN] : [LIVE_ORIGIN, STAGING_ORIGIN],
+				(path.startsWith('/api/auth/') && (origin === STAGING_ORIGIN || isLocalOrigin(origin)))
+			: origin === STAGING_ORIGIN || (isLocal && isLocalOrigin(origin))),
+	/** Pages where sign-in passkey ceremonies run (localhost only in local tests). */
+	passkeyOrigins: passkeyOriginsFor(process.env.APP_ORIGIN),
+	/** I-304: the one page a release signature may come from: live's own. */
+	signOrigins: signOriginsFor(process.env.APP_ORIGIN),
+	/** I-304: the audience this environment's browser tokens must carry; no other is accepted. */
+	audience: audienceFor(env),
 	rpID: process.env.RP_ID ?? RP_ID,
 	/** The live app, where agents sign in (/login/) and approve access (/consent/). */
 	appOrigin: process.env.APP_ORIGIN ?? LIVE_ORIGIN,
@@ -157,21 +161,25 @@ export const config = {
 		actionsAtOnce: 20
 	},
 	/**
-	 * I-250: the cloud worker's scheduled task ("avenMAIA - ClaudeCloud") and its run API. Live fires
-	 * it with a text naming the intent; its token is the secret cloudWorkerFire.
+	 * I-250: the cloud worker's scheduled tasks and their run API. Live fires one with a text naming the
+	 * intent. I-287: three identical tasks (same prompt, environment and connector, no GitHub
+	 * triggers), each with its own token, so starts spread over three limits of 30 an hour.
 	 */
 	cloudWorker: {
-		task: 'trig_01CDpCSTw3HzbKjYNHE81kqi',
+		tasks: [
+			{ id: 'trig_01CDpCSTw3HzbKjYNHE81kqi', credential: 'cloudWorkerFire' },
+			{ id: 'trig_015gg5CxjJ1bETdQSabGSHnx', credential: 'cloudWorkerFire2' },
+			{ id: 'trig_01FJT3NQJdgoWa7wzLbD7tTj', credential: 'cloudWorkerFire3' }
+		] as const,
 		fireUrl: 'https://api.anthropic.com/v1/claude_code/routines',
-		/**
-		 * Fires an hour: the task's own limit of 30 (API fires, Run now and re-runs together; I-286).
-		 * A margin of 20 was the first ceiling reached. A fire the task refuses (429) waits in the
-		 * outbox and is sent again. GitHub-triggered runs may count toward the same limit until they go.
-		 */
-		firesPerHour: 30,
 		/** I-274: Claude's own limits on routine runs: 30 an hour per task, 100 per account. */
 		taskPerHour: 30,
-		accountPerHour: 100
+		accountPerHour: 100,
+		/**
+		 * I-287: all fires together, an hour: under the account's 100, leaving room for a person's own
+		 * runs. Each task also keeps its own taskPerHour; a fire a task refuses (429) goes to the next.
+		 */
+		firesPerHour: 90
 	},
 	/**
 	 * I-128: publishing through Zernio. The key and the webhook secret are set on live only; without
@@ -196,4 +204,4 @@ export const config = {
 	strictInvariants: process.env.NODE_ENV === 'test'
 };
 
-export const isLocalOrigin = (origin: string) => LOCAL_ORIGIN.test(origin);
+export { isLocalOrigin };
