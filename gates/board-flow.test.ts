@@ -51,7 +51,7 @@ async function readyIdea(title: string) {
 }
 
 test('columns: Idea, Waiting while delegated, Define while claimed, then by state', async () => {
-	const { columnOf, COLUMN_LABEL } = await import('../src/lib/stages.ts');
+	const { columnOf, COLUMN_LABEL } = await import('../src/lib/stages');
 	expect(columnOf({ state: 'idea', delegate_to: null }, false)).toBe('idea');
 	expect(columnOf({ state: 'idea', delegate_to: 'claude' }, false)).toBe('delegated');
 	expect(columnOf({ state: 'idea', delegate_to: 'claude' }, true)).toBe('defined');

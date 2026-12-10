@@ -38,7 +38,7 @@ const push = (branch: string, sha: string): CiClaims => ({
 });
 
 test('the stages and columns are Merged, Proposal, Shipping, Live; Testing is gone', async () => {
-	const { STATES, COLUMNS, COLUMN_LABEL, STATE_HINT } = await import('../src/lib/stages.ts');
+	const { STATES, COLUMNS, COLUMN_LABEL, STATE_HINT } = await import('../src/lib/stages');
 	expect([...STATES].slice(3)).toEqual(['merged', 'proposal', 'shipping', 'live']);
 	expect(COLUMNS).not.toContain('testing');
 	expect([COLUMN_LABEL.proposal, COLUMN_LABEL.shipping]).toEqual(['Proposal', 'Shipping']);

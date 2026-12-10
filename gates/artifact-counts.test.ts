@@ -7,11 +7,12 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { activeGate } from '../test/helpers/active-gate';
+import type { User } from '../api/identity';
 
 let run: (name: string, input?: object) => Promise<any>;
 let ci: (name: string, input: object) => Promise<any>;
 let stop = async () => {};
-const admin = { id: 'u-counts', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const admin: User = { id: 'u-counts', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
 
 beforeAll(async () => {
 	const { startLocal } = await import('../api/local');
