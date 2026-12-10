@@ -152,7 +152,9 @@ export const config = {
 	},
 	/** The GitHub App the judge posts its check with (I-53). Set on live only. */
 	github: {
-		repository: 'MaiaCityCoop/maia.city'
+		repository: 'MaiaCityCoop/maia.city',
+		/** I-274: Actions jobs that may run at once on the organisation's plan (GitHub Free: 20). */
+		actionsAtOnce: 20
 	},
 	/**
 	 * I-250: the cloud worker's scheduled task ("avenMAIA - ClaudeCloud") and its run API. Live fires
@@ -166,7 +168,10 @@ export const config = {
 		 * A margin of 20 was the first ceiling reached. A fire the task refuses (429) waits in the
 		 * outbox and is sent again. GitHub-triggered runs may count toward the same limit until they go.
 		 */
-		firesPerHour: 30
+		firesPerHour: 30,
+		/** I-274: Claude's own limits on routine runs: 30 an hour per task, 100 per account. */
+		taskPerHour: 30,
+		accountPerHour: 100
 	},
 	/**
 	 * I-128: publishing through Zernio. The key and the webhook secret are set on live only; without
