@@ -2,16 +2,11 @@
 // failure halfway leaves nothing half done. Counts, in api/ops, mutation ops whose run sends two or
 // more writes (INSERT, UPDATE, DELETE) through ctx.db.query directly instead of inside tx(ctx, async
 // (q) => ...) (api/ops/brain-store.ts). Each op counts once. 4 on 2026-12-09; locked at 0 by I-244.
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { files, text } from './lib';
 
+/** The ops' own files, not their folders (a checkout without api/ops has no mutations). */
 const DIR = 'api/ops';
-let files: string[] = [];
-try {
-	files = readdirSync(DIR).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'));
-} catch {
-	files = []; // a checkout without api/ops has no mutations
-}
+const ops = files(DIR).filter((f) => /^api\/ops\/[^/]+\.ts$/.test(f) && !f.endsWith('.test.ts'));
 
 /** The text from an opening brace to its matching close. */
 const block = (src: string, open: number) => {
@@ -27,9 +22,8 @@ const WRITE =
 	/ctx\.db\.query\s*(?:<[^>]*>)?\(\s*[`'"]\s*(?:WITH\b[\s\S]*?\)\s*)?(INSERT|UPDATE|DELETE)\b/gi;
 
 let count = 0;
-for (const file of files) {
-	const path = join(DIR, file).replaceAll('\\', '/');
-	const src = readFileSync(path, 'utf8');
+for (const path of ops) {
+	const src = text(path);
 	for (const m of src.matchAll(/defineOp\(\s*\{/g)) {
 		const op = block(src, (m.index ?? 0) + m[0].length - 1);
 		if (!/kind:\s*'mutation'/.test(op)) continue;

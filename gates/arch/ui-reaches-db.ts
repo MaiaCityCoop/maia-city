@@ -4,20 +4,8 @@
 // I-374: one exception, api/shared, the pure code both layers read (a model's types, labels and
 // rules), imported through its index. It stays pure because this measure also counts every import
 // in api/shared of anything outside it, a package included: what imports nothing reaches no data.
-import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, normalize } from 'node:path';
-
-const walk = (dir: string): string[] => {
-	try {
-		return readdirSync(dir).flatMap((f) => {
-			if (f === 'node_modules' || f.startsWith('.')) return [];
-			const p = join(dir, f);
-			return statSync(p).isDirectory() ? walk(p) : [p];
-		});
-	} catch {
-		return []; // a folder this checkout does not have imports nothing
-	}
-};
+import { files, text } from './lib';
 
 const SPEC =
 	/\bfrom\s*['"]([^'"]+)['"]|^\s*import\s*['"]([^'"]+)['"]|\bimport\(\s*['"]([^'"]+)['"]\s*\)/gm;
@@ -27,10 +15,10 @@ const SHARED = /^api\/shared(?:\/index(?:\.ts)?)?$/;
 
 /** Every import in the files under dir: its file, line and where it points. */
 const imports = (dir: string) =>
-	walk(dir).flatMap((f) => {
+	files(dir).flatMap((f) => {
 		const path = f.replaceAll('\\', '/');
 		if (!/\.(ts|js|svelte)$/.test(path) || path.endsWith('.test.ts')) return [];
-		return readFileSync(f, 'utf8')
+		return text(f)
 			.split('\n')
 			.flatMap((line, i) =>
 				[...line.matchAll(SPEC)].map((m) => {
