@@ -561,6 +561,18 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	}).toPass({ timeout: 15_000 });
 	await expect(alice).toHaveURL(/[?&]g=/);
 	await noSideways('gate page');
+	// --- I-316: fields never zoom. iOS Safari zooms into a focused field under 16px and stays
+	// zoomed; every field is 16px or more, and focusing the profile's name field leaves the bottom
+	// bar inside the screen.
+	await alice.goto(`${LIVE}/?v=profile`);
+	await alice.getByRole('button', { name: 'Change name' }).click();
+	const nameField = alice.getByLabel('Your name');
+	await nameField.focus();
+	const fieldPx = await nameField.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+	expect(fieldPx).toBeGreaterThanOrEqual(16);
+	const quick = (await alice.getByRole('navigation', { name: 'Quick' }).boundingBox())!;
+	expect(quick.y).toBeGreaterThanOrEqual(0);
+	expect(quick.y + quick.height).toBeLessThanOrEqual(844);
 	for (const path of ['/site-notice/', '/privacy-policy/']) {
 		await alice.goto(`${LIVE}${path}`);
 		await expect(alice.locator('h1').first()).toBeVisible();
