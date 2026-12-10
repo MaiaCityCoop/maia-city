@@ -24,10 +24,10 @@ const { forge, posted: checks } = recordingForge({
 const { ci } = useLocal('gate-cionce', { forge });
 
 beforeAll(async () => {
-	const { CI_AUDIENCE, CI_ISSUER, useCiKeys, verifyCiToken } = await import('../api/ci');
+	const { CI_AUDIENCE, CI_ISSUER, verifyCiToken } = await import('../api/ci');
 	const { publicKey, privateKey } = await generateKeyPair('RS256');
 	const jwk: JWK = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256' };
-	useCiKeys(createLocalJWKSet({ keys: [jwk] }));
+	const keys = createLocalJWKSet({ keys: [jwk] });
 	verify = async (claims) =>
 		verifyCiToken(
 			`Bearer ${await new SignJWT(claims)
@@ -36,7 +36,8 @@ beforeAll(async () => {
 				.setAudience(CI_AUDIENCE)
 				.setIssuedAt()
 				.setExpirationTime('5m')
-				.sign(privateKey)}`
+				.sign(privateKey)}`,
+			keys
 		);
 });
 

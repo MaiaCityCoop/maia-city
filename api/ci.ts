@@ -34,19 +34,25 @@ export type CiClaims = {
 	runner?: 'ci' | 'billing';
 };
 
-let keys: JWTVerifyGetKey = createRemoteJWKSet(new URL(`${CI_ISSUER}/.well-known/jwks`), {
-	cacheMaxAge: 10 * 60_000
-});
-
-/** Tests only: verify tokens against local keys instead of GitHub's. */
-export function useCiKeys(getKey: JWTVerifyGetKey) {
-	keys = getKey;
-}
+/**
+ * GitHub's published OIDC keys: what a real CI token is signed with. I-410: the /ci route hands
+ * them to verifyCiToken unless the request's bindings carry another set (a test's local keys).
+ */
+export const githubCiKeys: JWTVerifyGetKey = createRemoteJWKSet(
+	new URL(`${CI_ISSUER}/.well-known/jwks`),
+	{ cacheMaxAge: 10 * 60_000 }
+);
 
 const untrusted = (why: string) => new OpError(401, `untrusted: ${why}`);
 
-/** Verifies a GitHub OIDC token and returns what it proves, or throws 401 with the reason. */
-export async function verifyCiToken(authorization: string | undefined): Promise<CiClaims> {
+/**
+ * Verifies a GitHub OIDC token against the key set it is handed and returns what it proves, or
+ * throws 401 with the reason.
+ */
+export async function verifyCiToken(
+	authorization: string | undefined,
+	keys: JWTVerifyGetKey
+): Promise<CiClaims> {
 	const token = authorization?.startsWith('Bearer ') ? authorization.slice(7) : null;
 	if (!token) throw untrusted('no token');
 	let c: Record<string, unknown>;

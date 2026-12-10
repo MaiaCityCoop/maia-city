@@ -1,17 +1,25 @@
 // G-1 The judge accepts only trusted reports. A gate source: stored on live by hash.
 import { beforeAll, expect, test } from 'bun:test';
-import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose';
-import { CI_AUDIENCE, CI_ISSUER, CI_RUNNER_WORKFLOW, useCiKeys, verifyCiToken } from '../api/ci';
+import {
+	createLocalJWKSet,
+	exportJWK,
+	generateKeyPair,
+	SignJWT,
+	type JWK,
+	type JWTVerifyGetKey
+} from 'jose';
+import { CI_AUDIENCE, CI_ISSUER, CI_RUNNER_WORKFLOW, verifyCiToken } from '../api/ci';
 
 let sign: (
 	claims: Record<string, unknown>,
 	opts?: { iss?: string; aud?: string }
 ) => Promise<string>;
+let keys: JWTVerifyGetKey;
 
 beforeAll(async () => {
 	const { publicKey, privateKey } = await generateKeyPair('RS256');
 	const jwk: JWK = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256' };
-	useCiKeys(createLocalJWKSet({ keys: [jwk] }));
+	keys = createLocalJWKSet({ keys: [jwk] });
 	sign = (claims, opts = {}) =>
 		new SignJWT(claims)
 			.setProtectedHeader({ alg: 'RS256', kid: 'k1' })
@@ -32,7 +40,7 @@ const good = {
 	run_id: '1'
 };
 const verify = async (claims: Record<string, unknown>, opts?: { iss?: string; aud?: string }) =>
-	verifyCiToken(`Bearer ${await sign(claims, opts)}`);
+	verifyCiToken(`Bearer ${await sign(claims, opts)}`, keys);
 
 test('a run of the pinned runner on a PR or on main is trusted, with commit and PR from the token', async () => {
 	expect(await verify(good)).toEqual({
@@ -47,8 +55,8 @@ test('a run of the pinned runner on a PR or on main is trusted, with commit and 
 
 test('everything else is refused', async () => {
 	const refused: (() => Promise<unknown>)[] = [
-		() => verifyCiToken(undefined),
-		() => verifyCiToken('Bearer not-a-token'),
+		() => verifyCiToken(undefined, keys),
+		() => verifyCiToken('Bearer not-a-token', keys),
 		() => verify(good, { iss: 'https://evil.example' }),
 		() => verify(good, { aud: 'someone-else' }),
 		() => verify({ ...good, repository: 'someone/fork' }),
