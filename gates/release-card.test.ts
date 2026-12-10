@@ -3,7 +3,7 @@
 // card again below. Now: one compact card per intent, intents that loosen a gate first and marked in
 // red, the sign button says how many loosen, details open on tap, unknown areas are left out, and the
 // areas of a merge whose paths were never reported are read once from the forge.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { afterAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 
 import type { CiClaims } from '../api/ci';
@@ -19,6 +19,8 @@ import {
 	signLabel
 } from '../src/lib/release-card';
 import { closeWork } from '../test/helpers/close-work';
+import { claims, recordingForge } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
 const intent = (name: string, more: Partial<ReleaseIntent> = {}): ReleaseIntent => ({
 	id: name,
@@ -130,64 +132,42 @@ test('the board does not repeat the card of an intent the review shows', () => {
 	expect(board).toMatch(/inColumn\(s\)\.filter\(\(i\) => !carried\.includes\(i\.id\)\)/);
 });
 
-let run: (name: string, input?: object) => Promise<any>;
-let ops: any;
-let stop = async () => {};
 const admin: User = { id: 'u-card', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
-
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-card-${process.pid}`
-	});
-	stop = local.stop;
-	ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, admin);
-});
+const { run, ci, ctx } = useLocal('card', { as: admin });
 afterAll(async () => {
 	const { setForge } = await import('../api/forge');
 	setForge(null);
-	await stop();
 });
 
-const main = (sha: string): CiClaims => ({
-	sha,
-	ref: 'refs/heads/main',
-	pr: null,
-	event: 'push',
-	branch: 'main',
-	runId: `r-${sha.slice(0, 4)}`
-});
+const main = (sha: string): CiClaims => claims.main(sha, { runId: `r-${sha.slice(0, 4)}` });
 
 test('a merge whose paths were never reported gets its areas from the forge, read once', async () => {
 	const sha = '7'.repeat(40);
 	const asked: string[] = [];
 	const { setForge } = await import('../api/forge');
-	setForge({
-		check: async () => {},
-		pulls: async () => ({}),
-		commit: async (s: string) => {
-			asked.push(s);
-			return { tree: 't', parents: ['6'.repeat(40)] };
-		},
-		compare: async () => [
-			{ path: 'api/access/capabilities.json', status: 'modified' },
-			{ path: 'src/lib/X.svelte', status: 'modified' }
-		]
-	});
+	setForge(
+		recordingForge({
+			commit: async (s: string) => {
+				asked.push(s);
+				return { tree: 't', parents: ['6'.repeat(40)] };
+			},
+			compare: async () => [
+				{ path: 'api/access/capabilities.json', status: 'modified' },
+				{ path: 'src/lib/X.svelte', status: 'modified' }
+			]
+		}).forge
+	);
 	const i = await run('intent.create', { title: 'Old merge', state: 'working' });
 	await run('intent.update', {
 		intent: i.id,
 		goal: '## Goal\n\nDo.\n\n## First principles\n\n- Cuts: x\n\n## Touches\n\n- x',
 		pr_number: 9291
 	});
-	await ops.runCiOp('state.merged', { pr: 9291 }, main(sha));
+	await ci('state.merged', { pr: 9291 }, main(sha));
 	await closeWork(i.id);
 	await run('intent.move', { intent: i.id, state: 'proposal' });
 	const { openRelease } = await import('../api/ops/release');
-	await openRelease(ops.contextFor(admin), '8'.repeat(40));
+	await openRelease(ctx, '8'.repeat(40));
 
 	const first = await run('release.pending');
 	const card = first.intents.find((x: { id: string }) => x.id === i.id);

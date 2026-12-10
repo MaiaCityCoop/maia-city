@@ -3,39 +3,19 @@
 // there only once next's checks passed (until then it stays in Merged, marked as being checked on
 // next), so everything in Proposal can be signed. Shipping is signed: the release to live is
 // running. Testing is gone, as a column and as a stored state.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 
 import type { CiClaims } from '../api/ci';
 import type { User } from '../api/identity';
+import { claims } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let run: (name: string, input?: object) => Promise<any>;
-let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
-let stop = async () => {};
 const admin: User = { id: 'u-ship', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
+const { run, ci } = useLocal('ship', { as: admin });
 
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-ship-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, admin);
-	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
-});
-afterAll(() => stop());
-
-const push = (branch: string, sha: string): CiClaims => ({
-	sha,
-	ref: `refs/heads/${branch}`,
-	pr: null,
-	event: 'push',
-	branch: branch as 'main',
-	runId: `r-${branch}-${sha.slice(0, 3)}`
-});
+const push = (branch: string, sha: string): CiClaims =>
+	claims.main(sha, { branch: branch as 'main', runId: `r-${branch}-${sha.slice(0, 3)}` });
 
 test('the stages and columns are Merged, Proposal, Shipping, Live; Testing is gone', async () => {
 	const { STATES, COLUMNS, COLUMN_LABEL, STATE_HINT } = await import('../src/lib/stages');

@@ -8,10 +8,12 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { verify, type Statement } from '../api/provenance';
+import { useLocal } from '../test/helpers/local';
 
 const read = (f: string) => readFileSync(f, 'utf8');
 const COMMIT = 'c'.repeat(40);
 const BUNDLE = 'b'.repeat(64);
+useLocal('provenance', { env: { MAIA_COMMIT: COMMIT, MAIA_BUNDLE: BUNDLE } });
 
 const statement = (
 	over: { commit?: string; path?: string; ref?: string; repo?: string } = {}
@@ -64,23 +66,11 @@ test('the deploy attests the API bundle and the site before it ships them', () =
 });
 
 test('/health names the bundle it serves next to the commit', async () => {
-	process.env.MAIA_COMMIT = COMMIT;
-	process.env.MAIA_BUNDLE = BUNDLE;
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-provenance-${process.pid}`
-	});
-	try {
-		const app = (await import('../api/index')).app as {
-			request: (path: string) => Promise<Response>;
-		};
-		const health = (await (await app.request('/health')).json()) as Record<string, unknown>;
-		expect([health.commit, health.bundle]).toEqual([COMMIT, BUNDLE]);
-	} finally {
-		await local.stop();
-	}
+	const app = (await import('../api/index')).app as {
+		request: (path: string) => Promise<Response>;
+	};
+	const health = (await (await app.request('/health')).json()) as Record<string, unknown>;
+	expect([health.commit, health.bundle]).toEqual([COMMIT, BUNDLE]);
 });
 
 test('live is accepted only with an attestation from deploy.yml on live for its very commit', () => {

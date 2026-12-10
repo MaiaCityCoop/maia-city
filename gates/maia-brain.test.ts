@@ -4,27 +4,24 @@
 // it; she says it was saved only when a capture ran, and every saved reply tells the person that
 // every agent can read it. She saves personal details only when the person asks. I-167: she may
 // mark a standing rule too (full brain access).
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { beforeAll, expect, test } from 'bun:test';
+import type { User } from '../api/identity';
+import { useLocal } from '../test/helpers/local';
 
-let runOp: (name: string, input: unknown, user: any) => Promise<any>;
 let setAiGateway: (g: any) => void;
-let stop = async () => {};
-const admin = { id: 'u-remembers', name: 'Sam', role: 'admin', liveRole: 'admin', agent: false };
+const admin: User = {
+	id: 'u-remembers',
+	name: 'Sam',
+	role: 'admin',
+	liveRole: 'admin',
+	agent: false
+};
+const { run } = useLocal('gate-remembers', { env: { REDPILL_API_KEY: 'rp-test' } });
 const agent = { ...admin, agent: true, session: 'mcp-seed' };
 
 beforeAll(async () => {
-	process.env.REDPILL_API_KEY = 'rp-test';
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-remembers-${process.pid}`
-	});
-	stop = local.stop;
-	({ runOp } = await import('../api/ops'));
 	({ setAiGateway } = await import('../api/ai'));
 });
-afterAll(() => stop());
 
 type Msg = { role: string; content: string | null };
 const execute = (calls: unknown[], id = 'c1') => ({
@@ -45,12 +42,12 @@ async function chat(message: string, turns: unknown[]) {
 			{ message: turns[i++], verified: true }
 		)
 	});
-	const out = await runOp('maia.chat', { message }, admin);
+	const out = await run('maia.chat', { message }, admin);
 	return { out, seen };
 }
 
 test('she wakes with the brain, fenced as data', async () => {
-	await runOp(
+	await run(
 		'brain.capture',
 		{
 			text: 'The judge reuses verdicts per gate.',
@@ -79,7 +76,7 @@ test('a capture the person asked for is saved, and the reply says every agent ca
 	]);
 	expect(out.changes).toEqual(['brain.capture']);
 	expect(out.reply).toMatch(/Saved to the shared brain: every agent can read it\./);
-	const found = await runOp('brain.recall', { query: 'prefers short answers' }, agent);
+	const found = await run('brain.recall', { query: 'prefers short answers' }, agent);
 	expect(JSON.stringify(found)).toContain('Sam prefers short answers.');
 });
 
