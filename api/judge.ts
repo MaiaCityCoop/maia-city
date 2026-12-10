@@ -2,7 +2,7 @@
 // measurement; the judge checks it against the active gate version and decides.
 import type { CiClaims } from './ci';
 import { improves, judgeChange } from './gates';
-import { keptInputs } from './verdict-inputs';
+import { keptInputs } from './ops/verdict-inputs';
 import { proposedChanges } from './ops/gate-changes';
 import { appendTrace, storeBlob } from './ops/intents';
 import { OpError, type OpContext } from './ops/registry';

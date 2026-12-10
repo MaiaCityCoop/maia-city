@@ -1,10 +1,10 @@
 // The judge's reuse path (I-66, I-95, I-239): a planned gate whose verdict is already known for
 // the same tree, or for the same inputs, is judged again for this run instead of measured.
-import type { CiClaims } from './ci';
-import { getForge } from './forge';
-import { judgeValue } from './gates';
-import { judgeReport } from './judge';
-import type { OpContext } from './ops/registry';
+import type { CiClaims } from '../ci';
+import { getForge } from '../forge';
+import { judgeValue } from '../gates';
+import { judgeReport } from '../judge';
+import type { OpContext } from './registry';
 import { type Earlier, sameInputs } from './verdict-inputs';
 
 type Planned = { gate_id: string; name: string; def_hash: string };

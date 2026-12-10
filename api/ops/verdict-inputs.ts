@@ -1,11 +1,11 @@
 // I-239: a verdict is derived data of (def_hash, input hash). What the judge keeps of a run's
 // inputs, and which earlier verdict a run may reuse because its inputs are unchanged. The judge
 // (api/judge.ts) alone calls these; the hashing itself is pure (api/gates).
-import type { CiClaims } from './ci';
-import { getForge } from './forge';
-import { indexTree, inputHash, type TreeIndex } from './gates';
-import { log } from './log';
-import type { OpContext } from './ops/registry';
+import type { CiClaims } from '../ci';
+import { getForge } from '../forge';
+import { indexTree, inputHash, type TreeIndex } from '../gates';
+import { log } from '../log';
+import type { OpContext } from './registry';
 
 type Planned = { gate_id: string; def_hash: string };
 /** An earlier verdict a run may re-judge. */
