@@ -1,34 +1,15 @@
 // Intents and the universal entities they reference, through the ops registry.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
-import type { User } from '../api/identity';
+import { expect, test } from 'bun:test';
+import { blobHash } from '../api/ops/intents';
 import { activeGate } from './helpers/active-gate';
+import { b64, gateDef } from './helpers/fixtures';
+import { actors, useLocal } from './helpers/local';
 
-let runOp: (name: string, input: unknown, user: User) => Promise<unknown>;
-let blobHash: (bytes: Uint8Array) => string;
-let stop = async () => {};
-const admin: User = { id: 'u-admin', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
-const traveler: User = {
-	id: 'u-trav',
-	name: 'Tom',
-	role: 'traveler',
-	liveRole: 'traveler',
-	agent: false
-};
-
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-intents-${Date.now()}`
-	});
-	stop = local.stop;
-	({ runOp } = await import('../api/ops'));
-	({ blobHash } = await import('../api/ops/intents'));
-});
-afterAll(() => stop());
-
-const run = (name: string, input: object = {}, user = admin) => runOp(name, input, user) as any;
+// An admin's agent, without a session: what these ops were written against.
+const admin = { ...actors.admin, agent: true };
+const traveler = actors.traveler;
+const { run } = useLocal('intents', { as: admin });
+const GUIDELINE = 'guideline';
 
 test('BLAKE3 matches the official test vector', () => {
 	expect(blobHash(new Uint8Array())).toBe(
@@ -76,23 +57,23 @@ test('an intent gathers todos, artifacts, trace and gates; moves are traced', as
 			}
 		]
 	});
-	const gate = await run('gate.define', {
-		title: 'Migrations apply on PGlite',
-		runner: 'test',
-		strength: 'tested',
-		spec: { path: 'gates/migrations.test.ts' },
-		rule: '== 1',
-		source: { base64: Buffer.from('test').toString('base64') }
-	});
-	const guide = await activeGate(admin, {
-		title: 'Every query and mutation is an op',
-		runner: 'review',
-		strength: 'guideline',
-		scope: 'global',
-		spec: { path: 'gates/ops.md' },
-		rule: '== 1',
-		source: { base64: Buffer.from('Every query is an op').toString('base64') }
-	});
+	const gate = await run(
+		'gate.define',
+		gateDef('gates/migrations.test.ts', {
+			title: 'Migrations apply on PGlite',
+			source: { base64: b64('test') }
+		})
+	);
+	const guide = await activeGate(
+		admin,
+		gateDef('gates/ops.md', {
+			title: 'Every query and mutation is an op',
+			runner: 'review',
+			strength: GUIDELINE,
+			scope: 'global',
+			source: { base64: b64('Every query is an op') }
+		})
+	);
 	await run('intent.require', { intent: id, gate: gate.id });
 	await run('intent.move', { intent: id, state: 'defined', why: 'Gates written' });
 
