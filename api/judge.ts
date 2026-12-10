@@ -2,13 +2,13 @@
 // measurement; the judge checks it against the active gate version and decides.
 import type { CiClaims } from './ci';
 import { getForge } from './forge';
-import { improves, judgeValue } from './gates';
+import { improves, judgeChange, judgeValue } from './gates';
 import { proposedChanges } from './ops/gate-changes';
 import { appendTrace, storeBlob } from './ops/intents';
 import { OpError, type OpContext } from './ops/registry';
 
 /** Names the judge that wrote a verdict; bump when the judging logic changes. */
-export const JUDGE = 'judge-v2';
+export const JUDGE = 'judge-v3';
 /** I-67: a duration gate is judged by the median of this many latest times. */
 export const WINDOW = 5;
 const MAX_LOG = 1024 * 1024;
@@ -49,6 +49,22 @@ async function inRunPlan(ctx: OpContext, ci: CiClaims, gate: string, def_hash: s
 		[ci.runId, ci.sha, ci.ref, gate, def_hash]
 	);
 	return !!row;
+}
+
+/**
+ * I-240: main's value for this gate version at the run's merge base (pinned in its plan), so a PR
+ * is judged by its own change. Null off a PR, or where main never judged that commit.
+ */
+async function baseValue(ctx: OpContext, ci: CiClaims, gate: string, def_hash: string) {
+	if (ci.event !== 'pull_request') return null;
+	const [row] = await ctx.db.query<{ value: number }>(
+		`SELECT v.value FROM run_plan p JOIN verdict v ON v.commit_sha = p.plan->>'base'
+		 WHERE p.run_id = $1 AND p.commit_sha = $2 AND p.ref = $3
+		   AND v.gate_id = $4 AND v.def_hash = $5 AND v.ref = 'refs/heads/main'
+		 ORDER BY v.at DESC, v.xmin::text::bigint DESC LIMIT 1`,
+		[ci.runId, ci.sha, ci.ref, gate, def_hash]
+	);
+	return row ? Number(row.value) : null;
 }
 
 export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
@@ -120,7 +136,15 @@ export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
 		[gate.id]
 	);
 	const baseline = last ? Number(last.value) : null;
-	const { limit, pass } = judgeValue(gate.rule, judged, baseline, Number(def?.tolerance ?? 0));
+	// I-240: a PR answers for its own change; a duration gate is only measured on its stage.
+	const base = duration ? null : await baseValue(ctx, ci, gate.id, r.def_hash);
+	const { limit, pass } = judgeChange(
+		gate.rule,
+		judged,
+		baseline,
+		base,
+		Number(def?.tolerance ?? 0)
+	);
 
 	// I-75: a log is kept only for a failing verdict, where someone reads why; a pass needs none.
 	const logHash =

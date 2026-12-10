@@ -40,7 +40,27 @@ async function deliver(ctx: OpContext, row: Row, git: Delivered) {
 	);
 	if (row.state === to) return false;
 	await moveIntent(ctx, row.id, row.state, to, `git: ${git.sha.slice(0, 7)} says ${to}`);
+	if (!DELIVERED.includes(row.state)) await flagUnapplied(ctx, row);
 	return true;
+}
+
+/**
+ * I-243: git delivers the code, not the gates. Proposals no merge applied (a hand-back restored
+ * them, as on I-184) stay drafts; the intent says so instead of reading as done.
+ */
+async function flagUnapplied(ctx: OpContext, row: Row) {
+	const gates = await ctx.db.query<{ id: string; name: string }>(
+		`SELECT g.id, 'G-' || g.seq AS name FROM gate_change c JOIN gate g ON g.id = c.gate_id
+		 WHERE c.intent_id = $1 AND c.applied_at IS NULL ORDER BY g.seq`,
+		[row.id]
+	);
+	if (!gates.length) return;
+	await appendTrace(ctx, {
+		about: [row.id, ...gates.map((g) => g.id)],
+		kind: 'note',
+		title: `Delivered by git, but ${gates.map((g) => g.name).join(', ')} not active`,
+		description: 'No merge applied these proposals. Propose them again on a new intent.'
+	});
 }
 
 /** Its commits were reverted: the work is open again. */

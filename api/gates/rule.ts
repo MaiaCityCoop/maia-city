@@ -47,6 +47,28 @@ export function judgeValue(rule: string, value: number, baseline: number | null,
 	return { limit, pass: Number.isFinite(value) && compare(value, op, limit) };
 }
 
+/**
+ * I-240: judges a PR's value by the PR's own change. `base` is main's value at the PR's merge base
+ * (the merge commit's first parent), or null when main never judged it. A value no worse than the
+ * base passes even if main's baseline tightened meanwhile; never past the rule's own target, and an
+ * exact rule is held to its target alone. Main itself never passes a base: there the baseline stays
+ * the ratchet (G-2).
+ */
+export function judgeChange(
+	rule: string,
+	value: number,
+	baseline: number | null,
+	base: number | null,
+	tolerance = 0
+) {
+	const held = judgeValue(rule, value, baseline, tolerance);
+	const d = direction(parseRule(rule).op);
+	if (held.pass || base == null || !Number.isFinite(base) || d === 'exact') return held;
+	const limit = d === 'lower' ? Math.max(held.limit, base) : Math.min(held.limit, base);
+	const noWorse = d === 'lower' ? value <= limit : value >= limit;
+	return { limit, pass: noWorse && judgeValue(rule, value, null).pass };
+}
+
 /** True if `value` is strictly better than `baseline` in the rule's direction. */
 export function improves(rule: string, value: number, baseline: number | null): boolean {
 	const d = direction(parseRule(rule).op);
