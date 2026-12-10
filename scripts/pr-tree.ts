@@ -9,7 +9,7 @@ export type PrTree = { head: string; main: string | null; problems: string[] };
 
 const git = (ws: string, args: string[]) => {
 	const r = spawnSync('git', args, { cwd: ws, encoding: 'utf8' });
-	return { ok: r.status === 0, out: (r.stdout ?? '').trim(), err: (r.stderr ?? '').trim() };
+	return { ok: r.status === 0, out: (r.stdout ?? '').trimEnd(), err: (r.stderr ?? '').trim() };
 };
 
 /** Whether `ws` is the tree the PR's merge ref will have, after fetching `remote`'s main. */

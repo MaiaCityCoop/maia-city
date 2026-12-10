@@ -63,13 +63,16 @@ its branch.
    `intent.move` it to defined. The board then shows what is being built while it is built.
 5. Build it once it is defined; a `trace.append` at each checkpoint. Screenshots and files worth
    keeping go on the intent with `bun scripts/session-files.ts` and `artifact.from_branch`
-   (CLAUDE.md, I-281). Before pushing: `bun install`, then `bun run ci:lanes`, CI's own lanes with
-   CI's build env (I-270); a `::warning::` names a lane that ran on another Node than CI's. Then,
-   before every push, the gates the judge will hold the PR to (I-268, I-300): save `gate.preview`
-   { intent }'s answer as a JSON file and run `bun run gates:changed <file>`. It measures each gate
-   with the source the PR will run; when it names gates it could not measure, save the
-   `gate.preview` { intent, sources } answer it prints and run it again with both files. Each FAIL
-   line is a real failure: fix it, and run it again, before you push. Push to the branch.
+   (CLAUDE.md, I-281). Before pushing: commit everything, then merge origin/main into the branch
+   (the judge measures your head merged into main), `bun install`, then `bun run ci:lanes`, CI's own
+   lanes with CI's build env (I-270); a `::warning::` names a lane that ran on another Node than
+   CI's. Then, before every push, the gates the judge will hold the PR to (I-268, I-300, I-323):
+   save `gate.preview` { intent }'s answer (after your last `gate.define`) as a JSON file, keep it
+   outside the checkout, and run `bun run gates:changed <file>`. Push only on exit 0. Exit 4: the
+   workspace is not the PR's tree (uncommitted files, or main moved): commit or merge origin/main,
+   and run it again. Exit 3: it names gates it could not measure; save the `gate.preview`
+   { intent, sources } answer it prints and run it again with both files. Exit 1: each FAIL line is
+   a real failure; fix it, commit, and run it again. Then push to the branch.
 6. Run `intent.pr` { intent, title: "<what changed> (I-<n>)", body } through `execute`: live opens
    the PR of the intent's branch as avenMAIA (with one open, it updates it and marks a draft ready),
    and links it by its title; read `pr_number` with `intent.get` a few seconds later and
@@ -87,8 +90,8 @@ its branch.
    failing, add the label needs-person
    (`gh api -X POST repos/MaiaCityCoop/maia.city/issues/<number>/labels -f 'labels[]=needs-person'`)
    and stop: live does not wake a worker for a PR that waits on a person.
-6. Fix it on the branch, run the local checks (`bun run ci:lanes`, then `bun run gates:changed`
-   as in step 5), push. Write a
+6. Fix it on the branch, commit, merge origin/main, run the local checks (`bun run ci:lanes`, then
+   `bun run gates:changed` as in step 5) and push only on its exit 0. Write a
    `trace.append` titled "Fix round <k>: <why and what you changed>" (a quiet draft you only
    continue is not a round). If the PR is still a draft and the work is done, run `intent.pr` as in
    step 6 above.

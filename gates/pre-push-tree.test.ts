@@ -111,9 +111,9 @@ test('a worker commits and merges main before the check, and pushes only on exit
 	const worker = readFileSync('cloud/worker.md', 'utf8');
 	const build = worker.slice(worker.indexOf('5. Build it'), worker.indexOf('6. Run'));
 	expect(build).toMatch(/[Cc]ommit[^.]*merge\s+origin\/main/);
-	expect(build).toMatch(/exit\s+0/);
-	expect(build).toMatch(/exit\s+3/);
-	expect(build).toMatch(/exit\s+4/);
+	expect(build).toMatch(/exit\s+0/i);
+	expect(build).toMatch(/exit\s+3/i);
+	expect(build).toMatch(/exit\s+4/i);
 	const fix = worker.slice(worker.indexOf('6. Fix it on the branch'));
-	expect(fix).toMatch(/exit\s+0/);
+	expect(fix).toMatch(/exit\s+0/i);
 });
