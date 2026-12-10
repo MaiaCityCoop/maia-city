@@ -1,6 +1,6 @@
 // I-185 (rules 42 and 43 of I-175): every suppression and every skipped test says why. Counts, in
-// api, scripts, mods, src, gates, test, e2e and db (gates/ since I-206 cleaned its locked sources; there
-// only git-tracked files, as the judge's workspace also holds sources of other intents' drafts):
+// api, scripts, mods, src, gates, test, e2e and db (gates/ since I-206 cleaned its locked sources; only
+// files git tracks, through lib.ts, as the judge's workspace also holds sources of other intents' drafts):
 // - comments for linters we do not run (ESLint, Biome, oxlint, TSLint): they suppress nothing and
 //   hide what they were for, so delete them (rule 42);
 // - a prettier-ignore, svelte-ignore, @ts-expect-error, c8 or istanbul ignore without its reason: a
@@ -8,20 +8,7 @@
 // - a skipped or conditional test (test.skip, skipIf, if, todo, xit) without the intent it waits
 //   for (I-n) on its line or the line above, and any .only, which silences every other test (rule 43).
 // Must be 0.
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
-
-const walk = (dir: string): string[] => {
-	try {
-		return readdirSync(dir).flatMap((f) => {
-			if (f === 'node_modules' || f.startsWith('.')) return [];
-			const p = join(dir, f);
-			return statSync(p).isDirectory() ? walk(p) : [p];
-		});
-	} catch {
-		return []; // a folder this checkout does not have holds nothing to count
-	}
-};
+import { files, text } from './lib';
 
 const OPEN = String.raw`(?:\/\/|\/\*+|<!--|^\s*\*)\s*`;
 const FOREIGN = new RegExp(`${OPEN}(eslint-(disable|enable)|biome-ignore|oxlint-disable|tslint:)`);
@@ -47,16 +34,11 @@ const report = (path: string, line: number, what: string) => {
 	console.error(`${path}:${line} ${what}`);
 };
 
-/** The gate files git tracks; null outside a repository (a throwaway tree), where all count. */
-const git = Bun.spawnSync(['git', 'ls-files', '-z', 'gates']);
-const trackedGates = git.success ? new Set(git.stdout.toString().split('\0')) : null;
-
 const dirs = ['api', 'scripts', 'mods', 'src', 'gates', 'test', 'e2e', 'db'];
-for (const f of dirs.flatMap(walk)) {
+for (const f of files(...dirs)) {
 	const path = f.replaceAll('\\', '/');
 	if (!/\.(ts|tsx|svelte|js|mjs|sql)$/.test(path)) continue;
-	if (trackedGates && path.startsWith('gates/') && !trackedGates.has(path)) continue;
-	const lines = readFileSync(f, 'utf8').split('\n');
+	const lines = text(f).split('\n');
 	lines.forEach((line, i) => {
 		const above = lines[i - 1];
 		if (FOREIGN.test(line))

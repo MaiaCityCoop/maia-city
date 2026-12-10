@@ -1,20 +1,8 @@
 // I-183 (rule 2 of I-175): the UI never reaches the database. Counts imports (static, dynamic or type)
 // in src of anything under api or db and of a database driver. The UI reads and writes only through
 // the ops (/api/op) and its live queries (src/lib/live). Ask an op for the data instead. Must be 0.
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { files, text } from './lib';
 import { dirname, join, normalize } from 'node:path';
-
-const walk = (dir: string): string[] => {
-	try {
-		return readdirSync(dir).flatMap((f) => {
-			if (f === 'node_modules' || f.startsWith('.')) return [];
-			const p = join(dir, f);
-			return statSync(p).isDirectory() ? walk(p) : [p];
-		});
-	} catch {
-		return []; // a folder this checkout does not have imports nothing
-	}
-};
 
 const SPEC =
 	/\bfrom\s*['"]([^'"]+)['"]|^\s*import\s*['"]([^'"]+)['"]|\bimport\(\s*['"]([^'"]+)['"]\s*\)/gm;
@@ -22,10 +10,10 @@ const DRIVERS =
 	/^(?:pg|postgres|@electric-sql\/pglite|@neondatabase\/serverless|drizzle-orm|kysely)(?:\/|$)/;
 
 let count = 0;
-for (const f of walk('src')) {
+for (const f of files('src')) {
 	const path = f.replaceAll('\\', '/');
 	if (!/\.(ts|js|svelte)$/.test(path) || path.endsWith('.test.ts')) continue;
-	readFileSync(f, 'utf8')
+	text(f)
 		.split('\n')
 		.forEach((line, i) => {
 			for (const m of line.matchAll(SPEC)) {

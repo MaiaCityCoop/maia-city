@@ -6,19 +6,9 @@
 // - files of the committed API surface mirror (test/golden/surface);
 // - hand-written gate definitions, CI identities and recording forges outside test/helpers.
 // Prints the sum. Target 0.
-import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { files as listed, text as read } from './lib';
 
-const files = execFileSync('git', ['ls-files', 'gates', 'test'], { encoding: 'utf8' })
-	.split('\n')
-	.filter(Boolean);
-const read = (f: string) => {
-	try {
-		return readFileSync(f, 'utf8');
-	} catch {
-		return ''; // listed but not in this checkout
-	}
-};
+const files = listed('gates', 'test');
 const helper = (f: string) => f.startsWith('test/helpers/');
 const ts = files.filter((f) => f.endsWith('.ts') && !helper(f));
 let total = 0;
@@ -35,7 +25,7 @@ add(
 		(f) =>
 			/^gates\/arch\/[^/]+\.ts$/.test(f) &&
 			!/\/lib\.ts$/.test(f) &&
-			/readdirSync|ls-files|new Glob/.test(read(f))
+			/readdir[S]ync|ls[-]files|new G[l]ob/.test(read(f)) // spelled so it does not match itself
 	).length,
 	'measures listing files themselves: use gates/arch/lib.ts'
 );

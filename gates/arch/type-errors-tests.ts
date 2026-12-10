@@ -5,11 +5,9 @@
 // tightens it with every fix.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { files } from './lib';
 
-const tracked = Bun.spawnSync(['git', 'ls-files', 'gates', 'test', 'e2e'])
-	.stdout.toString()
-	.split('\n')
-	.filter((f) => f.endsWith('.ts'));
+const tracked = files('gates', 'test', 'e2e').filter((f) => f.endsWith('.ts'));
 // Inside node_modules, so tsc finds the bun and node types as it does from the repository root.
 mkdirSync('node_modules/.cache', { recursive: true });
 const dir = mkdtempSync(join('node_modules/.cache', 'maia-tsc-'));

@@ -4,8 +4,7 @@
 // has no limit: they answer the whole table, which grows (gate.library already answered 324 KB on
 // 2026-12-09). Add limit (and a cursor) to the op's input and LIMIT to its query. intent.queue is
 // bounded by its own rule (G-196). Ratchet: 12 on 2026-12-09, only falls.
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { files, text } from './lib';
 
 const DIR = 'test/golden/surface/ops';
 const COLLECTION = /\.(?:list|library|history|log|journal|jobs|flows|orders|inbox)$|_list$/;
@@ -13,15 +12,13 @@ const BOUNDED = new Set(['intent.queue']);
 
 type Op = { name: string; kind: string; input?: { properties?: Record<string, unknown> } };
 
-let names: string[] = [];
-try {
-	names = readdirSync(DIR).filter((f) => f.endsWith('.json'));
-} catch {
-	names = []; // a checkout without the golden surface has no ops to page
-}
+// A checkout without the golden surface has no ops to page.
+const names = files(DIR)
+	.filter((f) => /^[^/]+\.json$/.test(f.slice(DIR.length + 1)))
+	.map((f) => f.slice(DIR.length + 1));
 let count = 0;
 for (const file of names) {
-	const op = JSON.parse(readFileSync(join(DIR, file), 'utf8')) as Op;
+	const op = JSON.parse(text(`${DIR}/${file}`)) as Op;
 	if (op.kind !== 'query' || !COLLECTION.test(op.name) || BOUNDED.has(op.name)) continue;
 	if (op.input?.properties && 'limit' in op.input.properties) continue;
 	count++;

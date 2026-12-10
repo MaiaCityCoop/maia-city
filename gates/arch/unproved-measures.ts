@@ -1,21 +1,17 @@
 // I-186 (mutation testing, family 3 of the verification ladder): a measure is only trusted once a
 // test has planted the violation it names and seen it counted. Counts measures in gates/arch (a
-// file that prints its count with console.log) that no test file proves: none in test/ or gates/
-// names gates/arch and the measure, and no test imports the app module the measure wraps (as
-// first-load wraps scripts/first-load). Helpers that export functions (frontend-files) are not
-// measures.
+// file that prints its count with console.log, or with report() or outside() of lib.ts) that no
+// test file proves: none in test/ or gates/ names gates/arch and the measure, and no test imports
+// the app module the measure wraps (as first-load wraps scripts/first-load). Helpers that export
+// functions (frontend-files) are not measures.
 // Only files git tracks count. Write the fixture in a test/*.test.ts that runs the measure on a
 // throwaway tree. Must be 0.
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { files, text } from './lib';
 
-/** Only files git tracks count: the gates workspace also holds sources written from live. */
-const tracked = Bun.spawnSync(['git', 'ls-files', 'gates', 'test'])
-	.stdout.toString()
-	.split('\n')
-	.filter(Boolean);
+/** Only files git tracks count (lib.ts): the gates workspace also holds sources written from live. */
+const tracked = files('gates', 'test');
 
-const all = tracked.filter((f) => f.endsWith('.test.ts')).map((f) => readFileSync(f, 'utf8'));
+const all = tracked.filter((f) => f.endsWith('.test.ts')).map(text);
 const tests = all.filter((src) => src.includes('gates/arch'));
 /** The app modules a measure imports (../../scripts/x and the like): proved where they live. */
 const wrapped = (src: string) =>
@@ -27,8 +23,9 @@ const measures = tracked
 
 let count = 0;
 for (const f of measures) {
-	const src = readFileSync(join('gates/arch', f), 'utf8');
-	if (!src.includes('console.log(') || /^export (const|function)/m.test(src)) continue;
+	const src = text(`gates/arch/${f}`);
+	if (!/console\.log\(|\b(?:report|outside)\(/.test(src) || /^export (const|function)/m.test(src))
+		continue;
 	const name = f.slice(0, -3);
 	const named = new RegExp(`['"\`/]${name.replace(/[-]/g, '\\-')}(\\.ts)?['"\`]`);
 	if (tests.some((t) => named.test(t))) continue;
