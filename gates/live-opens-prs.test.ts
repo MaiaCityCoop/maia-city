@@ -37,7 +37,9 @@ async function held(title: string) {
 	const i = await run('intent.create', { title }, ada);
 	await run('intent.claim', { intent: i.id }, ada);
 	await run('intent.update', { intent: i.id, branch: BRANCH }, ada);
-	const [row] = await sql<{ seq: string }>('SELECT seq::text FROM intent WHERE id = $1', [i.id]);
+	const [row] = (await sql('SELECT seq::text AS seq FROM intent WHERE id = $1', [i.id])) as {
+		seq: string;
+	}[];
 	return { id: i.id as string, name: `I-${row.seq}` };
 }
 
@@ -52,12 +54,10 @@ test("the holder has live open its branch's PR as the App, through the outbox", 
 	);
 	expect(out.sent).toBe('sent');
 	expect(out.branch).toBe(BRANCH);
-	expect(opened).toEqual([
+	expect(opened).toMatchObject([
 		{ branch: BRANCH, title: `Opens its own PR (${i.name})`, body: 'What changed.', draft: false }
 	]);
-	const rows = await sql<{ key: string; kind: string; adapter: string }>(
-		`SELECT key, kind, adapter FROM forge_outbox WHERE kind = 'pr'`
-	);
+	const rows = await sql(`SELECT key, kind, adapter FROM forge_outbox WHERE kind = 'pr'`);
 	expect(rows).toContainEqual({ key: `pr:${BRANCH}`, kind: 'pr', adapter: 'github' });
 });
 

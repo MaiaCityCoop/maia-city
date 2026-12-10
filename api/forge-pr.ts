@@ -43,6 +43,11 @@ export async function openOrUpdatePr(call: PrCall, repo: string, o: PrWrite): Pr
 	return pr.number;
 }
 
+/** What the outbox does with a PR write where the forge cannot open PRs. */
+export function noOpenPr(): never {
+	throw new Error('no_open_pr');
+}
+
 /** The forge's openPr on GitHub, with the App's installation token. */
 export function prMethods(repo: string, token: () => Promise<string>) {
 	const call: PrCall = async (method, path, body) =>
