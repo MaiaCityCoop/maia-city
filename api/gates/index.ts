@@ -21,3 +21,4 @@ export {
 	type TreeEntry,
 	type TreeIndex
 } from './inputs';
+export { SEAL_VERSION, sealHolds, sealKey, sealOf, type Sealed } from './seal';
