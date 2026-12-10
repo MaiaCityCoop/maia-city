@@ -25,7 +25,9 @@ export const DELIVERED = ['merged', 'proposal', 'shipping', 'live'] as const;
  * The open work of an intent, as 'todo: <title>' and 'gate: G-n', in board order. With a run,
  * a gate counts green only with a passing newest verdict on that run's commit, whichever version
  * the run measured (a gate CI does not run, such as a review, by its newest verdict anywhere);
- * without a run, by its newest verdict. A gate measured only after merge (POST_MERGE) is never open.
+ * without a run, by its newest verdict. I-295: a gate the intent proposes a version of counts only
+ * by verdicts of that version, so one proposed after the run is open until a run measures it.
+ * A gate measured only after merge (POST_MERGE) is never open.
  */
 export async function openWork(
 	ctx: OpContext,
@@ -45,6 +47,10 @@ export async function openWork(
 		        WHERE v.gate_id = g.id
 		          AND ($2::text IS NULL OR NOT g.runner = ANY($4::text[])
 		               OR (v.commit_sha = $2 AND v.ref = $3))
+		          AND v.def_hash = coalesce(
+		                (SELECT c.def_hash FROM gate_change c
+		                 WHERE c.intent_id = $1 AND c.gate_id = g.id AND c.applied_at IS NULL),
+		                v.def_hash)
 		        ORDER BY v.at DESC, v.xmin::text::bigint DESC LIMIT 1) IS NOT TRUE
 		 ORDER BY g.seq`,
 		[intent, run?.sha ?? null, run?.ref ?? null, RUNNABLE, POST_MERGE]
