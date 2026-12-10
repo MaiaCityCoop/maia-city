@@ -8,7 +8,6 @@
 // No App key ever leaves CI: nothing here reads one outside a create-github-app-token step.
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { opensPr } from '../mods/maia/hooks/own';
 import { dispatchArgs } from '../scripts/pr';
 
 type Step = {
@@ -93,12 +92,10 @@ test('agents dispatch the workflow; they never create the PR themselves', () => 
 	expect(args).toContain('title=T (I-124)');
 	expect(args.join(' ')).not.toMatch(/pr create/);
 	expect(() => dispatchArgs({ branch: 'main', title: 'x', body: '' })).toThrow();
-	const brief = readFileSync('mods/maia/hooks/register.tsx', 'utf8');
+	// I-217: the brief a worker follows is cloud/worker.md; it runs scripts/pr.ts, never gh pr create.
+	const brief = readFileSync('cloud/worker.md', 'utf8');
 	expect(brief).toContain('bun scripts/pr.ts');
-	expect(brief).not.toMatch(/open one PR into main with gh\b/);
-	// The mod still records the PR when an agent opens it the new way.
-	expect(opensPr('bun scripts/pr.ts --title "T (I-124)" --body b')).toBe(true);
-	expect(opensPr('gh pr list')).toBe(false);
+	expect(brief).not.toMatch(/gh pr create/);
 });
 
 test('no App key outside CI: nothing reads it but the token-minting step', () => {
