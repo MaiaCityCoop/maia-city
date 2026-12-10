@@ -1,5 +1,5 @@
-// I-149: the Automations view's one read. Every mail flow comes from the registry the mail module
-// sends from (api/mail/flows.ts), so the view cannot drift from what runs: its trigger, conditions,
+// I-149: the mail flows' one read, drawn in the Flows view (I-263) beside the actor lanes until mail
+// runs on actors (I-262). Every mail flow comes from the registry the mail module sends from (api/mail/flows.ts), so the view cannot drift from what runs: its trigger, conditions,
 // delay, template and stream, the mail rendered with the flow's sample values, and its numbers
 // from mail_message (I-148), whose status Postmark's events roll forward.
 import * as z from 'zod';
@@ -35,7 +35,7 @@ export const mailFlowOps = [
 		name: 'mail.flows',
 		kind: 'query',
 		description:
-			'Every mail flow (Automations): its trigger, conditions, delay, template and stream, the mail it sends rendered with sample values, and how its mails went here: sent, delivered, opened, bounced, failed, last sent. Flows change in code (api/mail/flows.ts), never here.' +
+			'Every mail flow (drawn in the Flows view): its trigger, conditions, delay, template and stream, the mail it sends rendered with sample values, and how its mails went here: sent, delivered, opened, bounced, failed, last sent. Flows change in code (api/mail/flows.ts), never here.' +
 			PAGING(50),
 		input: z.object(paged(50, 100)),
 		run: async (ctx, i) => {

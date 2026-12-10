@@ -34,8 +34,10 @@
 			"description": "The people who run Maia City",
 			"includes": ["traveler"],
 			"grants": [
+				"actor.flows",
 				"actor.get",
 				"actor.kinds",
+				"actor.route",
 				"actor.send",
 				"trace.of",
 				"billing.order.any",
