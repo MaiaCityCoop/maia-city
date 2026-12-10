@@ -23,6 +23,7 @@ import { judgeValue } from '../api/gates';
 import { findGuilty, type Guilty } from './bisect';
 import { acceptResults, type Result } from './gate-results';
 import { measure as measureIn, run as runIn } from './gate-measure';
+import { forProofs } from './lean';
 import { callLive, LIVE } from './live-call';
 import { inParallel } from './pool';
 import { retry } from '../api/retry';
@@ -44,7 +45,7 @@ type Gate = {
 	name: string;
 	title: string;
 	def_hash: string;
-	runner: 'test' | 'metric';
+	runner: 'test' | 'metric' | 'proof';
 	spec: { path: string; name?: string };
 	rule: string;
 	source_hash: string;
@@ -225,6 +226,8 @@ async function measureAll(gates: Gate[]): Promise<Result[]> {
 			() => placed.add(g.gate_id),
 			() => {}
 		);
+	// I-209: the pinned Lean toolchain, fetched before any gate runs, only when a proof is planned.
+	await forProofs(gates);
 	return inParallel(gates, PARALLEL, (g) =>
 		placed.has(g.gate_id)
 			? measured(g).catch(() => ({ ...g, value: 0, ms: 0, log: 'error' }))
