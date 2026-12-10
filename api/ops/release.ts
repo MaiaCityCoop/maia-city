@@ -5,6 +5,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import * as z from 'zod';
 import { config } from '../config';
 import { RELEASE_CHECK_NAME } from '../forge';
+import { STATE_IS } from '../intent-lifecycle';
 import { tx } from './brain-store';
 import { send } from './forge-outbox';
 import { appendTrace, moveIntent } from './intents';
@@ -56,7 +57,7 @@ export function challengeOf(digest: string, nonce: string) {
 export async function openRelease(ctx: OpContext, nextSha: string) {
 	const intents = (
 		await ctx.db.query<{ id: string }>(
-			`SELECT id FROM intent WHERE state = 'proposal' ORDER BY seq`
+			`SELECT id FROM intent WHERE ${STATE_IS('state', 'proposal')} ORDER BY seq`
 		)
 	).map((r) => r.id);
 	if (!intents.length) return null;
@@ -144,7 +145,7 @@ async function afterSigning(ctx: OpContext, r: Release) {
 		});
 	// I-78: signed, the release to live is running: its intents are Shipping until live serves them.
 	const signed = await ctx.db.query<{ id: string }>(
-		`SELECT id FROM intent WHERE id = ANY($1::uuid[]) AND state = 'proposal'`,
+		`SELECT id FROM intent WHERE id = ANY($1::uuid[]) AND ${STATE_IS('state', 'proposal')}`,
 		[r.intents]
 	);
 	for (const i of signed)
