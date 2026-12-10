@@ -36,7 +36,10 @@ async function withOids(ctx: OpContext, versions: Version[]) {
 			 WHERE d.source_hash = u.hash AND d.source_oid IS NULL`,
 			[[...oids.keys()], [...oids.values()]]
 		);
-	return versions.map((v) => ({ ...v, source_oid: v.source_oid ?? oids.get(v.source_hash) ?? null }));
+	return versions.map((v) => ({
+		...v,
+		source_oid: v.source_oid ?? oids.get(v.source_hash) ?? null
+	}));
 }
 
 /**
