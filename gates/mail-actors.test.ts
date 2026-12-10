@@ -212,5 +212,7 @@ test('no mail is sent outside an actor: callers trigger flows, only the adapter 
 	}
 	expect(read('api/ops/onboarding.ts')).toMatch(/startMail\(\s*ctx,\s*'level-2'/);
 	expect(read('api/ops/onboarding.ts')).toMatch(/startMail\(\s*ctx,\s*'invite'/);
-	expect(read('api/onboarding/account.ts')).toMatch(/startMail\([^;]*'email-code'/);
+	// I-335: the account system asks for the code mail through the op mail.code.
+	expect(read('api/onboarding/account.ts')).toMatch(/runSystem\('accounts', 'mail\.code'/);
+	expect(read('api/ops/mail-flows.ts')).toMatch(/startMail\([^;]*'email-code'/);
 });

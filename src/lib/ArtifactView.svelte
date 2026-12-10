@@ -87,20 +87,26 @@
 	}));
 </script>
 
-{#if error}<p class="error" role="alert">{error}</p>{/if}
+{#if error}
+	<p class="error" role="alert">{error}</p>
+{/if}
 
 {#if r}
 	<section class="head" data-group={group}>
 		<div>
 			<p class="source">{artifactSource(r)}</p>
-			{#if r.note}<p class="note">{r.note}</p>{/if}
+			{#if r.note}
+				<p class="note">{r.note}</p>
+			{/if}
 		</div>
 		{#if href}
 			<a class="open" {href} target="_blank" rel="noopener noreferrer">
 				Open <Icon name="arrow" size={16} />
 			</a>
 		{:else if r.blob_hash}
-			<button class="open" onclick={open}>Download <Icon name="arrow" size={16} /></button>
+			<button type="button" class="open" onclick={open}>
+				Download <Icon name="arrow" size={16} />
+			</button>
 		{/if}
 	</section>
 
@@ -113,7 +119,11 @@
 			{:else if isPdf && blobUrl}
 				<iframe src={blobUrl} title={r.title}></iframe>
 			{:else if text != null}
-				{#if isMarkdown}<Markdown {text} />{:else}<pre>{text}</pre>{/if}
+				{#if isMarkdown}
+					<Markdown {text} />
+				{:else}
+					<pre>{text}</pre>
+				{/if}
 			{:else if r.thumbnail_hash}
 				<BlobImage hash={r.thumbnail_hash} url={r.thumbnail_url} alt={r.title} />
 			{:else if group === 'link' && r.url}
@@ -157,7 +167,7 @@
 				<ul>
 					{#each r.referenced_by.intents as i (i.id)}
 						<li>
-							<button class="ref" onclick={() => onIntent(i.name)}>
+							<button type="button" class="ref" onclick={() => onIntent(i.name)}>
 								<span class="tag">{i.name}</span>{i.title}
 							</button>
 						</li>
@@ -165,12 +175,14 @@
 					{#each r.referenced_by.trace as t (t.id)}
 						<li>
 							<button
+								type="button"
 								class="ref"
 								disabled={!t.intent}
 								onclick={() => t.intent && onIntent(t.intent)}
 							>
 								<span class="tag">{t.kind}</span>{t.title}{#if t.intent}
-									<span class="in">in {t.intent}</span>{/if}
+									<span class="in">in {t.intent}</span>
+								{/if}
 							</button>
 						</li>
 					{/each}

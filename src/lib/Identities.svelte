@@ -2,9 +2,8 @@
 	// I-189: every identity (human, agent, coop) with the accounts it speaks from, and what it
 	// authored. Read-only like every view (G-5): linking an account, merging two identities or
 	// splitting one off is asked of avenMAIA, who runs identity.link, identity.merge, identity.move.
-	import { errorText, op } from './data.svelte';
+	import { op, query } from './data.svelte';
 	import { ago } from './format';
-	import { onMount } from 'svelte';
 	import AsideMeta from './shell/AsideMeta.svelte';
 	import AsideNav from './shell/AsideNav.svelte';
 	import { useShell } from './shell/slots.svelte';
@@ -53,10 +52,16 @@
 	};
 	type Filter = IdentityKind | 'unclassified' | 'all';
 
-	let all = $state<Identity[]>([]);
-	let one = $state<Full | null>(null);
-	let loaded = $state(false);
-	let error = $state<string | null>(null);
+	// I-329: one query (data.svelte.ts): the identity when one is open, else the list.
+	const got = query<{ one?: Full; all?: Identity[] }>(async () =>
+		identity
+			? { one: await op<Full>('identity.get', { id: identity }) }
+			: { all: await op<Identity[]>('identity.list', {}) }
+	);
+	const all = $derived(got.value?.all ?? []);
+	const one = $derived(got.value?.one ?? null);
+	const loaded = $derived(got.value !== undefined || got.error !== null);
+	const error = $derived(got.error);
 	let filter = $state<Filter>('all');
 
 	const FILTERS: { key: Filter; label: string }[] = [
@@ -80,17 +85,6 @@
 	);
 	const kindOf = (i: Identity) => (i.kind ? KIND_LABEL[i.kind] : 'Unclassified');
 	const platform = (a: Account) => PLATFORM_LABEL[a.platform] ?? a.platform;
-
-	onMount(async () => {
-		try {
-			if (identity) one = await op<Full>('identity.get', { id: identity });
-			else all = await op<Identity[]>('identity.list', {});
-		} catch (e) {
-			error = errorText(e);
-		} finally {
-			loaded = true;
-		}
-	});
 </script>
 
 {#snippet accounts(list: Account[])}
@@ -98,11 +92,18 @@
 		{#each list as a (a.id)}
 			<li>
 				{#if a.url}
-					<a class="account" href={a.url} target="_blank" rel="noopener noreferrer">
-						<span class="platform">{platform(a)}</span>{a.handle}
+					<a
+						class="account text-sm radius-xs"
+						href={a.url}
+						target="_blank"
+						rel="noopener noreferrer"
+					>
+						<span class="platform text-xs">{platform(a)}</span>{a.handle}
 					</a>
 				{:else}
-					<span class="account"><span class="platform">{platform(a)}</span>{a.handle}</span>
+					<span class="account text-sm radius-xs">
+						<span class="platform text-xs">{platform(a)}</span>{a.handle}
+					</span>
 				{/if}
 			</li>
 		{/each}
@@ -123,8 +124,10 @@
 				{#each one.artifacts as r (r.id)}
 					<li>
 						<button class="ref" onclick={() => onArtifact(r.id)}>
-							<span class="tag">{r.subtype ? subtypeLabel(r.subtype) : r.kind}</span>{r.title}
-							<span class="via">via {PLATFORM_LABEL[r.platform] ?? r.platform}</span>
+							<span class="tag text-xs radius-pill">
+								{r.subtype ? subtypeLabel(r.subtype) : r.kind}
+							</span>{r.title}
+							<span class="via text-sm">via {PLATFORM_LABEL[r.platform] ?? r.platform}</span>
 						</button>
 					</li>
 				{:else}
@@ -151,9 +154,9 @@
 			<li class="identity">
 				<button class="who" onclick={() => onOpen(i.id)}>
 					<strong>{i.name}</strong>
-					<span class="tag" class:unclassified={!i.kind}>{kindOf(i)}</span>
-					{#if i.member_id}<span class="tag">member</span>{/if}
-					{#if i.authored}<span class="count">{i.authored} authored</span>{/if}
+					<span class="tag text-xs radius-pill" class:unclassified={!i.kind}>{kindOf(i)}</span>
+					{#if i.member_id}<span class="tag text-xs radius-pill">member</span>{/if}
+					{#if i.authored}<span class="count text-sm">{i.authored} authored</span>{/if}
 				</button>
 				{@render accounts(i.accounts)}
 			</li>
@@ -192,13 +195,9 @@
 
 <style>
 	.hint,
-	.empty,
 	.count,
 	.via {
 		color: var(--muted);
-	}
-	.error {
-		color: var(--red);
 	}
 	.identities,
 	.accounts,
@@ -225,18 +224,13 @@
 		outline-offset: 2px;
 	}
 	.tag {
-		font-size: 0.75rem;
 		color: var(--muted);
 		border: 1px solid var(--line);
-		border-radius: 999px;
 		padding: 0.05rem 0.5rem;
 		margin-right: 0.35rem;
 	}
 	.tag.unclassified {
 		border-style: dashed;
-	}
-	.count {
-		font-size: 0.85rem;
 	}
 	.accounts {
 		display: flex;
@@ -248,9 +242,7 @@
 		display: inline-flex;
 		align-items: baseline;
 		gap: 0.35rem;
-		font-size: 0.85rem;
 		border: 1px solid var(--line);
-		border-radius: 6px;
 		padding: 0.2rem 0.5rem;
 		color: inherit;
 		text-decoration: none;
@@ -260,7 +252,6 @@
 	}
 	.platform {
 		color: var(--muted);
-		font-size: 0.75rem;
 	}
 	.card {
 		margin: 1rem 0;
@@ -278,7 +269,6 @@
 		outline-offset: 2px;
 	}
 	.via {
-		font-size: 0.8rem;
 		margin-left: 0.35rem;
 	}
 </style>

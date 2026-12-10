@@ -9,12 +9,23 @@ import { github } from './github';
 import { polar } from './polar';
 import { postmark } from './postmark';
 import { stories } from './stories';
+import { thumbnails } from './thumbnails';
 import { zernio } from './zernio';
 
 export { BUDGET } from './github';
 export type { FireWrite } from './claude-tasks';
 
-export const OUTBOX = { github, claudeTasks, postmark, zernio, stories, polar, brain, evals };
+export const OUTBOX = {
+	github,
+	claudeTasks,
+	postmark,
+	zernio,
+	stories,
+	polar,
+	brain,
+	evals,
+	thumbnails
+};
 
 export type AdapterName = keyof typeof OUTBOX;
 /** Every write the outbox sends, as its adapters declare them. */

@@ -8,7 +8,7 @@
 <svelte:head><title>{title} · Maia City</title></svelte:head>
 
 <main class="legal">
-	<a class="back" href={resolve('/')}>← Maia City</a>
+	<a class="back text-md" href={resolve('/')}>← Maia City</a>
 	<h1>{title}</h1>
 	{@render children()}
 </main>
@@ -23,14 +23,11 @@
 	.back {
 		color: var(--muted);
 		text-decoration: none;
-		font-size: 0.9rem;
 	}
 	.legal :global(h2) {
-		font-size: 1.1rem;
 		margin-top: 2rem;
 	}
 	.legal :global(h3) {
-		font-size: 0.98rem;
 		margin-top: 1.4rem;
 	}
 	.legal :global(p),
