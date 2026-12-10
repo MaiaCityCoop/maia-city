@@ -17,7 +17,7 @@
 {#if images.length}
 	<div class="images" class:pending={removable}>
 		{#each images as img, i (img.hash + i)}
-			<figure>
+			<figure class="radius-sm">
 				<BlobImage hash={img.hash} url={img.src} alt="Sent to avenMAIA" fallback={placeholder} />
 				{#if removable}
 					<button type="button" aria-label="Remove image {i + 1}" onclick={() => remove(i)}>
@@ -41,9 +41,11 @@
 		justify-content: flex-start;
 		margin: 0;
 	}
+	/* the thumbnail's round corners: the figure clips its image (or placeholder) */
 	figure {
 		position: relative;
 		margin: 0;
+		overflow: hidden;
 	}
 	.images :global(img),
 	.placeholder {
@@ -51,7 +53,6 @@
 		width: 4.5rem;
 		height: 4.5rem;
 		object-fit: cover;
-		border-radius: var(--radius-sm);
 		background: var(--card-2);
 	}
 	/* I-283: a round x in the thumbnail's corner. */
@@ -65,7 +66,6 @@
 		place-items: center;
 		padding: 0;
 		border: 0;
-		border-radius: 999px;
 		background: var(--card);
 		color: var(--text);
 		cursor: pointer;

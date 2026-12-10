@@ -37,6 +37,8 @@ type Groups = {
 	roles: Record<string, string[]>;
 	clients: Record<string, string[]>;
 	runners: Record<string, string[]>;
+	/** I-335: each system principal (a webhook, the schedule) by its id, and its own groups. */
+	systems: Record<string, string[]>;
 	groups: Record<string, Group>;
 };
 
@@ -87,10 +89,12 @@ export const roleGroups = (role?: string | null): string[] => (role && SPEC.role
 
 /**
  * The groups a principal is in. An agent client named in groups.json (avenMAIA) has its own
- * groups instead of its person's; any other agent has its person's, less what is human-only.
+ * groups instead of its person's; any other agent has its person's, less what is human-only. A
+ * system principal (built only at the door, api/ops/index.ts) is in the groups its id declares.
  */
 export function groupsOf(user: User, ci?: CiClaims): string[] {
 	if (ci) return SPEC.runners[ci.runner ?? 'gates'] ?? [];
+	if (isSystem(user)) return SPEC.systems[user.id] ?? [];
 	const own = user.agent && user.client ? SPEC.clients[user.client] : undefined;
 	return own ?? roleGroups(user.role);
 }
@@ -106,6 +110,9 @@ const peopleOnly = (spec: Capability) => !!(spec.humanOnly || spec.grantsAccess)
 
 /** True when a capability grants access, so its op asks for a passkey step-up (I-305). */
 export const grantsAccess = (capability: string) => !!CAPS[capability]?.grantsAccess;
+
+/** I-335: true for a system principal (a webhook, the schedule), for the observed log line. */
+export const isSystem = (user: User) => user.role === 'system';
 
 /** True for an agent, a fact about the principal for behaviour that is not access (a recall). */
 export const isAgent = (user: User) => user.agent === true;

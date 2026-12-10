@@ -74,5 +74,5 @@ test("on phones the two lines sit over the sky in the scene's colours (cream nig
 	expect(worlds).toMatch(/top: 0;/);
 	expect(phone).toMatch(/\.worlds span \{[^}]*color: var\(--cream\);/);
 	expect(phone).toMatch(/\.worlds span:last-child \{[^}]*color: var\(--ground\);/);
-	expect(src).toMatch(/<p class="worlds" aria-hidden="true">/);
+	expect(src).toMatch(/<p class="worlds( text-xs)?" aria-hidden="true">/);
 });
