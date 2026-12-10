@@ -565,6 +565,14 @@ test('one account system, roles per environment, live board, storage', async ({ 
 	// zoomed; every field is 16px or more, and focusing the profile's name field leaves the bottom
 	// bar inside the screen.
 	await alice.goto(`${LIVE}/?v=profile`);
+	// I-377: one row per signed-in device, this one marked; the danger zone ends above the pill.
+	await expect(alice.getByText('This device')).toBeVisible();
+	await alice.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+	await expect(async () => {
+		const danger = (await alice.locator('#danger .rows').boundingBox())!;
+		const pill = (await alice.getByRole('navigation', { name: 'Quick' }).boundingBox())!;
+		expect(danger.y + danger.height).toBeLessThanOrEqual(pill.y);
+	}).toPass({ timeout: 5000 });
 	await alice.getByRole('button', { name: 'Change name' }).click();
 	const nameField = alice.getByLabel('Your name');
 	await nameField.focus();

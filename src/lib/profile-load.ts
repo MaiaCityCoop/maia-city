@@ -96,7 +96,7 @@ const BROWSERS: [RegExp, string][] = [
 	[/\bEdg(e|A|iOS)?\//, 'Edge'],
 	[/\b(OPR|Opera)\//, 'Opera'],
 	[/\b(Firefox|FxiOS)\//, 'Firefox'],
-	[/\b(Chrome|CriOS)\//, 'Chrome'],
+	[/\b(HeadlessChrome|Chrome|CriOS)\//, 'Chrome'],
 	[/\bSafari\//, 'Safari']
 ];
 const SYSTEMS: [RegExp, string][] = [

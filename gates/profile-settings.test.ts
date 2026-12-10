@@ -36,6 +36,11 @@ test('a user agent reads as a browser on a system', () => {
 	expect(readAgent(UA.linuxFirefox)).toEqual({ browser: 'Firefox', system: 'Linux' });
 	// The Claude app's sign-in window (an agent's approval) says so instead of 'Chrome'.
 	expect(readAgent(UA.claudeApp)).toEqual({ browser: 'Claude app', system: 'macOS' });
+	expect(
+		readAgent(
+			'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 HeadlessChrome/131.0.0.0 Safari/537.36'
+		)
+	).toEqual({ browser: 'Chrome', system: 'Linux' });
 	expect(readAgent(null)).toEqual({ browser: 'Unknown browser', system: 'unknown system' });
 });
 
