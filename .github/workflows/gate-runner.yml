@@ -126,8 +126,8 @@ jobs:
   # Pushes to main, next and live run merged code only: one job measures and reports.
   gates:
     name: gates (push)
-    # I-60: a dispatched or scheduled run stands in for the push it replaces, on main, next and live.
-    if: github.event_name == 'push' || ((github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/next' || github.ref == 'refs/heads/live'))
+    # I-60: a dispatched run stands in for the push it replaces, on main, next and live.
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/next' || github.ref == 'refs/heads/live'))
     permissions:
       contents: read
       id-token: write
