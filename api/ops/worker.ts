@@ -8,9 +8,12 @@ import * as z from 'zod';
 import { fireText, getFire } from '../cloud-worker';
 import { getForge } from '../forge';
 import { send } from './forge-outbox';
-import { appendTrace } from './intents';
-import { offsetOf, paged, PAGING } from './page';
+import { appendTrace, HOLDABLE } from './intents';
+import { NEED_LEVELS, waitsOf, waitText } from './needs';
+import { pageOf, paged, PAGING } from './page';
 import { defineOp, type OpContext } from './registry';
+
+type Delegated = { id: string; name: string; title: string };
 
 /** How long a delegation may go without its draft PR before the sweep opens it. */
 export const PENDING_MIN = 20;
@@ -20,10 +23,7 @@ export const PENDING_MIN = 20;
  * fires the task itself with a text naming the intent; without it, it asks GitHub for the draft PR
  * that fires the task (I-215). Either goes through the outbox (I-249).
  */
-export async function startWorker(
-	ctx: OpContext,
-	intent: { id: string; name: string; title: string }
-) {
+async function launch(ctx: OpContext, intent: Delegated) {
 	const fire = !!getFire();
 	if (!fire && !getForge()?.dispatch) return;
 	const sent = fire
@@ -52,6 +52,62 @@ export async function startWorker(
 	await appendTrace(ctx, { about: [intent.id], ...said });
 }
 
+/** Each of the given intents with what it still waits for (I-260), in one read. */
+async function withWaits<T extends Delegated>(ctx: OpContext, rows: T[]) {
+	const waits = await waitsOf(
+		ctx,
+		rows.map((r) => r.id)
+	);
+	return rows.map((r) => ({ ...r, waits: waits.get(r.id) ?? [] }));
+}
+
+/**
+ * Starts the intent's cloud worker once every intent it needs has reached the need's level (I-260):
+ * a delegation and a hand-back call it. Until then the intent says what it waits for, and
+ * startFreed starts it when the last one lands.
+ */
+export async function startWorker(ctx: OpContext, intent: Delegated) {
+	const [{ waits }] = await withWaits(ctx, [intent]);
+	if (!waits.length) return launch(ctx, intent);
+	await appendTrace(ctx, {
+		about: [intent.id],
+		kind: 'note',
+		title: `Waits for ${waitText(waits)}: its worker starts when they land`,
+		description: 'It needs them (intent.needs); live starts its worker when the last one lands.',
+		outcome: 'open'
+	});
+}
+
+/** The delegations nobody works on yet: delegated to Claude, no PR, no live claim (I-260). */
+const FREE_DELEGATIONS = `i.delegate_to = 'claude' AND i.pr_number IS NULL AND i.state = ANY($1::text[])
+	AND NOT EXISTS (SELECT 1 FROM claim c WHERE c.intent_id = i.id AND c.holder IS NOT NULL AND c.expires_at > now())`;
+
+/** At most this many delegations are read at once: the ones a landing frees, or the sweep's. */
+const DELEGATIONS_MAX = 200;
+
+/** Whether an intent in this state meets a need of this level. */
+const meets = (level: string, state: string) =>
+	state === 'live' || (level === 'merged' && ['merged', 'proposal', 'shipping'].includes(state));
+
+/**
+ * I-260: an intent moved from one state to another; start the worker of every free delegation whose
+ * need on it this move met, and that now waits for nothing else. moveIntent calls it on every move
+ * to merged or further, so a 'live' need starts its worker when the intent reaches live.
+ */
+export async function startFreed(ctx: OpContext, moved: string, from: string, to: string) {
+	const levels = NEED_LEVELS.filter((l) => meets(l, to) && !meets(l, from));
+	if (!levels.length) return;
+	const needing = await ctx.db.query<Delegated>(
+		`SELECT i.id, 'I-' || i.seq AS name, i.title FROM intent i
+		 JOIN intent_need n ON n.intent_id = i.id AND n.need_id = $2 AND n.level = ANY($3::text[])
+		 WHERE ${FREE_DELEGATIONS}
+		 ORDER BY i.delegated_at, i.id LIMIT $4`,
+		[HOLDABLE, moved, levels, DELEGATIONS_MAX]
+	);
+	const free = (await withWaits(ctx, needing)).filter((r) => !r.waits.length);
+	for (const r of free) await launch(ctx, r);
+}
+
 export const workerOps = [
 	// I-215: a draft that never opened (live's dispatch refused, the cloud-draft run failed for good)
 	// leaves nothing on GitHub to see; the needs-fixing sweep asks live here and opens it.
@@ -59,20 +115,22 @@ export const workerOps = [
 		name: 'cloud.pending',
 		kind: 'query',
 		description:
-			`For the needs-fixing sweep: intents delegated to Claude more than ${PENDING_MIN} minutes ago that still have no PR and no live claim, oldest first, with id, name and title; the sweep opens their draft PRs.` +
+			`For the needs-fixing sweep: intents delegated to Claude more than ${PENDING_MIN} minutes ago that still have no PR and no live claim and wait for no intent they need (I-260), oldest first, with id, name and title; the sweep opens their draft PRs.` +
 			PAGING(10),
 		input: z.object({ ...paged(10, 50) }),
-		run: async (ctx, { limit, cursor }) => ({
-			intents: await ctx.db.query<{ id: string; name: string; title: string }>(
+		run: async (ctx, { limit, cursor }) => {
+			// I-260: one still waiting for the intents it needs has no draft to open yet.
+			const due = await ctx.db.query<Delegated>(
 				`SELECT i.id, 'I-' || i.seq AS name, i.title FROM intent i
-				 WHERE i.delegate_to = 'claude' AND i.pr_number IS NULL
-				   AND i.state IN ('idea', 'defined', 'working')
-				   AND i.delegated_at < now() - make_interval(mins => $1)
-				   AND NOT EXISTS (SELECT 1 FROM claim c WHERE c.intent_id = i.id AND c.expires_at > now())
-				 ORDER BY i.delegated_at, i.id LIMIT $2 OFFSET $3`,
-				[PENDING_MIN, limit, offsetOf(cursor)]
-			)
-		})
+				 WHERE ${FREE_DELEGATIONS} AND i.delegated_at < now() - make_interval(mins => $2)
+				 ORDER BY i.delegated_at, i.id LIMIT $3`,
+				[HOLDABLE, PENDING_MIN, DELEGATIONS_MAX]
+			);
+			const free = (await withWaits(ctx, due)).filter((r) => !r.waits.length);
+			return {
+				intents: pageOf(free, limit, cursor).map(({ id, name, title }) => ({ id, name, title }))
+			};
+		}
 	}),
 	// I-237: live's link of an intent to its PR, not the branch name, says which PRs the sweep wakes a
 	// worker for; a held lease says someone is already at work on it.
