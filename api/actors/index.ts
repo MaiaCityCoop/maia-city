@@ -19,7 +19,9 @@ export const ADAPTERS = {
 	/** I-267: Polar, billing's only way out (sync, reconcile, a customer's state, invoices). */
 	polar: ['polar'],
 	/** I-267: the brain's upkeep cycle, under its own budget. */
-	brain: ['upkeep']
+	brain: ['upkeep'],
+	/** I-223: one play of the rule evals, through avenMAIA's model (live holds its key). */
+	evals: ['play']
 } as const satisfies Record<string, readonly Write['kind'][]>;
 export type Adapter = keyof typeof ADAPTERS;
 

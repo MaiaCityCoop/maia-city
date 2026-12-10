@@ -35,7 +35,14 @@ function runAll(pass: (id: string) => boolean, tokens = 1000) {
 	while (playOf(s)?.kind === 'play') {
 		const id = playOf(s).play.id as string;
 		played.push(id);
-		s = step(s, 'played', { ok: true, effect: `play:${id}`, id, passed: pass(id), tokens, cost: 0 });
+		s = step(s, 'played', {
+			ok: true,
+			effect: `play:${id}`,
+			id,
+			passed: pass(id),
+			tokens,
+			cost: 0
+		});
 	}
 	return { s, played };
 }
@@ -80,7 +87,14 @@ test('a run stops once it has spent its token budget, and proposes nothing', () 
 	const big = Math.ceil(config.evals.tokensPerRun / 3);
 	for (let i = 0; i < 3; i++) {
 		const id = playOf(s).play.id;
-		s = step(s, 'played', { ok: true, effect: `play:${id}`, id, passed: true, tokens: big, cost: 0 });
+		s = step(s, 'played', {
+			ok: true,
+			effect: `play:${id}`,
+			id,
+			passed: true,
+			tokens: big,
+			cost: 0
+		});
 	}
 	expect(s.state).toBe('idle');
 	expect(s.effects).toEqual([]);
@@ -92,7 +106,14 @@ test('a play answered twice counts once', () => {
 	const s0 = step(start(), 'tick', { commit: 'c1' });
 	const id = playOf(s0).play.id;
 	const once = step(s0, 'played', { ok: true, effect: 'x', id, passed: true, tokens: 5, cost: 0 });
-	const twice = step(once, 'played', { ok: true, effect: 'x', id, passed: true, tokens: 5, cost: 0 });
+	const twice = step(once, 'played', {
+		ok: true,
+		effect: 'x',
+		id,
+		passed: true,
+		tokens: 5,
+		cost: 0
+	});
 	expect(twice.effects).toEqual([]);
 	expect(twice.data.run.tokens).toBe(5);
 });

@@ -12,8 +12,11 @@
 // I-264: so do Zernio's writes (a post's publish, read, reschedule, cancel), whose answer is Zernio's
 // word on the post, and a post's link to its live URL, a write to our own store.
 // I-267: Polar's writes (billing's sync, reconcile, a customer's state, invoices) and the brain's
-// upkeep cycle go through here too, each adapter under its own budget, sent with the context.
+// upkeep cycle go through here too, each adapter under its own budget, sent with the context; I-223:
+// so does each play of the rule evals (one at a time: a play can outlast a drain's lease).
 import { type Adapter, adapterOf } from '../actors';
+import { getAiGateway } from '../ai';
+import { type Play, playOne, SET } from '../evals';
 import { getFire } from '../cloud-worker';
 import { config } from '../config';
 import { type AutoMerge, type Check, getForge, noOpenPr, type PrWrite } from '../forge';
@@ -21,12 +24,13 @@ import type { Action } from '../reconcile';
 import { canonical } from '../gates';
 import { log } from '../log';
 import { deliverMail, type MailWrite } from '../mail';
-import { getPublisher, type PublishInput } from '../zernio';
+import type { PublishInput } from '../zernio';
 import { deliverFire, taskRoom, throttled, traceStarts } from './fire-tasks';
 import type { OpContext } from './registry';
 import { polarReady } from './billing';
 import type { PolarWrite } from './billing-events';
 import { upkeep } from './brain-upkeep';
+import { deliverPost, isPostWrite } from './post-writes';
 
 /** GitHub's sends per window, below its secondary limits (80 a minute, 500 an hour). */
 export const BUDGET = { perMinute: 60, perHour: 400 };
@@ -39,7 +43,8 @@ const SERVICE: Record<Adapter, { perMinute: number; perHour: number }> = {
 	zernio: { perMinute: 30, perHour: 600 },
 	stories: { perMinute: 600, perHour: 36_000 },
 	polar: { perMinute: 30, perHour: 600 },
-	brain: { perMinute: 2, perHour: 12 }
+	brain: { perMinute: 2, perHour: 12 },
+	evals: { perMinute: 1, perHour: 60 }
 };
 type Service = Adapter;
 /** How long a row a drain took stays its own before another drain may take it. */
@@ -75,13 +80,8 @@ export type Write =
 	/** I-267: one write to Polar, made by the billing actor. */
 	| PolarWrite
 	/** I-267: one cycle of the brain's upkeep (it runs only what is due). */
-	| { kind: 'upkeep' };
-
-/** The writes that are about one post: one unsent write of each kind per post. */
-const POST_WRITES = ['publish', 'read', 'reschedule', 'cancel', 'link'] as const;
-type PostWrite = Extract<Write, { kind: (typeof POST_WRITES)[number] }>;
-const isPostWrite = (w: Write): w is PostWrite =>
-	(POST_WRITES as readonly string[]).includes(w.kind);
+	| { kind: 'upkeep' }
+	| { kind: 'play'; play: Play }; // I-223: one play of the rule evals
 
 /** sent: the service has it; queued: it waits in the outbox; none: no forge here (tests, next). */
 export type Sent = 'sent' | 'queued' | 'none';
@@ -103,6 +103,7 @@ export function keyOf(w: Write): string {
 	if (w.kind === 'polar')
 		return `polar:${w.op}${'user' in w ? `:${w.user}` : 'order' in w ? `:${w.order}` : ''}`;
 	if (w.kind === 'upkeep') return 'upkeep:brain';
+	if (w.kind === 'play') return `play:${w.play.id}`;
 	if (w.kind === 'automerge') return `automerge:${w.pr.number}`;
 	if (w.kind === 'pr') return `pr:${w.branch}`;
 	if (w.kind === 'heal') return `heal:${healSubject(w.action)}`;
@@ -114,7 +115,13 @@ type Row = { id: string; kind: Write['kind']; body: Write; attempts: number; seq
 const serviceOf = adapterOf;
 /** Whether this environment can send to the service at all; mail, posts and upkeep always can. */
 const reachable = (s: Service) =>
-	s === 'claudeTasks' ? !!getFire() : s === 'github' ? !!getForge() : s !== 'polar' || polarReady();
+	s === 'claudeTasks'
+		? !!getFire()
+		: s === 'github'
+			? !!getForge()
+			: s === 'evals'
+				? !!getAiGateway()
+				: s !== 'polar' || polarReady();
 
 /**
  * Who an effect's answer goes to: an actor instance and the message type it comes back as. I-275:
@@ -217,28 +224,6 @@ async function room(ctx: OpContext, s: Service): Promise<number> {
 /** A refused or failed send is tried again after 30 s, 60 s, 120 s ... up to 15 minutes. */
 const backoffS = (attempts: number) => Math.min(30 * 2 ** (attempts - 1), MAX_BACKOFF_S);
 
-/** I-264: a post's link, once: the artifact is made only while the post points at none. */
-async function link(ctx: OpContext, w: Extract<Write, { kind: 'link' }>) {
-	await ctx.db.query(
-		`WITH a AS (
-		   INSERT INTO artifact (id, kind, title, url, created_by)
-		   SELECT gen_random_uuid(), 'other', $2, $3, 'zernio' FROM content_post
-		   WHERE id = $1 AND artifact_id IS NULL RETURNING id)
-		 UPDATE content_post p SET artifact_id = a.id, updated_at = now() FROM a WHERE p.id = $1`,
-		[w.post, `${w.platform} post`, w.url]
-	);
-}
-
-/** I-264: a post's write to Zernio; its answer (a Publication) goes back to the post actor. */
-async function deliverPost(ctx: OpContext, w: PostWrite): Promise<unknown> {
-	if (w.kind === 'link') return link(ctx, w);
-	const zernio = getPublisher();
-	if (w.kind === 'publish') return zernio.publish(w.input);
-	if (w.kind === 'read') return zernio.read(w.externalId);
-	if (w.kind === 'reschedule') return zernio.reschedule(w.externalId, w.scheduledFor, w.timezone);
-	return zernio.cancel(w.externalId);
-}
-
 /** Sends one write; an object it answers rides on the reply to the actor that asked (I-262). */
 async function deliver(ctx: OpContext, w: Write, left: Map<string, number>): Promise<unknown> {
 	if (w.kind === 'mail') return deliverMail(w.mail);
@@ -247,6 +232,7 @@ async function deliver(ctx: OpContext, w: Write, left: Map<string, number>): Pro
 	// static import of billing-events would close an import cycle (I-183).
 	if (w.kind === 'polar') return (await import('./billing-events')).polarWrite(ctx, w);
 	if (w.kind === 'upkeep') return upkeep(ctx);
+	if (w.kind === 'play') return playOne(getAiGateway()!, SET, w.play);
 	// I-287: the worker task with the most left takes it; its answer names the task.
 	if (w.kind === 'fire') return { task: await deliverFire(w, left) };
 	const forge = getForge();
