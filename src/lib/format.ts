@@ -60,3 +60,37 @@ export function bytes(n: number | null | undefined) {
 	if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`;
 	return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
+
+/** The days between an ISO moment's UTC day and now's: 0 today, 1 yesterday. */
+const daysAgo = (iso: string, now: number) =>
+	Math.round(
+		(Date.parse(new Date(now).toISOString().slice(0, 10)) - Date.parse(iso.slice(0, 10))) / 864e5
+	);
+
+/** I-370: a mail list's time: "12:15" today, "Yesterday", "8 Dec", "8 Dec 2025" in another year. */
+export function mailTime(iso: string, now = Date.now()) {
+	const ago = daysAgo(iso, now);
+	if (ago === 0) return clock(iso);
+	if (ago === 1) return 'Yesterday';
+	const d = new Date(iso);
+	const sameYear = d.getUTCFullYear() === new Date(now).getUTCFullYear();
+	return d.toLocaleDateString('en-GB', {
+		day: 'numeric',
+		month: 'short',
+		...(!sameYear && { year: 'numeric' }),
+		timeZone: 'UTC'
+	});
+}
+
+/** I-370: a mail list's day group: "Today", "Yesterday", "Tuesday, 8 December". */
+export function mailDay(iso: string, now = Date.now()) {
+	const ago = daysAgo(iso, now);
+	if (ago === 0) return 'Today';
+	if (ago === 1) return 'Yesterday';
+	const d = new Date(iso);
+	const part = (o: Intl.DateTimeFormatOptions) =>
+		d.toLocaleDateString('en-GB', { ...o, timeZone: 'UTC' });
+	const year =
+		d.getUTCFullYear() === new Date(now).getUTCFullYear() ? '' : ` ${d.getUTCFullYear()}`;
+	return `${part({ weekday: 'long' })}, ${part({ day: 'numeric', month: 'long' })}${year}`;
+}
