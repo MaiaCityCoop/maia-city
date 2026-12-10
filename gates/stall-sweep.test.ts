@@ -1,15 +1,18 @@
-// G (I-259) Live sweeps stalled PRs itself: nothing waits on a GitHub schedule to be woken.
+// G (I-259, I-285) Live sweeps stalled PRs itself, and wakes their workers by firing the task.
 // 2026-12-10: needs-fixing.yml's 15-minute schedule ran once between 05:54 and 08:36 UTC (GitHub
 // drops scheduled runs), and PR #577 turned DIRTY when #575 merged; only its still-running worker
-// noticed. Now live decides, from its own PR facts (pr_facts) and claims:
+// noticed. Then (I-285) a label woke the worker through the task's own GitHub trigger, past live's
+// budget and trace. Now live decides, from its own PR facts (pr_facts) and claims, and starts:
 //   - by event: a delivery that says main moved (a push to main, main's check suite) reads every open
-//     intent PR again, and one that now conflicts is labeled needs-fixing at once; a failed check
-//     suite or run of a PR labels it at once;
+//     intent PR again, and one that now conflicts wakes its worker at once; a failed check suite or
+//     run of a PR wakes it at once;
 //   - by schedule: /jobs/reconcile (Neon) sweeps every open intent PR, and fires the worker again for
-//     a delegation whose draft never opened (cloud.pending's question), at most once per 20 minutes;
-//   - a held claim, a PR waiting on a person (needs-person) or one labeled within the hour is left
-//     alone; every label is a write through the outbox (kind label, GitHub's budget);
-//   - needs() is one rule, in api/stall.ts, which the old script imports until it is retired.
+//     a delegation whose PR never opened, at most once per 20 minutes;
+//   - a wake is a fire of the task through the outbox (the claudeTasks adapter and its budget) naming
+//     the intent, its PR and why, and a trace record on the intent; no label is written;
+//   - a held claim, a PR waiting on a person (needs-person) or one woken within the hour is left
+//     alone; without the task's token nothing is fired;
+//   - needs() is one rule, in api/stall.ts.
 import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { Forge } from '../api/forge';
@@ -38,9 +41,11 @@ const clean = (more: Partial<PrFacts> = {}): PrFacts => ({
 });
 /** What GitHub says of each PR now. */
 const github = new Map<number, PrFacts>();
-const labeled: number[] = [];
 const fired: string[] = [];
 let refuse = false;
+/** The PRs the fires since the last reset woke, in order. */
+const woken = () =>
+	fired.flatMap((t) => (/^Wake intent .*: PR #(\d+) /.exec(t) ? [Number(RegExp.$1)] : []));
 
 const forge: Forge = {
 	check: async () => {},
@@ -48,9 +53,8 @@ const forge: Forge = {
 		Object.fromEntries(numbers.filter((n) => github.has(n)).map((n) => [n, github.get(n)!])),
 	pipelineFacts: async () => ({ branches: [], prs: [], runs: [] }),
 	heal: async () => {},
-	label: async (pr, name) => {
-		if (refuse) throw new Error(`github /repos/o/r/issues/${pr}/labels: 403`);
-		if (name === 'needs-fixing') labeled.push(pr);
+	dispatch: async () => {
+		throw new Error('no dispatch starts a worker');
 	}
 };
 
@@ -91,7 +95,10 @@ beforeAll(async () => {
 	run = (name, input = {}) => ops.runOp(name, input, admin);
 	app = (await import('../api/index')).app as never;
 	(await import('../api/forge')).setForge(forge);
-	(await import('../api/cloud-worker')).setFire(async (text) => void fired.push(text));
+	(await import('../api/cloud-worker')).setFire(async (text) => {
+		fired.push(text);
+		if (refuse) throw new Error('claude /fire: 429');
+	});
 });
 afterAll(async () => {
 	(await import('../api/forge')).setForge(null);
@@ -99,13 +106,12 @@ afterAll(async () => {
 	await stop();
 });
 beforeEach(() => {
-	labeled.length = 0;
 	fired.length = 0;
 	refuse = false;
 });
 
 test('a push to main that makes a PR conflict wakes its worker at once, without a schedule', async () => {
-	await intentWithPr(901);
+	const a = await intentWithPr(901);
 	await intentWithPr(902, true);
 	github.set(901, clean());
 	github.set(902, clean());
@@ -113,26 +119,37 @@ test('a push to main that makes a PR conflict wakes its worker at once, without 
 		action: 'opened',
 		pull_request: { number: 901, head: { sha: 'h901', ref: 'feat/a' } }
 	});
-	expect(labeled).toEqual([]);
-	// #575 merges: both PRs now conflict with main. Only the one nobody holds is labeled.
+	expect(woken()).toEqual([]);
+	// #575 merges: both PRs now conflict with main. Only the one nobody holds is woken.
 	github.set(901, clean({ conflict: true }));
 	github.set(902, clean({ conflict: true }));
 	await deliver('push', { ref: 'refs/heads/main', after: 'm2' });
-	expect(labeled).toEqual([901]);
-	labeled.length = 0;
-	// main's own check suite says main moved too; labeled within the hour, #901 is left alone.
+	expect(woken()).toEqual([901]);
+	expect(fired[0]).toMatch(
+		/^Wake intent I-\d+ \([0-9a-f-]{36}\): PR #901 needs its worker: it conflicts with main\.$/
+	);
+	fired.length = 0;
+	// main's own check suite says main moved too; woken within the hour, #901 is left alone.
 	await deliver('check_suite', {
 		action: 'completed',
 		check_suite: { head_sha: 'm2', head_branch: 'main', conclusion: 'success', pull_requests: [] }
 	});
-	expect(labeled).toEqual([]);
+	expect(woken()).toEqual([]);
 	const [w] = await sql(
-		`SELECT kind, adapter, sent_at IS NOT NULL AS sent FROM forge_outbox WHERE key = 'label:901:needs-fixing'`
+		`SELECT kind, adapter, sent_at IS NOT NULL AS sent FROM forge_outbox WHERE key = 'fire:' || $1`,
+		[a]
 	);
-	expect(w).toEqual({ kind: 'label', adapter: 'github', sent: true });
+	expect(w).toEqual({ kind: 'fire', adapter: 'claudeTasks', sent: true });
+	const { trace } = await run('intent.get', { intent: a });
+	expect(trace.map((t: { title: string }) => t.title)).toContain(
+		'Cloud worker woken for ' +
+			(await run('intent.get', { intent: a })).name +
+			': PR #901, it conflicts with main'
+	);
+	expect(await sql(`SELECT 1 FROM forge_outbox WHERE kind = 'label'`)).toEqual([]);
 });
 
-test("a PR's failed check suite labels it at once; a person's PR and an unlinked one are left alone", async () => {
+test("a PR's failed check suite wakes its worker at once; a person's PR and an unlinked one are left alone", async () => {
 	await intentWithPr(911);
 	await intentWithPr(912);
 	github.set(911, clean({ checks: [{ name: 'gates / gates', state: 'failed' }] }));
@@ -148,7 +165,8 @@ test("a PR's failed check suite labels it at once; a person's PR and an unlinked
 				pull_requests: [{ number: pr, head: { ref: `feat/${pr}` } }]
 			}
 		});
-	expect(labeled).toEqual([911]);
+	expect(woken()).toEqual([911]);
+	expect(fired[0]).toContain('PR #911 needs its worker: gates / gates failure.');
 });
 
 test("a judge red only on the intent's open todos is the worker's own work in progress", async () => {
@@ -163,7 +181,7 @@ test("a judge red only on the intent's open todos is the worker's own work in pr
 		action: 'completed',
 		check_run: { head_sha: 'h921', pull_requests: [{ number: 921, head: { ref: 'feat/921' } }] }
 	});
-	expect(labeled).toEqual([]);
+	expect(woken()).toEqual([]);
 });
 
 test("Neon's schedule sweeps what no event woke: a quiet draft, and a delegation whose draft never opened", async () => {
@@ -180,30 +198,50 @@ test("Neon's schedule sweeps what no event woke: a quiet draft, and a delegation
 		[id]
 	);
 	const r = await (await app.request('/jobs/reconcile', { method: 'POST' })).json();
-	expect(labeled).toContain(931);
-	expect(fired).toHaveLength(1);
-	expect(fired[0]).toContain(id);
-	expect(r.swept.labeled.join(' ')).toContain('#931');
-	// The next pass, ten minutes on: fired within 20 minutes, it is not fired again.
+	expect(woken()).toEqual([931]);
+	expect(fired.filter((t) => t.startsWith('Start intent'))).toHaveLength(1);
+	expect(fired.find((t) => t.startsWith('Start intent'))).toContain(id);
+	expect(r.swept.woken.join(' ')).toContain('#931');
+	expect(r.swept.refired).toHaveLength(1);
+	// The next pass, ten minutes on: fired within 20 minutes, nothing is fired again.
+	fired.length = 0;
 	await app.request('/jobs/reconcile', { method: 'POST' });
-	expect(fired).toHaveLength(1);
+	expect(fired).toEqual([]);
 	expect(read('neon.ts')).toContain("functionPath: '/jobs/reconcile'");
 });
 
-test('while GitHub refuses, the label waits in the outbox and a second sweep adds no write', async () => {
-	await intentWithPr(941);
+test('while the task refuses, the wake waits in the outbox and a second sweep adds no fire', async () => {
+	const id = await intentWithPr(941);
 	github.set(941, clean({ conflict: true }));
 	refuse = true;
 	await app.request('/jobs/reconcile', { method: 'POST' });
 	await app.request('/jobs/reconcile', { method: 'POST' });
-	const rows = await sql(`SELECT sent_at FROM forge_outbox WHERE key = 'label:941:needs-fixing'`);
+	const rows = await sql(`SELECT sent_at FROM forge_outbox WHERE key = 'fire:' || $1`, [id]);
 	expect(rows).toEqual([{ sent_at: null }]);
 });
 
-test('one needs() decides, in live; the label is a declared GitHub write', async () => {
+test('without the task token nothing is fired, and nothing asks GitHub', async () => {
+	const { setFire } = await import('../api/cloud-worker');
+	setFire(null);
+	try {
+		const id = await intentWithPr(951);
+		github.set(951, clean({ conflict: true }));
+		const r = await (await app.request('/jobs/reconcile', { method: 'POST' })).json();
+		expect(r.swept).toEqual({ woken: [], refired: [] });
+		expect(await sql(`SELECT 1 FROM forge_outbox WHERE key = 'fire:' || $1`, [id])).toEqual([]);
+		expect(fired).toEqual([]);
+	} finally {
+		setFire(async (text) => {
+			fired.push(text);
+			if (refuse) throw new Error('claude /fire: 429');
+		});
+	}
+});
+
+test('one needs() decides, in live; a wake is a fire, never a GitHub write', async () => {
 	const { ADAPTERS } = await import('../api/actors');
-	expect(ADAPTERS.github).toContain('label');
-	expect(read('scripts/needs-fixing.ts')).toContain("from '../api/stall'");
-	expect(read('scripts/needs-fixing.ts')).not.toMatch(/export function needs\(/);
+	expect(ADAPTERS.claudeTasks as readonly string[]).toEqual(['fire']);
+	expect(ADAPTERS.github as readonly string[]).not.toContain('label');
 	expect(read('api/ops/stall-sweep.ts')).toContain("from '../stall'");
+	expect(read('api/ops/stall-sweep.ts')).not.toMatch(/sendAll|kind: 'label'/);
 });

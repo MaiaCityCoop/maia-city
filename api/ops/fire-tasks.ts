@@ -69,7 +69,7 @@ export async function traceStarts(ctx: OpContext, sent: { body: Write; task?: st
 		await appendTrace(ctx, {
 			about: [(r.body as FireWrite).intent],
 			kind: 'note',
-			title: `Cloud worker started for ${(r.body as { name?: string }).name ?? 'it'}: live fired its task`,
+			title: (r.body as FireWrite).did ?? 'Cloud worker started: live fired its task',
 			description: `Task ${r.task} took it.${skipped.length ? ` Skipped ${skipped.join(', ')}: their tokens are not set on this live.` : ''}`,
 			outcome: 'ok'
 		});

@@ -57,7 +57,7 @@ async function idea(title: string) {
 	return id;
 }
 const started = async (id: string) =>
-	(await trace(id)).find((t) => t.title.startsWith('Cloud worker started for'));
+	(await trace(id)).find((t) => t.title.startsWith('Cloud worker started'));
 const trace = async (id: string) =>
 	((await run('intent.get', { intent: id })) as { trace: { title: string; description: string }[] })
 		.trace;

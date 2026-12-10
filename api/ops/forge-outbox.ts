@@ -56,10 +56,11 @@ export type Write =
 	| { kind: 'automerge'; pr: AutoMerge }
 	/** I-252: one action of the healing pass (re-run, cancel, start, reopen, land, drop). */
 	| { kind: 'heal'; action: Exclude<Action, { do: 'alarm' }> }
-	/** I-250: a fire of the cloud worker's task, naming the intent it starts. */
-	| { kind: 'fire'; intent: string; text: string; name?: string }
-	/** I-259: a label put on a PR anew (needs-fixing wakes its worker). */
-	| { kind: 'label'; pr: number; label: string }
+	/**
+	 * I-250, I-285: a fire of the cloud worker's task, naming the intent it starts or wakes. I-287:
+	 * did is the trace title the start is recorded with once a task takes it.
+	 */
+	| { kind: 'fire'; intent: string; text: string; did?: string }
 	/** I-262: one mail of a flow, sent once (its id is its mail actor's key). */
 	| { kind: 'mail'; mail: MailWrite }
 	/** I-264: a post to Zernio, keyed by our post id (its Idempotency-Key and externalId). */
@@ -95,7 +96,6 @@ export function keyOf(w: Write): string {
 	if (isPostWrite(w)) return `${w.kind}:${w.post}`;
 	if (w.kind === 'automerge') return `automerge:${w.pr.number}`;
 	if (w.kind === 'heal') return `heal:${healSubject(w.action)}`;
-	if (w.kind === 'label') return `label:${w.pr}:${w.label}`;
 	return `dispatch:${w.event}:${w.subject ?? canonical(w.payload)}`;
 }
 
@@ -250,10 +250,6 @@ async function deliverForge(w: Exclude<Write, { kind: 'fire' | 'mail' } | PostWr
 	if (w.kind === 'heal') {
 		if (!forge.heal) throw new Error('no_heal');
 		return forge.heal(w.action);
-	}
-	if (w.kind === 'label') {
-		if (!forge.label) throw new Error('no_label');
-		return forge.label(w.pr, w.label);
 	}
 	if (!forge.dispatch) throw new Error('no_dispatch');
 	return forge.dispatch(w.event, w.payload);

@@ -3,7 +3,7 @@
 // empty draft PR, all only to fire a scheduled task, and all lost when GitHub refused writes. Now:
 //   - with the task's token, a delegation fires the task once from live, with a text naming the
 //     intent and its branch, and nothing is dispatched to GitHub;
-//   - without it, the dispatch is sent as before;
+//   - without it, nothing is fired and nothing is dispatched: live starts no worker (I-285);
 //   - fires go through the outbox under their own budget: 30 an hour per task (I-286), 90 over the
 //     three tasks together (I-287), and a 429 from every task holds fires only, never GitHub's
 //     writes: a refused fire waits in the outbox;
@@ -91,12 +91,13 @@ test('with the task token a delegation fires the task, naming the intent and its
 	expect(await titles(i.id)).toContain(`Cloud worker started for ${i.name}: live fired its task`);
 });
 
-test('without the task token the delegation is dispatched to GitHub as before', async () => {
+test('without the task token nothing starts a worker: no fire, no dispatch (I-285)', async () => {
 	setForge(forge);
-	const i = await idea('Dispatched');
+	const i = await idea('Not dispatched');
 	await run('intent.delegate', { intent: i.id, to: 'claude' });
 	expect(fired).toEqual([]);
-	expect(dispatched).toEqual(['intent-delegated']);
+	expect(dispatched).toEqual([]);
+	expect(await titles(i.id)).toContain(`No cloud worker can start for ${i.name}`);
 });
 
 test('fires keep their own budget: 30 an hour per task, 90 over the three', async () => {
