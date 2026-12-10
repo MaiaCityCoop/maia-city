@@ -119,11 +119,12 @@ export const config = {
 	 * I-133, I-150: Polar. next holds the sandbox org's key, live the production org's; without a key
 	 * there is no billing. I-401: the server and the organisation are named, never guessed: a
 	 * deployed process with a key refuses to start without them (api/adapters/boot.ts), and no
-	 * client is made without a server (api/billing/polar.ts).
+	 * client is made off PGlite without a server (api/billing/polar.ts); a local run talks to the
+	 * sandbox.
 	 */
 	polar: {
 		organizationId: process.env.POLAR_ORGANIZATION_ID || null,
-		environment: polarServer(process.env.POLAR_SERVER)
+		environment: polarServer(process.env.POLAR_SERVER) ?? (isLocal ? 'sandbox' : null)
 	},
 	/**
 	 * I-146: mail through Postmark (codes, invites, level mails). The server token is read from
