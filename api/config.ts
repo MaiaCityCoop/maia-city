@@ -161,8 +161,12 @@ export const config = {
 	cloudWorker: {
 		task: 'trig_01CDpCSTw3HzbKjYNHE81kqi',
 		fireUrl: 'https://api.anthropic.com/v1/claude_code/routines',
-		/** Fires an hour, below the task's own limit of 30 (API, Run now and re-runs together). */
-		firesPerHour: 20
+		/**
+		 * Fires an hour: the task's own limit of 30 (API fires, Run now and re-runs together; I-286).
+		 * A margin of 20 was the first ceiling reached. A fire the task refuses (429) waits in the
+		 * outbox and is sent again. GitHub-triggered runs may count toward the same limit until they go.
+		 */
+		firesPerHour: 30
 	},
 	/**
 	 * I-128: publishing through Zernio. The key and the webhook secret are set on live only; without

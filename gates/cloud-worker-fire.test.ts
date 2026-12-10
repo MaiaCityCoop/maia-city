@@ -4,8 +4,9 @@
 //   - with the task's token, a delegation fires the task once from live, with a text naming the
 //     intent and its branch, and nothing is dispatched to GitHub;
 //   - without it, the dispatch is sent as before;
-//   - fires go through the outbox under their own budget (below the task's 30 an hour), and a 429
-//     from the task holds fires only, never GitHub's writes;
+//   - fires go through the outbox under their own budget, the task's own limit of 30 an hour
+//     (I-286: a margin of 20 was the first ceiling reached), and a 429 from the task holds fires
+//     only, never GitHub's writes: a refused fire waits in the outbox;
 //   - the fire is one POST to the task's run API with its token, never retried by the transport.
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
 import type { Fire } from '../api/cloud-worker';
@@ -95,11 +96,11 @@ test('without the task token the delegation is dispatched to GitHub as before', 
 	expect(dispatched).toEqual(['intent-delegated']);
 });
 
-test('fires keep their own budget, below the task limit of 30 an hour', async () => {
+test("fires keep their own budget, the task's own limit of 30 an hour", async () => {
 	setFire(fire);
 	const { config } = await import('../api/config');
 	const n = config.cloudWorker.firesPerHour + 5;
-	expect(config.cloudWorker.firesPerHour).toBeLessThan(30);
+	expect(config.cloudWorker.firesPerHour).toBe(30);
 	for (let k = 0; k < n; k++) {
 		await outbox.send(ctx, { kind: 'fire', intent: `i${k}`, text: `start i${k}` });
 		// Past the minute budget, as if each fire came a minute apart.
