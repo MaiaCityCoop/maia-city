@@ -1,12 +1,11 @@
 // I-220: GitHub tells us when a PR changes, instead of every open board asking it every 30 s.
 // A signed webhook (api/routes/github.ts) names the PRs an event touches; their facts (conflict,
 // review, queue, checks) are read once and stored in pr_facts, which the board follows as a live
-// query, so a check turning green shows in seconds. An event that can move a promotion wakes the
-// reconcile pass at once. The reconcile pass also refreshes every open PR each run, in case a
-// delivery is lost: the schedules stay, as the fallback.
+// query, so a check turning green shows in seconds. I-254: no event wakes a workflow any more; live's
+// healing pass (/jobs/reconcile, every 10 minutes) acts on promotions and refreshes every open PR,
+// in case a delivery is lost.
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import * as z from 'zod';
-import { HEALED_WORKFLOWS } from '../checks';
 import { config } from '../config';
 import { getForge } from '../forge';
 import { log } from '../log';
@@ -60,21 +59,6 @@ export async function touched(
 	return [];
 }
 
-/**
- * Whether an event can move a promotion or a branch the reconcile pass watches. I-246: only a
- * completed run of a workflow it heals; never its own, which woke the next run without end.
- */
-export function wakesReconcile(event: string, p: Payload) {
-	if (event === 'workflow_run')
-		return p.action === 'completed' && Object.hasOwn(HEALED_WORKFLOWS, p.workflow_run?.name ?? '');
-	const heads = [
-		p.pull_request?.head.ref,
-		...(p.check_run?.pull_requests ?? []).map((r) => r.head.ref),
-		...(p.check_suite?.pull_requests ?? []).map((r) => r.head.ref)
-	];
-	return heads.some((h) => h?.startsWith('promote/'));
-}
-
 /** Reads the facts of these PRs once and stores them; a closed PR's row goes. */
 export async function refresh(
 	ctx: OpContext,
@@ -102,27 +86,8 @@ export async function refresh(
 	return open.length;
 }
 
-/** I-246: a burst of deliveries wakes Reconcile once per window; the next window wakes it again. */
-export const WAKE_WINDOW_MS = 60_000;
-
-/** Claims this window's one wake: true for the first caller only (one row per window). */
-async function claimWake(ctx: OpContext, now: number) {
-	const [won] = await ctx.db.query(
-		`INSERT INTO github_delivery (id, event) VALUES ($1, 'reconcile-now')
-		 ON CONFLICT (id) DO NOTHING RETURNING id`,
-		[`reconcile-now:${Math.floor(now / WAKE_WINDOW_MS)}`]
-	);
-	return Boolean(won);
-}
-
-/** One delivery: once per id; the PRs it touches refreshed; a promotion's event wakes reconcile. */
-export async function applyDelivery(
-	ctx: OpContext,
-	id: string,
-	event: string,
-	p: Payload,
-	now = Date.now()
-) {
+/** One delivery: once per id; the PRs it touches refreshed; a ready PR's auto-merge switched on. */
+export async function applyDelivery(ctx: OpContext, id: string, event: string, p: Payload) {
 	const [fresh] = await ctx.db.query(
 		`INSERT INTO github_delivery (id, event) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING RETURNING id`,
 		[id, event]
@@ -133,12 +98,7 @@ export async function applyDelivery(
 	const closed = p.pull_request && p.action === 'closed' ? [p.pull_request.number] : [];
 	const refreshed = await refresh(ctx, prs, closed);
 	const merging = await switchAutoMerge(ctx, event, p);
-	const wake = wakesReconcile(event, p) && (await claimWake(ctx, now));
-	if (wake)
-		await getForge()
-			?.dispatch?.('reconcile-now', {})
-			.catch((e: Error) => log('warn', 'github.reconcile_wake_failed', { error: e }));
-	return { refreshed, closed: closed.length, woke: wake, merging, linked };
+	return { refreshed, closed: closed.length, merging, linked };
 }
 
 /** The pull_request actions after which the PR's title may name its intent anew. */

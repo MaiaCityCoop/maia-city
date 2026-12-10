@@ -113,7 +113,3 @@ test('live is accepted only with an attestation from deploy.yml on live for its 
 		'live does not name the commit it serves'
 	]);
 });
-
-test('the reconcile pass checks live every run', () => {
-	expect(read('.github/workflows/reconcile.yml')).toContain('bun scripts/provenance.ts live');
-});

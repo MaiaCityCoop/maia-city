@@ -2,8 +2,8 @@
 // PR every 30 s (intent.pr_status): seconds late at best, and most of the shared API budget.
 // Now the avenMAIA App's webhook, signed (X-Hub-Signature-256) and applied once per delivery,
 // stores each touched PR's facts in pr_facts; the board follows those rows as a live query, so a
-// check turning green shows in seconds; an event that can move a promotion wakes the reconcile
-// pass at once; the reconcile pass refreshes every open PR each run, in case a delivery is lost.
+// check turning green shows in seconds; live's reconcile pass refreshes every open PR each run, in
+// case a delivery is lost. v3 (I-254): no event wakes a workflow; live's own pass acts on promotions.
 // The secret is its own random value, on live only: never derived from or shared with the App key.
 // GitHub refuses a repository secret whose name starts with GITHUB_ (HTTP 422), so none of ours does.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
@@ -125,13 +125,8 @@ test("a PR's change is stored once, read once, and pushed to the board's live ro
 	expect(await row(801)).toBeUndefined();
 });
 
-test('an event that can move a promotion wakes the reconcile pass at once; others do not', async () => {
+test("no event wakes a workflow, a promotion's neither: live's own pass acts on it", async () => {
 	dispatched.length = 0;
-	await deliver('check_run', {
-		action: 'completed',
-		check_run: { head_sha: 'b1', pull_requests: [{ number: 802, head: { ref: 'feat/y' } }] }
-	});
-	expect(dispatched).toEqual([]);
 	await deliver('check_run', {
 		action: 'completed',
 		check_run: {
@@ -139,17 +134,12 @@ test('an event that can move a promotion wakes the reconcile pass at once; other
 			pull_requests: [{ number: 803, head: { ref: 'promote/live-c1' } }]
 		}
 	});
-	// I-246: one wake per window; clear it so the next completion wakes again.
-	await sql(`DELETE FROM github_delivery WHERE id LIKE 'reconcile-now:%'`);
-	const run = (action: string, name: string) =>
-		deliver('workflow_run', { action, workflow_run: { name, head_branch: 'next' } });
-	await run('completed', 'Gates');
-	await run('requested', 'Gates');
-	await run('completed', 'Reconcile');
-	expect(dispatched).toEqual(['reconcile-now', 'reconcile-now']);
-	const wf = read('.github/workflows/reconcile.yml');
-	expect(wf).toMatch(/repository_dispatch:\s*\n\s*types: \[reconcile-now\]/);
-	expect(wf).toMatch(/schedule:/);
+	await deliver('workflow_run', {
+		action: 'completed',
+		workflow_run: { name: 'Gates', head_branch: 'next' }
+	});
+	expect(dispatched).toEqual([]);
+	expect(await row(803)).toBeTruthy();
 });
 
 test("the fallback refresh keeps only open intents' PRs and reads them in one call", async () => {
