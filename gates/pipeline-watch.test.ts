@@ -55,7 +55,8 @@ const quiet: WatchFacts = {
 	outbox: [],
 	ceilings: [],
 	revert_rate: null,
-	gate_failure_rate: null
+	gate_failure_rate: null,
+	main_gate_failure_rate: null
 };
 
 test('each signal is computed from facts by one function, against its threshold in code', () => {
@@ -71,7 +72,8 @@ test('each signal is computed from facts by one function, against its threshold 
 			'outbox_waiting:github',
 			'outbox_waiting:claudeTasks',
 			'revert_rate',
-			'gate_failure_rate'
+			'gate_failure_rate',
+			'main_gate_failure_rate'
 		])
 	);
 	for (const s of healthy) expect(typeof s.threshold).toBe('number');
@@ -109,7 +111,9 @@ test('each signal is computed from facts by one function, against its threshold 
 			{ name: 'neon_schedule_missed', used: null, limit: 0, use: null }
 		],
 		revert_rate: 0.2,
-		gate_failure_rate: 0.01
+		gate_failure_rate: 0.01,
+		// Speed never trades against safety: a red main is watched like a ceiling.
+		main_gate_failure_rate: 0.002
 	});
 	const by = Object.fromEntries(off.map((s) => [s.name, s]));
 	expect(by.conflict_untaken).toMatchObject({ value: 1, crossed: true, about: ['i-1'] });
@@ -124,6 +128,7 @@ test('each signal is computed from facts by one function, against its threshold 
 	expect(by['ceiling:neon_schedule_missed']).toMatchObject({ value: null, crossed: false });
 	expect(by.revert_rate.crossed).toBe(true);
 	expect(by.gate_failure_rate.crossed).toBe(false);
+	expect(by.main_gate_failure_rate.crossed).toBe(true);
 	expect(by.conflict_untaken.evidence).toContain('#901');
 
 	const text = watcherText(off.filter((s) => s.crossed));

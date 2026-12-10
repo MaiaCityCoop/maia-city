@@ -49,7 +49,8 @@ async function readFacts(ctx: OpContext, now: number): Promise<WatchFacts> {
 		})),
 		ceilings: t.ceilings,
 		revert_rate: week.revert_rate.rate,
-		gate_failure_rate: week.gate_failure_rate.pr.rate
+		gate_failure_rate: week.gate_failure_rate.pr.rate,
+		main_gate_failure_rate: week.gate_failure_rate.main.rate
 	};
 }
 
@@ -110,7 +111,7 @@ export const watchOps = [
 	defineOp({
 		name: 'pipeline.health',
 		kind: 'query',
-		description: `I-271: the pipeline watcher's last reading of every signal live measures about its own pipeline (claims expired while held, stalled intent PRs by kind, outbox rows waiting per service, each ceiling's use, revert and gate failure rates): name, value, threshold, crossed (value above threshold; null is unknown, never crossed), evidence, measured_at and fired_at (when a crossing last fired the watcher, at most once per window_hours). Neon's schedule (/jobs/watch) measures them every 10 minutes; empty before its first run.`,
+		description: `I-271: the pipeline watcher's last reading of every signal live measures about its own pipeline (claims expired while held, stalled intent PRs by kind, outbox rows waiting per service, each ceiling's use, revert rate and gate failure rates on PRs and on main): name, value, threshold, crossed (value above threshold; null is unknown, never crossed), evidence, measured_at and fired_at (when a crossing last fired the watcher, at most once per window_hours). Neon's schedule (/jobs/watch) measures them every 10 minutes; empty before its first run.`,
 		input: z.object({}),
 		run: async (ctx) => ({
 			window_hours: WINDOW_MS / HOUR,

@@ -12,8 +12,8 @@ export const STALE_MS = 2 * QUIET_MS;
 
 /** Each signal's threshold: it crosses when its value is above this. */
 export const THRESHOLDS = {
-	/** Leases that ran out while held in the last day (7 days of 2026-12-10 held 76). */
-	claims_expired: 12,
+	/** Leases that ran out while held in the last day (0 on 2026-12-10 05-10 UTC, after I-280). */
+	claims_expired: 6,
 	/** Open intent PRs whose worker is gone, quiet or asked for changes, untouched for STALE_MS. */
 	pr_unworked: 0,
 	/** Open intent PRs that conflict with main, untouched for STALE_MS. */
@@ -27,7 +27,9 @@ export const THRESHOLDS = {
 	/** Intents handed back after a red main or next, per merge, in 7 days (3.4% on 2026-12-10). */
 	revert_rate: 0.1,
 	/** Failed gate verdicts per verdict on PRs, in 7 days (0.8% on 2026-12-10). */
-	gate_failure_rate: 0.05
+	gate_failure_rate: 0.05,
+	/** Failed gate verdicts per verdict on main, in 7 days: a red main (2 of 8,422 on 2026-12-10). */
+	main_gate_failure_rate: 0.001
 } as const;
 
 /** One open intent PR and why it needs its worker (needs(), api/stall.ts), or null. */
@@ -49,6 +51,7 @@ export type WatchFacts = {
 	ceilings: { name: string; used: number | null; limit: number; use: number | null }[];
 	revert_rate: number | null;
 	gate_failure_rate: number | null;
+	main_gate_failure_rate: number | null;
 };
 
 export type Signal = {
@@ -118,7 +121,11 @@ function outboxSignals(f: WatchFacts): Signal[] {
 	});
 }
 
-/** Every signal, in a fixed order: claims, PRs, the outbox, each ceiling, then the rates. */
+/**
+ * Every signal, in a fixed order: claims, PRs, the outbox, each ceiling, then the rates. Safety
+ * (reverts, red gates on PRs and main, expired claims) is watched like the ceilings: speed never
+ * trades against it.
+ */
 export function signalsOf(f: WatchFacts): Signal[] {
 	return [
 		signal(
@@ -148,6 +155,12 @@ export function signalsOf(f: WatchFacts): Signal[] {
 			f.gate_failure_rate,
 			THRESHOLDS.gate_failure_rate,
 			'failed gate verdicts per verdict on PRs, in 7 days'
+		),
+		signal(
+			'main_gate_failure_rate',
+			f.main_gate_failure_rate,
+			THRESHOLDS.main_gate_failure_rate,
+			'failed gate verdicts per verdict on main, in 7 days: speed never trades against safety'
 		)
 	];
 }
