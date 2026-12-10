@@ -72,9 +72,9 @@ export async function withdraw(ctx: OpContext, intent: string, gate: string) {
 /**
  * I-295: a change to the gates an intent proposes changes its open work, as a todo does (I-166):
  * post its PR's check again, so a green check never stands over a version no run measured.
- * Never fails the proposal; the next run posts the check anyway.
  */
 async function recheckOn(ctx: OpContext, intent: string) {
+	// Never fails the proposal: the next run posts the check anyway.
 	await recheck(ctx, intent).catch(() => null);
 }
 
