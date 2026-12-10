@@ -1,13 +1,8 @@
 <script lang="ts">
-	// I-236: your own profile page, reached from the account menu and at /profile/. Everything here
-	// is Better Auth on the account system (live), which every environment's browser already talks
-	// to: no op of ours in between. Admins manage other people in Members; everyone manages
-	// themselves here. Typing happens only in RenameField (G-5).
-	// I-314: each part loads on its own (loadProfile); a part Better Auth guards with a fresh session
-	// (the session list, deleting) asks "Confirm it's you" in place instead of failing the page.
-	// I-377: a settings page (Samuel, 2026-12-10: "like GitHub, Linear or iOS Settings"): an account
-	// header, sections of one-row settings with their index in the left aside, one row per signed-in
-	// device, and the danger zone last.
+	// I-236: your own profile page (account menu, /profile/), all Better Auth on the account system
+	// (live), no op of ours in between; typing only in RenameField (G-5). I-314: each part loads on
+	// its own and asks "Confirm it's you" in place when Better Auth wants a fresh session. I-377: a
+	// settings page: account header, one-row sections indexed in the aside, one row per device.
 	import { onMount } from 'svelte';
 	import { authClient, confirmWithPasskey, type Role } from './api';
 	import { action } from './data.svelte';
@@ -38,8 +33,7 @@
 	let current = $state<string | null>(null);
 	let loading = $state(true);
 	let loadError = $state<string | null>(null);
-	// I-329: every change on the page is one action (data.svelte.ts), one at a time: busy while it
-	// runs, its failure shown.
+	// I-329: every change is one action (data.svelte.ts), one at a time: busy while it runs.
 	const change = action((step: () => Promise<unknown>) => step());
 	const busy = $derived(change.busy);
 	const error = $derived(change.error ?? loadError);
@@ -142,7 +136,9 @@
 {/snippet}
 
 <div class="profile" aria-busy={loading}>
-	{#if error}<p class="error" role="alert">{error}</p>{/if}
+	{#if error}
+		<p class="error" role="alert">{error}</p>
+	{/if}
 	{#if loading && !account}
 		<p role="status">Loading your account…</p>
 	{:else if account}
@@ -153,7 +149,9 @@
 				<p class="hint">{realEmail(account) ?? 'No email yet'}</p>
 				<p class="hint text-sm">
 					<span class={`role ${role}`}>{role}</span>
-					{#if account.createdAt}· Member since {day(iso(account.createdAt))}{/if}
+					{#if account.createdAt}
+						· Member since {day(iso(account.createdAt))}
+					{/if}
 				</p>
 			</div>
 		</header>
@@ -181,16 +179,21 @@
 							<span class="what">
 								<strong>
 									{d.browser} on {d.system}
-									{#if d.current}<span class="tag here text-xs">This device</span>{/if}
+									{#if d.current}
+										<span class="tag here text-xs">This device</span>
+									{/if}
 								</strong>
 								<span class="hint text-sm">
-									{d.env}{#if d.signedIn}&nbsp;· signed in {day(
-											d.signedIn
-										)}{/if}{#if d.lastActive}&nbsp;· active {ago(d.lastActive)} ago{/if}
+									{d.env}{#if d.signedIn}
+										&nbsp;· signed in {day(d.signedIn)}
+									{/if}{#if d.lastActive}
+										&nbsp;· active {ago(d.lastActive)} ago
+									{/if}
 								</span>
 							</span>
 							{#if !d.current}
-								<button type="button"
+								<button
+									type="button"
 									aria-label={`Sign out ${d.browser} on ${d.system}`}
 									onclick={() => signOutDevice(d.token)}
 									disabled={busy}
@@ -231,7 +234,12 @@
 					{#if confirmDelete}
 						{#if deleteStepUp}
 							<p class="hint text-sm">{STEP_UP_TEXT.delete}</p>
-							<button type="button" class="primary" onclick={() => confirmThen(remove)} disabled={busy}>
+							<button
+								type="button"
+								class="primary"
+								onclick={() => confirmThen(remove)}
+								disabled={busy}
+							>
 								Confirm it's you
 							</button>
 						{/if}
@@ -239,10 +247,17 @@
 							<button type="button" class="delete" onclick={deleteAccount} disabled={busy}>
 								Delete my account
 							</button>
-							<button type="button" onclick={() => (confirmDelete = false)} disabled={busy}>Keep it</button>
+							<button type="button" onclick={() => (confirmDelete = false)} disabled={busy}>
+								Keep it
+							</button>
 						</span>
 					{:else}
-						<button type="button" class="delete" onclick={() => (confirmDelete = true)} disabled={busy}>
+						<button
+							type="button"
+							class="delete"
+							onclick={() => (confirmDelete = true)}
+							disabled={busy}
+						>
 							Delete account
 						</button>
 					{/if}
@@ -264,7 +279,8 @@
 		   Nothing under the nav pill: the shell's bottom room, and a little air. */
 		padding-bottom: var(--bar-room);
 	}
-	.profile :global(p) {
+	.profile :global(p),
+	h2 {
 		margin: 0;
 	}
 	.profile :global(.hint) {
@@ -304,9 +320,6 @@
 		display: grid;
 		gap: 0.6rem;
 		scroll-margin-top: 5rem;
-	}
-	h2 {
-		margin: 0;
 	}
 	.about {
 		display: grid;

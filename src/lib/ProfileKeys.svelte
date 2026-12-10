@@ -56,7 +56,11 @@
 				</span>
 				<span class="actions">
 					<button type="button" onclick={() => (editing = key.id)} disabled={busy}>Rename</button>
-					<button type="button" onclick={() => removeKey(key.id)} disabled={busy || keyList.length < 2}>
+					<button
+						type="button"
+						onclick={() => removeKey(key.id)}
+						disabled={busy || keyList.length < 2}
+					>
 						Remove
 					</button>
 				</span>
