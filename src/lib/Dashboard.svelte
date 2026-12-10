@@ -10,6 +10,7 @@
 	import { op, STATE_LABEL, STATES } from './intents.svelte';
 	import { COLUMNS, type Column } from './content';
 	import { COLUMN_LABEL } from './stories-view';
+	import { throughputLines, type Throughput } from './throughput';
 
 	let { role, onGo }: { role: string; onGo: (view: AppView) => void } = $props();
 	const apps = $derived(appsFor(role));
@@ -25,6 +26,8 @@
 	};
 	let s = $state<Summary | null>(null);
 	let error = $state<string | null>(null);
+	/** I-274: throughput over the last 7 days, from harness.metrics; the last line is the nearest ceiling. */
+	let t = $state<Throughput | null>(null);
 
 	const sum = (o: Record<string, number> | undefined, keys?: string[]) =>
 		Object.entries(o ?? {})
@@ -46,7 +49,11 @@
 	onMount(async () => {
 		if (role !== 'admin') return;
 		try {
-			s = await op<Summary>('dashboard.summary');
+			[s, t] = await Promise.all([
+				op<Summary>('dashboard.summary'),
+				// The card is extra: without it the Dashboard still shows its apps.
+				op<Throughput>('harness.metrics').catch(() => null)
+			]);
 		} catch (e) {
 			error = errorText(e);
 		}
@@ -95,7 +102,37 @@
 	{/each}
 </div>
 
+{#if t}
+	<section class="throughput tile" aria-label="Throughput">
+		<span class="eyebrow"><Icon name="gauge" size={14} /> Harness · last 7 days</span>
+		<span class="title">Throughput</span>
+		<ul>
+			{#each throughputLines(t) as l, i (i)}<li class:near={i === 4}>{l}</li>{/each}
+		</ul>
+	</section>
+{/if}
+
 <style>
+	.throughput {
+		cursor: default;
+		margin-top: 0.9rem;
+		width: 100%;
+	}
+	.throughput:hover {
+		transform: none;
+	}
+	.throughput ul {
+		margin: 0;
+		padding-left: 1.1rem;
+		display: grid;
+		gap: 0.2rem;
+		font-size: 0.92rem;
+		color: var(--text);
+	}
+	.throughput .near {
+		color: var(--ink);
+		font-weight: 600;
+	}
 	.error {
 		color: var(--red);
 	}
