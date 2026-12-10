@@ -3,7 +3,18 @@
 // a verified email on the same user. The token then carries it, so every environment (next) knows
 // the person is at level 2 without accounts of its own. The code mail goes out through live's
 // Postmark server; the level 2 mail is next's own (api/ops/onboarding.ts).
-import { sendMail } from '../mail';
+import type { User } from '../identity';
+import { startMail } from '../mail';
+import { contextFor } from '../ops';
+
+/** The account system, as the one that asks for a code mail: no person, no role to act with. */
+const ACCOUNTS: User = {
+	id: 'accounts',
+	name: 'Accounts',
+	role: 'traveler',
+	liveRole: 'traveler',
+	agent: false
+};
 
 const PLACEHOLDER = /@passkey\.invalid$/;
 
@@ -13,7 +24,7 @@ export function emailClaims(user: { email?: string | null; emailVerified?: boole
 	return { email: user.email, email_verified: true as const };
 }
 
-/** emailOTP's sender: the code goes out by the mail module. */
+/** emailOTP's sender: the code goes out by the email-code flow's actor (I-262). */
 export async function sendCode(data: { email: string; otp: string; type: string }) {
-	await sendMail(data.email, 'email-code', { otp: data.otp });
+	await startMail(contextFor(ACCOUNTS), 'email-code', data.email, { otp: data.otp });
 }
