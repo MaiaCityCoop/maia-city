@@ -58,16 +58,20 @@ async function inRunPlan(ctx: OpContext, ci: CiClaims, gate: string, def_hash: s
 
 /**
  * I-240: main's value for this gate version at the run's merge base (pinned in its plan), so a PR
- * is judged by its own change. Null off a PR, or where main never judged that commit.
+ * is judged by its own change; I-353: likewise a main push, at its first parent. Null on other
+ * refs, or where main never judged that commit (on main: never judged it green).
  */
 async function baseValue(ctx: OpContext, ci: CiClaims, gate: string, def_hash: string) {
-	if (ci.event !== 'pull_request') return null;
+	// I-353: a main push sits on its first parent; only a passing verdict there is a base, so a
+	// violation main still holds stays red.
+	const onMain = ci.event === 'push' && ci.ref === 'refs/heads/main';
+	if (ci.event !== 'pull_request' && !onMain) return null;
 	const [row] = await ctx.db.query<{ value: number }>(
 		`SELECT v.value FROM run_plan p JOIN verdict v ON v.commit_sha = p.plan->>'base'
 		 WHERE p.run_id = $1 AND p.commit_sha = $2 AND p.ref = $3
-		   AND v.gate_id = $4 AND v.def_hash = $5 AND v.ref = 'refs/heads/main'
+		   AND v.gate_id = $4 AND v.def_hash = $5 AND v.ref = 'refs/heads/main' AND (v.pass OR NOT $6)
 		 ORDER BY v.at DESC, v.xmin::text::bigint DESC LIMIT 1`,
-		[ci.runId, ci.sha, ci.ref, gate, def_hash]
+		[ci.runId, ci.sha, ci.ref, gate, def_hash, onMain]
 	);
 	return row ? Number(row.value) : null;
 }
@@ -141,7 +145,7 @@ export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
 		[gate.id]
 	);
 	const baseline = last ? Number(last.value) : null;
-	// I-240: a PR answers for its own change; a duration gate is only measured on its stage.
+	// I-240, I-353: a PR or a main commit answers for its own change; a duration gate only on its stage.
 	const base = duration ? null : await baseValue(ctx, ci, gate.id, r.def_hash);
 	const { limit, pass } = judgeChange(
 		gate.rule,
