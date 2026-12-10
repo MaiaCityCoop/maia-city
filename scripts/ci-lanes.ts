@@ -25,11 +25,27 @@ export const LANES: string[][] = [
 	['build:api', 'test:bundle']
 ];
 
-async function lane(scripts: string[]) {
+// I-270: CI runs the lanes on Node 24 (ci.yml's setup-node); a lane that needs it and runs on
+// another Node (a cloud worker's sandbox has 22) is named, so a local green says what it covered.
+const NODE: Record<string, number> = { 'test:bundle': 24 };
+
+/** The `node` on PATH, which the bundle lane runs; Bun's own process.version is not it. */
+const nodeOnPath = () => Bun.spawnSync(['node', '--version']).stdout.toString().trim() || 'none';
+
+export function runtimeNote(script: string, node = nodeOnPath()): string | null {
+	const want = NODE[script];
+	if (!want || Number(node.replace(/^v/, '').split('.')[0]) === want) return null;
+	return `${script} ran on Node ${node}; CI runs it on Node ${want}`;
+}
+
+const run = (s: string) => ['bun', 'run', s];
+
+/** One lane: its scripts in order, each with its own env (the build gets BUILD_ENV). */
+export async function lane(scripts: string[], cmd: (s: string) => string[] = run) {
 	const started = performance.now();
 	let log = '';
 	for (const s of scripts) {
-		const p = Bun.spawn(['bun', 'run', s], {
+		const p = Bun.spawn(cmd(s), {
 			stdout: 'pipe',
 			stderr: 'pipe',
 			env: { ...process.env, ...ENV[s] }
@@ -56,5 +72,7 @@ if (import.meta.main) {
 	}
 	const failed = results.filter((r) => !r.ok);
 	for (const r of failed) console.log(`::error::${r.scripts.join(' -> ')} failed`);
+	for (const note of LANES.flat().map((s) => runtimeNote(s)))
+		if (note) console.log(`::warning::${note}`);
 	process.exit(failed.length ? 1 : 0);
 }
