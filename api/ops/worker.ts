@@ -16,8 +16,8 @@ type Delegated = { id: string; name: string; title: string };
 export const PENDING_MIN = 20;
 
 /**
- * Fires the task with this text through the outbox (I-249) and traces it on the intent: started,
- * or waiting in the outbox. Without the task's token nothing is fired and the intent says so. At
+ * Fires the task with this text through the outbox (I-249) and traces it on the intent: started
+ * (by the outbox, naming the task that took it, I-287), or waiting in the outbox. Without the task's token nothing is fired and the intent says so. At
  * most one start per intent waits at a time, and none is fired while a session holds its claim:
  * that session is at work, and a second one would only find the claim taken.
  */
@@ -45,17 +45,15 @@ async function fire(
 		});
 		return;
 	}
-	const sent = await send(ctx, { kind: 'fire', intent: intent.id, text });
+	const sent = await send(ctx, { kind: 'fire', intent: intent.id, text, did });
+	// I-287: a fire a task took is traced by the outbox with did, naming the task.
+	if (sent === 'sent') return;
 	await appendTrace(ctx, {
 		about: [intent.id],
 		kind: 'note',
-		...(sent === 'sent'
-			? { title: did, outcome: 'ok' }
-			: {
-					title: `Cloud worker for ${intent.name} waits in the outbox`,
-					description: 'The task refused it for now; live sends it again by itself.',
-					outcome: 'open'
-				})
+		title: `Cloud worker for ${intent.name} waits in the outbox`,
+		description: 'The task refused it for now; live sends it again by itself.',
+		outcome: 'open'
 	});
 }
 
