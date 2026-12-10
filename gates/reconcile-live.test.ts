@@ -10,7 +10,7 @@
 //     GitHub nothing;
 //   - Neon's schedule runs it, as /jobs/reconcile.
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import type { Forge } from '../api/forge';
 import type { User } from '../api/identity';
 import type { OpContext } from '../api/ops/registry';
@@ -179,10 +179,9 @@ test('without a forge the pass does nothing', async () => {
 	expect(await live.reconcileLive(ctx)).toEqual({ planned: 0, sent: 0, alarms: 0, refreshed: 0 });
 });
 
-test("one planner: the script's reconcile is live's", async () => {
-	const script = await import('../scripts/reconcile');
-	const api = await import('../api/reconcile');
-	expect(script.reconcile).toBe(api.reconcile);
+test('one planner: live runs the only copy of the pass (I-319)', () => {
+	expect(existsSync('scripts/reconcile.ts')).toBe(false);
+	expect(readFileSync('api/ops/reconcile-live.ts', 'utf8')).toMatch(/reconcile\(facts/);
 });
 
 test("Neon's schedule runs the pass as /jobs/reconcile", () => {

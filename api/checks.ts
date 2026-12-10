@@ -38,3 +38,30 @@ export const BRANCHES: readonly Branch[] = ['main', 'next', 'live'];
 /** The checks a branch requires, in the order of CHECK. */
 export const requiredOn = (branch: string) =>
 	Object.values(CHECK).filter((c) => (c.on as readonly string[]).includes(branch));
+
+/** I-319: what a check says, the one way every reader counts it. */
+export type CheckState = 'passed' | 'failed' | 'running';
+/** A check run or a commit status, as GitHub's GraphQL answers them. */
+export type CheckContext =
+	| { name: string; status: string; conclusion: string | null; title?: string | null }
+	| { context: string; state: string };
+
+/** Completed check runs that let a PR merge: GitHub's own rule for required checks. */
+const PASSING = ['SUCCESS', 'SKIPPED', 'NEUTRAL'];
+
+/**
+ * I-319: the one check classifier. A check run passes when it completed SUCCESS, SKIPPED or NEUTRAL
+ * and is running until it completes; a commit status passes on SUCCESS and runs while PENDING or
+ * EXPECTED. Everything else failed.
+ */
+export function checkState(c: CheckContext): { name: string; state: CheckState } {
+	if ('context' in c) {
+		const running = c.state === 'PENDING' || c.state === 'EXPECTED';
+		return {
+			name: c.context,
+			state: c.state === 'SUCCESS' ? 'passed' : running ? 'running' : 'failed'
+		};
+	}
+	if (c.status !== 'COMPLETED') return { name: c.name, state: 'running' };
+	return { name: c.name, state: PASSING.includes(c.conclusion ?? '') ? 'passed' : 'failed' };
+}

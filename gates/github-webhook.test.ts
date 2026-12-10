@@ -152,7 +152,7 @@ test("the fallback refresh keeps only open intents' PRs and reads them in one ca
 	expect(asked).toHaveLength(1);
 	expect(await row(999)).toBeUndefined();
 	expect(await row(804)).toBeTruthy();
-	expect(read('scripts/reconcile.ts')).toContain('/jobs/pr-facts');
+	expect(read('api/ops/reconcile-live.ts')).toMatch(/refreshOpen\(ctx, read\.prs\)/);
 });
 
 test('the board follows the rows live and no longer polls GitHub', async () => {

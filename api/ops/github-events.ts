@@ -8,12 +8,12 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import * as z from 'zod';
 import { config } from '../config';
-import { getForge } from '../forge';
-import { IS_HOLDABLE } from '../intent-lifecycle';
+import { getForge, type OpenPr } from '../forge';
 import { log } from '../log';
 import { send } from './forge-outbox';
 import { linkPrByTitle } from './intents';
 import { defineOp, type OpContext } from './registry';
+import type { PrFacts } from '../../src/lib/waiting';
 import { mainMoved, sweepStalled } from './stall-sweep';
 
 /** GitHub's X-Hub-Signature-256: "sha256=" and the hex HMAC of the raw body. */
@@ -83,7 +83,15 @@ export async function refresh(
 	const rows = open
 		.filter((p) => facts[p.number])
 		.map((p) => ({ pr_number: p.number, head_sha: p.head ?? null, facts: facts[p.number] }));
-	// One statement for every PR the event touched (no query per item).
+	await store(ctx, rows);
+	return open.length;
+}
+
+/** Stores PR snapshots, one statement for them all (no query per item); a null head keeps the known one. */
+async function store(
+	ctx: OpContext,
+	rows: { pr_number: number; head_sha: string | null; facts: PrFacts }[]
+) {
 	await ctx.db.query(
 		`INSERT INTO pr_facts (pr_number, head_sha, facts)
 		 SELECT r.pr_number, r.head_sha, r.facts FROM jsonb_to_recordset($1::jsonb)
@@ -92,7 +100,6 @@ export async function refresh(
 		   head_sha = coalesce(excluded.head_sha, pr_facts.head_sha)`,
 		[JSON.stringify(rows)]
 	);
-	return open.length;
 }
 
 /**
@@ -163,23 +170,39 @@ export async function switchAutoMerge(ctx: OpContext, event: string, p: Payload)
 	return sent !== 'none';
 }
 
-/** The fallback: every open intent's PR read again (one GitHub call). */
-export async function refreshOpen(ctx: OpContext) {
-	const open = await ctx.db.query<{ pr_number: number }>(
-		`SELECT pr_number::int AS pr_number FROM intent
-		 WHERE pr_number IS NOT NULL AND ${IS_HOLDABLE('state')}`
-	);
+/**
+ * I-319: the fallback: every open PR's snapshot read again in one GitHub call (or the ones the
+ * healing pass just read) and stored; the rows of PRs no longer open go.
+ */
+export async function refreshOpen(ctx: OpContext, read?: OpenPr[]) {
+	const forge = getForge();
+	const prs =
+		read ??
+		(await forge?.openPulls?.().catch((e: Error) => {
+			log('warn', 'github.refresh_failed', { error: e });
+			return null;
+		}));
+	if (!prs) return { open: 0, refreshed: 0 };
 	await ctx.db.query(`DELETE FROM pr_facts WHERE pr_number <> ALL($1::int[])`, [
-		open.map((o) => o.pr_number)
+		prs.map((p) => p.number)
 	]);
-	const refreshed = await refresh(
-		ctx,
-		open.map((o) => ({ number: o.pr_number }))
-	).catch((e: Error) => {
-		log('warn', 'github.refresh_failed', { error: e });
-		return 0;
-	});
-	return { open: open.length, refreshed };
+	const rows = prs.flatMap((p) =>
+		p.facts ? [{ pr_number: p.number, head_sha: p.sha, facts: p.facts }] : []
+	);
+	await store(ctx, rows);
+	return { open: prs.length, refreshed: rows.length };
+}
+
+/**
+ * I-319: one PR's snapshot as GitHub's webhook last reported it, or null when live holds none (a
+ * closed PR's row goes). A public repository's PR state, so wait-pr reads it without a login.
+ */
+export async function prSnapshot(ctx: OpContext, pr: number) {
+	const [row] = await ctx.db.query<{ head_sha: string | null; facts: PrFacts; updated_at: string }>(
+		'SELECT head_sha, facts, updated_at FROM pr_facts WHERE pr_number = $1',
+		[pr]
+	);
+	return row ?? null;
 }
 
 /** I-220: the PR facts the board follows, pushed as they change. */

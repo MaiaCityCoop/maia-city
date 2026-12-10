@@ -4,10 +4,10 @@
 import { createPrivateKey } from 'node:crypto';
 import { SignJWT } from 'jose';
 import type { PrCheck, PrFacts } from '../src/lib/waiting';
-import { CHECK } from './checks';
+import { CHECK, checkState, type CheckContext } from './checks';
 import { config } from './config';
 import { API, gh } from './forge-http';
-import { pipelineMethods } from './forge-pipeline';
+import { branchesAndRuns, pipelineMethods } from './forge-pipeline';
 import { noOpenPr, prMethods, type PrWrite } from './forge-pr';
 export { noOpenPr, type PrWrite };
 import type { Statement } from './provenance';
@@ -58,7 +58,9 @@ export type Forge = {
 	/** I-299: opens (or updates, and marks ready) the PR of an intent's branch as the App. */
 	openPr?(o: PrWrite): Promise<number>;
 	/** I-252: what the healing pass reads: branch heads, open PRs, recent workflow runs. */
-	pipelineFacts?(): Promise<Pick<Facts, 'branches' | 'prs' | 'runs'>>;
+	pipelineFacts?(): Promise<Pick<Facts, 'branches' | 'runs'> & { prs: OpenPr[] }>;
+	/** I-319: every open PR with its snapshot, in one call: the fallback refresh of pr_facts. */
+	openPulls?(): Promise<OpenPr[]>;
 	/** I-252: carries out one healing action (an alarm is live's to raise, not GitHub's). */
 	heal?(a: Exclude<Action, { do: 'alarm' }>): Promise<void>;
 	/** I-274: when each workflow run created since then started and ended (read-only). */
@@ -68,6 +70,9 @@ export type Forge = {
 	/** I-255: the attestation statements GitHub holds for a sha256 digest; none is []. */
 	attestations?(digest: string): Promise<Statement[]>;
 };
+
+/** I-319: an open PR as the pass plans from it; facts is its snapshot, absent on a planted PR. */
+export type OpenPr = Facts['prs'][number] & { facts?: PrFacts };
 
 /** I-274: one workflow run's timing, in ms since the epoch; ended is null while it runs. */
 export type RunTime = { id: number; started: number; ended: number | null };
@@ -95,53 +100,93 @@ export function getForge(): Forge | null {
 	return installed;
 }
 
-type Context =
-	| { name: string; status: string; conclusion: string | null; title?: string | null }
-	| { context: string; state: string };
 type Pull = {
 	mergeable: string;
 	reviewDecision: string | null;
 	isInMergeQueue: boolean;
 	isDraft?: boolean;
+	baseRefName?: string;
 	labels?: { nodes: { name: string }[] };
 	commits: {
 		nodes: {
 			commit: {
 				committedDate?: string;
-				statusCheckRollup: { contexts: { nodes: Context[] } } | null;
+				statusCheckRollup: { contexts: { nodes: CheckContext[] } } | null;
 			};
 		}[];
 	};
 };
 
-// I-259: isDraft, labels, committedDate and a check's title are what live's stall sweep reads.
-const PULL = `mergeable reviewDecision isInMergeQueue isDraft labels(first: 20) { nodes { name } }
+/** I-252: an open PR as the healing pass reads it, beside its snapshot. */
+type OpenPull = Pull & {
+	number: number;
+	headRefOid: string;
+	updatedAt: string;
+	createdAt: string;
+	baseRefName: string;
+	headRefName: string;
+	mergeStateStatus: string;
+};
+
+/**
+ * I-319: the one PR snapshot. Every reader of a PR's checks (the webhook's refresh, the healing
+ * pass, wait-pr through live) reads this fragment, classified by api/checks.ts checkState.
+ * I-259: isDraft, labels, committedDate and a check's title are what live's stall sweep reads.
+ */
+const PULL = `mergeable reviewDecision isInMergeQueue isDraft baseRefName labels(first: 20) { nodes { name } }
 	commits(last: 1) { nodes { commit { committedDate statusCheckRollup { contexts(first: 100) { nodes {
 	... on CheckRun { name status conclusion title } ... on StatusContext { context state } } } } } } }`;
 
-function checkState(c: Context): PrCheck {
-	if ('context' in c) {
-		const state = c.state === 'SUCCESS' ? 'passed' : c.state === 'PENDING' ? 'running' : 'failed';
-		return { name: c.context, state };
-	}
-	if (c.status !== 'COMPLETED') return { name: c.name, state: 'running' };
-	const ok = ['SUCCESS', 'SKIPPED', 'NEUTRAL'].includes(c.conclusion ?? '');
-	return { name: c.name, state: ok ? 'passed' : 'failed', ...(c.title ? { title: c.title } : {}) };
-}
+/** I-252, I-319: every open PR, with its snapshot, in one GraphQL call. */
+const OPEN_PULLS = `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {
+	pullRequests(states: OPEN, first: 100) { nodes { number headRefOid updatedAt createdAt headRefName
+	mergeStateStatus ${PULL} } } } }`;
 
-function facts(p: Pull): PrFacts {
+/** I-319: what a PR waits on, from the one snapshot and the one classifier. */
+export function toFacts(p: Pull): PrFacts {
 	const head = p.commits.nodes[0]?.commit;
 	const contexts = head?.statusCheckRollup?.contexts.nodes ?? [];
 	return {
 		conflict: p.mergeable === 'CONFLICTING',
 		review: p.reviewDecision === 'REVIEW_REQUIRED' || p.reviewDecision === 'CHANGES_REQUESTED',
 		queued: p.isInMergeQueue,
-		checks: contexts.map(checkState),
+		checks: contexts.map((c): PrCheck => {
+			const check = checkState(c);
+			const done = check.state !== 'running' && 'title' in c && c.title;
+			return done ? { ...check, title: c.title! } : check;
+		}),
 		draft: !!p.isDraft,
 		labels: (p.labels?.nodes ?? []).map((l) => l.name),
 		...(head?.committedDate ? { pushed_at: head.committedDate } : {}),
+		...(p.baseRefName ? { base: p.baseRefName } : {}),
 		changes_requested: p.reviewDecision === 'CHANGES_REQUESTED'
 	};
+}
+
+/** I-252, I-319: an open PR as the healing pass plans from it, its snapshot beside it. */
+export function openPr(p: OpenPull): OpenPr {
+	const facts = toFacts(p);
+	return {
+		number: p.number,
+		sha: p.headRefOid,
+		at: Date.parse(p.updatedAt),
+		base: p.baseRefName,
+		head: p.headRefName,
+		state: p.mergeStateStatus,
+		opened: Date.parse(p.createdAt),
+		passed: facts.checks.filter((c) => c.state === 'passed').map((c) => c.name),
+		facts
+	};
+}
+
+async function readOpenPulls(repo: string, token: string) {
+	const [owner, name] = repo.split('/');
+	const res = await gh<{ data?: { repository: { pullRequests: { nodes: OpenPull[] } } } }>(
+		'/graphql',
+		token,
+		{ method: 'POST', body: JSON.stringify({ query: OPEN_PULLS, variables: { owner, name } }) }
+	);
+	return (res.data?.repository.pullRequests.nodes ?? []).map(openPr);
 }
 
 /** A token is asked for again this long before GitHub's expiry, so none expires mid-call. */
@@ -194,7 +239,7 @@ function appForge(appId: string, pem: string, repo: string): Forge {
 			const found: Record<number, PrFacts> = {};
 			for (const n of numbers) {
 				const p = res.data?.repository[`p${n}`];
-				if (p) found[n] = facts(p);
+				if (p) found[n] = toFacts(p);
 			}
 			return found;
 		},
@@ -274,6 +319,15 @@ function appForge(appId: string, pem: string, repo: string): Forge {
 			return { tree: c.tree.sha, parents: c.parents.map((p) => p.sha) };
 		},
 		...pipelineMethods(repo, installationToken),
+		openPulls: async () => readOpenPulls(repo, await installationToken()),
+		async pipelineFacts() {
+			const token = await installationToken();
+			const [read, prs] = await Promise.all([
+				branchesAndRuns(repo, token),
+				readOpenPulls(repo, token)
+			]);
+			return { ...read, prs };
+		},
 		...prMethods(repo, installationToken),
 		async autoMerge(pr) {
 			const token = await installationToken();

@@ -6,7 +6,7 @@ import { Hono } from 'hono';
 import { systemPrincipal } from '../principal';
 import { once, verifyInbound } from '../inbound';
 import { contextFor } from '../ops';
-import { applyDelivery } from '../ops/github-events';
+import { applyDelivery, prSnapshot } from '../ops/github-events';
 
 export const githubWebhook = new Hono();
 
@@ -25,4 +25,13 @@ githubWebhook.post('/', async (c) => {
 			{ duplicate: true }
 		)
 	);
+});
+
+// I-319: what live holds of one PR (head, checks, conflict, review): the one PR snapshot, which
+// scripts/wait-pr.ts reads instead of asking GitHub. One indexed row, public as the PR is.
+githubWebhook.get('/pr/:number', async (c) => {
+	const pr = Number(c.req.param('number'));
+	if (!Number.isInteger(pr) || pr <= 0) return c.json({ error: 'bad_input' }, 400);
+	const row = await prSnapshot(contextFor(systemPrincipal('github', 'GitHub')), pr);
+	return row ? c.json(row) : c.json({ error: 'not_found' }, 404);
 });
