@@ -79,6 +79,24 @@ export async function send(
 	);
 }
 
+/** Puts many root messages in their inboxes in one statement, each checked like send's. */
+export async function sendMany(
+	ctx: OpContext,
+	ms: { kind: string; key: string; type: string; payload?: unknown; delay_s?: number }[]
+) {
+	await insertMessages(
+		(sql, p) => ctx.db.query(sql, p),
+		ms.map((m) => ({
+			kind: m.kind,
+			key: m.key,
+			type: m.type,
+			payload: checked(m.kind, m.type, m.payload),
+			delay_s: m.delay_s ?? 0
+		})),
+		null
+	);
+}
+
 type Head = {
 	id: string;
 	seq: number;
