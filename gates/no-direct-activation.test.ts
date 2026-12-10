@@ -4,39 +4,20 @@
 // gate.retire or new version without an intent, no approvals waiting for a person, no buttons for
 // them in the gate viewer. A new gate is active once the judge applies its PR, never before; one
 // defined without an intent stays a draft.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import type { User } from '../api/identity';
+import { b64, claims, gateDef } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let ops: any;
-let stop = async () => {};
-const person = { id: 'u-p', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
-const run = (name: string, input: object = {}): Promise<any> => ops.runOp(name, input, person);
-const main = { sha: 'c'.repeat(40), ref: 'refs/heads/main', pr: null, event: 'push', runId: 'm1' };
-const def = (more: object = {}) => ({
-	title: 'Holds',
-	runner: 'test',
-	spec: { path: 'gates/holds.test.ts' },
-	rule: '== 1',
-	strength: 'tested',
-	scope: 'global',
-	source: { base64: Buffer.from('// holds').toString('base64') },
-	...more
-});
-
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	stop = (
-		await startLocal({
-			dataDir: 'memory://',
-			apiUrl: 'http://localhost:0',
-			filesDir: `/tmp/maia-no-direct-${process.pid}`
-		})
-	).stop;
-	ops = await import('../api/ops');
-});
-afterAll(() => stop());
+const person: User = { id: 'u-p', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const { run, ci } = useLocal('no-direct', { as: person });
+const main = claims.main('c'.repeat(40), { runId: 'm1' });
+const def = (more: object = {}) =>
+	gateDef('gates/holds.test.ts', { title: 'Holds', scope: 'global', ...more });
 
 test('there is no op that activates a gate by hand', async () => {
+	const ops = await import('../api/ops');
 	const names = ops.catalog().map((o: any) => o.name);
 	expect(names).not.toContain('gate.activate');
 	await expect(run('gate.activate', { id: 'G-1', def_hash: 'a'.repeat(64) })).rejects.toThrow(
@@ -62,10 +43,10 @@ test('nothing waits for a person to approve a gate', async () => {
 test('a new gate is a draft until the judge applies its PR', async () => {
 	const i = await run('intent.create', { title: 'Adds a gate' });
 	await run('intent.update', { intent: i.id, pr_number: 73 });
-	const source = { base64: Buffer.from('// added').toString('base64') };
+	const source = { base64: b64('// added') };
 	const g = await run('gate.define', def({ intent: i.id, source }));
 	expect((await run('gate.get', { id: g.id })).state).toBe('draft');
-	await ops.runCiOp('gate.apply', { pr: 73 }, main);
+	await ci('gate.apply', { pr: 73 }, main);
 	const after = await run('gate.get', { id: g.id });
 	expect(after.state).toBe('active');
 	expect(after.def_hash).toBe(g.def_hash);
