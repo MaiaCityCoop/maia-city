@@ -4,9 +4,9 @@
 // Polar's state says only whether someone paid; this module alone writes billing_citizen and
 // decides citizenship, for every webhook, the reconcile, the backfill and the checkout. Reads go
 // through CITIZEN_SQL or citizenOf, the same rule in SQL and in code.
-import { CITIZEN, isCitizen } from '../billing/products';
-import type { CustomerState } from '../billing/polar-events';
-import { citizenshipOf } from '../billing/polar-events';
+import { CITIZEN, isCitizen } from '../billing';
+import type { CustomerState } from '../billing';
+import { citizenshipOf } from '../billing';
 import type { Q } from './brain-store';
 
 /** Whether a billing_citizen row (named by alias) holds a running subscription: paid. */
