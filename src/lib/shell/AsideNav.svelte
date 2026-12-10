@@ -23,13 +23,16 @@
 		{#each items as i (i.key)}
 			<li>
 				<button
+					type="button"
 					class="ghost"
 					class:on={i.on}
 					aria-current={i.on ? 'true' : undefined}
 					onclick={() => pick(i)}
 				>
 					<span>{i.label}</span>
-					{#if i.count !== undefined}<small>{i.count}</small>{/if}
+					{#if i.count !== undefined}
+						<small>{i.count}</small>
+					{/if}
 				</button>
 			</li>
 		{/each}

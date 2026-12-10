@@ -1,7 +1,8 @@
 // The outbox's GitHub adapter (I-249): checks, workflow dispatches, auto-merge (I-251) and the
-// healing pass's actions (I-252), intent PRs (I-299) and the pipeline actor's survey (I-266), under
-// GitHub's limits for content-creating requests.
+// healing pass's actions (I-252), intent PRs (I-299), reverts (I-321) and the pipeline actor's
+// survey (I-266), under GitHub's limits for content-creating requests.
 import type { AutoMerge, Check, PrWrite } from '../forge';
+import type { RevertWrite } from '../forge-revert';
 import { canonical } from '../gates';
 import type { Action } from '../reconcile';
 import { adapter } from './adapter';
@@ -25,6 +26,8 @@ export type GithubWrite =
 	| { kind: 'heal'; action: Heal }
 	/** I-299: an intent's PR, opened or updated; one per branch. */
 	| ({ kind: 'pr' } & PrWrite)
+	/** I-321: the revert of a commit a red main or a red train blamed; one per commit. */
+	| ({ kind: 'revert' } & RevertWrite)
 	/** I-266: the pipeline actor's survey; its answer goes back to the actor. */
 	| { kind: 'survey' };
 
@@ -79,6 +82,14 @@ export const github = adapter<GithubWrite>({
 			deliver: async (_ctx, w) => {
 				const f = await forge();
 				return { number: await (f.openPr ?? (await import('../forge')).noOpenPr)(w) };
+			}
+		},
+		revert: {
+			key: (w) => `revert:${w.sha}`,
+			deliver: async (_ctx, w) => {
+				const f = await forge();
+				if (!f.revert) throw new Error('no_revert');
+				return f.revert({ sha: w.sha, pr: w.pr, intent: w.intent, gates: w.gates });
 			}
 		},
 		survey: {
