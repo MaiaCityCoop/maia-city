@@ -30,9 +30,9 @@ export type Lane = {
 		edges: { from: string; to: string; taken: number }[];
 	};
 	/** I-369: subjects named (I-xxx and title for an intent), the key when nothing names them. */
-	subjects: { subject: string; key: string; label: string | null; state: string; at: string }[];
+	subjects: { subject: string; key: string; label?: string | null; state: string; at: string }[];
 	/** I-369: the round trip as the kind declares it; null for a kind that tells none. */
-	story: Story | null;
+	story?: Story | null;
 };
 /** The outbox as actor.flows answers it: per adapter its writes, budget and rows waiting. */
 export type Outbox = {
