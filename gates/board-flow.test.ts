@@ -3,11 +3,12 @@
 // builds it is Working: the claim holder's move to defined goes on to working, and an open PR
 // always means working. Seen 2026-12-07: I-50 to I-55 sat in Define with their PRs open.
 import { expect, test } from 'bun:test';
+import type { User } from '../api/identity';
 import { gateDef } from '../test/helpers/fixtures';
 import { useLocal } from '../test/helpers/local';
 
-const ada = { id: 'u-flow-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
-const bob = { id: 'u-flow-bob', name: 'Bob', role: 'admin', liveRole: 'admin', agent: false };
+const ada: User = { id: 'u-flow-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const bob: User = { ...ada, id: 'u-flow-bob', name: 'Bob' };
 const { run } = useLocal('gate-board-flow', { as: ada });
 
 const state = async (id: string) => (await run('intent.get', { intent: id })).state;
