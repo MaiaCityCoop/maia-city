@@ -5,6 +5,7 @@
 // in-process outbox that never leaves the process, which tests read. Templates are code
 // (./templates). Never logs an address or a body. I-148: every mail sent is also kept in this
 // environment's mail_message, its one-time code redacted where config.mail.keepCodes is off (live).
+import { timingSafeEqual } from 'node:crypto';
 import { ServerClient } from 'postmark';
 import { getAdapters } from '../adapters';
 import { config } from '../config';
@@ -16,6 +17,7 @@ export { kindOf };
 import { FLOWS, type FlowName, type FlowValues } from './flows';
 import { templates, type TemplateName, type Templates } from './templates';
 import { credential } from '../services';
+import { postmarkWebhookAuth } from './webhook';
 
 export type Sent = {
 	to: string;
@@ -134,4 +136,17 @@ export async function deliverMail(
 		await keep(null);
 		return { postmark_id: null, rejected: (e as Error).message.slice(0, 200) };
 	}
+}
+
+/**
+ * I-148, I-308: Postmark's proof on its webhooks, the basic auth I-147's sync derived from this
+ * environment's server token, compared in constant time; api/inbound.ts is its one caller.
+ */
+export function isPostmark(header: string | undefined) {
+	const token = credential('postmark');
+	if (!token || !header?.startsWith('Basic ')) return false;
+	const { Username, Password } = postmarkWebhookAuth(token);
+	const want = Buffer.from(`${Username}:${Password}`);
+	const got = Buffer.from(Buffer.from(header.slice(6), 'base64').toString('utf8'));
+	return got.length === want.length && timingSafeEqual(got, want);
 }

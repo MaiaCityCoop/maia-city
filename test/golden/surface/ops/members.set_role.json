@@ -20,6 +20,13 @@
 						"type": "null"
 					}
 				]
+			},
+			"response": {
+				"type": "object",
+				"propertyNames": {
+					"type": "string"
+				},
+				"additionalProperties": {}
 			}
 		},
 		"required": ["id", "role"]

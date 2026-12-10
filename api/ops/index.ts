@@ -4,10 +4,11 @@ import { config } from '../config';
 import { getAdapters } from '../adapters';
 import type { CiClaims } from '../ci';
 import type { User } from '../identity';
+import { systemPrincipal } from '../principal';
 import { billingOps } from './billing';
 import { billingSelfOps } from './billing-self';
 import { bootOps } from './boot';
-import { fencedForAgents } from '../brain/fence';
+import { fencedForAgents, fencedOutside } from '../brain/fence';
 import { actorOps } from './actors';
 import { actorFlowOps } from './actor-flows';
 import { agentBrainOps } from './brain-agent';
@@ -99,7 +100,7 @@ export const ops: (Op & { capability: string })[] = [
 	...billingSelfOps,
 	...mailOps,
 	...mailFlowOps
-].map((op) => checkOp(op as Op));
+].map((op) => checkOp(fencedOutside(op as Op)));
 /** Every op, each with the capability it needs (I-173). */
 export const allOps = () => ops;
 const byName = new Map(ops.map((op) => [op.name, op]));
@@ -144,7 +145,7 @@ export async function runOp(
 }
 
 /** The gate runner's identity: no account, only what its verified token says. */
-const CI_USER: User = { id: 'ci', name: 'CI', role: 'traveler', liveRole: 'traveler', agent: true };
+const CI_USER = systemPrincipal('ci', 'CI', true);
 
 /** Runs a CI op for a verified GitHub OIDC token (see api/ci.ts). Nothing else may call CI ops. */
 export async function runCiOp(name: string, rawInput: unknown, ci: CiClaims): Promise<unknown> {

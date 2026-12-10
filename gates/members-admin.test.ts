@@ -6,12 +6,16 @@
 // calls the API) and not live's accounts. On live (the account system) it now lists every account.
 // The role op refuses any change that would leave no admin (last_admin), whoever calls it, and
 // every invite and role change writes a member_audit record (who, what, when).
+// I-305: a role change is a person's act: an agent, whoever it acts for, is refused, and on live a
+// person's change needs a passkey step-up (gates/grants-access.test.ts holds the step-up itself).
 import { expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { ada, useBrain } from '../test/helpers/brain';
 
 const { run, sql } = useBrain('members-admin');
 const traveler = { ...ada, id: 'u-trav', name: 'Trav', role: 'traveler', liveRole: 'traveler' };
+/** An admin person, not an agent: the only one who changes a role. */
+const sam = { id: 'u-sam', name: 'Sam', role: 'admin', liveRole: 'admin', agent: false };
 
 const member = (id: string, liveRole: string, role: string | null = null, email?: string) =>
 	sql(
@@ -36,19 +40,25 @@ async function onLive(name: string, input: object, user: object = ada) {
 test('the last admin can never be demoted, whoever calls it', async () => {
 	await member('u-only', 'traveler', 'admin');
 	await member('u-other', 'traveler');
-	// Ada is an admin agent with no member row: u-only is the environment's one admin.
-	await expect(run('members.set_role', { id: 'u-only', role: 'traveler' })).rejects.toThrow(
+	// Ada is an admin agent: she never changes a role, whoever she acts for (I-305).
+	await expect(run('members.set_role', { id: 'u-other', role: 'admin' })).rejects.toMatchObject({
+		status: 403
+	});
+	// Sam is an admin person with no member row: u-only is the environment's one admin.
+	await expect(run('members.set_role', { id: 'u-only', role: 'traveler' }, sam)).rejects.toThrow(
 		'last_admin'
 	);
-	await expect(run('members.set_role', { id: 'u-only', role: null })).rejects.toThrow('last_admin');
+	await expect(run('members.set_role', { id: 'u-only', role: null }, sam)).rejects.toThrow(
+		'last_admin'
+	);
 	// With a second admin the first may go.
-	await run('members.set_role', { id: 'u-other', role: 'admin' });
-	await run('members.set_role', { id: 'u-only', role: 'traveler' });
-	await expect(run('members.set_role', { id: 'u-other', role: null })).rejects.toThrow(
+	await run('members.set_role', { id: 'u-other', role: 'admin' }, sam);
+	await run('members.set_role', { id: 'u-only', role: 'traveler' }, sam);
+	await expect(run('members.set_role', { id: 'u-other', role: null }, sam)).rejects.toThrow(
 		'last_admin'
 	);
 	const [row] = await audits('role', 'u-only');
-	expect(row.actor_id).toBe(ada.id);
+	expect(row.actor_id).toBe(sam.id);
 	expect(row.detail).toMatchObject({ from: 'admin', to: 'traveler' });
 	expect(row.at).toBeTruthy();
 });
@@ -73,14 +83,16 @@ test('on live it lists every account, also one that never called the API, and ke
 	);
 	expect(listed.find((m) => m.id === 'u-norole')).toMatchObject({ live_role: 'traveler' });
 	expect(listed.find((m) => m.id === 'u-pass')).toMatchObject({ stage: 'traveler', email: null });
-	await expect(onLive('members.set_role', { id: 'u-sam', role: 'traveler' })).rejects.toThrow(
-		'last_admin'
+	await expect(
+		onLive('members.set_role', { id: 'u-sam', role: 'traveler' }, { ...sam, id: 'u-x' })
+	).rejects.toThrow('last_admin');
+	// On live a change needs the person's passkey step-up (I-305); without it nothing changes.
+	await expect(onLive('members.set_role', { id: 'u-bobo', role: 'admin' }, sam)).rejects.toThrow(
+		'step_up_required'
 	);
-	await onLive('members.set_role', { id: 'u-bobo', role: 'admin' });
 	expect((await sql(`SELECT role FROM account_role WHERE user_id = 'u-bobo'`))[0].role).toBe(
-		'admin'
+		'traveler'
 	);
-	await onLive('members.set_role', { id: 'u-bobo', role: 'traveler' });
 });
 
 test('an invite from the page goes through onboarding.invite and is audited', async () => {
