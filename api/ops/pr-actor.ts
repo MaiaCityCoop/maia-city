@@ -22,6 +22,13 @@ const event = z.object({
 
 type Data = { head?: string };
 
+/** Why a PR's auto-merge stays off: the first reason that holds. */
+function why(e: z.output<typeof event>) {
+	if (e.draft) return 'a draft';
+	if (e.base !== 'main') return `into ${e.base}`;
+	return e.own ? 'no node id' : 'a fork';
+}
+
 export const prActor = defineActor({
 	kind: 'pr',
 	description:
@@ -50,7 +57,7 @@ export const prActor = defineActor({
 			return {
 				state: 'open',
 				data,
-				say: `PR #${key} waits: ${e.draft ? 'a draft' : e.base !== 'main' ? `into ${e.base}` : e.own ? 'no node id' : 'a fork'}`
+				say: `PR #${key} waits: ${why(e)}`
 			};
 		return {
 			state: 'merging',
