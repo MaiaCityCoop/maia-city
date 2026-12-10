@@ -44,7 +44,7 @@ export const resolveAgent = (authorization: string | undefined) =>
 async function resolve(authorization: string | undefined, audience: string): Promise<User | null> {
 	const token = authorization?.startsWith('Bearer ') ? authorization.slice(7) : null;
 	if (!token) return null;
-	let claims;
+	let claims: Awaited<ReturnType<typeof jwtVerify>>['payload'];
 	try {
 		({ payload: claims } = await jwtVerify(token, jwks, { issuer: config.authUrl, audience }));
 	} catch {
