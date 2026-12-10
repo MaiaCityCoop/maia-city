@@ -2,9 +2,12 @@
 // GitHub, as the App, for the intent's draft PR (the cloud-draft workflow); the Maia cloud worker
 // task fires on that draft, claims the intent and builds it there. A new delegation asks
 // (intent.delegate), and so does an intent handed back after a red main or next (ci.ts). Where no
-// App key is set (next, tests, a laptop) nothing is asked. The intent says what happened.
+// App key is set (next, tests, a laptop) nothing is asked. The intent says what happened; a
+// dispatch GitHub refuses waits in the outbox and is sent again (I-249).
 import * as z from 'zod';
+import { fireText, getFire } from '../cloud-worker';
 import { getForge } from '../forge';
+import { send } from './forge-outbox';
 import { appendTrace } from './intents';
 import { offsetOf, paged, PAGING } from './page';
 import { defineOp, type OpContext } from './registry';
@@ -12,30 +15,40 @@ import { defineOp, type OpContext } from './registry';
 /** How long a delegation may go without its draft PR before the sweep opens it. */
 export const PENDING_MIN = 20;
 
-/** Asks for the intent's draft PR, and traces the answer on the intent. */
+/**
+ * Starts the intent's cloud worker, and traces it on the intent. I-250: with the task's token, live
+ * fires the task itself with a text naming the intent; without it, it asks GitHub for the draft PR
+ * that fires the task (I-215). Either goes through the outbox (I-249).
+ */
 export async function startWorker(
 	ctx: OpContext,
 	intent: { id: string; name: string; title: string }
 ) {
-	const dispatch = getForge()?.dispatch;
-	if (!dispatch) return;
-	const said = await dispatch('intent-delegated', {
-		intent: intent.id,
-		name: intent.name,
-		title: intent.title
-	}).then(
-		() => ({
-			kind: 'note',
-			title: `Cloud worker asked for ${intent.name}: its draft PR opens on GitHub`,
-			outcome: 'ok'
-		}),
-		(err: Error) => ({
-			kind: 'tried',
-			title: `Cloud worker not started for ${intent.name}`,
-			description: err.message.slice(0, 280),
-			outcome: 'fail'
-		})
-	);
+	const fire = !!getFire();
+	if (!fire && !getForge()?.dispatch) return;
+	const sent = fire
+		? await send(ctx, { kind: 'fire', intent: intent.id, text: fireText(intent) })
+		: await send(ctx, {
+				kind: 'dispatch',
+				event: 'intent-delegated',
+				payload: { intent: intent.id, name: intent.name, title: intent.title },
+				subject: intent.id
+			});
+	const said =
+		sent === 'sent'
+			? {
+					kind: 'note',
+					title: fire
+						? `Cloud worker started for ${intent.name}: live fired its task`
+						: `Cloud worker asked for ${intent.name}: its draft PR opens on GitHub`,
+					outcome: 'ok'
+				}
+			: {
+					kind: 'note',
+					title: `Cloud worker for ${intent.name} waits in the outbox`,
+					description: `${fire ? 'The task' : 'GitHub'} refused it for now; live sends it again by itself.`,
+					outcome: 'open'
+				};
 	await appendTrace(ctx, { about: [intent.id], ...said });
 }
 

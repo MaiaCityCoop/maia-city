@@ -2,7 +2,8 @@
 // change; this reads them, and the board follows the same rows live (intent.live_prs).
 import * as z from 'zod';
 import type { PrFacts } from '../../src/lib/waiting';
-import { defineOp } from './registry';
+import { intentId, intentKey } from './intents';
+import { defineOp, OpError } from './registry';
 
 export const prOps = [
 	defineOp({
@@ -19,5 +20,40 @@ export const prOps = [
 			);
 			return Object.fromEntries(rows.map((r) => [r.id, r.facts])) as Record<string, PrFacts>;
 		}
+	}),
+	// I-253: a worker waits on live, not on GitHub. Once a minute it asks what changed for its
+	// intent since it last asked (its PR's checks, conflict and review as GitHub's webhook reported
+	// them, its state, unread messages); GitHub is read only to learn why a check failed.
+	defineOp({
+		name: 'intent.changes',
+		kind: 'query',
+		description:
+			"What changed for an intent since a time (since: the at of the last answer): its state, its PR's head and facts (checks, the judge among them, conflict, review) as GitHub's webhook last reported them, and its unread messages. changed is true on the first ask or when any of them moved. A worker asks this once a minute instead of polling GitHub.",
+		input: z.object({ intent: intentKey, since: z.iso.datetime({ offset: true }).optional() }),
+		run: async (ctx, { intent, since }) => {
+			const id = await intentId(ctx, intent);
+			const [row] = await ctx.db.query<Changes>(
+				`SELECT now() AS at, i.state, i.state_since, i.pr_number, f.head_sha, f.facts,
+				        f.updated_at AS facts_at,
+				        (SELECT count(*)::int FROM inbox m WHERE m.intent_id = i.id AND m.read_at IS NULL) AS unread
+				 FROM intent i LEFT JOIN pr_facts f ON f.pr_number = i.pr_number WHERE i.id = $1`,
+				[id]
+			);
+			if (!row) throw new OpError(404, 'not_found');
+			const after = (t: string | Date | null) => !!t && (!since || +new Date(t) > +new Date(since));
+			const changed = !since || after(row.state_since) || after(row.facts_at) || row.unread > 0;
+			return { ...row, changed };
+		}
 	})
 ];
+
+type Changes = {
+	at: string;
+	state: string;
+	state_since: string;
+	pr_number: number | null;
+	head_sha: string | null;
+	facts: PrFacts | null;
+	facts_at: string | null;
+	unread: number;
+};
