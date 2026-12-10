@@ -13,7 +13,7 @@
 // Nothing is touched within the grace period after a head moved, and all current means nothing
 // to do.
 import { expect, test } from 'bun:test';
-import { reconcile, type Action, type Facts } from '../scripts/reconcile';
+import { reconcile, type Action, type Facts } from '../api/reconcile';
 
 const MIN = 60_000;
 const now = 1_000 * MIN;

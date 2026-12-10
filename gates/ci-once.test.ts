@@ -151,7 +151,7 @@ test('CI runs on PRs into main only, and a separate job reports the pass from ma
 });
 
 test('reconcile expects runs only on PRs into main', async () => {
-	const { reconcile } = await import('../scripts/reconcile');
+	const { reconcile } = await import('../api/reconcile');
 	const now = 100 * 60_000;
 	const actions = reconcile(
 		{

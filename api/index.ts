@@ -117,6 +117,15 @@ app.get('/release/:sha', async (c) => {
 	return c.json((await runSystem('release', 'release.status', { sha })) as never);
 });
 
+// I-319: one PR's snapshot (pr_facts), public as the repository is; scripts/wait-pr.ts reads it
+// instead of asking GitHub. The op pipeline.pr, run as the PR reader's declared principal.
+app.get('/pr/:number', async (c) => {
+	const pr = Number(c.req.param('number'));
+	if (!Number.isInteger(pr) || pr <= 0) return c.json({ error: 'bad_input' }, 400);
+	const row = await runSystem('prs', 'pipeline.pr', { pr });
+	return row ? c.json(row as never) : c.json({ error: 'not_found' }, 404);
+});
+
 app.get('/live/:id', (c) => {
 	const live = getAdapters().live as { stream?: (id: string) => Response | null };
 	return live.stream?.(c.req.param('id')) ?? c.json({ error: 'not_found' }, 404);
