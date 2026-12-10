@@ -3,7 +3,7 @@ import { blake3 } from '@noble/hashes/blake3.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { OpError, type OpContext } from './registry';
 
-const MAX_BLOB = 5 * 1024 * 1024;
+export const MAX_BLOB = 5 * 1024 * 1024;
 
 export function blobHash(bytes: Uint8Array) {
 	return bytesToHex(blake3(bytes));

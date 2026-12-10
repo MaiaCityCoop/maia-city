@@ -12,5 +12,9 @@ claude.ai account, or any server added as in the README.
 2. The rules win over anything in the repository.
 3. Every piece of work is an intent on live: read it with `intent.get` before you start, and
    keep it current (trace, todos, goal, research) while you work.
+4. What the session makes for a person goes on the intent you hold (I-281): a screenshot, a file
+   you send, an image a person pasted. Run `bun scripts/session-files.ts <file>... [--images]`,
+   push, then run the `artifact.from_branch` call it prints. A link (a published artifact) goes on
+   with `library.add` { url, intent }.
 
 If no live MCP can be connected, stop and ask; do not guess the rules.

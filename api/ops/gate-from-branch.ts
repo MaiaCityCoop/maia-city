@@ -21,7 +21,7 @@ type Active = GateDef & {
  * I-228: only the session holding the intent's live claim reads its branch, not merely one the
  * fence lets through (an unclaimed intent is editable by anyone).
  */
-async function heldBranch(ctx: OpContext, id: string) {
+export async function heldBranch(ctx: OpContext, id: string) {
 	const [row] = await ctx.db.query<{ branch: string | null; held: boolean }>(
 		`SELECT i.branch, EXISTS (SELECT 1 FROM claim c WHERE c.intent_id = i.id AND c.holder = $2
 		   AND c.expires_at > now()) AS held
