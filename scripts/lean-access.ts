@@ -45,8 +45,8 @@ const bool = (b: unknown) => (b ? 'true' : 'false');
 const items = (rows: [string, string][]) =>
 	rows.map(([v, note], i) => `    ${v}${i < rows.length - 1 ? ',' : ''} -- ${note}`).join('\n');
 
-/** The Lean data file's text. */
-export function accessData(): string {
+/** Every name the files use, as indexes: capabilities, groups (includes first), roles, clients. */
+function indexes() {
 	const caps = Object.keys(CAPS);
 	const granted = Object.values(SPEC.groups).flatMap((g) => g.grants);
 	const names = [...caps, ...[...new Set(granted)].filter((c) => !CAPS[c]).sort()];
@@ -58,33 +58,52 @@ export function accessData(): string {
 			...Object.values(CAPS).flatMap((c) => c.clients ?? [])
 		])
 	].sort();
-	const cap = (c: string) => names.indexOf(c);
-	const group = (g: string) => groups.indexOf(g);
-	const client = (n: string) => clientNames.indexOf(n);
+	return {
+		caps,
+		groups,
+		roles,
+		clientNames,
+		cap: (c: string) => names.indexOf(c),
+		group: (g: string) => groups.indexOf(g),
+		client: (n: string) => clientNames.indexOf(n)
+	};
+}
+type Ix = ReturnType<typeof indexes>;
 
-	const capLines = caps.map((c): [string, string] => {
-		const s = CAPS[c];
-		const clients = s.clients ? `some ${list(s.clients.map(client))}` : 'none';
-		return [`⟨${bool(s.humanOnly)}, ${bool(s.grantsAccess)}, ${clients}⟩`, `${cap(c)} ${c}`];
-	});
-	const groupLines = groups.map((g, i): [string, string] => {
-		const s = SPEC.groups[g];
-		return [
-			`⟨${bool(s.agent)}, ${list((s.includes ?? []).map(group))}, ${list(s.grants.map(cap))}⟩`,
+/** The spec's four lists, as Lean items. */
+function specLines({ caps, groups, roles, clientNames, cap, group, client }: Ix) {
+	return {
+		caps: caps.map((c): [string, string] => {
+			const s = CAPS[c];
+			const clients = s.clients ? `some ${list(s.clients.map(client))}` : 'none';
+			return [`⟨${bool(s.humanOnly)}, ${bool(s.grantsAccess)}, ${clients}⟩`, `${cap(c)} ${c}`];
+		}),
+		groups: groups.map((g, i): [string, string] => {
+			const s = SPEC.groups[g];
+			return [
+				`⟨${bool(s.agent)}, ${list((s.includes ?? []).map(group))}, ${list(s.grants.map(cap))}⟩`,
+				`${i} ${g}`
+			];
+		}),
+		roles: roles.map((r, i): [string, string] => [list(SPEC.roles[r].map(group)), `${i} ${r}`]),
+		clients: clientNames.map((n, i): [string, string] => {
+			const own = SPEC.clients[n];
+			return [own ? `some ${list(own.map(group))}` : 'none', `${i} ${n}`];
+		}),
+		// Each group's effective grants as a bit mask (bit i: capability i). The proof masks_checked
+		// recomputes the closure in Lean and compares, so this is a claim the kernel checks.
+		closures: groups.map((g, i): [string, string] => [
+			String(mask([...effective(g)].map(cap))),
 			`${i} ${g}`
-		];
-	});
-	const roleLines = roles.map((r, i): [string, string] => [
-		list(SPEC.roles[r].map(group)),
-		`${i} ${r}`
-	]);
-	const clientLines = clientNames.map((n, i): [string, string] => {
-		const own = SPEC.clients[n];
-		return [own ? `some ${list(own.map(group))}` : 'none', `${i} ${n}`];
-	});
+		])
+	};
+}
 
-	// Every principal kind the TypeScript can be asked about: each role, no role, 'system' and an
-	// unknown one; a person, and an agent of each client the files name or of an unknown one.
+/**
+ * The TypeScript's answers for every principal kind it can be asked about: each role, no role,
+ * 'system' and an unknown one; a person, and an agent of each client the files name or of none.
+ */
+function decisionLines({ caps, roles, clientNames, cap }: Ix) {
 	const roleKinds: [string | null, string][] = [
 		...roles.map((r, i): [string | null, string] => [r, `some ${i}`]),
 		[null, 'none'],
@@ -97,25 +116,24 @@ export function accessData(): string {
 		[true, 'Some Other Agent', 'none'],
 		[true, null, 'none']
 	];
-	const decisions: [string, string][] = [];
-	for (const [role, leanRole] of roleKinds)
-		for (const [agent, clientName, leanClient] of agentKinds) {
+	return roleKinds.flatMap(([role, leanRole]) =>
+		agentKinds.map(([agent, clientName, leanClient]): [string, string] => {
 			const user = { id: 'u', name: 'P', role, liveRole: role, agent, client: clientName } as User;
-			const principal = `⟨${leanRole}, ${bool(agent)}, ${leanClient}⟩`;
 			const allowed = caps.filter((c) => may(user, c));
-			decisions.push([
-				`(${principal}, ${mask(allowed.map(cap))})`,
-				`${allowed.length} allowed: ${role ?? 'no role'}, ${agent ? `agent ${clientName ?? 'with no client'}` : 'person'}`
-			]);
-		}
+			const who = agent ? `agent ${clientName ?? 'with no client'}` : 'person';
+			return [
+				`(⟨${leanRole}, ${bool(agent)}, ${leanClient}⟩, ${mask(allowed.map(cap))})`,
+				`${allowed.length} allowed: ${role ?? 'no role'}, ${who}`
+			];
+		})
+	);
+}
 
-	// Each group's effective grants as a bit mask (bit i: capability i). The proof masks_checked
-	// recomputes the closure in Lean and compares, so this is a claim the kernel checks.
-	const closureLines = groups.map((g, i): [string, string] => [
-		String(mask([...effective(g)].map(cap))),
-		`${i} ${g}`
-	]);
-
+/** The Lean data file's text. */
+export function accessData(): string {
+	const ix = indexes();
+	const lines = specLines(ix);
+	const decisions = decisionLines(ix);
 	return `-- Written by scripts/lean-access.ts from api/access/*.json (I-349). Do not edit by hand:
 -- run \`bun scripts/lean-access.ts\`. gates/access-proved.test.ts holds it current.
 import Ladder.AccessSpec
@@ -124,25 +142,25 @@ namespace Ladder.Access
 /-- api/access's two files. -/
 def spec : Spec where
   caps := [
-${items(capLines)}
+${items(lines.caps)}
   ]
   groups := [
-${items(groupLines)}
+${items(lines.groups)}
   ]
   roles := [
-${items(roleLines)}
+${items(lines.roles)}
   ]
   clients := [
-${items(clientLines)}
+${items(lines.clients)}
   ]
 
 /-- Each group's closure as a bit mask, by group index: Ladder.Access.masks_checked proves them. -/
 def closureMasks : List Nat := [
-${items(closureLines)}
+${items(lines.closures)}
 ]
 
 /-- How many capabilities are declared: indexes below this one. -/
-def declared : Nat := ${caps.length}
+def declared : Nat := ${ix.caps.length}
 
 /-- What the TypeScript authorize allowed each principal kind: bit i for capability i. -/
 def allowedByTypescript : List (Principal × Nat) := [
