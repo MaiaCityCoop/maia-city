@@ -1,91 +1,94 @@
-// I-90: the revert job works. scripts/revert-pr.ts called a must() that did not exist, so the
-// I-22 job threw a ReferenceError on every red main and no revert PR was ever opened. The job
-// now runs here end to end: a real git repository, the guilty commit from its GUILTY_*
-// variables, and a stand-in gh that records the push, the PR and the auto-merge. v2 (I-202): the
-// branch is named by the commit (revert/pr-N), never by the intent.
-import { afterAll, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { tools } from '../scripts/gh';
-import { type Gh, reportOf, revertFromEnv } from '../scripts/revert-pr';
+// I-90: the revert works. scripts/revert-pr.ts called a must() that did not exist, so the I-22 job
+// threw on every red main and no revert PR was ever opened. v2 (I-202): the branch is named by
+// the commit (revert/pr-N), never by the intent. v3 (I-321): the revert is live's, not a workflow
+// job's: state.red and state.red_train send one outbox write per blamed commit, and its delivery
+// (api/forge-revert.ts) makes the revert commit with GitHub's git data API and opens the PR as the
+// App. Run here end to end against a GitHub in memory; auto-merge is the PR's opened event (I-251).
+import { expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { redMain } from '../test/helpers/fake-github';
 
-const dirs: string[] = [];
-afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+// api/config.ts needs the deployment's address at import; these name no real host.
+process.env.NEON_BRANCH_ID ??= 'br-gate';
+process.env.NEON_FUNCTION_HOST_SUFFIX ??= '.revert-gate.invalid';
+const { revertPr } = await import('../api/forge-revert');
+const { github } = await import('../api/outbox/github');
 
-/** A repository whose last commit is the guilty one. */
-function repo() {
-	const dir = mkdtempSync(join(tmpdir(), 'maia-revert-'));
-	dirs.push(dir);
-	const git = tools(dir).must;
-	git(['git', 'init', '-q', '-b', 'main']);
-	git(['git', 'config', 'user.email', 'gate@maia.city']);
-	git(['git', 'config', 'user.name', 'gate']);
-	writeFileSync(join(dir, 'a.txt'), 'one\n');
-	git(['git', 'add', '.']);
-	git(['git', 'commit', '-qm', 'Base']);
-	writeFileSync(join(dir, 'a.txt'), 'two\n');
-	git(['git', 'commit', '-qam', 'Breaks main (#12)']);
-	return { dir, guilty: git(['git', 'rev-parse', 'HEAD']) };
-}
-
-/** The real git for everything local; pushes and gh calls are recorded instead. */
-function standIn(dir: string, opts: { branchExists?: boolean } = {}) {
-	const real = tools(dir);
-	const calls: string[][] = [];
-	const gh: Gh = {
-		must: (cmd) => {
-			if (cmd[0] === 'gh' || cmd[1] === 'push') return (calls.push(cmd), '');
-			return real.must(cmd);
-		},
-		branchExists: async () => opts.branchExists ?? false,
-		openPr: async (o) => (calls.push(['open', o.head, o.base, o.title]), 77)
-	};
-	return { gh, calls, git: real.must };
-}
-
-const envOf = (vars: Record<string, string>) => (k: string) => vars[k] ?? '';
-
-test('a red main gets its revert PR, pushed and set to merge itself', async () => {
-	const { dir, guilty } = repo();
-	const { gh, calls, git } = standIn(dir);
-	const env = envOf({
-		GUILTY_SHA: guilty,
-		GUILTY_SUBJECT: 'Breaks main (#12)',
-		GUILTY_PR: '12',
-		GUILTY_INTENT: 'I-9',
-		GUILTY_GATES: 'G-1,G-2'
+test('a red main gets its revert PR: main undone at the guilty commit, nothing else', async () => {
+	const { gh, guilty, later } = redMain();
+	const r = await revertPr(gh.call, gh.repo, {
+		sha: guilty,
+		pr: 453,
+		intent: 'I-7',
+		gates: ['G-1']
 	});
-	const r = await revertFromEnv(dir, env, gh);
-	expect(r).toEqual({ pr: 77 });
-	expect(calls).toEqual([
-		['git', 'push', 'origin', 'revert/pr-12'],
-		['open', 'revert/pr-12', 'main', 'Revert "Breaks main (#12)"'],
-		['gh', 'pr', 'merge', '77', '--auto', '--squash']
+	expect(r).toEqual({ pr: 401 });
+	const head = gh.refs.get('refs/heads/revert/pr-453')!;
+	// One commit on main's head: the guilty change undone, the later change kept.
+	expect(gh.commits.get(head)!.parents).toEqual([later]);
+	expect(gh.files(head)).toEqual({ 'a.txt': 'one\n', 'b.txt': 'b2\n' });
+	expect(gh.commits.get(head)!.message).toBe(
+		`Revert "Breaks main (I-7) (#453)"\n\nThis reverts commit ${guilty}.`
+	);
+	expect(gh.pulls).toEqual([
+		expect.objectContaining({
+			head: 'revert/pr-453',
+			base: 'main',
+			title: 'Revert "Breaks main (I-7) (#453)"'
+		})
 	]);
-	expect(git(['git', 'show', 'revert/pr-12:a.txt'])).toBe('one');
-	expect(git(['git', 'log', '-1', '--format=%B', 'revert/pr-12'])).toContain(
-		`This reverts commit ${guilty}`
-	);
-	expect(reportOf(r)).toBe('Opened revert PR #77 with auto-merge');
+	expect(gh.pulls[0]!.body).toContain('I-7 is back in working');
+	expect(gh.refs.get('refs/heads/main')).toBe(later);
 });
 
-test('an existing revert branch is a warning, not a crash', async () => {
-	const { dir, guilty } = repo();
-	const { gh, calls } = standIn(dir, { branchExists: true });
-	const r = await revertFromEnv(
-		dir,
-		envOf({ GUILTY_SHA: guilty, GUILTY_SUBJECT: 'Breaks main (#12)', GUILTY_PR: '12' }),
-		gh
-	);
-	expect(r).toEqual({ skipped: 'branch_exists' });
-	expect(calls).toEqual([]);
-	expect(reportOf(r)).toBe('::warning::No revert PR: branch_exists');
+test('a revert that conflicts with main opens nothing and leaves no branch', async () => {
+	const { gh, guilty, later } = redMain();
+	const fix = gh.commit('Builds on it (#455)', { 'a.txt': 'three\n', 'b.txt': 'b2\n' }, [later]);
+	gh.push('main', fix);
+	const r = await revertPr(gh.call, gh.repo, {
+		sha: guilty,
+		pr: 453,
+		intent: null,
+		gates: ['G-1']
+	});
+	expect(r).toEqual({ skipped: 'conflict' });
+	expect(gh.refs.has('refs/heads/revert/pr-453')).toBe(false);
+	expect(gh.pulls).toEqual([]);
 });
 
-test('the job runs this function, and scripts are typechecked', async () => {
-	const job = await Bun.file('scripts/revert-pr.ts').text();
-	expect(job).toMatch(/revertFromEnv\(dir, \(k\) => process\.env\[k\] \?\? '', tools\(dir\)\)/);
-	const pkg = await Bun.file('package.json').json();
-	expect(pkg.scripts.typecheck).toContain('tsc -p scripts/tsconfig.json');
+test('a revert of a revert and a commit already reverted are left to a person', async () => {
+	const twice = redMain('Revert "Breaks main (#453)" (#460)');
+	expect(
+		await revertPr(twice.gh.call, twice.gh.repo, {
+			sha: twice.guilty,
+			pr: 460,
+			intent: null,
+			gates: ['G-1']
+		})
+	).toEqual({ skipped: 'revert_of_revert' });
+	const { gh, guilty, later } = redMain();
+	const done = gh.commit(
+		`Revert by hand (#470)\n\nThis reverts commit ${guilty}.`,
+		{ 'a.txt': 'one\n', 'b.txt': 'b2\n' },
+		[later]
+	);
+	gh.push('main', done);
+	expect(
+		await revertPr(gh.call, gh.repo, { sha: guilty, pr: 453, intent: null, gates: ['G-1'] })
+	).toEqual({
+		skipped: 'already_reverted'
+	});
+	expect([...twice.gh.pulls, ...gh.pulls]).toEqual([]);
+});
+
+test("live sends it: the gate runner's red calls hand the commit to the outbox, no job reverts", () => {
+	const ci = readFileSync('api/ops/ci.ts', 'utf8');
+	expect(ci).toMatch(/kind: 'revert'/);
+	expect((ci.match(/await blamed\(ctx, pr, sha, /g) ?? []).length).toBe(2);
+	expect(
+		github.kinds.revert.key({ kind: 'revert', sha: 'a'.repeat(40), pr: 1, intent: null, gates: [] })
+	).toBe(`revert:${'a'.repeat(40)}`);
+	const runner = readFileSync('.github/workflows/gate-runner.yml', 'utf8');
+	expect(runner).not.toMatch(/^\s+revert:\s*$/m);
+	expect(readFileSync('scripts/gate-runner.ts', 'utf8')).not.toMatch(/GITHUB_OUTPUT|guilty_/);
 });
