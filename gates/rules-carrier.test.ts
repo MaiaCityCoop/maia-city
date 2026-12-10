@@ -5,9 +5,10 @@
 // through the live MCP whenever its context holds no '# Maia City (' rules. This gate proves the
 // pieces fit: CLAUDE.md names the op and the heading, rules.get really answers text that opens with
 // that heading. I-282: the maia mod that once carried a rules block is deleted.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { User } from '../api/identity';
+import { useLocal } from '../test/helpers/local';
 
 const agent: User = {
 	id: 'u-carrier',
@@ -21,21 +22,7 @@ const claude = () => readFileSync('CLAUDE.md', 'utf8');
 /** The heading CLAUDE.md tells the session to look for, as CLAUDE.md writes it. */
 const marker = () => claude().match(/`(# Maia City \()`/)?.[1] ?? null;
 
-let run: (name: string, input: object) => Promise<any>;
-let stop = async () => {};
-
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-carrier-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input) => ops.runOp(name, input, agent);
-});
-afterAll(() => stop());
+const { run } = useLocal('gate-carrier', { as: agent });
 
 test('CLAUDE.md has the session read the rules with rules.get when its context holds none', () => {
 	const text = claude();
