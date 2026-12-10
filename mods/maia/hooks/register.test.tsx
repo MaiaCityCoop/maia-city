@@ -99,7 +99,7 @@ test('/maia opens the pane: the claim the agent made and the session-files switc
 	const ui = await $.ui.mount({ ...PANE, surface: 'desktop' });
 	expect((await ui.find({ type: 'Text', text: /Working on/ }))?.text).toContain('I-12');
 	expect(await ui.find({ type: 'Text', text: /I-31/ })).toBeUndefined();
-	expect((await ui.find({ type: 'Button', text: /Session files/ }))?.text).toContain('on');
+	expect(await ui.find({ type: 'Button', text: /Session files/ })).toBeUndefined();
 	await ui.unmount();
 });
 

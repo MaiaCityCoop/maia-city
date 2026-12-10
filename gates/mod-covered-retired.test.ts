@@ -5,8 +5,8 @@
 // mod's local worker loop, the board in its pane (Take, the queue), its PR recording, its per-turn trace notes
 // and its dreaming are gone. What stays: the wake as context (I-100; live's rules moved to CLAUDE.md
 // and rules.get, I-278), the
-// cue (I-109), the held claim's heartbeat and inbox (I-26) and session files with their switch
-// in the /maia pane (I-54).
+// cue (I-109) and the held claim's heartbeat and inbox (I-26). Session files left the mod too:
+// scripts/session-files.ts and artifact.from_branch carry them (I-281).
 import { expect, mock, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 
@@ -23,10 +23,10 @@ test('the worker loop, the board view, the owner loop and the dream brief are go
 	expect(s).not.toContain("'intent.pr_status'");
 });
 
-test('the pane keeps only the held claim and the session-files switch: the board lives on the web', () => {
+test('the pane keeps only the held claim: the board lives on the web', () => {
 	const s = src();
 	expect(s).not.toMatch(/Take |Delegated to Claude|Ready to build|Refresh/);
-	expect(s).toMatch(/key="media"/);
+	expect(s).not.toMatch(/key="media"/);
 	const types = readFileSync(`${MOD}/types/index.d.ts`, 'utf8');
 	expect(types).not.toMatch(/BoardState|WorkerState|ReadyIntent|board:|worker:/);
 });
@@ -43,14 +43,12 @@ test('only the cloud task dreams: nothing in the mod asks for a dream', () => {
 		expect(readFileSync(`${MOD}/hooks/${f}`, 'utf8'), f).not.toMatch(/dream_claim|dreamTick/);
 });
 
-test('what nothing else carries yet stays: wake, cue, heartbeat, inbox, session files', () => {
+test('what nothing else carries yet stays: wake, cue, heartbeat, inbox', () => {
 	const s = src();
 	expect(s).toMatch(/on\('prompt\.context'[\s\S]*maiaBrain/);
 	expect(s).toMatch(/on\('prompt\.submit'[\s\S]*cue\(/);
 	expect(s).toMatch(/'intent\.heartbeat'/);
 	expect(s).toMatch(/deliverInbox\(/);
-	expect(s).toMatch(/attachMedia\(/);
-	expect(s).toMatch(/tool: 'SendUserFile'/);
 });
 
 type F = (...a: any[]) => any;

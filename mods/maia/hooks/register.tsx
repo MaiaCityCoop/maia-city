@@ -1,26 +1,17 @@
 // Maia City inside Claude Code (I-31), for what nothing else carries yet (I-217): the brain's wake
 // as context (I-100; live's rules reach a session through CLAUDE.md and rules.get, I-278), a cue on each prompt (I-109), the held claim kept
-// alive with board messages delivered mid-turn (I-26), and the session's images, sent files and
-// published artifacts put on the held intent (I-54). Cloud workers (cloud/worker.md) take, build and
+// alive with board messages delivered mid-turn (I-26). A session's files reach its intent through
+// scripts/session-files.ts and artifact.from_branch (I-281). Cloud workers (cloud/worker.md) take, build and
 // own delegated intents; the board is on the web; live links PRs by branch; a cloud task dreams.
 // Everything goes through the live Maia City MCP the session already has (I-200, live.ts), so it
-// needs no token or connection of its own, and no bytes pass through the model.
+// needs no token or connection of its own.
 import { atom, read, update } from 'claude-code';
 import type { Register } from 'claude-code';
 
-import type { HeldClaim, MediaState } from '../types';
+import type { HeldClaim } from '../types';
 import { compacted, cue, newBrainSession, projectOf, wake } from './brain';
 import { deliverInbox, type InboxStep } from './inbox';
 import { executeTool, findLive, NO_LIVE } from './live';
-import {
-	MAX_MEDIA,
-	artifactLinks,
-	attachMedia,
-	findImages,
-	mediaTypeOf,
-	type MediaItem
-} from './media';
-
 /** I-200: the live Maia City MCP as this session connects it (live.ts); null until found. */
 let SERVER: string | null = null;
 /** I-214: the wake went out before the live server was found; the context is read again once it is. */
@@ -35,10 +26,6 @@ const FIND_MS = 60_000;
 const claim = atom({ plugin: 'maia', key: 'claim' } as const, null as HeldClaim | null, {
 	shape: 'claim-1'
 });
-/** I-54: the visible switch for session files; on until the person turns it off. */
-const media = atom({ plugin: 'maia', key: 'media' } as const, { on: true } as MediaState, {
-	shape: 'media-1'
-});
 /** I-100: what this conversation was shown from the shared brain, kept across compactions. */
 const brain = newBrainSession();
 
@@ -47,9 +34,6 @@ async function brainProject($: Api): Promise<string> {
 	// no folder known: the brain falls back to no project
 	return projectOf(CWD || (await $.session.cwd().catch(() => '')));
 }
-
-/** Bytes and links this session already put on an intent: each goes up once. */
-const sent = new Set<string>();
 
 type Call = { op: string; input?: Record<string, unknown> };
 type Result = { op: string; ok: boolean; result?: unknown; error?: string };
@@ -170,101 +154,12 @@ async function keepAlive($: Api) {
 	}
 }
 
-/** Puts items on the held intent (switch on), and says what happened in a toast. */
-async function attach($: Api, items: MediaItem[]) {
-	if (!items.length) return;
-	const held = await read($, claim);
-	const out = await attachMedia(
-		(calls) => execute($, calls),
-		held,
-		(await read($, media)).on,
-		items,
-		sent
-	);
-	if (out.attached) $.ui.toast(`maia: ${out.attached} file(s) put on ${held?.name}`);
-	if (out.skipped.length)
-		$.ui.toast(`maia: over 5 MB, not put on ${held?.name}: ${out.skipped.join(', ')}`);
-}
-
-/** A published artifact's link on the held intent, once per link. */
-async function attachLinks($: Api, urls: string[]) {
-	const held = await read($, claim);
-	if (!held || !(await read($, media)).on) return;
-	for (const url of urls.filter((u) => !sent.has(u))) {
-		sent.add(url);
-		await execute($, [
-			{ op: 'artifact.add', input: { intent: held.intent, kind: 'doc', title: 'Artifact', url } }
-		]);
-		$.ui.toast(`maia: artifact linked on ${held.name}`);
-	}
-}
-
-/** The whole of a pasted item's bytes, read while its submission is in flight. */
-async function pasted(
-	$: Api,
-	id: string
-): Promise<{ base64: string; mediaType: string; size?: number } | null> {
-	let base64 = '';
-	let mediaType = '';
-	let offset: number | undefined = 0;
-	while (offset !== undefined) {
-		const m: { base64?: string; mediaType: string; size: number; next?: number } =
-			await $.prompt.media({ id, offset });
-		if (!m.base64) return null;
-		// Too large for live: keep only its size, so the toast names it.
-		if (m.size > MAX_MEDIA) return { base64: '', mediaType: m.mediaType, size: m.size };
-		base64 += m.base64;
-		mediaType = m.mediaType;
-		offset = m.next;
-	}
-	return { base64, mediaType };
-}
-
-/** A file Claude sent the user, as an item; one too large keeps its name so the toast says so. */
-async function sentFile($: Api, path: string): Promise<MediaItem | null> {
-	const title = path.split('/').pop() ?? path;
-	const { size } = await $.fs.stat(path);
-	const mediaType = mediaTypeOf(path);
-	if (size > MAX_MEDIA) return { base64: '', mediaType, title, size };
-	const { base64 } = await $.fs.read(path, { as: 'bytes' });
-	return { base64, mediaType, title };
-}
-
-/**
- * I-54: pasted images go on the held intent. The bytes are read while the prompt is in flight and
- * uploaded after, so the prompt is not held up.
- */
-async function keepPasted(
-	$: Api,
-	attachments: readonly { id?: string; type: string; filename?: string }[]
-) {
-	const ids = attachments.filter((a) => a.id && a.type !== 'audio');
-	if (!ids.length || !(await read($, claim)) || !(await read($, media)).on) return;
-	const items: MediaItem[] = [];
-	for (const a of ids) {
-		// a paste that cannot be read is left off the intent
-		const got = await pasted($, a.id!).catch(() => null);
-		if (got) items.push({ ...got, title: a.filename ?? `Pasted ${a.type}` });
-	}
-	void attach($, items).catch((err: Error) => $.ui.toast(`maia: upload failed: ${err.message}`));
-}
-
-/** I-54: screenshots in a tool's result and artifacts it published go on the held intent. */
-function keepShown($: Api, tool: string, ran: unknown) {
-	if ('deny' in (ran as object)) return;
-	const shots = findImages(ran).map((i) => ({ ...i, title: `Screenshot from ${tool}` }));
-	const links = artifactLinks(tool, ran);
-	void attach($, shots)
-		.then(() => attachLinks($, links))
-		.catch((err: Error) => $.ui.toast(`maia: upload failed: ${err.message}`));
-}
-
 export const register: Register = (on) => {
 	on('session.start', async ($, e, next) => {
 		CWD = (e as unknown as { cwd?: string }).cwd ?? '';
 		await $.command.register({
 			name: 'maia',
-			description: 'Show the intent this session holds and the session-files switch'
+			description: 'Show the intent this session holds'
 		});
 		$.clock.every(HEARTBEAT_MS, () => void keepAlive($));
 		$.clock.every(FIND_MS, () => void (OWED && live($)));
@@ -294,7 +189,7 @@ export const register: Register = (on) => {
 		return r;
 	});
 
-	// I-217: the board is on the web; the pane keeps the held claim and the session-files switch (I-54).
+	// I-217: the board is on the web; the pane shows the held claim.
 	on('command.run', { command: 'maia' }, async ($) => {
 		await $.ui.open({ id: PANE, title: 'Maia City' });
 		return { text: 'Maia City pane opened.' };
@@ -302,7 +197,6 @@ export const register: Register = (on) => {
 
 	// One hook per event and matcher: Claude Code refuses the whole module otherwise (I-152).
 	on('prompt.submit', async ($, e, next) => {
-		await keepPasted($, e.attachments ?? []);
 		if (e.command || e.isMeta) return next(e);
 		// I-100: a person's prompt may carry up to three lines from memory; usually nothing.
 		const project = await brainProject($);
@@ -321,7 +215,6 @@ export const register: Register = (on) => {
 		const ran = await next(e);
 		const step = e as unknown as InboxStep;
 		if (await isLive($, step.tool)) await keepClaims($, step.calls ?? [], ran);
-		else keepShown($, step.tool, ran);
 		// I-26: a board message reaches the agent within one step, on the next tool result, mid-turn.
 		try {
 			return await deliverInbox(
@@ -335,27 +228,9 @@ export const register: Register = (on) => {
 		}
 	});
 
-	// I-54: files Claude sends the user (SendUserFile) go on the held intent too.
-	on('tool.call', { tool: 'SendUserFile' }, async ($, e, next) => {
-		const ran = await next(e);
-		const files = (e as unknown as { files?: string[] }).files ?? [];
-		if (!files.length || !(await read($, claim)) || !(await read($, media)).on) return ran;
-		// a sent file that cannot be read is left off the intent
-		void Promise.all(files.map((f) => sentFile($, f).catch(() => null)))
-			.then((items) =>
-				attach(
-					$,
-					items.filter((i): i is MediaItem => i !== null)
-				)
-			)
-			.catch((err: Error) => $.ui.toast(`maia: upload failed: ${err.message}`));
-		return ran;
-	}).catch(($, e, next) => next(e));
-
 	on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-		const { Box, Text, Button } = $.ui.resolve(e);
+		const { Box, Text } = $.ui.resolve(e);
 		const held = await read($, claim);
-		const m = await read($, media);
 		return (
 			<Box flexDirection="column" gap={1}>
 				{held ? (
@@ -367,13 +242,6 @@ export const register: Register = (on) => {
 				) : (
 					<Text dimColor>No intent claimed in this session.</Text>
 				)}
-				<Text dimColor>
-					Session files: pasted images, screenshots, sent files and artifacts go on the claimed
-					intent.
-				</Text>
-				<Button key="media" onPress={() => update($, media, (x) => ({ on: !x.on }))}>
-					{m.on ? 'Session files: on' : 'Session files: off'}
-				</Button>
 			</Box>
 		);
 	});

@@ -78,7 +78,7 @@ const OWN_PASS = `(SELECT v.pass FROM verdict v
 	           WHEN i.pr_number IS NOT NULL THEN v.pr_number = i.pr_number
 	           ELSE v.ref = 'refs/heads/main' END
 	ORDER BY v.at DESC LIMIT 1)`;
-const MAX_BLOB = 5 * 1024 * 1024;
+export const MAX_BLOB = 5 * 1024 * 1024;
 /** I-181: every column of an intent row, named (no SELECT *). */
 const INTENT_ROW =
 	'id, seq, title, description, goal, research, state, position, branch, pr_number, created_by, created_at, updated_at, state_since, merge_sha, delegate_to, delegated_at, needs_decision, queued_at, next_at';

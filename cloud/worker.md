@@ -54,9 +54,10 @@ and stop. A PR a local session opened keeps its author (G-170): you only push to
    find what broke there and fix it forward. If it is an idea, define it as the rules say (research,
    a goal with "## First principles" and "## Touches", todos, at least one gate written as a failing
    test first and proposed with `gate.define` on the intent), then `intent.move` it to defined.
-5. Build it; a `trace.append` at each checkpoint. Before pushing: `bun install`, then
-   `bun run ci:lanes`, CI's own lanes with CI's build env (I-270); a `::warning::` names a lane that
-   ran on another Node than CI's. Then the gates the judge will hold the PR to (I-268): save
+5. Build it; a `trace.append` at each checkpoint. Screenshots and files worth keeping go on the
+   intent with `bun scripts/session-files.ts` and `artifact.from_branch` (CLAUDE.md, I-281).
+   Before pushing: `bun install`, then `bun run ci:lanes`, CI's own lanes with CI's build env
+   (I-270); a `::warning::` names a lane that ran on another Node than CI's. Then the gates the judge will hold the PR to (I-268): save
    `gate.preview` { intent }'s answer as a JSON file (a large answer the tool already saved to a file
    is fine as it is) and run `bun run gates:changed <file>`; fix any FAIL before you push. A live
    that answers unknown_op does not serve it yet: skip this step. Push to the branch.

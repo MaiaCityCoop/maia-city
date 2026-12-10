@@ -5,13 +5,12 @@ A Claude Code mod (I-31). It carries what nothing else carries yet for a local s
 - the shared brain's wake on the first request and after each compaction, and a cue on each prompt
   (I-100, I-109);
 - the claim the agent takes with `intent.claim`: its lease kept alive, and messages from the board
-  handed to the agent on the next tool result (I-26) and between turns;
-- the session's files put on the claimed intent (I-54, below).
+  handed to the agent on the next tool result (I-26) and between turns.
 
-Type `/maia` to see the intent this session holds and to switch session files on or off. The
+Type `/maia` to see the intent this session holds. The
 board itself is on the web, delegated intents are built by cloud workers (cloud/worker.md), live
 links a PR to its intent by branch, and the Maia dreaming cloud task dreams. Each part left here
-has its own intent to move it out (I-279 to I-281); I-282 then deletes the mod. Live's rules
+has its own intent to move it out (I-279, I-280); I-282 then deletes the mod. Live's rules
 already moved out (I-278): CLAUDE.md has every session read them with `rules.get` when its client
 drops the MCP's instructions.
 
@@ -32,10 +31,7 @@ Develop: `claude plugin validate mods/maia` and `claude plugin test mods/maia`.
 
 ## Session files
 
-While a session holds an intent's claim, the mod puts what the session produces on that intent
-as artifacts (I-54): images pasted into the prompt, screenshots in a tool's result (the browser
-pane, the simulator, an image file Claude reads), files Claude sends you with SendUserFile, and
-artifacts it publishes (as links). The mod uploads them itself with `blob.put` and `artifact.add`,
-so no bytes pass through the model. Each upload shows a toast naming the intent. The
-**Session files** button in the `/maia` pane turns this off. A session with no claim sends nothing, and
-items over 5 MB are skipped and named. To take an artifact off an intent, use `ref.remove`.
+The mod no longer puts a session's files on its intent (I-281). Any session does that itself,
+with no mod: `bun scripts/session-files.ts <file>... [--images]` commits the files on the intent's
+branch and takes them off again in the next commit, and after the push `artifact.from_branch`
+has live read them there. Links go on with `library.add`.
