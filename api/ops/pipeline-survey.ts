@@ -72,7 +72,8 @@ export async function survey(ctx: OpContext) {
 	const next = await nextHealth();
 	const live: Health = { commit: config.commit, bundle: config.bundle };
 	const facts = await forge.pipelineFacts();
-	await refreshOpen(ctx);
+	// I-319: the open PRs just read are pr_facts' fallback refresh: no second GitHub call.
+	await refreshOpen(ctx, facts.prs);
 	const swept = await sweepAll(ctx);
 	return {
 		...facts,

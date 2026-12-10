@@ -11,7 +11,7 @@
 //   - I-266: the pipeline actor runs it: its tick surveys, its plan is one heal effect each, and
 //     the engine's one schedule (/jobs/actors) ticks it.
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import type { Forge } from '../api/forge';
 import type { User } from '../api/identity';
 import type { OpContext } from '../api/ops/registry';
@@ -198,10 +198,10 @@ test('without a forge the pass does nothing', async () => {
 	expect(healed).toEqual([]);
 });
 
-test("one planner: the script's reconcile is live's", async () => {
-	const script = await import('../scripts/reconcile');
-	const api = await import('../api/reconcile');
-	expect(script.reconcile).toBe(api.reconcile);
+test('one planner: live runs the only copy of the pass (I-319)', () => {
+	expect(existsSync('scripts/reconcile.ts')).toBe(false);
+	// I-266: the pipeline actor plans with it.
+	expect(readFileSync('api/ops/pipeline-actor.ts', 'utf8')).toMatch(/= reconcile\(/);
 });
 
 test("the engine's schedule runs the pass: the pipeline actor ticks every 10 minutes", async () => {

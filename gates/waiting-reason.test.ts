@@ -37,19 +37,20 @@ test('live keeps the facts of every open PR, and the card shows the reason', asy
 	const open = await run('intent.create', { title: 'Open' });
 	await run('intent.update', { intent: open.id, pr_number: 7 });
 	await run('intent.create', { title: 'No PR' });
-	const asked: number[][] = [];
+	let asked = 0;
 	setForge({
-		pulls: async (n: number[]) => {
-			asked.push(n);
-			return { 7: { ...pr, conflict: true } };
+		// I-319: the fallback reads every open PR's snapshot in one call.
+		openPulls: async () => {
+			asked++;
+			return [{ number: 7, sha: 'f'.repeat(40), at: 0, facts: { ...pr, conflict: true } }];
 		}
 	});
 	// Read from GitHub once (here the refresh; on live mostly the webhook), then from the table.
 	const { refreshOpen } = await import('../api/ops/github-events');
 	await refreshOpen(ops.contextFor(admin));
-	expect(asked).toEqual([[7]]);
+	expect(asked).toBe(1);
 	const status = await run('intent.pr_status');
-	expect(asked).toEqual([[7]]);
+	expect(asked).toBe(1);
 	expect(status[open.id]).toMatchObject({ conflict: true });
 	expect(Object.keys(status)).toEqual([open.id]);
 	setForge(null);
