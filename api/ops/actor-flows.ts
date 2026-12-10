@@ -13,7 +13,6 @@ const SUBJECTS = 10;
 /** The most steps a route answers: its newest. */
 const ROUTE_STEPS = 200;
 
-const iso = (v: string | Date | null) => (v instanceof Date ? v.toISOString() : v);
 const later = (a: string | null, b: string | null) => (!a ? b : !b ? a : a > b ? a : b);
 
 type StepCount = {
@@ -22,10 +21,10 @@ type StepCount = {
 	to: string;
 	ok: boolean;
 	n: number;
-	last: string | Date;
+	last: string;
 };
 type StateCount = { kind: string; state: string | null; n: number };
-type Subject = { kind: string; key: string; state: string; updated_at: string | Date };
+type Subject = { kind: string; key: string; state: string; updated_at: string };
 
 /** Everything the lanes of these kinds count, in four queries whatever the number of kinds. */
 async function counts(ctx: OpContext, kinds: string[]) {
@@ -80,7 +79,7 @@ function numbersOf(d: Declaration, c: Counts) {
 			handled: from.filter((s) => s.ok).reduce((n, s) => n + s.n, 0),
 			failed: from.filter((s) => !s.ok).reduce((n, s) => n + s.n, 0),
 			waiting: sum(c.waiting, state),
-			last: touched.map((s) => iso(s.last)).reduce(later, null)
+			last: touched.map((s) => s.last).reduce(later, null)
 		};
 	});
 	const edges = steps
@@ -115,7 +114,7 @@ export async function flows(ctx: OpContext, limit: number, cursor?: string) {
 				subject: `${s.kind}:${s.key}`,
 				key: s.key,
 				state: s.state,
-				at: iso(s.updated_at)
+				at: s.updated_at
 			}))
 	}));
 }
@@ -128,7 +127,7 @@ type RouteStep = {
 	outcome: string;
 	error: string | null;
 	attempt: number;
-	at: string | Date;
+	at: string;
 	message: string;
 	caused_by: string | null;
 	correlation: string;
@@ -136,8 +135,8 @@ type RouteStep = {
 type Waiting = {
 	subject: string;
 	type: string;
-	deliver_at: string | Date;
-	retry_at: string | Date | null;
+	deliver_at: string;
+	retry_at: string | null;
 	attempts: number;
 	error: string | null;
 	timer: boolean;
@@ -186,15 +185,15 @@ export async function route(ctx: OpContext, subject: string) {
 	return {
 		subject,
 		state: row?.state ?? actor.initial,
-		steps: steps.reverse().map((s) => ({ ...s, at: iso(s.at) })),
+		steps: steps.reverse(),
 		waiting: waiting.map((w) => ({
 			subject: w.subject,
 			type: w.type,
 			why: why(w),
 			attempts: w.attempts,
 			error: w.error,
-			deliver_at: iso(w.deliver_at),
-			retry_at: iso(w.retry_at)
+			deliver_at: w.deliver_at,
+			retry_at: w.retry_at
 		}))
 	};
 }

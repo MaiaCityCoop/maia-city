@@ -121,7 +121,7 @@ export async function missedRuns(
 	w: { start: number; end: number },
 	now = Date.now()
 ): Promise<{ total: number; by_path: Record<string, number> } | null> {
-	const rows = await ctx.db.query<{ path: string; started_at: Date; first: Date }>(
+	const rows = await ctx.db.query<{ path: string; started_at: string; first: string }>(
 		`SELECT r.path, r.started_at, f.first FROM (
 		   SELECT path, min(started_at) AS first FROM job_run GROUP BY path) f
 		 LEFT JOIN job_run r ON r.path = f.path AND r.started_at >= $1 AND r.started_at < $2`,
