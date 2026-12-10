@@ -210,7 +210,13 @@ const report = z.object({
 	def_hash: sha64,
 	value: z.number(),
 	ms: z.number().int().min(0).optional(),
-	log: z.string().max(2_000_000).optional()
+	log: z.string().max(2_000_000).optional(),
+	// I-239: what the run read (its manifest); the judge keeps it only from a push on main, next
+	// or live, and hashes it from the commit's git tree itself.
+	inputs: z
+		.object({ files: z.array(z.string().regex(/^[fdp]:[^\0]{1,1024}$/)).max(20_000) })
+		.strict()
+		.optional()
 });
 
 /** A gate version's source by its hash, as base64; only hashes some version names. */
@@ -317,7 +323,7 @@ export const ciOps = [
 		name: 'gate.reuse',
 		kind: 'mutation',
 		description:
-			"I-66: a tree is measured once. The judge looks, in its own verdicts, for a commit with the same git tree as the token's (asked of GitHub) where every planned gate at its active version passed and still passes against today's baseline; if so it judges those values again for this run and nothing needs measuring. Takes no input: the run cannot claim a pass.",
+			"I-66: a tree is measured once. The judge looks, in its own verdicts, for a commit with the same git tree as the token's (asked of GitHub) where every planned gate at its active version passed and still passes against today's baseline; if so it judges those values again for this run and nothing needs measuring. I-239: a gate this commit and tree never judged is reused when a push run on main, next or live passed the same version on the same inputs: the files its run read, hashed by the judge from this commit's git tree (asked of GitHub). Takes no input: the run cannot claim a pass.",
 		input: z.object({}).strict(),
 		run: async (ctx) => {
 			const ci = ctx.ci!;

@@ -17,8 +17,8 @@ import {
 	readdirSync,
 	writeFileSync
 } from 'node:fs';
-import { availableParallelism } from 'node:os';
-import { dirname, join, normalize } from 'node:path';
+import { availableParallelism, tmpdir } from 'node:os';
+import { dirname, join, normalize, resolve } from 'node:path';
 import { judgeValue } from '../api/gates';
 import { findGuilty, type Guilty } from './bisect';
 import {
@@ -39,6 +39,7 @@ import { OpCallError, tolerant } from './state-sync';
 import { branchReport, holds } from './branch-intents';
 import { githubLookup, landedPr } from './landed-pr';
 import { commitStatuses, deployedAt, neonSwitch } from './neon-switch';
+import { readTrace, tracedCommand } from './gate-inputs';
 
 const MODE = /^--(plan|measure|report)$/.exec(process.argv[2] ?? '')?.[1] ?? null;
 const ARGS = MODE ? process.argv.slice(3) : process.argv.slice(2);
@@ -60,10 +61,10 @@ type Gate = {
 };
 type Verdict = { gate: string; value: number; limit: number; pass: boolean; tightened: boolean };
 
-/** Runs a command in the workspace with nothing from CI in its environment. */
-async function run(cmd: string[]) {
+/** Runs a command in the workspace with nothing from CI in its environment; traced into `trace`. */
+async function run(cmd: string[], trace?: string) {
 	const started = performance.now();
-	const p = Bun.spawn(cmd, {
+	const p = Bun.spawn(trace ? tracedCommand(cmd, trace) : cmd, {
 		cwd: WS,
 		timeout: TIMEOUT_MS,
 		stdout: 'pipe',
@@ -90,16 +91,34 @@ async function run(cmd: string[]) {
 	};
 }
 
-async function measure(g: Gate) {
+/**
+ * I-239: only a push run records what a gate read: it runs merged code under main's runner, so
+ * the judge may reuse its verdict elsewhere. Needs strace; without it nothing is recorded.
+ */
+const RECORDS = MODE === null && !!Bun.which('strace');
+const ABS_WS = resolve(WS);
+let traces = 0;
+
+/** What a traced run read, as the judge stores it, or undefined when it cannot be known. */
+function recorded(g: Gate, trace: string | undefined) {
+	if (!trace) return undefined;
+	const files = readTrace(trace, ABS_WS, normalize(g.spec.path));
+	return files ? { files } : undefined;
+}
+
+async function measure(g: Gate, record = false) {
+	const trace = record ? join(tmpdir(), `maia-trace-${process.pid}-${++traces}`, 't') : undefined;
+	if (trace) mkdirSync(dirname(trace), { recursive: true });
 	if (g.runner === 'test') {
 		const files = testFiles();
-		const r = await run(testCommand(g.spec, files));
-		return { value: testValue(r.code, readReport(files), g.spec), ms: r.ms, log: r.log };
+		const r = await run(testCommand(g.spec, files), trace);
+		const value = testValue(r.code, readReport(files), g.spec);
+		return { value, ms: r.ms, log: r.log, inputs: recorded(g, trace) };
 	}
-	const r = await run(['bun', g.spec.path]);
+	const r = await run(['bun', g.spec.path], trace);
 	const last = r.out.trim().split('\n').at(-1)?.trim() ?? '';
 	const value = r.code === 0 && /^-?\d+(\.\d+)?$/.test(last) ? Number(last) : Number.NaN;
-	return { value, ms: r.ms, log: r.log };
+	return { value, ms: r.ms, log: r.log, inputs: recorded(g, trace) };
 }
 
 // The measuring job has no token, and must not need one. I-246: the others hold none either: each
@@ -241,13 +260,14 @@ async function placeSource(g: Gate) {
 
 /** One gate measured (its source already placed): a failed run is 0; NaN means no number was printed. */
 async function measured(g: Gate): Promise<Result> {
-	const m = await measure(g);
+	const m = await measure(g, RECORDS);
 	return {
 		gate_id: g.gate_id,
 		def_hash: g.def_hash,
 		value: Number.isFinite(m.value) ? m.value : 0,
 		ms: m.ms,
-		log: Number.isFinite(m.value) ? m.log : `no number printed\n${m.log}`
+		log: Number.isFinite(m.value) ? m.log : `no number printed\n${m.log}`,
+		...(m.inputs && Number.isFinite(m.value) ? { inputs: m.inputs } : {})
 	};
 }
 
@@ -277,15 +297,18 @@ type Reuse = {
 	missing: string[];
 	verdicts: (Verdict & { gate_id: string })[];
 };
-/** I-66: asks the judge whether this tree was already judged; it decides from its own verdicts. */
+/**
+ * I-66: asks the judge whether this tree was already judged; it decides from its own verdicts.
+ * I-239: and whether a push run judged a gate on the same inputs (it hashes them from git).
+ */
 async function reuse(): Promise<Reuse | null> {
 	const r = await tolerant('gate.reuse', () => callLive<Reuse>('gate.reuse', {}));
 	if (r?.reused)
 		console.log(
-			`Already judged: the same tree passed at ${r.from.map((s) => s.slice(0, 7)).join(', ')}; nothing to measure.`
+			`Already judged: ${r.from.map((s) => s.slice(0, 7)).join(', ') || 'this commit'} passed every gate with the same inputs; nothing to measure.`
 		);
 	else if (r)
-		console.log(`Measuring: ${r.missing.length} gates have no passing verdict for this tree.`);
+		console.log(`Measuring: ${r.missing.length} gates have no passing verdict for these inputs.`);
 	return r;
 }
 
@@ -315,12 +338,13 @@ function afterReuse(gates: Gate[], r: Reuse | null): Gate[] {
 
 type Reported = { gate_id: string; verdict?: Verdict; error?: string };
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const wire = ({ gate_id, def_hash, value, ms, log }: Result) => ({
+const wire = ({ gate_id, def_hash, value, ms, log, inputs }: Result) => ({
 	gate_id,
 	def_hash,
 	value,
 	ms,
-	log: log.slice(-100_000)
+	log: log.slice(-100_000),
+	...(inputs ? { inputs } : {})
 });
 
 /** One gate at a time, for a live that does not serve gate.reports yet. */

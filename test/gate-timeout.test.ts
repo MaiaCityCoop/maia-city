@@ -36,13 +36,13 @@ test('the gate command keeps a name filter and the 60 s limit', () => {
 		'60000',
 		'--reporter=junit',
 		'--reporter-outfile=/tmp/c/report.xml',
-		'gates/a.test.ts',
+		'./gates/a.test.ts',
 		'-t',
 		'x'
 	]);
 	const runner = Bun.file('scripts/gate-runner.ts');
 	return runner.text().then((src) => {
-		expect(src).toMatch(/run\(testCommand\(g\.spec, files\)\)/);
+		expect(src).toMatch(/run\(testCommand\(g\.spec, files\)[,)]/);
 		expect(src).not.toMatch(/\['bun', 'test', g\.spec\.path/);
 	});
 });
