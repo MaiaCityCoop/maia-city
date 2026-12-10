@@ -3,30 +3,16 @@
 // callback: one round trip per row, which grows with the data. Read or write the set in one
 // statement instead (WHERE id = ANY($1), INSERT ... SELECT unnest($1), a join). Each loop counts
 // once. 14 on 2026-12-09; locked at 0 by I-244.
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
-
-const walk = (dir: string): string[] => {
-	try {
-		return readdirSync(dir).flatMap((f) => {
-			if (f === 'node_modules' || f.startsWith('.')) return [];
-			const p = join(dir, f);
-			return statSync(p).isDirectory() ? walk(p) : [p];
-		});
-	} catch {
-		return []; // a folder this checkout does not have queries nothing
-	}
-};
+import { files, report, text } from './lib';
 
 const LOOP = /^\s*for\s*\(|\.(?:map|forEach|flatMap)\(\s*(?:async\s*)?\(?[\w,\s{}[\]]*\)?\s*=>/;
 const QUERY = /\b(?:ctx\.db\.query|db\.query|q)\s*(?:<[^>]*>)?\(/;
 const indent = (line: string) => line.length - line.trimStart().length;
 
-let count = 0;
-for (const f of walk('api')) {
-	const path = f.replaceAll('\\', '/');
+const found: string[] = [];
+for (const path of files('api')) {
 	if (!path.endsWith('.ts') || path.endsWith('.test.ts')) continue;
-	const lines = readFileSync(f, 'utf8').split('\n');
+	const lines = text(path).split('\n');
 	for (let i = 0; i < lines.length; i++) {
 		if (lines[i].trim().startsWith('//') || !LOOP.test(lines[i])) continue;
 		const own = indent(lines[i]);
@@ -36,8 +22,7 @@ for (const f of walk('api')) {
 			if (j > i && l.trim() && indent(l) <= own && !/^\s*[)}\].,]/.test(l)) break;
 			const awaited = /\bawait\b/.test(l) || /\bawait\s*$/.test(lines[j - 1] ?? '');
 			if (QUERY.test(l) && awaited && !l.trim().startsWith('//')) {
-				count++;
-				console.error(
+				found.push(
 					`${path}:${j + 1} queries once per item of the loop at line ${i + 1}: read or write the set in one statement (= ANY($1), unnest, a join) (rule 9, I-175).`
 				);
 				break;
@@ -46,4 +31,4 @@ for (const f of walk('api')) {
 		}
 	}
 }
-console.log(count);
+report(found);

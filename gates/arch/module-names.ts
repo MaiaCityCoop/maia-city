@@ -10,20 +10,7 @@
 // - a test placed where nothing runs it (rule 49): *.test.ts only under test/ or gates/ (bun test),
 //   *.spec.ts only under e2e/ (Playwright), a mod's *.test.tsx only beside its hooks (Claude Code).
 // Must be 0.
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
-
-const walk = (dir: string): string[] => {
-	try {
-		return readdirSync(dir).flatMap((f) => {
-			if (f === 'node_modules' || f.startsWith('.')) return [];
-			const p = join(dir, f);
-			return statSync(p).isDirectory() ? walk(p) : [p];
-		});
-	} catch {
-		return []; // a folder this checkout does not have holds nothing to count
-	}
-};
+import { files, report, text } from './lib';
 
 /** Where a default export is still loaded by name 'default': the platform. */
 const DEFAULT_ENTRIES = new Set(['api/fn.ts']);
@@ -32,19 +19,15 @@ const KEBAB =
 const COMPONENT = /^([A-Z][A-Za-z0-9]*|\+(page|layout|error)(@[a-z]*)?)\.svelte$/;
 const DEFAULT_EXPORT = /^\s*export\s+default\b/;
 
-let count = 0;
-const report = (path: string, line: number, what: string) => {
-	count++;
-	console.error(`${path}:${line} ${what}`);
-};
+const found: string[] = [];
+const flag = (path: string, line: number, what: string) => found.push(`${path}:${line} ${what}`);
 
 const dirs = ['api', 'scripts', 'mods', 'src', 'gates', 'test', 'e2e', 'db'];
-for (const f of dirs.flatMap(walk)) {
-	const path = f.replaceAll('\\', '/');
+for (const path of files(...dirs)) {
 	if (path.startsWith('test/golden/') || !/\.(ts|tsx|js|mjs|svelte)$/.test(path)) continue;
 	const name = path.slice(path.lastIndexOf('/') + 1);
 	if (path.endsWith('.svelte') ? !COMPONENT.test(name) : !KEBAB.test(name))
-		report(
+		flag(
 			path,
 			1,
 			path.endsWith('.svelte')
@@ -58,21 +41,21 @@ for (const f of dirs.flatMap(walk)) {
 			(/^(test|gates)\//.test(path) || /^mods\/[^/]+\/hooks\/[^/]+\.test\.tsx$/.test(path))) ||
 		(spec && path.startsWith('e2e/'));
 	if ((test || spec) && !placed)
-		report(
+		flag(
 			path,
 			1,
 			'is a test where nothing runs it: *.test.ts goes under test/ or gates/, *.spec.ts under e2e/ (rule 49, I-175).'
 		);
 	if (path.endsWith('.svelte') || DEFAULT_ENTRIES.has(path)) continue;
-	readFileSync(f, 'utf8')
+	text(path)
 		.split('\n')
 		.forEach((line, i) => {
 			if (DEFAULT_EXPORT.test(line))
-				report(
+				flag(
 					path,
 					i + 1,
 					'has a default export: export it by name and import it by that name (rule 47, I-175).'
 				);
 		});
 }
-console.log(count);
+report(found);

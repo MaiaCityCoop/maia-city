@@ -13,7 +13,7 @@
 // not a ratchet: it lands with the change that moves every one of them into capabilities (I-173).
 // I-176 (admin, 2026-12-09: "avenMAIA shouldn't have some exception/position") removed the last
 // one, maia-policy.ts, and added the input-shape rules: 7 on main before, 0 after, and stays 0.
-import { Glob } from 'bun';
+import { files, text } from './lib';
 
 const RULES: [string, RegExp][] = [
 	[
@@ -37,10 +37,10 @@ const LISTED_ACROSS = /new Set\(\[\s*\n\s*'[a-z-]+\.[a-z.-]+'/g;
 
 let count = 0;
 const found: string[] = [];
-for (const f of new Glob('api/**/*.ts').scanSync('.')) {
-	if (f.startsWith('api/access/') || f.endsWith('.test.ts')) continue;
-	const text = await Bun.file(f).text();
-	text.split('\n').forEach((line, i) => {
+for (const f of files('api')) {
+	if (!f.endsWith('.ts') || f.startsWith('api/access/') || f.endsWith('.test.ts')) continue;
+	const src = text(f);
+	src.split('\n').forEach((line, i) => {
 		const t = line.trim();
 		if (t.startsWith('//') || t.startsWith('*')) return;
 		for (const [what, re] of RULES)
@@ -50,8 +50,8 @@ for (const f of new Glob('api/**/*.ts').scanSync('.')) {
 				break;
 			}
 	});
-	count += (text.match(LISTED_ACROSS) ?? []).length;
-	for (const m of text.matchAll(LISTED_ACROSS)) found.push(`${f}@${m.index} op names listed`);
+	count += (src.match(LISTED_ACROSS) ?? []).length;
+	for (const m of src.matchAll(LISTED_ACROSS)) found.push(`${f}@${m.index} op names listed`);
 }
 if (process.env.VERBOSE) console.error(found.join('\n'));
 console.log(count);
