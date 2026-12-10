@@ -9,7 +9,7 @@ import { intentTwins } from './duplicates';
 import { recheckTodo } from './judge-check';
 import { waitsOf } from './needs';
 import { DELIVERED, openWork } from './open-work';
-import { defineOp, OpError, type OpContext } from './registry';
+import { defineOp, OpError, type OpContext, one } from './registry';
 import { offsetOf, paged, PAGING } from './page';
 import { thumbnailFor } from './thumbnails';
 import { storeBlob } from './blob-store';
@@ -104,18 +104,14 @@ const forward = (from: string, to: string) => {
 	return at >= 0 && !DELIVERED.slice(at).some((s) => s === from);
 };
 
-const one = (rows: Write[]) => {
-	if (!rows[0]) throw new OpError(404, 'not_found');
-	return rows[0];
-};
-
 export async function intentId(ctx: OpContext, key: z.infer<typeof intentKey>): Promise<string> {
 	const s = String(key);
 	if (z.uuid().safeParse(s).success) return s;
-	const [row] = await ctx.db.query<{ id: string }>('SELECT id FROM intent WHERE seq = $1', [
-		Number(s.replace(/^I-/i, ''))
-	]);
-	if (!row) throw new OpError(404, 'not_found');
+	const row = await one(
+		ctx.db.query<{ id: string }>('SELECT id FROM intent WHERE seq = $1', [
+			Number(s.replace(/^I-/i, ''))
+		])
+	);
 	return row.id;
 }
 
@@ -682,11 +678,9 @@ export const intentOps = [
 		input: z.object({ intent: intentKey }),
 		run: async (ctx, input) => {
 			const id = await intentId(ctx, input.intent);
-			const [intent] = await ctx.db.query<Intent>(
-				`SELECT ${INTENT_ROW} FROM intent WHERE id = $1`,
-				[id]
+			const intent = await one(
+				ctx.db.query<Intent>(`SELECT ${INTENT_ROW} FROM intent WHERE id = $1`, [id])
 			);
-			if (!intent) throw new OpError(404, 'not_found');
 			const [todos, artifacts, trace, gates, [claim], referenced_by] = await Promise.all([
 				ctx.db.query(
 					`SELECT t.id, t.title, t.done, t.dropped FROM ref r JOIN todo t ON t.id = r.to_id
@@ -764,8 +758,8 @@ export const intentOps = [
 			state: state.optional()
 		}),
 		run: async (ctx, i) => {
-			const w = one(
-				await ctx.db.query<Write>(
+			const w = await one(
+				ctx.db.query<Write>(
 					`INSERT INTO intent (id, title, description, goal, research, state, position, created_by)
 					 VALUES ($1, $2, $3, $4, $5, $6, (SELECT coalesce(max(position), 0) + 1 FROM intent), $7)
 					 RETURNING id, ${TXID}`,
@@ -847,20 +841,21 @@ export const intentOps = [
 		}),
 		run: async (ctx, i) => {
 			return editing(ctx, i.intent, async (ctx, id) => {
-				const [before] = await ctx.db.query<{
-					state: string;
-					research: string;
-					goal: string;
-					gates: number;
-					todos: number;
-				}>(
-					`SELECT i.state, i.research, i.goal,
+				const before = await one(
+					ctx.db.query<{
+						state: string;
+						research: string;
+						goal: string;
+						gates: number;
+						todos: number;
+					}>(
+						`SELECT i.state, i.research, i.goal,
 				        (SELECT count(*)::int FROM ref r WHERE r.from_id = i.id AND r.rel = 'requires') AS gates,
 				        (SELECT count(*)::int FROM ref r WHERE r.from_id = i.id AND r.rel = 'todo') AS todos
 				 FROM intent i WHERE i.id = $1`,
-					[id]
+						[id]
+					)
 				);
-				if (!before) throw new OpError(404, 'not_found');
 				// An idea becomes defined only with research, a goal that says how first principles apply,
 				// written gates and todos (G-10, G-11, I-37).
 				if (before.state === 'idea' && i.state !== 'idea' && i.state !== 'archived') {
@@ -880,8 +875,8 @@ export const intentOps = [
 					const open = await openWork(ctx, id);
 					if (open.length) throw new OpError(400, `open_work: ${open.join('; ')}`);
 				}
-				const w = one(
-					await ctx.db.query<Write>(
+				const w = await one(
+					ctx.db.query<Write>(
 						`UPDATE intent SET state = $2, position = coalesce($3, position), updated_at = now(),
 					   state_since = CASE WHEN state = $2 THEN state_since ELSE now() END
 					 WHERE id = $1 RETURNING id, ${TXID}`,
@@ -912,10 +907,9 @@ export const intentOps = [
 		input: z.object({ intent: intentKey }),
 		run: async (ctx, i) => {
 			const id = await intentId(ctx, i.intent);
-			const [row] = await ctx.db.query<{ goal: string }>('SELECT goal FROM intent WHERE id = $1', [
-				id
-			]);
-			if (!row) throw new OpError(404, 'not_found');
+			const row = await one(
+				ctx.db.query<{ goal: string }>('SELECT goal FROM intent WHERE id = $1', [id])
+			);
 			return overlapsOf(ctx, id, row.goal);
 		}
 	}),
@@ -962,8 +956,8 @@ export const intentOps = [
 				throw new OpError(400, 'bad_input: give done or drop, not both');
 			const done = i.drop !== undefined ? true : (i.done ?? null);
 			return fenced(ctx, await todoOwners(ctx, i.id), async (ctx) => {
-				const written = one(
-					await ctx.db.query<Write>(
+				const written = await one(
+					ctx.db.query<Write>(
 						`UPDATE todo SET title = coalesce($2, title), done = coalesce($3, done),
 					   dropped = CASE WHEN $4::text IS NOT NULL THEN $4 WHEN $3 IS NOT NULL THEN NULL ELSE dropped END,
 					   updated_at = now()
@@ -994,7 +988,7 @@ export const intentOps = [
 				// I-244: the links and the todo go together, or neither does.
 				return tx(ctx, async (q) => {
 					await q('DELETE FROM ref WHERE to_id = $1 OR from_id = $1', [id]);
-					return one(await q<Write>(`DELETE FROM todo WHERE id = $1 RETURNING id, ${TXID}`, [id]));
+					return one(q<Write>(`DELETE FROM todo WHERE id = $1 RETURNING id, ${TXID}`, [id]));
 				});
 			});
 		}
@@ -1021,8 +1015,7 @@ export const intentOps = [
 		description: 'A 60-second download link for a blob, by its BLAKE3 hash.',
 		input: z.object({ hash: z.string().regex(/^[0-9a-f]{64}$/) }),
 		run: async (ctx, { hash }) => {
-			const [row] = await ctx.db.query('SELECT 1 FROM blob WHERE hash = $1', [hash]);
-			if (!row) throw new OpError(404, 'not_found');
+			const row = await one(ctx.db.query('SELECT 1 FROM blob WHERE hash = $1', [hash]));
 			return { url: await ctx.files.downloadUrl(`blobs/${hash}`, 60) };
 		}
 	}),
@@ -1084,11 +1077,12 @@ export const intentOps = [
 		run: async (ctx, i) => {
 			return fenced(ctx, await intentsAmong(ctx, [i.from]), async (ctx) => {
 				if (i.rel === 'requires') await refuseDelivered(ctx, i.from);
-				const [row] = await ctx.db.query<{ txid: string }>(
-					`DELETE FROM ref WHERE from_id = $1 AND rel = $2 AND to_id = $3 RETURNING ${TXID}`,
-					[i.from, i.rel, i.to]
+				const row = await one(
+					ctx.db.query<{ txid: string }>(
+						`DELETE FROM ref WHERE from_id = $1 AND rel = $2 AND to_id = $3 RETURNING ${TXID}`,
+						[i.from, i.rel, i.to]
+					)
 				);
-				if (!row) throw new OpError(404, 'not_found');
 				return { id: i.to, txid: row.txid };
 			});
 		}
@@ -1145,8 +1139,7 @@ export const intentOps = [
 		input: z.object({ intent: intentKey, gate: uuid }),
 		run: async (ctx, i) => {
 			return editing(ctx, i.intent, async (ctx, id) => {
-				const [g] = await ctx.db.query('SELECT 1 FROM gate WHERE id = $1', [i.gate]);
-				if (!g) throw new OpError(404, 'not_found');
+				const g = await one(ctx.db.query('SELECT 1 FROM gate WHERE id = $1', [i.gate]));
 				return { id, txid: await link(ctx, id, 'requires', i.gate) };
 			});
 		}

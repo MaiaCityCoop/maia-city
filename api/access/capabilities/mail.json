@@ -1,0 +1,16 @@
+{
+	"mail.flows": {
+		"description": "Every mail flow (Flows)",
+		"groups": ["admin"]
+	},
+	"mail.get": {
+		"description": "One mail whole",
+		"humanOnly": true,
+		"groups": ["admin"]
+	},
+	"mail.list": {
+		"description": "Every mail this environment sent or received, newest first",
+		"humanOnly": true,
+		"groups": ["admin"]
+	}
+}
