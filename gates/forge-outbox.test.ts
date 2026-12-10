@@ -7,28 +7,29 @@
 //   - a refused write (403, 429) waits with backoff, pauses the outbox, and is sent again later;
 //   - the drain forgets sent rows after a day;
 //   - the App's installation token is asked for once, not before every call.
-import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
+import { afterEach, beforeAll, expect, test } from 'bun:test';
 import { generateKeyPairSync } from 'node:crypto';
 import type { Check, Forge } from '../api/forge';
 import type { User } from '../api/identity';
-import type { OpContext } from '../api/ops/registry';
+import { recordingForge } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
 const admin: User = { id: 'u-outbox', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
-let ctx: OpContext;
-let sql: (q: string, p?: unknown[]) => Promise<any[]>;
-let stop = async () => {};
+const { ctx, sql } = useLocal('gate-outbox', { as: admin });
 let setForge: (f: Forge | null) => void = () => {};
 let outbox: typeof import('../api/ops/forge-outbox');
 
+// Every check GitHub was asked to post, refused or not.
 const posted: Check[] = [];
-let refuse = false;
+const { forge, refuse: refuseAs } = recordingForge();
 const recorder: Forge = {
-	check: async (c) => {
+	...forge,
+	check: (c) => {
 		posted.push(c);
-		if (refuse) throw new Error('github /repos/o/r/check-runs: 403');
-	},
-	pulls: async () => ({})
+		return forge.check(c);
+	}
 };
+const refuse = (yes: boolean) => refuseAs(yes ? 'github /repos/o/r/check-runs: 403' : null);
 const check = (sha: string, title = 'ok'): Check => ({
 	sha,
 	name: 'maia judge',
@@ -38,16 +39,6 @@ const check = (sha: string, title = 'ok'): Check => ({
 });
 
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-outbox-${process.pid}`
-	});
-	stop = local.stop;
-	ctx = (await import('../api/ops')).contextFor(admin);
-	// One database for the whole file, even if another file's local live replaces the global one.
-	sql = (q, p = []) => ctx.db.query(q, p);
 	({ setForge } = await import('../api/forge'));
 	// Another file may have left a forge installed in this process.
 	setForge(null);
@@ -55,11 +46,10 @@ beforeAll(async () => {
 });
 afterEach(async () => {
 	posted.length = 0;
-	refuse = false;
+	refuse(false);
 	setForge(null);
 	await sql('DELETE FROM forge_outbox');
 });
-afterAll(() => stop());
 
 const unsent = () =>
 	sql('SELECT key, body, attempts, error FROM forge_outbox WHERE sent_at IS NULL');
@@ -79,7 +69,7 @@ test('a write the budget allows is sent at once and kept as sent', async () => {
 
 test('a refused write waits with backoff, pauses the outbox, and is sent again later', async () => {
 	setForge(recorder);
-	refuse = true;
+	refuse(true);
 	expect(await outbox.send(ctx, { kind: 'check', check: check('c1') })).toBe('queued');
 	expect(posted).toHaveLength(1);
 	const [row] = await unsent();
@@ -89,7 +79,7 @@ test('a refused write waits with backoff, pauses the outbox, and is sent again l
 	expect(await outbox.send(ctx, { kind: 'check', check: check('c2') })).toBe('queued');
 	expect(posted).toHaveLength(1);
 	// The backoff over and GitHub willing again: the drain sends both, oldest first.
-	refuse = false;
+	refuse(false);
 	await dueNow();
 	expect((await outbox.drain(ctx)).sent).toBe(2);
 	expect(posted.slice(1).map((c) => c.sha)).toEqual(['c1', 'c2']);
@@ -98,13 +88,13 @@ test('a refused write waits with backoff, pauses the outbox, and is sent again l
 
 test('unsent writes with the same key merge: one post, the newest', async () => {
 	setForge(recorder);
-	refuse = true;
+	refuse(true);
 	for (let i = 1; i <= 30; i++)
 		await outbox.send(ctx, { kind: 'check', check: check('d1', `run ${i}`) });
 	const rows = await unsent();
 	expect(rows).toHaveLength(1);
 	expect(rows[0].body.check.title).toBe('run 30');
-	refuse = false;
+	refuse(false);
 	posted.length = 0;
 	await dueNow();
 	await outbox.drain(ctx);

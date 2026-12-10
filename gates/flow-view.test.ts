@@ -11,36 +11,24 @@
 //   - the Flows view replaces Automations: an admins' app, its own chunk, read-only, reading only
 //     actor.flows, actor.route and mail.flows; since I-317 mail is drawn like every actor, on the
 //     flow canvas (src/lib/flow), and mail.flows only shows a mail actor's mail.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { beforeAll, expect, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import * as z from 'zod';
 import type { User } from '../api/identity';
-import type { OpContext } from '../api/ops/registry';
+import { useLocal } from '../test/helpers/local';
 
 const admin: User = { id: 'u-flows', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
 const tom: User = { ...admin, id: 'u-tom', role: 'traveler', liveRole: 'traveler' };
 const root = new URL('../', import.meta.url).pathname;
 const read = (path: string) => readFileSync(root + path, 'utf8');
 
-let ctx: OpContext;
-let run: (name: string, input?: object, user?: User) => Promise<any>;
-let stop = async () => {};
+const { run, ctx } = useLocal('gate-flows', { as: admin });
 let engine: typeof import('../api/ops/actors');
 let declarations: typeof import('../api/actors').declarations;
 
 const K = 'flow-relay';
 
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-flows-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	ctx = ops.contextFor(admin);
-	run = (name, input = {}, user = admin) => ops.runOp(name, input, user);
 	engine = await import('../api/ops/actors');
 	const actors = await import('../api/actors');
 	declarations = actors.declarations;
@@ -83,7 +71,6 @@ beforeAll(async () => {
 		})
 	);
 });
-afterAll(() => stop());
 
 test('actor.flows draws one lane per declared actor kind, with numbers from the recorded steps', async () => {
 	await engine.send(ctx, { kind: K, key: 'a', type: 'start', payload: { next: 'b' } });

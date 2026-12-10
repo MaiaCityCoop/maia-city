@@ -2,38 +2,24 @@
 // swap the source of an active gate for one that always passes. v2 (I-73): the person's say is the
 // PR. A new source, spec or rule, and a retirement, are proposed on an intent, measured on its PR
 // and applied by the judge when that PR merges; nobody, agent or person, activates one by hand.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import type { User } from '../api/identity';
 import { activeGate, retiredGate } from '../test/helpers/active-gate';
+import { b64, gateDef } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let runOp: (name: string, input: unknown, user: any) => Promise<any>;
-let stop = async () => {};
-const agent = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
-const person = { ...agent, agent: false };
+const agent: User = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
+const person: User = { ...agent, agent: false };
+const { run: runOp } = useLocal('gate-approval', { as: agent });
 
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-approval-${process.pid}`
+const def = (id: string | undefined, src: string, more: Record<string, unknown> = {}) =>
+	gateDef('gates/holds.test.ts', {
+		...(id ? { id } : {}),
+		title: 'Holds',
+		source: { base64: b64(src) },
+		...more
 	});
-	stop = local.stop;
-	({ runOp } = await import('../api/ops'));
-});
-afterAll(() => stop());
-
-const b64 = (s: string) => Buffer.from(s).toString('base64');
-const def = (id: string | undefined, src: string, more: Record<string, unknown> = {}) => ({
-	...(id ? { id } : {}),
-	title: 'Holds',
-	runner: 'test',
-	spec: { path: 'gates/holds.test.ts' },
-	rule: '== 1',
-	strength: 'tested',
-	source: { base64: b64(src) },
-	...more
-});
 const get = (id: string) => runOp('gate.get', { id }, agent);
 
 test('a first version is a draft until the merge of its intent activates it', async () => {
