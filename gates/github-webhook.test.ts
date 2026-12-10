@@ -168,8 +168,8 @@ test('the board follows the rows live and no longer polls GitHub', async () => {
 	expect(read('src/lib/intents.svelte.ts')).toContain("firstFromBoot('intent.live_prs')");
 	expect(read('api/ops/prs.ts')).not.toMatch(/getForge|pulls\(/);
 	// The secret reaches live only.
-	expect(read('.github/workflows/deploy.yml')).toContain(
-		"MAIA_GITHUB_WEBHOOK_SECRET: ${{ github.ref_name == 'live' && secrets.MAIA_GITHUB_WEBHOOK_SECRET || '' }}"
+	expect(read('.github/workflows/deploy.yml')).toMatch(
+		/MAIA_GITHUB_WEBHOOK_SECRET: \$\{\{ github\.ref_name == 'live' && secrets\.MAIA_GITHUB_WEBHOOK_SECRET \|\| '' \}\}/
 	);
 });
 

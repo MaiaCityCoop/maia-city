@@ -78,7 +78,10 @@ beforeAll(async () => {
 		benefitGrants: { iterList: gen([]) },
 		products: {
 			iterList: gen([]),
-			list: async () => (asked.push('products'), { items: [] }),
+			list: async () => {
+				asked.push('products');
+				return { items: [] };
+			},
 			create: async () => ({ id: PRODUCT }),
 			update: async () => ({})
 		},
