@@ -170,9 +170,12 @@
 			<ChatSteps steps={liveSteps} {onIntent} />
 		{/if}
 		{#if busy && liveText}
-			<!-- The bubble keeps white-space, so it holds the text alone; its note is drawn by .unverified
-			     (I-360: a formatter lays an {#if} on lines of its own). -->
+			<!-- The bubble keeps white-space, so it holds the text alone (I-360: a formatter lays an
+			     {#if} on lines of its own); the note sits under it, like the line of what changed. -->
 			<p class="msg assistant streaming radius-sm" class:unverified>{liveText}</p>
+			{#if unverified}
+				<small class="pending text-xs">unverified, checking the receipt</small>
+			{/if}
 		{/if}
 		{#if busy}
 			<div class="msg assistant thinking radius-sm" role="status" aria-live="polite">
@@ -338,11 +341,9 @@
 	.streaming.unverified {
 		opacity: 0.7;
 	}
-	.streaming.unverified::after {
-		content: 'unverified, checking the receipt';
+	.pending {
 		display: block;
-		margin-top: 0.3rem;
-		font-size: var(--text-xs);
+		margin: -0.2rem 3rem 0.6rem 0;
 		color: var(--muted);
 	}
 	/* I-283: one rounded container on the card's raised surface; the log above it may shrink, it may not. */
