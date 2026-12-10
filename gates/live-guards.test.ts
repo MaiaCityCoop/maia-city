@@ -1,0 +1,177 @@
+// G (I-255) Live checks the branch rules and its own provenance itself. 2026-12-09: reconcile.yml,
+// the only runner of scripts/rulesets.ts (I-213) and scripts/provenance.ts (I-219), was switched
+// off and then deleted (I-254), so nobody would have noticed a ruleset changed by hand or a bundle
+// no deploy attested. Now live's healing pass (/jobs/reconcile, every 10 minutes on Neon) does both:
+//   - it reads GitHub's rulesets through the forge and holds them to the rules the repository
+//     says (the files under .github/rulesets, which live carries in its bundle), one alarm per
+//     difference;
+//   - it reads the attestations of the bundle it runs itself, and of the one next serves, and
+//     accepts each only from deploy.yml on its branch for the commit it names; otherwise an alarm;
+//   - a read GitHub refuses, or a next that does not answer, is a warning: unchecked, not drift;
+//   - the scripts and live share one copy of the rules (drift, verify), kept under api/.
+import { afterAll, afterEach, beforeAll, expect, spyOn, test } from 'bun:test';
+import type { Forge } from '../api/forge';
+import type { User } from '../api/identity';
+import type { OpContext } from '../api/ops/registry';
+
+const admin: User = { id: 'u-guard', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const COMMIT = 'c'.repeat(40);
+const NEXT_COMMIT = 'd'.repeat(40);
+const BUNDLE = 'b'.repeat(64);
+const NEXT_BUNDLE = 'e'.repeat(64);
+
+let ctx: OpContext;
+let stop = async () => {};
+let setForge: (f: Forge | null) => void = () => {};
+let live: typeof import('../api/ops/reconcile-live');
+let rules: typeof import('../api/rulesets');
+let nextHealth: Response | null = null;
+
+const statement = (digest: string, commit: string, branch: 'next' | 'live') => ({
+	subject: [{ name: 'index.mjs', digest: { sha256: digest } }],
+	predicate: {
+		buildDefinition: {
+			externalParameters: {
+				workflow: {
+					ref: `refs/heads/${branch}`,
+					repository: 'https://github.com/MaiaCityCoop/maia.city',
+					path: '.github/workflows/deploy.yml'
+				}
+			},
+			resolvedDependencies: [{ digest: { gitCommit: commit } }]
+		}
+	}
+});
+
+/** A forge with nothing to heal, whose rulesets and attestations the test sets. */
+const forge = (over: Partial<Forge>): Forge => ({
+	check: async () => {},
+	pulls: async () => ({}),
+	pipelineFacts: async () => ({ branches: [], prs: [], runs: [] }),
+	heal: async () => {},
+	...over
+});
+
+const goodAttestations = async (digest: string) =>
+	digest === BUNDLE
+		? [statement(BUNDLE, COMMIT, 'live')]
+		: digest === NEXT_BUNDLE
+			? [statement(NEXT_BUNDLE, NEXT_COMMIT, 'next')]
+			: [];
+
+const realFetch = globalThis.fetch;
+const errors: string[] = [];
+const warnings: string[] = [];
+
+beforeAll(async () => {
+	process.env.MAIA_COMMIT = COMMIT;
+	process.env.MAIA_BUNDLE = BUNDLE;
+	globalThis.fetch = (async (url: string | URL, init?: RequestInit) =>
+		String(url).endsWith('/health')
+			? (nextHealth?.clone() ?? new Response('', { status: 503 }))
+			: realFetch(url, init)) as typeof fetch;
+	const { startLocal } = await import('../api/local');
+	const local = await startLocal({
+		dataDir: 'memory://',
+		apiUrl: 'http://localhost:0',
+		filesDir: `/tmp/maia-gate-live-guards-${process.pid}`
+	});
+	stop = local.stop;
+	ctx = (await import('../api/ops')).contextFor(admin);
+	({ setForge } = await import('../api/forge'));
+	live = await import('../api/ops/reconcile-live');
+	rules = await import('../api/rulesets');
+	spyOn(console, 'error').mockImplementation((line: string) => void errors.push(String(line)));
+	spyOn(console, 'warn').mockImplementation((line: string) => void warnings.push(String(line)));
+});
+afterEach(() => {
+	setForge(null);
+	nextHealth = null;
+	errors.length = 0;
+	warnings.length = 0;
+});
+afterAll(async () => {
+	globalThis.fetch = realFetch;
+	await stop();
+});
+
+const alarmed = (s: string) => errors.some((e) => e.includes(s));
+
+test("live carries the repository's branch rules, exactly as the files say", async () => {
+	const { desired } = await import('../scripts/rulesets');
+	const files = desired();
+	expect(
+		rules
+			.wanted()
+			.map((r) => r.name)
+			.sort()
+	).toEqual(files.map((r) => r.name).sort());
+	expect(rules.drift(files, rules.wanted())).toEqual([]);
+	expect(rules.drift(rules.wanted(), files)).toEqual([]);
+});
+
+test('GitHub matching the rules, and attested bundles: the pass raises nothing', async () => {
+	nextHealth = Response.json({ commit: NEXT_COMMIT, bundle: NEXT_BUNDLE });
+	setForge(forge({ rulesets: async () => rules.wanted(), attestations: goodAttestations }));
+	const done = await live.reconcileLive(ctx);
+	expect([done.drift, done.unproven]).toEqual([0, 0]);
+	expect(errors).toEqual([]);
+});
+
+test('a ruleset changed on GitHub by hand is an alarm naming the difference', async () => {
+	const edited = rules
+		.wanted()
+		.map((r) => (r.name === 'checks: live' ? { ...r, enforcement: 'disabled' } : r));
+	setForge(
+		forge({
+			rulesets: async () => [...edited, { ...rules.wanted()[0]!, name: 'made by hand' }],
+			attestations: goodAttestations
+		})
+	);
+	const done = await live.reconcileLive(ctx);
+	expect(done.drift).toBe(2);
+	expect(alarmed('checks: live: enforcement is')).toBe(true);
+	expect(alarmed('made by hand: on GitHub but in no file')).toBe(true);
+});
+
+test('a bundle no deploy on its branch attested for its commit is an alarm', async () => {
+	nextHealth = Response.json({ commit: NEXT_COMMIT, bundle: NEXT_BUNDLE });
+	setForge(
+		forge({
+			rulesets: async () => rules.wanted(),
+			// live's bundle attested for another commit; next's not at all.
+			attestations: async (d) => (d === BUNDLE ? [statement(BUNDLE, 'f'.repeat(40), 'live')] : [])
+		})
+	);
+	const done = await live.reconcileLive(ctx);
+	expect(done.unproven).toBe(2);
+	expect(alarmed(`but live says ${COMMIT}`)).toBe(true);
+	expect(alarmed(`no attestation for next's bundle sha256:${NEXT_BUNDLE}`)).toBe(true);
+});
+
+test('a refused read or a silent next is a warning, never drift', async () => {
+	setForge(
+		forge({
+			rulesets: async () => {
+				throw new Error('github /repos/o/r/rulesets: 403');
+			},
+			attestations: async () => {
+				throw new Error('github /repos/o/r/attestations: 500');
+			}
+		})
+	);
+	const done = await live.reconcileLive(ctx);
+	expect([done.drift, done.unproven]).toEqual([0, 0]);
+	expect(errors.some((e) => e.includes('reconcile.alarm'))).toBe(false);
+	expect(warnings.some((w) => w.includes('rulesets'))).toBe(true);
+	expect(warnings.some((w) => w.includes('provenance'))).toBe(true);
+});
+
+test('the scripts and live share one copy of the rules', async () => {
+	const script = await import('../scripts/rulesets');
+	const prov = await import('../scripts/provenance');
+	const api = await import('../api/provenance');
+	expect(script.drift).toBe(rules.drift);
+	expect(script.checksRuleset).toBe(rules.checksRuleset);
+	expect(prov.verify).toBe(api.verify);
+});
