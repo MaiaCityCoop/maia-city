@@ -22,8 +22,6 @@ export const JOBS: Record<string, Job> = {
 	'/jobs/pr-facts': { op: 'job.pr_facts', minInterval: 300 },
 	// I-252: the pipeline's healing pass, from live.
 	'/jobs/reconcile': { op: 'job.reconcile', minInterval: 300, cron: '*/10 * * * *' },
-	// I-284: image artifacts stored before thumbnails existed get theirs, a few each pass.
-	'/jobs/thumbnails': { op: 'job.thumbnails', minInterval: 300, cron: '*/10 * * * *' },
 	// I-271: the pipeline watch, between the healing passes.
 	'/jobs/watch': { op: 'job.watch', minInterval: 300, cron: '5-59/10 * * * *' }
 };

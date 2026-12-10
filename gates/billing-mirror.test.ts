@@ -9,16 +9,18 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { ada } from '../test/helpers/brain';
+import { claims } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
 const SECRET = 'polar_whs_mirror';
 const ORG = '838af8c7-f755-41e6-88e1-4a51d55c5293';
 const LIVE_ORG = 'e1f13412-d5df-477a-8935-6c0abfaf46fb';
 let app: any;
-let sql: (q: string, p?: unknown[]) => Promise<any[]>;
-let runOp: (name: string, input: object, user: object) => Promise<any>;
-let runCiOp: (name: string, input: object, ci: object) => Promise<any>;
 let setPolar: (p: unknown) => void;
-let stop = async () => {};
+const local = useLocal('billing-mirror', { as: ada });
+const { sql } = local;
+const runOp = (name: string, input: object, user: object) => local.run(name, input, user as never);
+const runCiOp = (name: string, input: object, ci: object) => local.ci(name, input, ci as never);
 
 /** Every event type Polar's 2026-10 API can send to a webhook endpoint. */
 const ALL_TYPES = [
@@ -211,30 +213,10 @@ const tom = {
 	liveRole: 'traveler',
 	agent: false
 };
-const claims = {
-	sha: 'a'.repeat(40),
-	ref: 'refs/heads/main',
-	pr: null,
-	event: 'push',
-	runId: '1',
-	runner: 'billing'
-};
+const billingRun = claims.main('a'.repeat(40), { runId: '1', runner: 'billing' });
 
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	stop = (
-		await startLocal({
-			dataDir: 'memory://',
-			apiUrl: 'http://localhost:0',
-			filesDir: `/tmp/maia-billing-mirror-${process.pid}`
-		})
-	).stop;
-	sql = (q, p = []) =>
-		(async () => (await import('../api/adapters')).getAdapters().db.query(q, p))();
 	app = (await import('../api/index')).app;
-	const ops = await import('../api/ops');
-	runOp = ops.runOp as never;
-	runCiOp = ops.runCiOp as never;
 	setPolar = (await import('../api/billing/polar')).setPolar as never;
 	await sql(
 		`INSERT INTO billing_webhook (url, polar_id, secret, events, updated_at)
@@ -244,7 +226,6 @@ beforeAll(async () => {
 });
 afterAll(async () => {
 	setPolar(null);
-	await stop();
 });
 
 test('every 2026-10 event type is registered and stored raw, once per webhook-id', async () => {
@@ -523,18 +504,18 @@ test('billing.sync owns one webhook for every event and removes the rest; billin
 	};
 	const polar = polarHolding(fixtures, [foreign]);
 	setPolar(polar);
-	expect(await runCiOp('billing.sync', {}, claims)).toMatchObject({ webhook: 'created' });
+	expect(await runCiOp('billing.sync', {}, billingRun)).toMatchObject({ webhook: 'created' });
 	expect(polar.state.deleted).toEqual(['wh_old']);
 	expect(polar.state.hooks).toHaveLength(1);
 	expect([...polar.state.hooks[0].events].sort()).toEqual([...ALL_TYPES].sort());
 	// A second sync changes nothing in Polar.
-	expect(await runCiOp('billing.sync', {}, claims)).toMatchObject({ webhook: 'unchanged' });
+	expect(await runCiOp('billing.sync', {}, billingRun)).toMatchObject({ webhook: 'unchanged' });
 	expect(polar.state.deleted).toEqual(['wh_old']);
-	const r = await runCiOp('billing.backfill', {}, claims);
+	const r = await runCiOp('billing.backfill', {}, billingRun);
 	expect(r.mirrored).toMatchObject({ customers: 1, orders: 1, products: 1, failed: [] });
 	expect((await sql(`SELECT 1 FROM billing_order WHERE polar_id = 'ord_u-s1_7'`)).length).toBe(1);
 	// Only the billing workflow may ask for it.
-	await expect(runCiOp('billing.backfill', {}, { ...claims, runner: 'ci' })).rejects.toThrow(
+	await expect(runCiOp('billing.backfill', {}, { ...billingRun, runner: 'ci' })).rejects.toThrow(
 		'forbidden'
 	);
 	setPolar(null);

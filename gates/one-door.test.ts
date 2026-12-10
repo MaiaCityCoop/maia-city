@@ -114,7 +114,7 @@ test('neon.ts schedules exactly the JOBS table, and each job is an op', async ()
 
 test('each system runs its own ops through the door and answers', async () => {
 	const { runSystem } = await import('../api/ops');
-	for (const op of ['job.actors', 'job.pr_facts', 'job.thumbnails', 'job.watch'])
+	for (const op of ['job.actors', 'job.pr_facts', 'job.watch'])
 		expect(typeof (await runSystem('schedule', op)), op).toBe('object');
 	expect(await runSystem('release', 'release.status', { sha: null })).toBeDefined();
 	expect(

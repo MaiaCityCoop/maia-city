@@ -188,11 +188,12 @@ export const config = {
 		 */
 		firesPerHour: 90,
 		/**
-		 * I-362: cloud workers at work at once. Each worker's push starts two workflow runs on its PR
-		 * (ci, gates) and main's own pipeline needs four (ci, gates, promote, deploy), so
-		 * (actionsAtOnce 20 - 4) / 2 = 8 keep every run within GitHub's plan even if all push at once.
+		 * I-366: an intent's start waits while more than this many PR check runs wait for a runner
+		 * (pr_facts). GitHub queues runs over actionsAtOnce rather than failing them, and a worker holds
+		 * runners only while its PR's checks run, so the bound is the real queue, not workers at work.
+		 * 4: main's own pipeline (ci, gates, promote, deploy) may queue behind a burst for a moment.
 		 */
-		atOnce: 8
+		queuedChecks: 4
 	},
 	/**
 	 * I-128: publishing through Zernio. The key and the webhook secret are set on live only; without
