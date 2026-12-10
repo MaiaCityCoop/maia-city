@@ -79,8 +79,12 @@
 				{list.value ? plural(list.value.total, 'mail') : ''}
 			</p>
 		</div>
-		{#if list.error}<p class="error" role="alert">{list.error}</p>{/if}
-		{#if open.error}<p class="error" role="alert">{open.error}</p>{/if}
+		{#if list.error}
+			<p class="error" role="alert">{list.error}</p>
+		{/if}
+		{#if open.error}
+			<p class="error" role="alert">{open.error}</p>
+		{/if}
 		{#if !list.value && list.loading}
 			<p class="quiet" role="status" aria-busy="true">Loading…</p>
 		{:else if list.value && mails.length === 0}
@@ -98,6 +102,7 @@
 								{@const loud = loudStatus(m.status)}
 								<li>
 									<button
+										type="button"
 										class="row plain"
 										class:on={m.id === mail}
 										aria-current={m.id === mail ? 'true' : undefined}
@@ -116,8 +121,12 @@
 										<span class="preview text-sm">{m.preview}</span>
 										{#if m.flow || loud}
 											<span class="tags text-xs">
-												{#if m.flow}<span class="tag">{m.flow}</span>{/if}
-												{#if loud}<span class="tag loud">{loud}</span>{/if}
+												{#if m.flow}
+													<span class="tag">{m.flow}</span>
+												{/if}
+												{#if loud}
+													<span class="tag loud">{loud}</span>
+												{/if}
 											</span>
 										{/if}
 									</button>
