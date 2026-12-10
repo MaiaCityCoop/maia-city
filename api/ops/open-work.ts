@@ -14,9 +14,13 @@ export const RUNNABLE = ['test', 'metric', 'proof'];
  */
 export const REPORTED: Record<string, RegExp> = {
 	duration: /^stage\/(main|next|live)$/,
-	runtime: /^runtime\/invariants$/
+	runtime: /^runtime\/invariants$/,
+	// I-379: the planned gates whose locked source is not main's committed file, on main's push.
+	divergence: /^divergence\/gate-sources$/
 };
 export const POST_MERGE = Object.keys(REPORTED);
+/** Every runner a gate may name: CI's, the judged-elsewhere ones, and the reported ones. */
+export const RUNNERS = [...RUNNABLE, 'review', 'manual', ...POST_MERGE] as [string, ...string[]];
 
 /** States an intent reaches only with nothing open, in order after working (the lifecycle's). */
 export { DELIVERED } from '../intent-lifecycle';

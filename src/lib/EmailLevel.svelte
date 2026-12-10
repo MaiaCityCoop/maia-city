@@ -79,7 +79,9 @@
 			<button type="button" onclick={() => (sent = false)} disabled={busy}>Another email</button>
 		</form>
 	{/if}
-	{#if step.error}<p class="error" role="alert">{step.error}</p>{/if}
+	{#if step.error}
+		<p class="error" role="alert">{step.error}</p>
+	{/if}
 </section>
 
 <style>

@@ -121,6 +121,60 @@ export const postActor = defineActor({
 		cancel: z.object({})
 	},
 	effects: ['zernio', 'stories'],
+	story: {
+		summary:
+			'You approve a post; Live sends it to Zernio, which holds it until its time and publishes it; Live learns the outcome from a webhook or by reading Zernio back.',
+		lanes: ['You', 'Live', 'Zernio'],
+		steps: [
+			{
+				id: 'approve',
+				lane: 'You',
+				title: 'You approve a post',
+				detail: 'with its text',
+				when: { person: 'approve' },
+				states: ['approved']
+			},
+			{
+				id: 'send',
+				lane: 'Live',
+				title: 'Live sends it to Zernio',
+				detail: 'to publish or schedule',
+				when: { event: 'publish' },
+				states: ['publishing'],
+				via: 'zernio'
+			},
+			{
+				id: 'hold',
+				lane: 'Zernio',
+				title: 'Zernio holds it until its time',
+				when: { event: 'accepted' },
+				states: ['scheduled']
+			},
+			{ id: 'publish', lane: 'Zernio', title: 'Zernio publishes it', when: { event: 'its time' } },
+			{
+				id: 'posted',
+				lane: 'Live',
+				title: 'Live records it as posted',
+				detail: 'with its link',
+				when: { event: 'webhook or read-back' },
+				states: ['posted'],
+				via: 'stories'
+			},
+			{
+				id: 'failed',
+				lane: 'Live',
+				title: 'Live records the failure',
+				detail: "with Zernio's error",
+				after: ['publish'],
+				when: { event: 'Zernio failed' },
+				states: ['failed']
+			}
+		],
+		loops: [
+			{ from: 'failed', to: 'send', label: 'tried again' },
+			{ from: 'hold', to: 'approve', label: 'cancelled' }
+		]
+	},
 	handle: (s, m) => {
 		const d = s.data;
 		const zernio = (write: Effect['write'], reply?: string): Effect => ({

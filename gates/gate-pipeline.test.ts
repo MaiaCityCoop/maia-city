@@ -1,4 +1,5 @@
 // I-14: a gate change travels with its intent's PR and takes effect when that PR merges.
+// v2 (I-379): a red main's hand-back keeps them; the landing of the revert undoes them.
 import { expect, test } from 'bun:test';
 import type { CiClaims } from '../api/ci';
 import type { User } from '../api/identity';
@@ -67,7 +68,11 @@ test('a proposed change is measured on its PR only, applied at merge, undone whe
 	const shown = (await run('release.pending')).intents[0].gates.map((g: any) => g.change);
 	expect(shown.sort()).toEqual(['changed', 'new', 'retired']);
 
+	// I-379: the hand-back keeps the versions while the code is on main; the revert's landing
+	// (gate.revert, keyed by the merge commit) puts them back.
 	await ci('state.red', { pr: 7, sha, gates: ['G-1'] });
+	expect(await plan(main)).toEqual(after);
+	await ci('gate.revert', { shas: [sha] });
 	expect(await plan(main)).toEqual(before);
 
 	expect(await Bun.file('scripts/gate-runner.ts').text()).toContain("'gate.apply'");

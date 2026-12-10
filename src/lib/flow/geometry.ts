@@ -56,3 +56,14 @@ export function zoomAt(v: View, px: number, py: number, factor: number): View {
 export function visible(v: View, width: number, height: number): Rect {
 	return { x: -v.x / v.zoom, y: -v.y / v.zoom, w: width / v.zoom, h: height / v.zoom };
 }
+
+/**
+ * I-369: a story's loop back, from under its source to under its target: a curve that dips below
+ * both, its label at the lowest point.
+ */
+export function loop(sx: number, sy: number, tx: number, ty: number, dip = 28) {
+	const p = (x: number, y: number) => `${round(x)},${round(y)}`;
+	const low = Math.max(sy, ty) + dip;
+	const mid: [number, number] = [round((sx + tx) / 2), round((0.25 * (sy + ty)) / 2 + 0.75 * low)];
+	return { path: `M${p(sx, sy)} C${p(sx, low)} ${p(tx, low)} ${p(tx, ty)}`, mid };
+}

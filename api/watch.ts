@@ -23,8 +23,10 @@ export const THRESHOLDS = {
 	conflict_untaken: 0,
 	/** Open intent PRs with a failed check and no fix pushed for STALE_MS. */
 	red_unfixed: 0,
-	/** Minutes the oldest unsent outbox row of an adapter has waited. */
+	/** Minutes the oldest unsent outbox row of an adapter has waited (parked rows aside). */
 	outbox_waiting: 30,
+	/** I-402: writes a service refused and the outbox parked: each one needs a cause fixed. */
+	outbox_parked: 0,
 	/** Each hard ceiling's use in the last hour (harness.metrics' ceilings). */
 	ceiling: 0.8,
 	/** Intents handed back after a red main or next, per merge, in 7 days (3.4% on 2026-12-10). */
@@ -50,8 +52,14 @@ export type WatchFacts = {
 	prs: PrState[];
 	/** The intents whose worker's lease ran out in the last day with nothing pending (I-351). */
 	lost_claims: { intent: string; name: string }[];
-	/** Every unsent outbox row. */
-	outbox: { adapter: string; created_at: number }[];
+	/** Every unsent outbox row; a parked one (I-402) with its key and the service's error. */
+	outbox: {
+		adapter: string;
+		created_at: number;
+		key?: string;
+		parked?: boolean;
+		error?: string | null;
+	}[];
 	ceilings: { name: string; used: number | null; limit: number; use: number | null }[];
 	revert_rate: number | null;
 	gate_failure_rate: number | null;
@@ -112,8 +120,9 @@ function prSignals(f: WatchFacts): Signal[] {
 }
 
 function outboxSignals(f: WatchFacts): Signal[] {
-	return (Object.keys(ADAPTERS) as string[]).map((a) => {
-		const rows = f.outbox.filter((o) => o.adapter === a);
+	const parked = f.outbox.filter((o) => o.parked);
+	const waiting = (Object.keys(ADAPTERS) as string[]).map((a) => {
+		const rows = f.outbox.filter((o) => o.adapter === a && !o.parked);
 		const oldest = rows.length ? Math.min(...rows.map((o) => o.created_at)) : null;
 		const minutes = oldest === null ? 0 : Math.round((f.now - oldest) / 60_000);
 		return signal(
@@ -123,6 +132,17 @@ function outboxSignals(f: WatchFacts): Signal[] {
 			`${rows.length} unsent, the oldest waiting ${minutes} min`
 		);
 	});
+	return [
+		...waiting,
+		signal(
+			'outbox_parked',
+			parked.length,
+			THRESHOLDS.outbox_parked,
+			parked.length
+				? parked.map((o) => `${o.adapter} ${o.key}: ${o.error ?? 'refused'}`).join('; ')
+				: 'none'
+		)
+	];
 }
 
 /**
