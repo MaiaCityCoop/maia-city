@@ -45,6 +45,8 @@ const fence =
 					run: async (ctx, input) => {
 						const result = await op.run(ctx, input);
 						if (may(ctx.user, raw)) return result;
+						// A list keeps its shape (agents page through it): its words are made inert.
+						if (Array.isArray(result)) return inert(result);
 						return { data_notice: notice, ...(inert(result) as object) };
 					}
 				};

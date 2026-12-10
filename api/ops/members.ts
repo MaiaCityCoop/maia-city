@@ -242,9 +242,10 @@ export const memberOps = [
 			if (id === ctx.user.id) throw new OpError(400, 'cannot_change_own_role');
 			const challenge = randomBytes(32).toString('base64url');
 			const options = await passkeyOptions(ctx, challenge);
-			await ctx.db.query('DELETE FROM role_step_up WHERE expires_at <= now()');
+			// One statement: lapsed challenges go as the new one is kept.
 			await ctx.db.query(
-				`INSERT INTO role_step_up (challenge, user_id, target_id, role, expires_at)
+				`WITH lapsed AS (DELETE FROM role_step_up WHERE expires_at <= now())
+				 INSERT INTO role_step_up (challenge, user_id, target_id, role, expires_at)
 				 VALUES ($1, $2, $3, $4, now() + make_interval(secs => $5))`,
 				[challenge, ctx.user.id, id, role, CHALLENGE_MS / 1000]
 			);
