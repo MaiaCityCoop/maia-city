@@ -7,8 +7,8 @@
 // I-267: what needs Polar again after a webhook (a customer's state, an order's invoice) is a
 // message to the billing actor, whose effects go through the outbox's polar adapter; the reconcile
 // is that actor's hourly tick.
-import { getPolar } from '../billing/polar';
-import { RELEVANT, type CustomerState } from '../billing/polar-events';
+import { getPolar } from '../billing';
+import { RELEVANT, type CustomerState } from '../billing';
 import type { Inbound } from '../inbound';
 import { sync } from './billing';
 import { backfill, keepInvoices, mirrorEvent } from './billing-mirror';

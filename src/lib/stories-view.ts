@@ -1,7 +1,7 @@
 // I-127: what the Stories view shows, apart from how it is drawn. The board and a story's page
 // read content.stories and content.story (I-126's contract); the types and columns come from
 // content.ts, so nothing here decides where a story sits.
-import { COLUMNS, type PostContent, type PostState } from './content';
+import { COLUMNS, type PostContent, type PostState } from '../../api/shared';
 
 export type Column = (typeof COLUMNS)[number];
 export type Post = {
