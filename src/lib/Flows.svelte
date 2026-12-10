@@ -4,9 +4,8 @@
 	// Pick a subject from a lane and its route lights up (actor.route): its steps across actors and
 	// what still waits, with why. Read-only: flows change in code, never here. On a phone the lanes
 	// and their nodes stack.
-	import { errorText } from './error-text';
+	import { errorText, op } from './data.svelte';
 	import FlowLane, { type Lane, type Lit } from './FlowLane.svelte';
-	import { op } from './intents.svelte';
 	import MailLane, { type MailFlow } from './MailLane.svelte';
 
 	type Step = {

@@ -3,8 +3,28 @@
 // expired claims and the gates main left unmeasured, each against the window before, so a faster
 // pipeline that lets more through reads as weaker. The rates are harness.metrics' own (one copy).
 import { plannedGates } from './gates';
+import { UNMET } from './needs';
 import type { OpContext } from './registry';
 import { DAY, ratio, round, type Win } from './throughput';
+
+/**
+ * I-351: a lost claim, over claim c and its intent i, for the window $1..$2: the lease ran out while
+ * still held, on an intent its worker left nothing pending on. A worker stops on purpose after its PR
+ * opens (the PR signals watch it), after intent.ask (a person decides) and when its needs have not
+ * landed; those lapses are planned, as the intent stands now. What is left is a worker that died.
+ */
+export const LOST = `c.holder IS NOT NULL AND c.expires_at >= $1 AND c.expires_at < least($2::timestamptz, now())
+	AND i.pr_number IS NULL AND i.needs_decision IS NULL
+	AND NOT EXISTS (SELECT 1 FROM intent_need n JOIN intent x ON x.id = n.need_id
+	                WHERE n.intent_id = i.id AND ${UNMET})`;
+
+/** The intents of the lost claims in a window, newest lapse first (I-351). */
+export const lostClaims = (ctx: OpContext, window: string[]) =>
+	ctx.db.query<{ intent: string; name: string }>(
+		`SELECT i.id AS intent, 'I-' || i.seq AS name FROM claim c JOIN intent i ON i.id = c.intent_id
+		 WHERE ${LOST} ORDER BY c.expires_at DESC`,
+		window
+	);
 
 /** The counts a window's quality is read from: trace, verdicts and claims. */
 export async function rates(ctx: OpContext, window: string[]) {
@@ -31,8 +51,8 @@ export async function rates(ctx: OpContext, window: string[]) {
 			window
 		),
 		ctx.db.query<{ expired: number }>(
-			`SELECT count(*)::int AS expired FROM claim
-			 WHERE holder IS NOT NULL AND expires_at >= $1 AND expires_at < least($2::timestamptz, now())`,
+			`SELECT count(*)::int AS expired FROM claim c JOIN intent i ON i.id = c.intent_id
+			 WHERE ${LOST}`,
 			window
 		)
 	]);

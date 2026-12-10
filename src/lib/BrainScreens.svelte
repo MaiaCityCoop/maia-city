@@ -2,8 +2,7 @@
 	// I-114: the Brain view's other screens, all read only: the log day by day, an agent's
 	// questions with the answers given, the quiet hours (upkeep) and their state, and the settings
 	// (the opt-in jobs and checks). I-123: dreaming is always on and no setting, so it is not here.
-	import { errorText } from './error-text';
-	import { op } from './intents.svelte';
+	import { errorText, op } from './data.svelte';
 	import * as b from './brain';
 
 	let {

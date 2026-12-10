@@ -1,14 +1,13 @@
 <script lang="ts">
-	import { errorText } from './error-text';
 	// Every artifact, stored blob or link, as the same card. Read-only; filter by chips.
+	import { errorText, op } from './data.svelte';
+	import { ago } from './format';
 	import { onMount } from 'svelte';
 	import BlobImage from './BlobImage.svelte';
 	import Icon, { type IconName } from './Icon.svelte';
 	import {
-		op,
 		artifactGroup,
 		artifactSource,
-		since,
 		subtypeLabel,
 		type LibraryArtifact,
 		type ArtifactGroup
@@ -91,7 +90,7 @@
 			<span class="body">
 				<span class="eyebrow">
 					{r.kind}{#if r.subtype}
-						· {subtypeLabel(r.subtype)}{/if} · {since(r.created_at)}
+						· {subtypeLabel(r.subtype)}{/if} · {ago(r.created_at)}
 				</span>
 				<span class="title">{r.title}</span>
 				<span class="source">{artifactSource(r)}</span>

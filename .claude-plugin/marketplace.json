@@ -1,5 +1,0 @@
-{
-	"name": "maia-city",
-	"owner": { "name": "Maia City" },
-	"plugins": [{ "name": "maia", "source": "./mods/maia" }]
-}
