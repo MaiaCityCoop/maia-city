@@ -15,7 +15,7 @@ const markup = (s: string) =>
 
 test('the account menu links to the profile page', () => {
 	const pill = read('src/lib/NavPill.svelte');
-	const menu = pill.slice(pill.indexOf('<div class="account" role="menu"'));
+	const menu = pill.slice(pill.search(/<div\s+class="account\b[^"]*"\s+role="menu"/));
 	expect(menu).toMatch(/role="menuitem"[^>]*href=\{resolve\('profile\/'\)\}[^>]*>Profile</);
 });
 
