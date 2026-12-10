@@ -10,7 +10,7 @@ import { dirname, join, normalize, resolve } from 'node:path';
 import { readTrace, tracedCommand } from './gate-inputs';
 import { GATE_TIMEOUT_MS, readReport, testCommand, testFiles, testValue } from './gate-results';
 import { laneIds, laneRun, own, runnerIds, sandboxCommand, sandboxOn } from './gate-sandbox';
-import { proofValue } from './lean';
+import { proofCommand, proofValue } from './lean';
 
 const MAX_LOG = 1024 * 1024;
 
@@ -96,9 +96,13 @@ export async function measure(ws: string, g: Measurable, record = false, lane = 
 		const value = testValue(r.code, readReport(files), g.spec);
 		return { value, ms: r.ms, log: r.log, inputs: recorded(ws, g, trace) };
 	}
-	// I-209: a proof gate builds the Lean package at spec.path; 1 only with no sorry.
+	// I-209: a proof gate builds the Lean package at spec.path (I-349: or the module a .lean file
+	// is, its theorems hash-locked); 1 only with no sorry.
 	if (g.runner === 'proof') {
-		const r = await run(ws, ['lake', '--dir', g.spec.path, 'build'], trace, lane);
+		const cmd = proofCommand(ws, g.spec.path);
+		if (!cmd)
+			return { value: 0, ms: 0, log: `${g.spec.path}: in no Lean package`, inputs: undefined };
+		const r = await run(ws, cmd, trace, lane);
 		return {
 			value: proofValue(r.code, r.log),
 			ms: r.ms,

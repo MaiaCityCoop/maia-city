@@ -24,6 +24,32 @@ const SORRY = /declaration uses 'sorry'/;
 /** A proof gate's value: 1 for a build that succeeded with no sorry, else 0. */
 export const proofValue = (code: number, log: string) => (code === 0 && !SORRY.test(log) ? 1 : 0);
 
+/**
+ * The command a proof gate runs. spec.path a directory: `lake build` there (its default targets).
+ * I-349: spec.path a .lean file, the hash-locked source: the module it is, built in the nearest
+ * package above it, so the locked theorems are checked even if nothing imports them. Null for a
+ * file in no package inside the workspace.
+ */
+export function proofCommand(ws: string, path: string): string[] | null {
+	if (!path.endsWith('.lean')) return ['lake', '--dir', path, 'build'];
+	const parts = path.split('/');
+	for (let i = parts.length - 1; i > 0; i--) {
+		const dir = parts.slice(0, i).join('/');
+		if (['lakefile.toml', 'lakefile.lean'].some((f) => existsSync(join(ws, dir, f))))
+			return [
+				'lake',
+				'--dir',
+				dir,
+				'build',
+				parts
+					.slice(i)
+					.join('.')
+					.replace(/\.lean$/, '')
+			];
+	}
+	return null;
+}
+
 const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
 
 /** The pinned toolchain's bin directory from the cache, fetched and verified when missing. */
