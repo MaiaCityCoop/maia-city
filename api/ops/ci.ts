@@ -155,6 +155,29 @@ async function planFor(ctx: OpContext, ci: CiClaims): Promise<Plan> {
 	return (await pinned())?.plan ?? freshPlan(ctx, ci);
 }
 
+/** The judge check's text: what was planned, and each reason it is red or what main measures next. */
+function summaryOf(
+	ci: CiClaims,
+	planned: number,
+	r: Record<'failing' | 'missing' | 'open' | 'stale' | 'later', string[]>
+) {
+	return [
+		`${planned} gates planned for ${ci.ref} at ${ci.sha.slice(0, 7)}.`,
+		r.failing.length ? `Failed: ${r.failing.join(', ')}` : '',
+		r.missing.length ? `Not reported: ${r.missing.join(', ')}` : '',
+		r.open.length
+			? `Open on the intent (tick or drop each todo, then run the gates again): ${r.open.join('; ')}`
+			: '',
+		r.stale.length
+			? `Activated since this run was planned, not measured here: ${r.stale.join(', ')}. The run is started again to measure them.`
+			: r.later.length
+				? `Activated since this run was planned, measured on main's next run: ${r.later.join(', ')}`
+				: ''
+	]
+		.filter(Boolean)
+		.join('\n\n');
+}
+
 /**
  * I-53: the run's verdict as one check. Every planned gate needs a verdict for this commit and
  * ref under its active version, and the newest must pass.
@@ -189,21 +212,7 @@ export async function finish(ctx: OpContext, ci: CiClaims, headSha: string) {
 			? `${gates.length} gates passed`
 			: `${failing.length} failed, ${missing.length} not reported, ${open.length} open` +
 				(stale.length ? `, ${stale.length} activated since` : '');
-	const summary = [
-		`${gates.length} gates planned for ${ci.ref} at ${ci.sha.slice(0, 7)}.`,
-		failing.length ? `Failed: ${failing.join(', ')}` : '',
-		missing.length ? `Not reported: ${missing.join(', ')}` : '',
-		open.length
-			? `Open on the intent (tick or drop each todo, then run the gates again): ${open.join('; ')}`
-			: '',
-		stale.length
-			? `Activated since this run was planned, not measured here: ${stale.join(', ')}. The run is started again to measure them.`
-			: later.length
-				? `Activated since this run was planned, measured on main's next run: ${later.join(', ')}`
-				: ''
-	]
-		.filter(Boolean)
-		.join('\n\n');
+	const summary = summaryOf(ci, gates.length, { failing, missing, open, stale, later });
 	// I-166: which head this run's check is on, so a change to the open work can post it again.
 	if (ci.pr != null)
 		await ctx.db.query(
