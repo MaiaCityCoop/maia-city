@@ -7,6 +7,7 @@ import { adapter } from './adapter';
 export const evals = adapter<{ kind: 'play'; play: Play }>({
 	budget: { perMinute: 1, perHour: 60 },
 	reachable: async () => !!(await import('../ai')).getAiGateway(),
+	needs: "the AI gateway's key",
 	kinds: {
 		play: {
 			key: (w) => `play:${w.play.id}`,

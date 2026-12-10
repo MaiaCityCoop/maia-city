@@ -385,6 +385,9 @@ export function setPublisher(p: Publisher | null) {
 	installed = p;
 }
 
+/** I-399: whether the outbox may send to Zernio here: with its key, or off live (the fake). */
+export const zernioReachable = () => !!installed || !!credential('zernio') || config.env !== 'live';
+
 /** The real client where the live key is set; everywhere else the fake. */
 export function getPublisher(): Publisher {
 	if (installed) return installed;

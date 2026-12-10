@@ -42,6 +42,7 @@ const forge = async () => {
 export const github = adapter<GithubWrite>({
 	budget: BUDGET,
 	reachable: async () => !!(await import('../forge')).getForge(),
+	needs: "the GitHub App's id and key",
 	kinds: {
 		check: {
 			key: (w) => `check:${w.check.sha}:${w.check.name}`,
