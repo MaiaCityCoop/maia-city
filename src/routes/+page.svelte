@@ -34,7 +34,7 @@
 	 *  ?v=game (the citizens' screen, where a paid checkout returns, I-136),
 	 *  ?v=journey (levels, invite, village: the onboarding, I-146),
 	 *  ?v=inbox (every mail in and out, admins only, I-148),
-	 *  ?v=automations (every mail flow, admins only, I-149),
+	 *  ?v=flows (every flow, admins only, I-263; ?v=automations before it lands there too),
 	 *  ?v=identities&p=<uuid> (every author and its accounts, admins only, I-189),
 	 *  ?v=profile (your own account, anyone signed in; /profile/ leads here, I-236). */
 	type View =
@@ -50,7 +50,7 @@
 		| 'game'
 		| 'journey'
 		| 'inbox'
-		| 'automations'
+		| 'flows'
 		| 'profile';
 	type Route = {
 		v: View;
@@ -77,7 +77,7 @@
 		'game',
 		'journey',
 		'inbox',
-		'automations',
+		'flows',
 		'profile'
 	];
 	function readRoute(): Route {
@@ -301,10 +301,10 @@
 					{#await import('#lib/GameScreen.svelte') then { default: GameScreen }}
 						<GameScreen onMembership={() => go({ v: 'journey' })} />
 					{/await}
-				{:else if view === 'automations'}
-					<!-- I-149: every mail flow, admins only; its own chunk, fetched when opened. -->
-					{#await import('#lib/Automations.svelte') then { default: Automations }}
-						<Automations />
+				{:else if view === 'flows'}
+					<!-- I-263: every flow, admins only; its own chunk, fetched when opened. -->
+					{#await import('#lib/Flows.svelte') then { default: Flows }}
+						<Flows />
 					{/await}
 				{:else if view === 'inbox'}
 					<!-- I-148: every mail, admins only; its own chunk, fetched when opened. -->

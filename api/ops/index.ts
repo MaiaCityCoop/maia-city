@@ -9,6 +9,7 @@ import { billingSelfOps } from './billing-self';
 import { bootOps } from './boot';
 import { fencedForAgents } from '../brain/fence';
 import { actorOps } from './actors';
+import { actorFlowOps } from './actor-flows';
 import { agentBrainOps } from './brain-agent';
 import { billingEventOps } from './billing-events';
 import { brainJobOps } from './brain-jobs';
@@ -63,6 +64,7 @@ function oldName(op: Op): Op {
 export const ops: (Op & { capability: string })[] = [
 	...bootOps,
 	...actorOps,
+	...actorFlowOps,
 	...billingOps,
 	...intentOps,
 	...traceOps,

@@ -4,7 +4,8 @@
 // Automations view can never drift from what runs. Every template is reached by a flow and
 // renders with its flow's sample values; each flow shows its numbers from mail_message (I-148);
 // only admins read it; the view is read-only, draws trigger -> condition/wait -> mail, and is
-// its own chunk; since I-154 it is an admins' app in src/lib/apps.ts.
+// its own chunk; since I-154 it is an admins' app in src/lib/apps.ts; since I-263 the mail flows
+// are lanes of the Flows view (src/lib/MailLane.svelte), until mail runs on actors (I-262).
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { ada, useBrain } from '../test/helpers/brain';
@@ -71,23 +72,27 @@ test('mail.flows shows every flow with its mail and its numbers; only admins rea
 	expect(quiet.numbers).toMatchObject({ total: 0, last_sent: null });
 });
 
-test('the Automations view is the admins’, read-only, draws each flow, its own chunk', async () => {
+test('the mail flows are drawn in the Flows view, the admins’, read-only, its own chunk', async () => {
 	const page = read('src/routes/+page.svelte');
-	// I-154: no tab bar; Automations is an admins' app in the registry, opened from its Dashboard tile.
+	// I-154: no tab bar; Flows is an admins' app in the registry, opened from its Dashboard tile.
+	// I-263: the Flows view replaced Automations; the mail flows are its mail lanes until I-262.
 	const { appsFor } = await import('../src/lib/apps');
-	expect(appsFor('admin').find((a) => a.view === 'automations')?.title).toBe('Automations');
-	expect(appsFor('traveler').map((a) => a.view)).not.toContain('automations');
+	expect(appsFor('admin').find((a) => a.view === 'flows')?.title).toBe('Flows');
+	expect(appsFor('traveler').map((a) => a.view)).not.toContain('flows');
 	const traveler = page.slice(
 		page.indexOf('{:else if me && !isAdmin}'),
 		page.indexOf('{:else if me}')
 	);
-	expect(traveler).not.toMatch(/automations/i);
-	expect(page).toMatch(/import\('#lib\/Automations\.svelte'\)/);
-	expect(page).not.toMatch(/import \w+ from '#lib\/Automations\.svelte'/);
-	const view = read('src/lib/Automations.svelte');
+	expect(traveler).not.toMatch(/flows/i);
+	expect(page).toMatch(/import\('#lib\/Flows\.svelte'\)/);
+	expect(page).not.toMatch(/import \w+ from '#lib\/Flows\.svelte'/);
+	const view = read('src/lib/Flows.svelte');
 	const ops = [...view.matchAll(/op<[^>]*>\(\s*'([a-z_.]+)'/g)].map((m) => m[1]);
-	expect([...new Set(ops)]).toEqual(['mail.flows']);
-	expect(view).not.toMatch(/<(input|textarea|select|form)\b|contenteditable|\{@html/);
+	expect(ops).toContain('mail.flows');
+	expect(view).toMatch(/<MailLane\b/);
+	const lane = read('src/lib/MailLane.svelte');
+	for (const v of [view, lane])
+		expect(v).not.toMatch(/<(input|textarea|select|form)\b|contenteditable|\{@html/);
 	for (const node of ['trigger', 'condition', 'mail'])
-		expect(view).toContain(`class="node ${node}"`);
+		expect(lane).toContain(`class="node ${node}"`);
 });

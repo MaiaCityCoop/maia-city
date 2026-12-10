@@ -3,7 +3,8 @@
 // review, queue, checks) are read once and stored in pr_facts, which the board follows as a live
 // query, so a check turning green shows in seconds. I-254: no event wakes a workflow any more; live's
 // healing pass (/jobs/reconcile, every 10 minutes) acts on promotions and refreshes every open PR,
-// in case a delivery is lost.
+// in case a delivery is lost. I-259: each delivery also sweeps what it touched for stalled work, and
+// one that says main moved reads and sweeps every open intent PR (a merge can make any conflict).
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import * as z from 'zod';
 import { config } from '../config';
@@ -12,6 +13,7 @@ import { log } from '../log';
 import { send } from './forge-outbox';
 import { linkPrByTitle } from './intents';
 import { defineOp, type OpContext } from './registry';
+import { mainMoved, sweepStalled } from './stall-sweep';
 
 /** GitHub's X-Hub-Signature-256: "sha256=" and the hex HMAC of the raw body. */
 export function verifyGithub(secret: string | undefined, raw: string, header: string | null) {
@@ -34,9 +36,15 @@ type Payload = {
 		node_id?: string;
 	};
 	check_run?: { head_sha: string; pull_requests: { number: number; head: { ref: string } }[] };
-	check_suite?: { head_sha: string; pull_requests: { number: number; head: { ref: string } }[] };
+	check_suite?: {
+		head_sha: string;
+		head_branch?: string | null;
+		pull_requests: { number: number; head: { ref: string } }[];
+	};
 	sha?: string;
-	workflow_run?: { name?: string; head_branch: string };
+	/** A push's branch, "refs/heads/main". */
+	ref?: string;
+	workflow_run?: { name?: string; head_branch: string; event?: string };
 };
 
 /** The PRs an event touches, each with the head it names when the payload says. */
@@ -98,7 +106,25 @@ export async function applyDelivery(ctx: OpContext, id: string, event: string, p
 	const closed = p.pull_request && p.action === 'closed' ? [p.pull_request.number] : [];
 	const refreshed = await refresh(ctx, prs, closed);
 	const merging = await switchAutoMerge(ctx, event, p);
-	return { refreshed, closed: closed.length, merging, linked };
+	const labeled = await sweepAfter(ctx, event, p, prs);
+	return { refreshed, closed: closed.length, merging, linked, labeled };
+}
+
+/**
+ * I-259: a PR an event touched is swept at once (a failed run labels it); when main moved, every open
+ * intent PR is read again and swept, so one a merge made conflict wakes its worker without a schedule.
+ */
+async function sweepAfter(ctx: OpContext, event: string, p: Payload, prs: { number: number }[]) {
+	if (mainMoved(event, p)) {
+		await refreshOpen(ctx);
+		return (await sweepStalled(ctx)).length;
+	}
+	return (
+		await sweepStalled(
+			ctx,
+			prs.map((x) => x.number)
+		)
+	).length;
 }
 
 /** The pull_request actions after which the PR's title may name its intent anew. */
