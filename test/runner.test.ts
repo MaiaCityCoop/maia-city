@@ -61,13 +61,21 @@ let runs = 0;
 const src = (s: string) => ({ base64: b64(s) });
 const MEASURED = 'measured';
 
+/**
+ * This job's own GitHub context never reaches the runner under test: each test says which run it
+ * plays. Inherited, a push to main made every runner here a main run, red only after the merge.
+ */
+const OWN = Object.fromEntries(
+	Object.entries(process.env).filter(([name]) => !name.startsWith('GITHUB_'))
+);
+
 /** Async, so this process's API can answer the runner while it runs. */
 async function runner(ws: string, env: Record<string, string> = {}) {
 	const p = Bun.spawn(['bun', 'scripts/gate-runner.ts', ws], {
 		stdout: 'pipe',
 		stderr: 'pipe',
 		env: {
-			...process.env,
+			...OWN,
 			MAIA_GATE_API: `http://localhost:${api.port}`,
 			ACTIONS_ID_TOKEN_REQUEST_URL: `http://localhost:${tokens.port}/token?x=1`,
 			ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'request-token',
