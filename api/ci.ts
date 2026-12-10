@@ -31,6 +31,8 @@ export type CiClaims = {
 	/** For pushes: which long-lived branch moved. */
 	branch?: 'main' | 'next' | 'live';
 	runId: string;
+	/** I-241: GitHub's run_attempt; a re-run keeps the run id and counts up. Absent means 1. */
+	attempt?: number;
 	/**
 	 * I-68: 'ci' for ci.yml on main, 'billing' for the billing sync, 'cloud' for the needs-fixing sweep
 	 * (I-215); absent for the gate runner.
@@ -63,6 +65,8 @@ export async function verifyCiToken(authorization: string | undefined): Promise<
 	const sha = String(c.sha ?? '');
 	const ref = String(c.ref ?? '');
 	const runId = String(c.run_id ?? '');
+	// I-241: only a token that names its attempt carries one; absent reads as the first.
+	const attempt = c.run_attempt == null ? {} : { attempt: Math.max(1, Number(c.run_attempt) || 1) };
 	// I-60: a run started by hand or on a schedule stands in for the push it replaces.
 	const asPush = ['push', 'workflow_dispatch', 'schedule'].includes(String(c.event_name));
 	const known = [CI_WORKFLOW, CI_RUNNER_WORKFLOW, CI_BILLING_WORKFLOW, CI_CLOUD_WORKFLOW];
@@ -85,13 +89,13 @@ export async function verifyCiToken(authorization: string | undefined): Promise<
 	if (c.event_name === 'pull_request') {
 		const m = /^refs\/pull\/(\d+)\/merge$/.exec(ref);
 		if (!m) throw untrusted('ref');
-		return { sha, ref, pr: Number(m[1]), event: 'pull_request', runId };
+		return { sha, ref, pr: Number(m[1]), event: 'pull_request', runId, ...attempt };
 	}
 	// I-59: the merge queue tests a PR on a temporary branch of main named after it.
 	const queued = /^refs\/heads\/gh-readonly-queue\/main\/pr-(\d+)-[0-9a-f]{40}$/.exec(ref);
 	if (c.event_name === 'merge_group') {
 		if (!queued) throw untrusted('ref');
-		return { sha, ref, pr: Number(queued[1]), event: 'merge_group', runId };
+		return { sha, ref, pr: Number(queued[1]), event: 'merge_group', runId, ...attempt };
 	}
 	const pushed = /^refs\/heads\/(main|next|live)$/.exec(ref);
 	if (asPush && pushed)
