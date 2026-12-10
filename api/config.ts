@@ -38,12 +38,30 @@ function apiUrl(): string {
 	return `https://${required('NEON_BRANCH_ID')}-api${required('NEON_FUNCTION_HOST_SUFFIX')}`;
 }
 
+/** Local runs (PGlite) only: a deployed process must name its branch (api/boot.ts, I-382). */
 const env = process.env.NEON_BRANCH ?? 'localhost';
 const self = apiUrl();
 const isAccountSystem = process.env.AUTH_MODE === 'provider' || env === 'live';
 /** PGlite: local dev, cloud sessions, CI. Set by api/dev.ts. */
 export const isPglite = process.env.MAIA_DB === 'pglite';
 const isLocal = env === 'localhost';
+
+/**
+ * I-382: settings that exist for local tests (a local account system, its page and passkey RP, a
+ * PGlite database). A deployed process refuses to start with any of them set.
+ */
+const TEST_SETTINGS = ['APP_ORIGIN', 'RP_ID', 'AUTH_URL', 'AUTH_MODE', 'MAIA_DB'] as const;
+
+/** Why this process may not run as a deployed environment (api/boot.ts); empty when it may. */
+export function deployedProblems(): string[] {
+	const problems: string[] = [];
+	const branch = process.env.NEON_BRANCH;
+	if (!branch) problems.push('NEON_BRANCH is not set');
+	else if (branch === 'localhost') problems.push('NEON_BRANCH is localhost');
+	for (const name of TEST_SETTINGS)
+		if (process.env[name] !== undefined) problems.push(`${name} is a local test setting`);
+	return problems;
+}
 
 export const config = {
 	/** Environment name: the Neon branch (live, next), or localhost for PGlite runs. */
