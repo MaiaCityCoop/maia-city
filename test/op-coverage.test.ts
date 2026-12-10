@@ -82,40 +82,35 @@ test('brain.page links the Brain view; brain.context wakes a session and finds m
 	expect(asked.matches.map((m: { id: string }) => m.id)).toContain(c.memory);
 });
 
-test('stories.destinations and its content alias list every type and destination', async () => {
-	for (const op of ['stories.destinations', 'content.destinations'])
-		expect(await run(op)).toEqual({ types: TYPES, destinations: DESTINATIONS });
+test('stories.destinations lists every type and destination', async () => {
+	expect(await run('stories.destinations')).toEqual({ types: TYPES, destinations: DESTINATIONS });
 });
 
-test('a story is updated, its post edited back to draft and dropped, under both names', async () => {
-	for (const ns of ['stories', 'content'] as const) {
-		const name = (op: string) => `${ns}.${op}`;
-		const { id: story } = await run(name('create_story'), { title: 'Day 2', body: 'Before' });
-		const update = ns === 'stories' ? 'stories.update_story' : 'content.update_story';
-		await run(update, { story, body: 'After' });
-		expect((await run(name('story'), { story })).body).toBe('After');
-		await expect(run(update, { story: crypto.randomUUID(), title: 'Nobody' })).rejects.toThrow(
-			'not_found'
-		);
+test('a story is updated, its post edited back to draft and dropped', async () => {
+	const { id: story } = await run('stories.create_story', { title: 'Day 2', body: 'Before' });
+	await run('stories.update_story', { story, body: 'After' });
+	expect((await run('stories.story', { story })).body).toBe('After');
+	await expect(
+		run('stories.update_story', { story: crypto.randomUUID(), title: 'Nobody' })
+	).rejects.toThrow('not_found');
 
-		const { id: post } = await run(name('draft'), {
-			story,
-			platform: 'x',
-			type: 'text',
-			content: { text: 'We began.' }
-		});
-		await run(name('submit'), { post });
-		await run('stories.edit', { post, content: { text: 'We began again.' } });
-		const edited = (await run(name('story'), { story })).posts.find(
-			(p: { id: string }) => p.id === post
-		);
-		expect(edited).toMatchObject({ state: 'draft', content: { text: 'We began again.' } });
-		await run('stories.drop', { post });
-		const dropped = (await run(name('story'), { story })).posts.find(
-			(p: { id: string }) => p.id === post
-		);
-		expect(dropped?.state ?? 'dropped').toBe('dropped');
-	}
+	const { id: post } = await run('stories.draft', {
+		story,
+		platform: 'x',
+		type: 'text',
+		content: { text: 'We began.' }
+	});
+	await run('stories.submit', { post });
+	await run('stories.edit', { post, content: { text: 'We began again.' } });
+	const edited = (await run('stories.story', { story })).posts.find(
+		(p: { id: string }) => p.id === post
+	);
+	expect(edited).toMatchObject({ state: 'draft', content: { text: 'We began again.' } });
+	await run('stories.drop', { post });
+	const dropped = (await run('stories.story', { story })).posts.find(
+		(p: { id: string }) => p.id === post
+	);
+	expect(dropped?.state ?? 'dropped').toBe('dropped');
 });
 
 test('storage.test_upload keeps a file and links it for a minute', async () => {

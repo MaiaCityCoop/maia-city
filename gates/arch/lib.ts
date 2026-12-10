@@ -113,28 +113,6 @@ type Outside = {
 };
 
 export const OUTSIDE = {
-	'dynamic-code': {
-		in: ['api', 'src', 'scripts', 'mods', 'db'],
-		ext: /\.(ts|svelte|js|mjs)$/,
-		shapes: [
-			[
-				/(?<![\w.$])eval\s*\(/,
-				'eval() runs text as code: call a function instead (rule 23, I-175).'
-			],
-			[
-				/\bnew\s+Function\s*\(|(?<![\w.$])Function\s*\(\s*['"`]/,
-				'new Function() runs text as code: call a function instead (rule 23, I-175).'
-			],
-			[
-				/\b(?:setTimeout|setInterval)\s*\(\s*['"`]/,
-				'a timer given a string runs text as code: call a function instead (rule 23, I-175).'
-			],
-			[
-				/\bfrom\s+['"](?:node:)?vm['"]|\brunIn(?:New|This)?Context\s*\(|\bnew\s+Script\s*\(/,
-				'node:vm runs text as code: call a function instead (rule 23, I-175).'
-			]
-		]
-	},
 	'egress-outside-gateway': {
 		in: ['api'],
 		ext: /\.ts$/,

@@ -133,7 +133,8 @@
 	}
 </script>
 
-<div class="backdrop" role="presentation" onclick={onClose}></div>
+<!-- A click on the backdrop closes the chat; out of the tab order, as Escape and the close tab are the keyboard's. -->
+<button type="button" class="backdrop" aria-label="Close" tabindex="-1" onclick={onClose}></button>
 <div class="chat card" role="dialog" aria-label="avenMAIA" aria-modal="true" tabindex="-1">
 	<div class="log" bind:this={log}>
 		{#if loading}
@@ -145,30 +146,38 @@
 		{/if}
 		{#each messages as m, i (i)}
 			<p class="msg radius-sm {m.role}">{tidy(m.content)}</p>
-			{#if m.images?.length}<ChatImages images={m.images} />{/if}
+			{#if m.images?.length}
+				<ChatImages images={m.images} />
+			{/if}
 			{#if m.steps?.length}
 				<ChatSteps steps={m.steps} {onIntent} />
 			{/if}
 			<!-- I-55: what changed is read from the ops that ran, not from her words. -->
 			{@const changed = m.role === 'assistant' ? changeLine(m.steps) : null}
-			{#if changed}<p class="changed text-xs" class:none={changed.startsWith('Nothing')}>
+			{#if changed}
+				<p class="changed text-xs" class:none={changed.startsWith('Nothing')}>
 					{changed}
-				</p>{/if}
+				</p>
+			{/if}
 		{/each}
 		{#if busy && liveSteps.length}
 			<ChatSteps steps={liveSteps} {onIntent} />
 		{/if}
 		{#if busy && liveText}
-			<!-- One line on purpose: the bubble keeps white-space, so a line break would show as a gap. -->
-			<!-- prettier-ignore -->
-			<p class="msg assistant streaming radius-sm" class:unverified>{liveText}{#if unverified}<small class="badge text-xs">unverified, checking the receipt</small>{/if}</p>
+			<!-- pre-wrap: the bubble holds the text alone; its note goes under it (I-360). -->
+			<p class="msg assistant streaming radius-sm" class:unverified>{liveText}</p>
+			{#if unverified}
+				<p class="pending text-xs">unverified, checking the receipt</p>
+			{/if}
 		{/if}
 		{#if busy}
 			<div class="msg assistant thinking radius-sm" role="status" aria-live="polite">
 				<Logo size={22} class="spark" /><ChatThinking />
 			</div>
 		{/if}
-		{#if error}<p class="error" role="alert">{error}</p>{/if}
+		{#if error}
+			<p class="error" role="alert">{error}</p>
+		{/if}
 	</div>
 	<!-- I-283: one composer, after the Claude app's (Samuel, 2026-12-10): idle, one pill row of
 	     attach, the field and voice and send; with text or images it grows into a card, the images
@@ -182,7 +191,8 @@
 			onpaste={(e) => e.clipboardData?.files.length && attach(e.clipboardData.files)}
 			rows="1"
 			placeholder="Message avenMAIA"
-			aria-label="Message avenMAIA"></textarea>
+			aria-label="Message avenMAIA"
+		></textarea>
 		<!-- I-232: images go with the message (pasted ones too), stored first with blob.put. -->
 		<input
 			bind:this={picker}
@@ -210,13 +220,14 @@
 	</form>
 	<!-- I-235: no header; the chat is closed by the one close tab, a half circle at its bottom centre.
 	     I-283: the card's own, a bulge of its outline in its colour, not a dark control. -->
-	<button class="close-tab down" aria-label="Close" onclick={onClose}>
+	<button type="button" class="close-tab down" aria-label="Close" onclick={onClose}>
 		<Icon name="x" size={16} />
 	</button>
 </div>
 
 <style>
 	.backdrop {
+		all: unset;
 		position: fixed;
 		inset: 0;
 		background: color-mix(in srgb, var(--ink) 25%, transparent);
@@ -308,20 +319,17 @@
 			animation: none;
 		}
 	}
-	.changed {
+	.changed,
+	.pending {
 		margin: -0.2rem 3rem 0.6rem 0;
 		color: var(--green);
 	}
-	.changed.none {
+	.changed.none,
+	.pending {
 		color: var(--muted);
 	}
 	.streaming.unverified {
 		opacity: 0.7;
-	}
-	.badge {
-		display: block;
-		margin-top: 0.3rem;
-		color: var(--muted);
 	}
 	/* I-283: one rounded container on the card's raised surface; the log above it may shrink, it may not. */
 	.composer {

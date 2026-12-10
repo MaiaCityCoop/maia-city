@@ -16,12 +16,18 @@ beforeAll(async () => {
 });
 afterAll(() => stop());
 
-async function gate(title: string, runner = 'test', intentState?: string) {
+async function gate(
+	title: string,
+	runner = 'test',
+	intentState?: string,
+	path = 'gates/x.test.ts',
+	rule = '== 1'
+) {
 	const g = await activeGate(admin, {
 		title,
 		runner,
-		spec: { path: 'gates/x.test.ts' },
-		rule: '== 1',
+		spec: { path },
+		rule,
 		strength: 'tested',
 		source: { base64: Buffer.from(`// ${title}`).toString('base64') }
 	});
@@ -45,7 +51,13 @@ test('every gate is told apart by what really measures it', async () => {
 		[(await gate('in work', 'test', 'idea')).id]: 'building',
 		[(await gate('dropped', 'test', 'archived')).id]: 'idle',
 		[(await gate('orphan')).id]: 'idle',
-		[(await gate('prose', 'review')).id]: 'text'
+		[(await gate('prose', 'review')).id]: 'text',
+		// I-371: stage gates are judged on every push to their stage (stage.report, runtime.report),
+		// so they are measured there, never text (gate.define refuses any other path for them).
+		[(await gate('live stage', 'duration', undefined, 'stage/live', '<= 90')).id]: 'stage',
+		[(await gate('next stage', 'duration', undefined, 'stage/next', '<= 45')).id]: 'stage',
+		[(await gate('main stage', 'duration', undefined, 'stage/main', '<= 600')).id]: 'stage',
+		[(await gate('invariants', 'runtime', undefined, 'runtime/invariants', '== 0')).id]: 'stage'
 	};
 	const gone = await gate('gone');
 	// v3 (I-73): a gate is retired only by the merge of the intent that proposes it.
@@ -68,6 +80,9 @@ test('every gate is told apart by what really measures it', async () => {
 	const measured = audit.gates.filter((g: any) => g.status === 'measured').map((g: any) => g.id);
 	expect(measured.sort()).toEqual(plan.gates.map((g: any) => g.gate_id).sort());
 	expect(audit.counts.measured).toBe(measured.length);
+	// Only instructions are text: every runner a job reports is measured, staged, building or idle.
+	for (const g of audit.gates.filter((g: any) => g.status === 'text'))
+		expect(['review', 'manual']).toContain(g.runner);
 
 	// Numbers come from main only, never from a PR run.
 	const target = plan.gates[0];

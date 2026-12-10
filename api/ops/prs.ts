@@ -46,6 +46,24 @@ export const prOps = [
 			const changed = !since || after(row.state_since) || after(row.facts_at) || row.unread > 0;
 			return { ...row, changed };
 		}
+	}),
+	// I-319: one PR's snapshot as GitHub's webhook and the healing pass last stored it, null when
+	// live holds none (a closed PR's row goes). A public repository's PR state, read by
+	// scripts/wait-pr.ts through GET /pr/<number> instead of asking GitHub.
+	defineOp({
+		name: 'pipeline.pr',
+		kind: 'query',
+		description:
+			"One PR's snapshot (head_sha, facts: checks, conflict, review, base) as live last stored it, or null when it holds none; public, for scripts/wait-pr.ts.",
+		input: z.object({ pr: z.number().int().positive() }),
+		run: async (ctx, { pr }) => {
+			const [row] = await ctx.db.query<{
+				head_sha: string | null;
+				facts: PrFacts;
+				updated_at: string;
+			}>('SELECT head_sha, facts, updated_at FROM pr_facts WHERE pr_number = $1', [pr]);
+			return row ?? null;
+		}
 	})
 ];
 

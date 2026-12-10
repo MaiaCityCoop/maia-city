@@ -110,7 +110,9 @@
 	</ul>
 {/snippet}
 
-{#if error}<p class="error" role="alert">{error}</p>{/if}
+{#if error}
+	<p class="error" role="alert">{error}</p>
+{/if}
 
 {#if identity}
 	{#if one}
@@ -123,7 +125,7 @@
 			<ul class="authored">
 				{#each one.artifacts as r (r.id)}
 					<li>
-						<button class="ref" onclick={() => onArtifact(r.id)}>
+						<button type="button" class="ref" onclick={() => onArtifact(r.id)}>
 							<span class="tag text-xs radius-pill">
 								{r.subtype ? subtypeLabel(r.subtype) : r.kind}
 							</span>{r.title}
@@ -152,16 +154,22 @@
 	<ul class="identities" aria-busy={!loaded}>
 		{#each shown as i (i.id)}
 			<li class="identity">
-				<button class="who" onclick={() => onOpen(i.id)}>
+				<button type="button" class="who" onclick={() => onOpen(i.id)}>
 					<strong>{i.name}</strong>
 					<span class="tag text-xs radius-pill" class:unclassified={!i.kind}>{kindOf(i)}</span>
-					{#if i.member_id}<span class="tag text-xs radius-pill">member</span>{/if}
-					{#if i.authored}<span class="count text-sm">{i.authored} authored</span>{/if}
+					{#if i.member_id}
+						<span class="tag text-xs radius-pill">member</span>
+					{/if}
+					{#if i.authored}
+						<span class="count text-sm">{i.authored} authored</span>
+					{/if}
 				</button>
 				{@render accounts(i.accounts)}
 			</li>
 		{:else}
-			{#if loaded}<li class="empty">No identities here.</li>{/if}
+			{#if loaded}
+				<li class="empty">No identities here.</li>
+			{/if}
 		{/each}
 	</ul>
 {/if}

@@ -51,7 +51,12 @@ export async function verifyCiToken(authorization: string | undefined): Promise<
 	if (!token) throw untrusted('no token');
 	let c: Record<string, unknown>;
 	try {
-		({ payload: c } = await jwtVerify(token, keys, { issuer: CI_ISSUER, audience: CI_AUDIENCE }));
+		// I-383: GitHub signs its OIDC tokens RS256 only; no other algorithm is accepted.
+		({ payload: c } = await jwtVerify(token, keys, {
+			issuer: CI_ISSUER,
+			audience: CI_AUDIENCE,
+			algorithms: ['RS256']
+		}));
 	} catch {
 		throw untrusted('bad signature, issuer, audience or expiry');
 	}

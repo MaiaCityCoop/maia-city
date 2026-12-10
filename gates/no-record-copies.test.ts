@@ -5,28 +5,16 @@
 // migration turns every old link to a record, or to a row that pointed at one, into an about
 // link, removes record pointers and our own repository's rows with their links, and keeps every
 // external link and file.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite-pgvector';
+import type { User } from '../api/identity';
+import { useLocal } from '../test/helpers/local';
 
-let run: (name: string, input?: object) => Promise<any>;
-let stop = async () => {};
-const person = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const person: User = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const { run } = useLocal('gate-norecordcopies', { as: person });
 const MIGRATION = '20261209170000_artifacts.sql';
-
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-norecordcopies-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, person);
-});
-afterAll(() => stop());
 
 test('naming an intent is an about link on both sides, never an artifact', async () => {
 	const a = await run('intent.create', { title: 'Refers' });

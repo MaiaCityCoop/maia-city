@@ -9,18 +9,11 @@
 //   --report <out>               with the token, main's checkout only: reports, then gate.finish
 import { blake3 } from '@noble/hashes/blake3.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
-import {
-	appendFileSync,
-	existsSync,
-	mkdirSync,
-	readFileSync,
-	readdirSync,
-	writeFileSync
-} from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join, normalize } from 'node:path';
 import { judgeValue } from '../api/gates';
-import { findGuilty, type Guilty } from './bisect';
+import { findGuilty } from './bisect';
 import { acceptResults, type Result } from './gate-results';
 import { measure as measureIn } from './gate-measure';
 import {
@@ -41,7 +34,8 @@ import { REPOSITORY } from '../api/urls';
 import { invariantCount, smoke } from './smoke';
 import { trainRange } from './train';
 import { OpCallError, tolerant } from './state-sync';
-import { branchReport, holds } from './branch-intents';
+import { branchReport, holds, revertedShas } from './branch-intents';
+import { committed, divergent } from './gate-sources';
 import { githubLookup, landedPr } from './landed-pr';
 import { commitStatuses, deployedAt, neonSwitch } from './neon-switch';
 
@@ -78,12 +72,18 @@ const measure = (g: Gate, record = false, lane = 0) => measureIn(WS, g, record, 
 /**
  * I-306: before the commit under test runs at all, the sandbox is set up and proven to hold, and
  * the workspace's generated files are made inside it. `results` is where this job writes.
+ * I-380: it fails closed: without the sandbox it asked for, the job measures nothing and exits 1.
  */
 function enterSandbox(results: string) {
-	if (enter(WS, results))
-		console.log(
-			'Measuring in the sandbox: a user per lane, no network, a private view of the checkout'
-		);
+	try {
+		if (enter(WS, results))
+			console.log(
+				'Measuring in the sandbox: a user per lane, no network, a private view of the checkout'
+			);
+	} catch (e) {
+		console.log(`::error::${e instanceof Error ? e.message : e}`);
+		process.exit(1);
+	}
 	syncWorkspace(WS);
 }
 
@@ -241,6 +241,7 @@ async function measured(g: Gate, lane: number): Promise<Result> {
 		value: Number.isFinite(m.value) ? m.value : 0,
 		ms: m.ms,
 		log: Number.isFinite(m.value) ? m.log : `no number printed\n${m.log}`,
+		sandboxed: sandboxOn(),
 		...(m.inputs && Number.isFinite(m.value) ? { inputs: m.inputs } : {})
 	};
 }
@@ -265,8 +266,20 @@ async function measureAll(gates: Gate[]): Promise<Result[]> {
 	if (sandboxOn() && gates.some((g) => g.runner === 'proof')) sandboxPath(await toolchain());
 	return inParallel(gates, PARALLEL, (g, lane) =>
 		placed.has(g.gate_id)
-			? measured(g, lane).catch(() => ({ ...g, value: 0, ms: 0, log: 'error' }))
-			: Promise.resolve({ ...g, value: 0, ms: 0, log: 'source could not be placed' })
+			? measured(g, lane).catch(() => ({
+					...g,
+					value: 0,
+					ms: 0,
+					log: 'error',
+					sandboxed: sandboxOn()
+				}))
+			: Promise.resolve({
+					...g,
+					value: 0,
+					ms: 0,
+					log: 'source could not be placed',
+					sandboxed: sandboxOn()
+				})
 	);
 }
 
@@ -317,12 +330,14 @@ function afterReuse(gates: Gate[], r: Reuse | null): Gate[] {
 
 type Reported = { gate_id: string; verdict?: Verdict; error?: string };
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const wire = ({ gate_id, def_hash, value, ms, log, inputs }: Result) => ({
+const wire = ({ gate_id, def_hash, value, ms, log, inputs, sandboxed }: Result) => ({
 	gate_id,
 	def_hash,
 	value,
 	ms,
 	log: log.slice(-100_000),
+	// I-380: whether main's runner ran it in the sandbox; the judge is told with every report.
+	sandboxed,
 	...(inputs ? { inputs } : {})
 });
 
@@ -380,9 +395,19 @@ async function reportAll(gates: Gate[], get: (g: Gate) => Promise<Result | undef
 		);
 }
 
+/** I-379: the planned gates whose locked source is not main's file; they fail main's run. */
+const diverged: string[] = [];
+async function reportDivergence(gates: Gate[]) {
+	diverged.push(...divergent(gates, committed(WS, 'HEAD')));
+	if (diverged.length)
+		console.log(`::error::gate versions that are not main's file: ${diverged.join(', ')}`);
+	await tolerant('gate.divergence', () => callLive('gate.divergence', { gates: diverged }));
+}
+
 /** Asks live for the plan, measures every gate and reports it, in this one job (pushes). */
 async function measureGates() {
 	const plan = await fetchPlan();
+	if (REF === 'refs/heads/main') await reportDivergence(plan.gates);
 	const todo = afterReuse(plan.gates, await reuse());
 	if (todo.length) enterSandbox('gate-results');
 	const all = new Map((await measureAll(todo)).map((m) => [m.gate_id, m]));
@@ -579,6 +604,20 @@ const pr =
 		: null;
 // I-14: the merge activates the gate changes its intent proposed, before main is planned.
 if (pr) await tolerant('gate.apply', () => callLive('gate.apply', { pr }));
+// I-379: the push that lands a revert puts back the gate versions the reverted merges applied,
+// before main is planned: code and gate versions leave main together.
+const reverted =
+	REF === 'refs/heads/main'
+		? revertedShas(
+				Bun.spawnSync(['git', 'log', '-1', '--format=%B'], { cwd: WS }).stdout.toString()
+			)
+		: [];
+if (reverted.length) {
+	const r = await tolerant('gate.revert', () =>
+		callLive<{ restored: string[] }>('gate.revert', { shas: reverted })
+	);
+	if (r) console.log(`Revert landed: ${r.restored.join(', ') || 'no gate version'} put back`);
+}
 
 await measureGates();
 // Its intent becomes merged (I-9).
@@ -599,23 +638,6 @@ if (REF === 'refs/heads/main') {
 	const red = results.filter((r) => r.verdict && !r.verdict.pass);
 	if (red.length) await blame(red.map((r) => ({ gate: r.gate, limit: r.verdict!.limit })));
 	else await syncStates();
-}
-
-/** Hands the blamed commit to the revert job (I-22), on main and on next. */
-function writeGuilty(guilty: Guilty, intent: string | undefined, names: string[]) {
-	const out = process.env.GITHUB_OUTPUT;
-	if (!out) return;
-	appendFileSync(
-		out,
-		[
-			`guilty_sha=${guilty.sha}`,
-			`guilty_subject=${guilty.subject.replace(/[\r\n]/g, ' ')}`,
-			`guilty_pr=${guilty.pr}`,
-			`guilty_intent=${intent ?? ''}`,
-			`guilty_gates=${names.join(',')}`,
-			''
-		].join('\n')
-	);
 }
 
 /** Starts this workspace's API on PGlite, as `sha`, and runs the failed smoke checks on it. */
@@ -701,9 +723,9 @@ async function blameTrain(failed: string[]): Promise<boolean> {
 			checks: failed
 		})
 	);
+	// I-321: live opens the revert PR itself.
 	if (r)
 		console.log(`PR #${guilty.pr}: ${r.moved.join(', ') || 'no intent in the train'} -> working`);
-	writeGuilty(guilty, r?.moved[0], failed);
 	return true;
 }
 
@@ -742,10 +764,9 @@ async function blame(red: { gate: Gate; limit: number }[]) {
 	const r = await tolerant('state.red', () =>
 		callLive<{ moved: string[] }>('state.red', { pr: guilty.pr, sha: guilty.sha, gates: names })
 	);
+	// I-321: live opens the revert PR itself, through its outbox.
 	if (r) console.log(`PR #${guilty.pr}: ${r.moved.join(', ') || 'no delivered intent'} -> working`);
-	// I-22: the revert job (a later job, with the App token) opens the revert PR.
-	writeGuilty(guilty, r?.moved[0], names);
 }
 
 await finishRun();
-await exitStage(results.every((r) => r.verdict?.pass) ? 0 : 1);
+await exitStage(results.every((r) => r.verdict?.pass) && !diverged.length ? 0 : 1);

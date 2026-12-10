@@ -10,16 +10,14 @@
 //     GitHub nothing;
 //   - Neon's schedule runs it, as /jobs/reconcile.
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import type { Forge } from '../api/forge';
 import type { User } from '../api/identity';
-import type { OpContext } from '../api/ops/registry';
 import type { Action, Facts } from '../api/reconcile';
+import { recordingForge } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
 const admin: User = { id: 'u-heal', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
-let ctx: OpContext;
-let sql: (q: string, p?: unknown[]) => Promise<any[]>;
-let stop = async () => {};
 let setForge: (f: Forge | null) => void = () => {};
 let live: typeof import('../api/ops/reconcile-live');
 
@@ -102,33 +100,25 @@ const facts = (): Pick<Facts, 'branches' | 'prs' | 'runs'> => ({
 
 const healed: Action[] = [];
 let refuse = false;
-const forge: Forge = {
-	check: async () => {},
-	pulls: async () => ({}),
+const { forge } = recordingForge({
 	pipelineFacts: async () => facts(),
 	heal: async (a) => {
 		healed.push(a);
 		if (refuse) throw new Error('github /repos/o/r/actions: 403');
 	}
-};
+});
 
 // No network in a gate: next's /health answers 503, so its served commit is unknown.
 const realFetch = globalThis.fetch;
 
-beforeAll(async () => {
+beforeAll(() => {
 	globalThis.fetch = (async (url: string | URL, init?: RequestInit) =>
 		String(url).endsWith('/health')
 			? new Response('', { status: 503 })
 			: realFetch(url, init)) as typeof fetch;
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-reconcile-live-${process.pid}`
-	});
-	stop = local.stop;
-	ctx = (await import('../api/ops')).contextFor(admin);
-	sql = (q, p = []) => ctx.db.query(q, p);
+});
+const { ctx, sql } = useLocal('gate-reconcile-live', { as: admin });
+beforeAll(async () => {
 	({ setForge } = await import('../api/forge'));
 	live = await import('../api/ops/reconcile-live');
 });
@@ -138,9 +128,8 @@ afterEach(async () => {
 	setForge(null);
 	await sql('DELETE FROM forge_outbox');
 });
-afterAll(async () => {
+afterAll(() => {
 	globalThis.fetch = realFetch;
-	await stop();
 });
 
 const has = (a: Partial<Action>) =>
@@ -179,10 +168,9 @@ test('without a forge the pass does nothing', async () => {
 	expect(await live.reconcileLive(ctx)).toEqual({ planned: 0, sent: 0, alarms: 0, refreshed: 0 });
 });
 
-test("one planner: the script's reconcile is live's", async () => {
-	const script = await import('../scripts/reconcile');
-	const api = await import('../api/reconcile');
-	expect(script.reconcile).toBe(api.reconcile);
+test('one planner: live runs the only copy of the pass (I-319)', () => {
+	expect(existsSync('scripts/reconcile.ts')).toBe(false);
+	expect(readFileSync('api/ops/reconcile-live.ts', 'utf8')).toMatch(/reconcile\(facts/);
 });
 
 test("Neon's schedule runs the pass as /jobs/reconcile", async () => {

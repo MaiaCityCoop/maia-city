@@ -54,9 +54,7 @@ export function tools(dir: string) {
 /** Runs a command; the promote job's gh and git, or a stand-in. */
 export type Sh = (cmd: string[]) => { code: number | null; out: string; err: string };
 
-/** GitHub's merge states in which a PR can be merged now (I-163). */
-// I-252: one set, in the planner live and the reconcile script share.
-export { MERGEABLE_NOW } from '../api/reconcile';
+// GitHub's merge states in which a PR can be merged now (I-163): one set, the healing pass's.
 import { MERGEABLE_NOW } from '../api/reconcile';
 
 /**

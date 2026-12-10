@@ -2,45 +2,37 @@
 // the judge trusts the pinned runner on a merge-queue ref of main (refs/heads/gh-readonly-queue/
 // main/pr-N-<sha>) and plans for that PR's intent, a queue run never moves a baseline, and a hung
 // end-to-end run times out instead of holding the queue.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose';
 import { activeGate } from '../test/helpers/active-gate';
+import type { User } from '../api/identity';
+import { b64, claims, gateDef } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
 let ci: any;
-let run: (name: string, input?: object) => Promise<any>;
-let sign: (claims: Record<string, unknown>) => Promise<string>;
-let stop = async () => {};
-const person = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+let sign: (payload: Record<string, unknown>) => Promise<string>;
+const person: User = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
 
 beforeAll(async () => {
 	ci = await import('../api/ci');
 	const { publicKey, privateKey } = await generateKeyPair('RS256');
 	const jwk: JWK = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256' };
 	ci.useCiKeys(createLocalJWKSet({ keys: [jwk] }));
-	sign = (claims) =>
-		new SignJWT(claims)
+	sign = (payload) =>
+		new SignJWT(payload)
 			.setProtectedHeader({ alg: 'RS256', kid: 'k1' })
 			.setIssuer(ci.CI_ISSUER)
 			.setAudience(ci.CI_AUDIENCE)
 			.setIssuedAt()
 			.setExpirationTime('5m')
 			.sign(privateKey);
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-queue-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, person);
 });
-afterAll(() => stop());
+const { run, ci: runCi } = useLocal('gate-queue', { as: person });
 
 const sha = 'c'.repeat(40);
 const queueRef = `refs/heads/gh-readonly-queue/main/pr-42-${'d'.repeat(40)}`;
-const claims = (more: Record<string, unknown> = {}) => ({
+const token = (more: Record<string, unknown> = {}) => ({
 	repository: 'MaiaCityCoop/maia.city',
 	job_workflow_ref: 'MaiaCityCoop/maia.city/.github/workflows/gate-runner.yml@refs/heads/main',
 	event_name: 'merge_group',
@@ -52,7 +44,7 @@ const claims = (more: Record<string, unknown> = {}) => ({
 const verify = async (c: Record<string, unknown>) => ci.verifyCiToken(`Bearer ${await sign(c)}`);
 
 test('the pinned runner on a merge-queue ref of main is trusted, with the PR from the ref', async () => {
-	expect(await verify(claims())).toEqual({
+	expect(await verify(token())).toEqual({
 		sha,
 		ref: queueRef,
 		pr: 42,
@@ -68,28 +60,31 @@ test('other merge-queue refs and branches are refused', async () => {
 		'refs/heads/main',
 		'refs/pull/42/merge'
 	])
-		await expect(verify(claims({ ref }))).rejects.toThrow(/untrusted/);
+		await expect(verify(token({ ref }))).rejects.toThrow(/untrusted/);
 });
 
 test("a queue run plans the PR's own gates and never moves a baseline", async () => {
-	const { runCiOp } = await import('../api/ops');
 	const i = await run('intent.create', { title: 'Queued work' });
 	await run('intent.update', { intent: i.id, pr_number: 42 });
-	const g = await activeGate(person, {
-		title: 'Queued gate',
-		runner: 'metric',
-		spec: { path: 'gates/queued.ts' },
-		rule: '<= 10',
-		strength: 'measured',
-		source: { base64: Buffer.from('console.log(1)').toString('base64') }
-	});
+	const g = await activeGate(
+		person,
+		gateDef('gates/queued.ts', {
+			title: 'Queued gate',
+			runner: 'metric',
+			rule: '<= 10',
+			source: { base64: b64('console.log(1)') }
+		})
+	);
 	await run('intent.require', { intent: i.id, gate: g.id });
-	const c = { sha, ref: queueRef, pr: 42, event: 'merge_group', runId: '9' };
-	const plan = await runCiOp('gate.plan', {}, c);
+	const c = claims.pr(42, sha, { ref: queueRef, event: 'merge_group', runId: '9' });
+	const plan = (await runCi('gate.plan', {}, c)) as { gates: { gate_id: string }[] };
 	expect(plan.gates.map((x: { gate_id: string }) => x.gate_id)).toContain(g.id);
-	const v = await runCiOp('gate.report', { gate_id: g.id, def_hash: g.def_hash, value: 2 }, c);
+	const v = (await runCi('gate.report', { gate_id: g.id, def_hash: g.def_hash, value: 2 }, c)) as {
+		pass: boolean;
+		tightened: boolean;
+	};
 	expect([v.pass, v.tightened]).toEqual([true, false]);
-	await expect(runCiOp('state.merged', { pr: 42 }, c)).rejects.toThrow();
+	await expect(runCi('state.merged', { pr: 42 }, c)).rejects.toThrow();
 });
 
 type Wf = {

@@ -8,23 +8,28 @@
 import { expect, test } from 'bun:test';
 import { LEASE_S } from '../api/ops/intents';
 import { bob, useBrain } from '../test/helpers/brain';
+import { gateDef } from '../test/helpers/fixtures';
 
 const { run } = useBrain('one-builder');
 const SOURCE = { base64: Buffer.from('console.log(0)\n').toString('base64') };
+/** A metric gate on `i` (measured, == 0). */
+const metric = (i: string, title: string, path: string) =>
+	gateDef(path, {
+		intent: i,
+		title,
+		runner: 'metric',
+		rule: '== 0',
+		source: SOURCE
+	});
 
 test('a second session is refused on every edit of a claimed intent, and nothing changes', async () => {
 	const i = await run('intent.create', { title: 'Built by one session' });
 	const todo = await run('todo.add', { intent: i.id, title: 'Before the claim' });
 	await run('intent.claim', { intent: i.id });
-	const gate = await run('gate.define', {
-		intent: i.id,
-		title: 'Holder gate',
-		runner: 'metric',
-		spec: { path: 'gates/arch/one-builder-holder.ts' },
-		rule: '== 0',
-		strength: 'measured',
-		source: SOURCE
-	});
+	const gate = await run(
+		'gate.define',
+		metric(i.id, 'Holder gate', 'gates/arch/one-builder-holder.ts')
+	);
 	const before = await run('intent.get', { intent: i.id });
 
 	const edits: [string, object][] = [
@@ -36,18 +41,7 @@ test('a second session is refused on every edit of a claimed intent, and nothing
 		['trace.append', { intent: i.id, kind: 'decided', title: 'A second design' }],
 		['ref.remove', { from: i.id, rel: 'todo', to: todo.id }],
 		['intent.require', { intent: i.id, gate: gate.id }],
-		[
-			'gate.define',
-			{
-				intent: i.id,
-				title: 'A second gate',
-				runner: 'metric',
-				spec: { path: 'gates/arch/one-builder-second.ts' },
-				rule: '== 0',
-				strength: 'measured',
-				source: SOURCE
-			}
-		],
+		['gate.define', metric(i.id, 'A second gate', 'gates/arch/one-builder-second.ts')],
 		['gate.withdraw', { id: gate.id, intent: i.id }],
 		['gate.retire', { id: gate.id, intent: i.id }]
 	];
