@@ -196,6 +196,26 @@ export async function finish(ctx: OpContext, ci: CiClaims, headSha: string) {
 			'UPDATE run_plan SET pr = $2, head_sha = $3, finished_at = now() WHERE run_id = $1',
 			[ci.runId, ci.pr, headSha]
 		);
+	// I-275: the run is one record on its intent, with its counts; failing verdicts have their own.
+	if (own)
+		await appendTrace(ctx, {
+			about: [own.id],
+			kind: 'measured',
+			title: `Gate run on ${ci.sha.slice(0, 7)}: ${title}`.slice(0, 200),
+			description: `${gates.length - failing.length - missing.length} of ${gates.length} gates passed on ${ci.ref}.`,
+			summary,
+			outcome: conclusion === 'success' ? 'ok' : 'fail',
+			data: {
+				run: ci.runId,
+				sha: ci.sha,
+				ref: ci.ref,
+				planned: gates.length,
+				passed: gates.length - failing.length - missing.length,
+				failed: failing,
+				missing,
+				open
+			}
+		});
 	// I-249: through the outbox: a refused post waits and is sent again, never lost.
 	const sent = await send(ctx, {
 		kind: 'check',
@@ -466,9 +486,12 @@ export const stateOps = [
 		name: 'state.merged',
 		kind: 'mutation',
 		description:
-			"A push to main landed this PR: its intent becomes merged, with the token's commit.",
-		input: z.object({ pr: z.number().int().positive() }),
-		run: async (ctx, { pr }) => {
+			"A push to main landed this PR: its intent becomes merged, with the token's commit and the paths the merge touched (paths, from main's checkout; I-272).",
+		input: z.object({
+			pr: z.number().int().positive(),
+			paths: z.array(z.string().min(1).max(500)).max(5000).optional()
+		}),
+		run: async (ctx, { pr, paths }) => {
 			if (pushedBranch(ctx.ci) !== 'main') throw new OpError(400, 'main_only');
 			const [i] = await ctx.db.query<{ id: string; seq: string; state: string }>(
 				'SELECT id, seq, state FROM intent WHERE pr_number = $1',
@@ -477,10 +500,10 @@ export const stateOps = [
 			if (!i || !['defined', 'working'].includes(i.state)) return { moved: [] };
 			// A runner that did not call gate.apply still lands the changes with the merge.
 			await applyGateChanges(ctx, pr);
-			await ctx.db.query('UPDATE intent SET merge_sha = $2, queued_at = NULL WHERE id = $1', [
-				i.id,
-				ctx.ci!.sha
-			]);
+			await ctx.db.query(
+				'UPDATE intent SET merge_sha = $2, merge_paths = $3, queued_at = NULL WHERE id = $1',
+				[i.id, ctx.ci!.sha, paths ?? null]
+			);
 			await moveIntent(
 				ctx,
 				i.id,

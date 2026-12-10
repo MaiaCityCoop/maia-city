@@ -605,8 +605,14 @@ await measureGates();
 // Its intent becomes merged (I-9).
 if (REF === 'refs/heads/main') {
 	if (pr) {
+		// I-272: the paths the merge touched, from this checkout, for the signer's review.
+		const diff = Bun.spawnSync(['git', 'diff', '--name-only', 'HEAD^', 'HEAD'], { cwd: WS });
+		const paths = diff.success
+			? diff.stdout.toString().split('\n').filter(Boolean).slice(0, 5000)
+			: undefined;
+		if (!paths) console.log('::warning::git diff HEAD^ failed; the Proposal shows areas unknown.');
 		const r = await tolerant('state.merged', () =>
-			callLive<{ moved: string[] }>('state.merged', { pr })
+			callLive<{ moved: string[] }>('state.merged', { pr, paths })
 		);
 		if (r)
 			console.log(`PR #${pr} landed: ${r.moved.join(', ') || 'no intent in working'} -> merged`);

@@ -8,8 +8,10 @@ import { CHECK } from './checks';
 import { config } from './config';
 import { API, gh } from './forge-http';
 import { pipelineMethods } from './forge-pipeline';
+import type { Statement } from './provenance';
 import type { Action, Facts } from './reconcile';
 import type { TreeEntry } from './gates/inputs';
+import type { Ruleset } from './rulesets';
 import { credential, egress } from './services';
 
 /** The required checks the judge posts; their names live in api/checks.ts (I-213). */
@@ -55,6 +57,10 @@ export type Forge = {
 	pipelineFacts?(): Promise<Pick<Facts, 'branches' | 'prs' | 'runs'>>;
 	/** I-252: carries out one healing action (an alarm is live's to raise, not GitHub's). */
 	heal?(a: Exclude<Action, { do: 'alarm' }>): Promise<void>;
+	/** I-255: the repository's rulesets on GitHub, each read whole. */
+	rulesets?(): Promise<Ruleset[]>;
+	/** I-255: the attestation statements GitHub holds for a sha256 digest; none is []. */
+	attestations?(digest: string): Promise<Statement[]>;
 };
 
 /** I-251: a PR live switches auto-merge on for: its number, GraphQL node id and head. */
