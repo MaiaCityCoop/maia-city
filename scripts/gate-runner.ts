@@ -630,11 +630,18 @@ async function blameTrain(failed: string[]): Promise<boolean> {
 		await run(['bun', 'install', '--frozen-lockfile']);
 		return (await smokeLocally(sha, failed)).length === 0;
 	};
-	const guilty = await findGuilty({ dir: WS, good: range.good, bad: range.bad, check: probe });
+	let why = '';
+	const guilty = await findGuilty({
+		dir: WS,
+		good: range.good,
+		bad: range.bad,
+		check: probe,
+		say: (w) => (why = w)
+	});
 	Bun.spawnSync(['git', 'checkout', '-qf', SHA], { cwd: WS });
 	if (!guilty || guilty.pr == null) {
 		console.log(
-			`::warning::next is red (${failed.join(', ')}) but no train commit fails locally: the whole train waits`
+			`::warning::next is red (${failed.join(', ')}) but no train commit is to blame (${why || 'no PR'}): the whole train waits`
 		);
 		return false;
 	}
@@ -675,13 +682,12 @@ async function blame(red: { gate: Gate; limit: number }[]) {
 		}
 		return true;
 	};
-	const guilty = await findGuilty({ dir: WS, good, bad: SHA, check: probe });
+	let why = '';
+	const guilty = await findGuilty({ dir: WS, good, bad: SHA, check: probe, say: (w) => (why = w) });
 	Bun.spawnSync(['git', 'checkout', '-qf', SHA], { cwd: WS });
 	const names = red.map((r) => r.gate.name);
 	if (!guilty) {
-		console.log(
-			`::warning::${names.join(', ')} red on main but green on a re-run: flaky, nobody blamed`
-		);
+		console.log(`::warning::${names.join(', ')} red on main, but nobody blamed: ${why}`);
 		return;
 	}
 	console.log(`Red on main: blamed ${guilty.sha.slice(0, 7)} "${guilty.subject}"`);
