@@ -15,19 +15,13 @@
 //   - needs() is one rule, in api/stall.ts.
 import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import type { Forge } from '../api/forge';
-import type { User } from '../api/identity';
 import type { PrFacts } from '../src/lib/waiting';
+import { recordingForge } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
 const SECRET = 'test-stall-sweep-secret';
-const admin: User = { id: 'u-stall', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
 const read = (f: string) => readFileSync(f, 'utf8');
-let run: (name: string, input?: object) => Promise<any>;
-let sql: (q: string, p?: unknown[]) => Promise<any[]>;
 let app: { request: (path: string, init?: RequestInit) => Promise<Response> };
-let stop = async () => {};
-/** I-266: the pipeline actor's survey, the schedule's sweep (every 10 minutes on live). */
-let pass: () => Promise<{ swept: { woken: string[]; refired: unknown[] } }>;
 
 const HOUR = 60 * 60_000;
 const clean = (more: Partial<PrFacts> = {}): PrFacts => ({
@@ -57,8 +51,7 @@ const openPrs = () =>
 		at: Date.now(),
 		facts: facts as never
 	}));
-const forge: Forge = {
-	check: async () => {},
+const { forge } = recordingForge({
 	pulls: async (numbers) =>
 		Object.fromEntries(numbers.filter((n) => github.has(n)).map((n) => [n, github.get(n)!])),
 	// I-319: the pass reads every open PR with its snapshot and stores them in pr_facts.
@@ -68,7 +61,11 @@ const forge: Forge = {
 	dispatch: async () => {
 		throw new Error('no dispatch starts a worker');
 	}
-};
+});
+const { run, sql, ctx } = useLocal('stall-sweep', {
+	forge,
+	env: { MAIA_GITHUB_WEBHOOK_SECRET: SECRET }
+});
 
 let n = 0;
 const deliver = async (event: string, payload: object) => {
@@ -94,21 +91,7 @@ async function intentWithPr(pr: number, held = false) {
 }
 
 beforeAll(async () => {
-	process.env.MAIA_GITHUB_WEBHOOK_SECRET = SECRET;
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-stall-sweep-${process.pid}`
-	});
-	stop = local.stop;
-	sql = (q, p = []) => local.adapters.db.query(q, p);
-	const ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, admin);
-	const { survey } = await import('../api/ops/pipeline-survey');
-	pass = () => survey(ops.contextFor(admin));
 	app = (await import('../api/index')).app as never;
-	(await import('../api/forge')).setForge(forge);
 	(await import('../api/cloud-worker')).setFire(async (text) => {
 		fired.push(text);
 		if (refuse) throw new Error('claude /fire: 429');
@@ -117,8 +100,12 @@ beforeAll(async () => {
 afterAll(async () => {
 	(await import('../api/forge')).setForge(null);
 	(await import('../api/cloud-worker')).setFire(null);
-	await stop();
 });
+/** I-266: the pipeline actor's survey, the schedule's sweep (every 10 minutes on live). */
+async function pass(): Promise<{ swept: { woken: string[]; refired: unknown[] } }> {
+	const { survey } = await import('../api/ops/pipeline-survey');
+	return survey(ctx) as never;
+}
 beforeEach(() => {
 	fired.length = 0;
 	refuse = false;
