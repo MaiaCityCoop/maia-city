@@ -11,7 +11,7 @@
 </script>
 
 {#snippet placeholder()}
-	<span class="placeholder" aria-label="Image"></span>
+	<span class="placeholder" role="img" aria-label="Image"></span>
 {/snippet}
 
 {#if images.length}

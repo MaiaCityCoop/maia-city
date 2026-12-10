@@ -38,7 +38,7 @@
 		You can revoke this at any time by signing out everywhere.
 	</p>
 	<div class="actions">
-		<button onclick={() => answer.run(true)} disabled={busy}>Allow</button>
-		<button onclick={() => answer.run(false)} disabled={busy}>Deny</button>
+		<button type="button" onclick={() => answer.run(true)} disabled={busy}>Allow</button>
+		<button type="button" onclick={() => answer.run(false)} disabled={busy}>Deny</button>
 	</div>
 </AuthCard>
