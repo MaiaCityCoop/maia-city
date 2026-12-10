@@ -5,19 +5,22 @@
 	// and only when the view has that aside. Every round button shares the pill's height and its
 	// distance from the bottom. I-235: every button is the one dark control (+layout.svelte); an open
 	// drawer's button stays dark and becomes its close tab, sliding out to the drawer's edge.
+	// I-257: while a drawer is open (a phone or tablet) the pill is hidden, so nothing covers the
+	// close tab or the drawer, and back hides where it would sit on the open drawer (drawerCovers).
 	import type { Snippet } from 'svelte';
 	import { BACK } from '../back';
 	import Icon from '../Icon.svelte';
-	import { drawerToggle } from './drawer-tab';
+	import { drawerCovers, drawerToggle } from './drawer-tab';
 	import { shell } from './slots.svelte';
 
 	let { center }: { center: Snippet } = $props();
 	const s = $derived(shell.slots);
+	const covers = $derived(drawerCovers(shell.drawer, !!s.left));
 	const toggle = (side: 'left' | 'right') => (shell.drawer = shell.drawer === side ? null : side);
 </script>
 
 <div class="bar">
-	<div class="edge start">
+	<div class="edge start" class:back-covered={covers.back}>
 		{#if s.left}
 			{@const t = drawerToggle('left', shell.drawer)}
 			<button
@@ -35,7 +38,7 @@
 			</button>
 		{/if}
 	</div>
-	<div class="center">{@render center()}</div>
+	<div class="center" class:covered={covers.center}>{@render center()}</div>
 	<div class="edge end">
 		{#if s.right}
 			{@const t = drawerToggle('right', shell.drawer)}
@@ -104,6 +107,14 @@
 	@media (prefers-reduced-motion: reduce) {
 		.toggle.close-tab {
 			transition: none;
+		}
+	}
+	/* I-257: on the drawer layout an open drawer takes the bar's place where it covers it
+	   (drawerCovers): the pill, and back where it would sit on the drawer. */
+	@media (max-width: 1023px) {
+		.covered,
+		.back-covered > :not(.toggle) {
+			visibility: hidden;
 		}
 	}
 	/* A wide screen shows the asides beside the content: no buttons for them. */
