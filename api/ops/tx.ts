@@ -28,3 +28,17 @@ export function transaction<T>(ctx: OpContext, fn: (ctx: OpContext) => Promise<T
  * intent.claim exclusively, so a claim waits for the edits under way and none starts during it.
  */
 export const CLAIM_LOCK = (param: string) => `hashtextextended('claim:' || ${param}, 0)`;
+
+/**
+ * I-350: fn in one transaction that holds key's advisory lock until it ends; busy's answer, at once,
+ * while another transaction holds it. For a count that must not change between reading and acting.
+ */
+export function alone<T>(ctx: OpContext, key: string, fn: (ctx: OpContext) => Promise<T>, busy: T) {
+	return transaction(ctx, async (t) => {
+		const [lock] = await t.db.query<{ held: boolean }>(
+			'SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS held',
+			[key]
+		);
+		return lock?.held ? fn(t) : busy;
+	});
+}
