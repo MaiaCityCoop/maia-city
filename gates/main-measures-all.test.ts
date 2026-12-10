@@ -97,7 +97,12 @@ test('a gate active but unmeasured on main for more than one merge is named and 
 	const others = ((await run('gate.list', { limit: 500 })) as any[]).filter(
 		(g) => all.includes(g.id) && g.id !== b.id
 	);
+	// I-387: main's last two judged commits are ordered by verdict time, and PGlite's now() has
+	// millisecond resolution. Merges come minutes apart; reported back to back here, two commits
+	// could share a millisecond and tie, so the order of the last two was a coin toss. Each merge
+	// starts on a later millisecond than the one before ended, as real merges do.
 	const measure = async (s: string, skip: string[]) => {
+		await Bun.sleep(2);
 		for (const g of others) if (!skip.includes(g.id)) await report(push(s, 'main'), g);
 		if (!skip.includes(b.id)) await report(push(s, 'main'), b);
 	};
