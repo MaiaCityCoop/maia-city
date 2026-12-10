@@ -7,7 +7,7 @@ import type { User } from '../identity';
 import { type Inbound, type Provider, verifyInbound } from '../inbound';
 import { JOBS } from '../jobs';
 import { systemPrincipal } from '../principal';
-import { fencedForAgents, fencedOutside } from '../brain/fence';
+import { fencedForAgents, fencedOutside } from '../brain';
 import { agentBrainOps } from './brain-agent';
 import { contentPublishOps } from './content-publish';
 import { brainViewOps } from './brain-view';

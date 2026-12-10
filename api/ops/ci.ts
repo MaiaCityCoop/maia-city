@@ -11,6 +11,7 @@ import { carryCiPass, recordCiPass } from './ci-pass';
 import { send } from './forge-outbox';
 import { proposedChanges, withChanges } from './gate-changes';
 import { plannedGates, RUNNABLE } from './gates';
+import { gatesCarried } from './commit-gates';
 import { heldByCommit } from './in-commit';
 import { recheckOpen } from './judge-check';
 import { appendTrace, linkPrByTitle, moveIntent } from './intents';
@@ -92,7 +93,7 @@ async function basisOf(ctx: OpContext, ci: CiClaims) {
 	};
 }
 
-/** The gates a run must measure (I-44), computed from what is active now. */
+/** The gates a run must measure (I-44), computed from what is active now and what the commit carries (I-408). */
 async function freshPlan(
 	ctx: OpContext,
 	ci: CiClaims,
@@ -100,7 +101,9 @@ async function freshPlan(
 ): Promise<Plan> {
 	const { intent, proposed } = basis ?? (await basisOf(ctx, ci));
 	const active = (await plannedGates(ctx, intent?.id ?? null)) as Planned[];
-	const planned = await heldByCommit(ctx, ci, active, intent?.id ?? null);
+	const held = await heldByCommit(ctx, ci, active, intent?.id ?? null);
+	// I-408: a push on main, next or live measures the versions its commit carries, by hash.
+	const planned = await gatesCarried(ctx, ci, active, held);
 	const gates = await withChanges(ctx, ci, planned, RUNNABLE);
 	return {
 		commit: ci.sha,

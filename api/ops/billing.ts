@@ -1,9 +1,9 @@
 // I-133 Billing 1: products and the webhook as code. The billing actor's sync (I-267, through the
 // outbox once per deployed commit) makes Polar's products match api/billing/products.ts and
-// registers the webhook; no CI token asks for it (I-384). The secret Polar returns stays in this database; no op returns it.
+// registers the webhook; no CI token asks for it (I-384). The secret Polar returns stays in this
+// database; no op returns it.
 import type { Polar } from '@polar-sh/sdk/2026-10';
-import { getPolar } from '../billing/polar';
-import { PRODUCTS, WEBHOOK_EVENTS } from '../billing/products';
+import { getPolar, PRODUCTS, WEBHOOK_EVENTS } from '../billing';
 import { config } from '../config';
 import type { OpContext } from './registry';
 
