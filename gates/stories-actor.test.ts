@@ -14,37 +14,26 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { User } from '../api/identity';
 
-let run: (name: string, input: object, user?: User) => Promise<any>;
+import { actors, useLocal } from '../test/helpers/local';
+
 let zernio: typeof import('../api/zernio');
 let engine: typeof import('../api/ops/actors');
-let ctx: import('../api/ops/registry').OpContext;
 let app: (typeof import('../api/index'))['app'];
-let sql: (q: string, p?: unknown[]) => Promise<any[]>;
-let stop = async () => {};
-const person: User = { id: 'u-sam', name: 'Sam', role: 'admin', liveRole: 'admin', agent: false };
-const agent: User = { ...person, agent: true, session: 'mcp-stories-actor' };
+const person = actors.admin;
+const agent: User = { ...actors.agent, session: 'mcp-stories-actor' };
+
+delete process.env.ZERNIO_API_KEY;
+// ctx is the person's; ops run as their agent unless a test names the person.
+const local = useLocal('gate-stories-actor', { as: person });
+const { ctx, sql } = local;
+const run = (name: string, input: object, user: User = agent) => local.run(name, input, user);
 
 beforeAll(async () => {
-	delete process.env.ZERNIO_API_KEY;
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-stories-actor-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input, user = agent) => ops.runOp(name, input, user);
-	ctx = ops.contextFor(person);
 	zernio = await import('../api/zernio');
 	engine = await import('../api/ops/actors');
 	app = (await import('../api/index')).app;
-	sql = (q, p = []) => ctx.db.query(q, p);
 });
-afterAll(async () => {
-	zernio.setPublisher(null);
-	await stop();
-});
+afterAll(() => zernio.setPublisher(null));
 
 async function approvedPost(text: string, scheduled_at = '2027-03-01T10:00:00Z') {
 	const { id: story } = await run('stories.create_story', { title: `Story ${text}` });
