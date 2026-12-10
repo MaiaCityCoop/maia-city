@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # Points maia.city (apex) at GitHub Pages, www.maia.city at it too (GitHub redirects www → apex),
-# and next.maia.city at the staging Pages site.
+# next.maia.city at the staging Pages site, and api.maia.city at live's API (a Neon custom domain).
 # Usage: HETZNER_API_KEY=… scripts/hetzner-dns.sh [--apply]   (without --apply: show only)
 # Works with the Hetzner Cloud DNS API and falls back to the legacy dns.hetzner.com API.
-# Touches only: maia.city A/AAAA, www and next.maia.city A/AAAA/CNAME. MX, TXT, others stay.
+# Touches only: maia.city A/AAAA, www and next.maia.city A/AAAA/CNAME, api.maia.city CNAME.
+# MX, TXT, others stay.
 set -euo pipefail
 ZONE=maia.city
 APPLY=${1:-}
 A=(185.199.108.153 185.199.109.153 185.199.110.153 185.199.111.153)
 AAAA=(2606:50c0:8000::153 2606:50c0:8001::153 2606:50c0:8002::153 2606:50c0:8003::153)
 NEXT_CNAME=maiacitycoop.github.io.
+# Live's API function on Neon: its custom domain's target (register_functions_custom_domain).
+API_CNAME=fn-custom-domains.eu-central-1.aws.neon.tech.
 
 cloud() { curl -fsS -H "Authorization: Bearer $HETZNER_API_KEY" -H 'content-type: application/json' "$@"; }
 legacy() { curl -fsS -H "Auth-API-Token: $HETZNER_API_KEY" -H 'content-type: application/json' "$@"; }
@@ -26,7 +29,7 @@ else
   echo "Zone $ZONE not found with this key" >&2; exit 1
 fi
 
-echo; echo "Target: @ A ${A[*]}; @ AAAA ${AAAA[*]}; www + next CNAME $NEXT_CNAME"
+echo; echo "Target: @ A ${A[*]}; @ AAAA ${AAAA[*]}; www + next CNAME $NEXT_CNAME; api CNAME $API_CNAME"
 [ "$APPLY" = --apply ] || { echo "(show only; pass --apply to change)"; exit 0; }
 
 values() { jq -cn '$ARGS.positional | map({value: .})' --args "$@"; }
@@ -48,6 +51,8 @@ if [ "$API" = cloud ]; then
     del_rrset $h A; del_rrset $h AAAA
     set_rrset $h CNAME "$NEXT_CNAME"
   done
+  del_rrset api A; del_rrset api AAAA
+  set_rrset api CNAME "$API_CNAME"
 else
   RECS=$(legacy "https://dns.hetzner.com/api/v1/records?zone_id=$ZID")
   del() { for id in $(jq -r --arg n "$1" --arg t "$2" '.records[] | select(.name==$n and .type==$t) | .id' <<<"$RECS"); do
@@ -60,5 +65,7 @@ else
   for ip in "${AAAA[@]}"; do add @ AAAA "$ip"; done
   add next CNAME "$NEXT_CNAME"
   add www CNAME "$NEXT_CNAME"
+  del api A; del api AAAA; del api CNAME
+  add api CNAME "$API_CNAME"
 fi
 echo "done"
