@@ -156,6 +156,10 @@ const MAIL_STATUS = `coalesce(m.status, a.state)`;
 /** The first characters of a mail's text on one line: what the list shows under the subject. */
 const PREVIEW = `left(btrim(regexp_replace(m.text_body, '\\s+', ' ', 'g')), 120)`;
 
+/** mail.list's filter: $1 the direction, $2 the flow, $3 an ILIKE pattern over the addresses and subject. */
+const MAIL_FILTER = `($1::text IS NULL OR direction = $1) AND ($2::text IS NULL OR flow = $2)
+	AND ($3::text IS NULL OR from_address ILIKE $3 OR to_address ILIKE $3 OR subject ILIKE $3)`;
+
 /** The aside's counts: the whole mailbox per direction and per flow, whatever the search. */
 function countsOf(groups: { direction: 'in' | 'out'; flow: string | null; n: number }[]) {
 	const counts = { all: 0, out: 0, in: 0, flows: {} as Record<string, number> };
@@ -190,19 +194,17 @@ export const mailOps = [
 		}),
 		run: async (ctx, i) => {
 			const q = i.q ? `%${i.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
-			const where = `($1::text IS NULL OR direction = $1) AND ($2::text IS NULL OR flow = $2)
-				AND ($3::text IS NULL OR from_address ILIKE $3 OR to_address ILIKE $3 OR subject ILIKE $3)`;
 			const args = [i.direction ?? null, i.flow ?? null, q];
 			const [rows, [{ total }], groups] = await Promise.all([
 				ctx.db.query<Row>(
 					`SELECT m.id, direction, stream, from_address AS "from", to_address AS "to", subject, flow,
 					   ${MAIL_STATUS} AS status, ${PREVIEW} AS preview, m.created_at
-					 FROM mail_message m ${MAIL_ACTOR} WHERE ${where}
+					 FROM mail_message m ${MAIL_ACTOR} WHERE ${MAIL_FILTER}
 					 ORDER BY m.created_at DESC, m.id LIMIT $4`,
 					[...args, i.limit]
 				),
 				ctx.db.query<{ total: number }>(
-					`SELECT count(*)::int AS total FROM mail_message WHERE ${where}`,
+					`SELECT count(*)::int AS total FROM mail_message WHERE ${MAIL_FILTER}`,
 					args
 				),
 				ctx.db.query<{ direction: 'in' | 'out'; flow: string | null; n: number }>(
