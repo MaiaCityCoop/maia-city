@@ -6,11 +6,13 @@ import { CITIZEN_SQL } from './ops/citizen';
 import { ensureMemberIdentity } from './ops/identities';
 
 export type Role = 'admin' | 'traveler';
+/** I-308: a principal that is no person: in no group (api/access), so it is granted nothing. */
+export type System = 'system';
 export type User = {
 	id: string;
 	name: string;
-	role: Role;
-	liveRole: Role;
+	role: Role | System;
+	liveRole: Role | System;
 	agent: boolean;
 	/** Agents only: the OAuth client that acts for the account (e.g. 'Claude Code'). */
 	client?: string | null;

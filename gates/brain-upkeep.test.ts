@@ -39,7 +39,11 @@ async function faded(text: string, impact = '', more = '') {
 test("the brain actor's tick, every 4 hours, runs only what is due", async () => {
 	// I-267: the upkeep is the brain actor's tick, kept by the engine's one schedule.
 	const app = (await import('../api/index')).app;
-	const pass = () => app.request('/jobs/actors', { method: 'POST' });
+	// I-308: each pass stands for a schedule minute later; the job's interval guard is cleared first.
+	const pass = async () => {
+		await sql('DELETE FROM job_slot');
+		return app.request('/jobs/actors', { method: 'POST' });
+	};
 	await pass();
 	await pass();
 	const depths = async () =>

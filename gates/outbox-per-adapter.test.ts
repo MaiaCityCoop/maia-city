@@ -40,9 +40,8 @@ test('every outbox kind is declared by exactly one adapter file', async () => {
 			);
 			expect(declaring, kind).toHaveLength(1);
 		}
-		expect([...ADAPTERS[name as keyof typeof ADAPTERS]].sort()).toEqual(
-			Object.keys(a.kinds).sort()
-		);
+		const derived: string[] = [...ADAPTERS[name as keyof typeof ADAPTERS]];
+		expect(derived.sort()).toEqual(Object.keys(a.kinds).sort());
 	}
 	expect(Object.keys(ADAPTERS).sort()).toEqual(Object.keys(OUTBOX).sort());
 });

@@ -1,6 +1,6 @@
 // The outbox's Zernio adapter (I-264): a post's publish, read, reschedule and cancel, keyed by our
 // post id (its Idempotency-Key and externalId); the answer is Zernio's word on the post.
-import { getPublisher, type PublishInput } from '../zernio';
+import type { PublishInput } from '../zernio';
 import { adapter } from './adapter';
 
 export type ZernioWrite =
@@ -9,19 +9,21 @@ export type ZernioWrite =
 	| { kind: 'reschedule'; post: string; externalId: string; scheduledFor: string; timezone: string }
 	| { kind: 'cancel'; post: string; externalId: string };
 
+const publisher = async () => (await import('../zernio')).getPublisher();
+
 /** One unsent write of each kind per post. */
 const byPost = (w: ZernioWrite) => `${w.kind}:${w.post}`;
 
 export const zernio = adapter<ZernioWrite>({
 	budget: { perMinute: 30, perHour: 600 },
 	kinds: {
-		publish: { key: byPost, deliver: async (_ctx, w) => getPublisher().publish(w.input) },
-		read: { key: byPost, deliver: async (_ctx, w) => getPublisher().read(w.externalId) },
+		publish: { key: byPost, deliver: async (_ctx, w) => (await publisher()).publish(w.input) },
+		read: { key: byPost, deliver: async (_ctx, w) => (await publisher()).read(w.externalId) },
 		reschedule: {
 			key: byPost,
 			deliver: async (_ctx, w) =>
-				getPublisher().reschedule(w.externalId, w.scheduledFor, w.timezone)
+				(await publisher()).reschedule(w.externalId, w.scheduledFor, w.timezone)
 		},
-		cancel: { key: byPost, deliver: async (_ctx, w) => getPublisher().cancel(w.externalId) }
+		cancel: { key: byPost, deliver: async (_ctx, w) => (await publisher()).cancel(w.externalId) }
 	}
 });

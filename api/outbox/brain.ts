@@ -1,6 +1,5 @@
 // The outbox's brain adapter (I-267): one cycle of the brain's upkeep (it runs only what is due),
 // under its own budget.
-import { upkeep } from '../ops/brain-upkeep';
 import { adapter } from './adapter';
 
 export const brain = adapter<{ kind: 'upkeep' }>({
@@ -8,7 +7,7 @@ export const brain = adapter<{ kind: 'upkeep' }>({
 	kinds: {
 		upkeep: {
 			key: () => 'upkeep:brain',
-			deliver: (ctx) => upkeep(ctx)
+			deliver: async (ctx) => (await import('../ops/brain-upkeep')).upkeep(ctx)
 		}
 	}
 });

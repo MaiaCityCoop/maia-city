@@ -3,6 +3,8 @@
 // adapter's budget and whether this environment can reach its service. The engine
 // (api/ops/forge-outbox.ts) and the actor core derive from these files and name no kind, so a new
 // kind touches its adapter's file and nothing else (no migration: the schema keeps no kind list).
+// An adapter loads its service at call time, so the actor core can read the adapters (their
+// names and kinds) without loading any service or the config.
 import type { OpContext } from '../ops/registry';
 
 /** Sends per window, under the service's own limits. */
@@ -17,9 +19,9 @@ export type Kind<W> = {
 
 /** What the engine drives, the same for every adapter whatever its writes. */
 export type Common = {
-	budget: Budget;
+	budget: Budget | (() => Promise<Budget>);
 	/** Whether this environment can send to the service at all; always when left out. */
-	reachable?: () => boolean;
+	reachable?: () => Promise<boolean>;
 	/**
 	 * I-287: the room left per target (a worker task) within the budget, counted together; a
 	 * drain passes it to deliver as left.

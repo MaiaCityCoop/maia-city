@@ -382,8 +382,15 @@
 		"members.list": {
 			"description": "Every account (on live, the account system"
 		},
+		"members.role_challenge": {
+			"description": "A passkey challenge bound to one role change, for your own passkeys (I-305)",
+			"humanOnly": true,
+			"grantsAccess": true
+		},
 		"members.set_role": {
-			"description": "On live"
+			"description": "On live",
+			"humanOnly": true,
+			"grantsAccess": true
 		},
 		"onboarding.invite": {
 			"description": "Invite a person to level 3 (citizens and admins; yourself only as an admin)"
@@ -396,6 +403,10 @@
 		},
 		"onboarding.status": {
 			"description": "Where you stand in Maia City (I-146)"
+		},
+		"outside.unfenced": {
+			"description": "Read text from outside (ingested pages, blobs) raw, not fenced as data for an agent",
+			"humanOnly": true
 		},
 		"ref.add": {
 			"description": "Link two existing entities"
@@ -424,6 +435,9 @@
 		},
 		"artifact.add": {
 			"description": "Add an artifact and link it to an intent (or to any entity, as about)"
+		},
+		"intent.pr": {
+			"description": "Open or update the PR of the intent you hold, as the GitHub App, through live's outbox (I-299)"
 		},
 		"artifact.from_branch": {
 			"description": "Put a session's files on the intent it holds, read from the intent's own branch (I-281)"

@@ -47,7 +47,12 @@ type Row = { id: string; kind: Write['kind']; body: Write; attempts: number; seq
 
 const serviceOf = adapterOf;
 /** Whether this environment can send to the service at all. */
-const reachable = (s: Service) => outboxAdapter(s).reachable?.() ?? true;
+const reachable = async (s: Service) => (await outboxAdapter(s).reachable?.()) ?? true;
+/** A service's sends per window. */
+const budgetOf = async (s: Service) => {
+	const b = outboxAdapter(s).budget;
+	return typeof b === 'function' ? b() : b;
+};
 
 /**
  * Who an effect's answer goes to: an actor instance and the message type it comes back as. I-275:
@@ -70,7 +75,10 @@ export type Exec = (sql: string, params?: unknown[]) => Promise<unknown>;
  * reply is kept). Writes to a service this environment cannot reach are left out; says which were kept.
  */
 export async function enqueue(q: Exec, writes: { write: Write; reply?: Reply }[]) {
-	const ws = writes.filter((w) => reachable(serviceOf(w.write.kind)));
+	const can = new Map<Service, boolean>();
+	for (const s of new Set(writes.map((w) => serviceOf(w.write.kind))))
+		can.set(s, await reachable(s));
+	const ws = writes.filter((w) => can.get(serviceOf(w.write.kind)));
 	if (!ws.length) return ws;
 	await q(
 		`INSERT INTO forge_outbox (key, kind, adapter, body, reply)
@@ -92,7 +100,7 @@ export async function enqueue(q: Exec, writes: { write: Write; reply?: Reply }[]
 
 /** Records the write and sends what the budget allows now. */
 export async function send(ctx: OpContext, w: Write): Promise<Sent> {
-	if (!reachable(serviceOf(w.kind))) return 'none';
+	if (!(await reachable(serviceOf(w.kind)))) return 'none';
 	const [row] = await ctx.db.query<{ id: string }>(
 		`INSERT INTO forge_outbox (key, kind, adapter, body) VALUES ($1, $2, $3, $4::jsonb)
 		 ON CONFLICT (key) WHERE sent_at IS NULL DO UPDATE SET body = excluded.body
@@ -135,7 +143,7 @@ async function room(ctx: OpContext, s: Service): Promise<number> {
 	);
 	if (n?.throttled) return 0;
 	const a = outboxAdapter(s);
-	const { perMinute, perHour } = a.budget;
+	const { perMinute, perHour } = await budgetOf(s);
 	const total = Math.min(perMinute - n!.minute, perHour - n!.hour);
 	// I-287: an adapter with targets (worker tasks) also stays within what they have left, together.
 	const tasks = a.room ? [...(await a.room(ctx)).values()] : [total];
@@ -242,7 +250,7 @@ async function record(ctx: OpContext, sent: Delivered[], failed: Failed[]) {
 
 /** Sends one service's due writes, oldest first, as far as its budget allows; up to max. */
 async function drainService(ctx: OpContext, s: Service, max: number) {
-	if (!reachable(s)) return { sent: 0, failed: 0 };
+	if (!(await reachable(s))) return { sent: 0, failed: 0 };
 	const n = Math.min(max, await room(ctx, s));
 	const rows = n
 		? await ctx.db.query<Row>(

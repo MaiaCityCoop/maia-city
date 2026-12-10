@@ -9,8 +9,6 @@ export const postmark = adapter<{ kind: 'mail'; mail: MailWrite }>({
 	kinds: {
 		mail: {
 			key: (w) => `mail:${w.mail.id}`,
-			// Loaded at call time: the mail flows' actors import the actor core, which derives its
-			// adapters from these files, so a static import would close an import cycle.
 			deliver: async (_ctx, w) => (await import('../mail')).deliverMail(w.mail)
 		}
 	}
