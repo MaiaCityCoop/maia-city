@@ -74,7 +74,7 @@
 	</button>
 	<button
 		bind:this={button}
-		class="me"
+		class="me text-xs"
 		aria-label={`Account: ${me.name}`}
 		aria-haspopup="menu"
 		aria-expanded={open}
@@ -85,13 +85,19 @@
 </nav>
 
 {#if open}
-	<div class="account" role="menu" aria-label="Account" bind:this={panel} style:left={`${left}px`}>
+	<div
+		class="account radius-field"
+		role="menu"
+		aria-label="Account"
+		bind:this={panel}
+		style:left={`${left}px`}
+	>
 		<p class="name">{me.name}</p>
-		<p class="role"><strong class={me.role}>{me.role}</strong> · {ENV_NAME}</p>
-		<a role="menuitem" class="profile" href={resolve('profile/')}>Profile</a>
-		<button role="menuitem" class="out" onclick={onSignOut}>Sign out</button>
+		<p class="role text-sm"><strong class={me.role}>{me.role}</strong> · {ENV_NAME}</p>
+		<a role="menuitem" class="profile radius-xs" href={resolve('profile/')}>Profile</a>
+		<button role="menuitem" class="out radius-xs" onclick={onSignOut}>Sign out</button>
 		<!-- I-196: the bottom bar holds the screen's edge, so the legal links live here. -->
-		<p class="legal">
+		<p class="legal text-sm">
 			<a role="menuitem" href={resolve('site-notice/')}>Site notice</a>
 			<a role="menuitem" href={resolve('privacy-policy/')}>Privacy</a>
 		</p>
@@ -107,7 +113,6 @@
 		align-items: center;
 		gap: 0.3rem;
 		padding: 0 0.35rem;
-		border-radius: 999px;
 		/* I-235: navy with light icons, the one dark control (+layout.svelte); the menu stays light. */
 		z-index: var(--z-nav);
 	}
@@ -137,13 +142,13 @@
 		height: 3.68rem;
 		/* I-290: the circle is the button's, not the picture's. The logo's disc is not quite round
 		   and stops short of its viewBox, so the button never shrinks into an oval, is filled
-		   with the disc's own navy and clips the logo to the ring: no light rim inside the gold. */
+		   with the disc's own navy and clips the logo to the ring: no light rim inside the gold.
+		   I-329: it is round by the global button's pill radius (+layout.svelte), not its own. */
 		aspect-ratio: 1;
 		flex: none;
 		overflow: hidden;
 		background: var(--logo-disc);
 		margin: -0.8rem 0;
-		border-radius: 50%;
 		border: 2px solid var(--amber);
 		box-shadow: var(--shadow);
 		transition: transform 0.15s;
@@ -158,7 +163,6 @@
 		position: relative;
 		isolation: isolate;
 		font-weight: 700;
-		font-size: 0.72rem;
 		color: var(--navy);
 	}
 	.me::before {
@@ -176,7 +180,6 @@
 		max-width: calc(100vw - 24px);
 		box-sizing: border-box;
 		padding: 0.9rem 1rem;
-		border-radius: 14px;
 		background: var(--card);
 		box-shadow: var(--shadow);
 		z-index: var(--z-nav-menu);
@@ -189,7 +192,6 @@
 	}
 	.role {
 		margin-top: 0.15rem !important;
-		font-size: 0.85rem;
 		color: var(--muted);
 	}
 	.admin {
@@ -202,7 +204,6 @@
 		display: flex;
 		gap: 1rem;
 		margin-top: 0.7rem !important;
-		font-size: 0.8rem;
 	}
 	.legal a {
 		color: var(--muted);
@@ -215,7 +216,6 @@
 		display: block;
 		margin-top: 0.8rem;
 		padding: 0.45rem 0;
-		border-radius: 8px;
 		text-align: center;
 		text-decoration: none;
 		color: var(--ink);
@@ -228,7 +228,6 @@
 		margin-top: 0.5rem;
 		width: 100%;
 		padding: 0.45rem 0;
-		border-radius: 8px;
 		border: 1px solid var(--line, currentColor);
 		color: var(--ink);
 	}
