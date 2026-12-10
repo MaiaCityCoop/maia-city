@@ -6,7 +6,7 @@
 //   - a task that refuses (429) hands the fire to the next one in the same drain;
 //   - every task full (30 each, a fire from before tasks were named counting on the first) holds
 //     the fire in the outbox: never more than 90 an hour together;
-//   - the start's trace names the task it went to.
+//   - the start's trace names the task it went to (the title stays: other gates read it).
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
 import type { Fire, Task } from '../api/cloud-worker';
 import type { User } from '../api/identity';
@@ -56,6 +56,8 @@ async function idea(title: string) {
 	const { id } = (await run('intent.create', { title })) as { id: string };
 	return id;
 }
+const started = async (id: string) =>
+	(await trace(id)).find((t) => t.title.startsWith('Cloud worker started for'));
 const trace = async (id: string) =>
 	((await run('intent.get', { intent: id })) as { trace: { title: string; description: string }[] })
 		.trace;
@@ -78,7 +80,7 @@ test('three tasks, each with its own token, under the account: 30 each, 90 toget
 		'trig_015gg5CxjJ1bETdQSabGSHnx',
 		'trig_01FJT3NQJdgoWa7wzLbD7tTj'
 	]);
-	expect(cw.tasks.map((t) => SECRETS[t.secret].env)).toEqual([
+	expect(cw.tasks.map((t) => SECRETS[t.credential].env)).toEqual([
 		'MAIA_CLOUD_WORKER_FIRE_TOKEN',
 		'MAIA_CLOUD_WORKER_FIRE_TOKEN_2',
 		'MAIA_CLOUD_WORKER_FIRE_TOKEN_3'
@@ -105,8 +107,7 @@ test('the trace of a start names the task; a refusing task hands the fire to the
 	const id = await idea('Started on the second task');
 	expect(await start(id)).toBe('sent');
 	expect(fired.map((f) => f.task)).toEqual([tasks[0].id, tasks[1].id]);
-	const titles = (await trace(id)).map((t) => t.title);
-	expect(titles).toContain(`Cloud worker started: live fired task ${tasks[1].id}`);
+	expect((await started(id))?.description).toContain(`Task ${tasks[1].id} took it.`);
 	// Within one drain the refusing task is passed over, not asked again for each fire.
 	fired.length = 0;
 	await outbox.sendAll(ctx, [
@@ -151,8 +152,8 @@ test('a task whose token is not set is skipped, and the trace says so', async ()
 		expect(await start(id)).toBe('sent');
 		expect(urls).toHaveLength(1);
 		expect(urls[0]).toContain(`/${tasks[1].id}/fire`);
-		const t = (await trace(id)).find((x) => x.title.startsWith('Cloud worker started'));
-		expect(t?.title).toBe(`Cloud worker started: live fired task ${tasks[1].id}`);
+		const t = await started(id);
+		expect(t?.description).toContain(`Task ${tasks[1].id} took it.`);
 		expect(t?.description).toContain(`Skipped ${tasks[0].id}, ${tasks[2].id}`);
 	} finally {
 		globalThis.fetch = real;

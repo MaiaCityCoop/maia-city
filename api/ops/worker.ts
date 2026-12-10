@@ -27,7 +27,12 @@ async function launch(ctx: OpContext, intent: Delegated) {
 	const fire = !!getFire();
 	if (!fire && !getForge()?.dispatch) return;
 	const sent = fire
-		? await send(ctx, { kind: 'fire', intent: intent.id, text: fireText(intent) })
+		? await send(ctx, {
+				kind: 'fire',
+				intent: intent.id,
+				name: intent.name,
+				text: fireText(intent)
+			})
 		: await send(ctx, {
 				kind: 'dispatch',
 				event: 'intent-delegated',

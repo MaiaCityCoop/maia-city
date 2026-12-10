@@ -48,7 +48,7 @@ export type Write =
 	/** I-252: one action of the healing pass (re-run, cancel, start, reopen, land, drop). */
 	| { kind: 'heal'; action: Exclude<Action, { do: 'alarm' }> }
 	/** I-250: a fire of the cloud worker's task, naming the intent it starts. */
-	| { kind: 'fire'; intent: string; text: string }
+	| { kind: 'fire'; intent: string; text: string; name?: string }
 	/** I-259: a label put on a PR anew (needs-fixing wakes its worker). */
 	| { kind: 'label'; pr: number; label: string };
 
@@ -222,8 +222,13 @@ async function deliverFire(w: Extract<Write, { kind: 'fire' }>, left: Map<string
 	}
 }
 
+/** Sends one row; a fire says which task took it. */
 async function deliver(w: Write, left: Map<string, number>): Promise<string | undefined> {
 	if (w.kind === 'fire') return deliverFire(w, left);
+	await deliverForge(w);
+}
+
+async function deliverForge(w: Exclude<Write, { kind: 'fire' }>) {
 	const forge = getForge();
 	if (!forge) throw new Error('no_forge');
 	if (w.kind === 'check') return forge.check(w.check);
@@ -357,10 +362,8 @@ async function traceStarts(ctx: OpContext, sent: Sent_[]) {
 		await appendTrace(ctx, {
 			about: [(r.body as Extract<Write, { kind: 'fire' }>).intent],
 			kind: 'note',
-			title: `Cloud worker started: live fired task ${r.task}`,
-			...(skipped.length
-				? { description: `Skipped ${skipped.join(', ')}: their tokens are not set on this live.` }
-				: {}),
+			title: `Cloud worker started for ${(r.body as { name?: string }).name ?? 'it'}: live fired its task`,
+			description: `Task ${r.task} took it.${skipped.length ? ` Skipped ${skipped.join(', ')}: their tokens are not set on this live.` : ''}`,
 			outcome: 'ok'
 		});
 }

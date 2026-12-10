@@ -262,6 +262,17 @@ const missedBy = (by: Record<string, number>) =>
 
 const OUTBOX = 'the outbox (live keeps sent rows a day)';
 
+/** I-287: the busiest worker task's fires in an hour; one sent before tasks were named went to the first. */
+function busiestTask(r: Read) {
+	const { tasks } = config.cloudWorker;
+	const times = (id: string) =>
+		r.outbox
+			.filter((o) => o.adapter === 'claudeTasks' && o.sent_at && (o.task ?? tasks[0].id) === id)
+			.map((o) => new Date(o.sent_at!).getTime())
+			.sort((a, b) => a - b);
+	return Math.max(...tasks.map((t) => busiest(times(t.id), 3_600_000)));
+}
+
 /** Every hard ceiling with its busiest use in the window. */
 function ceilingsOf(r: Read, w: Win): Ceiling[] {
 	const sent = (adapter: string) =>
@@ -273,20 +284,7 @@ function ceilingsOf(r: Read, w: Win): Ceiling[] {
 		r.outbox.filter((o) => o.adapter === adapter && o.attempts > 0).length;
 	const fires = busiest(sent('claudeTasks'), 3_600_000);
 	const cw = config.cloudWorker;
-	// I-287: the busiest task; a fire from before tasks were named went to the first one.
-	const perTask = Math.max(
-		...cw.tasks.map((t) =>
-			busiest(
-				r.outbox
-					.filter(
-						(o) => o.adapter === 'claudeTasks' && o.sent_at && (o.task ?? cw.tasks[0].id) === t.id
-					)
-					.map((o) => new Date(o.sent_at!).getTime())
-					.sort((a, b) => a - b),
-				3_600_000
-			)
-		)
-	);
+	const perTask = busiestTask(r);
 	const github = sent('github');
 	const now = Date.now();
 	const actions = r.runs

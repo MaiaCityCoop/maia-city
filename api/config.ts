@@ -163,10 +163,10 @@ export const config = {
 	 */
 	cloudWorker: {
 		tasks: [
-			{ id: 'trig_01CDpCSTw3HzbKjYNHE81kqi', secret: 'cloudWorkerFire' },
-			{ id: 'trig_015gg5CxjJ1bETdQSabGSHnx', secret: 'cloudWorkerFire2' },
-			{ id: 'trig_01FJT3NQJdgoWa7wzLbD7tTj', secret: 'cloudWorkerFire3' }
-		],
+			{ id: 'trig_01CDpCSTw3HzbKjYNHE81kqi', credential: 'cloudWorkerFire' },
+			{ id: 'trig_015gg5CxjJ1bETdQSabGSHnx', credential: 'cloudWorkerFire2' },
+			{ id: 'trig_01FJT3NQJdgoWa7wzLbD7tTj', credential: 'cloudWorkerFire3' }
+		] as const,
 		fireUrl: 'https://api.anthropic.com/v1/claude_code/routines',
 		/** I-274: Claude's own limits on routine runs: 30 an hour per task, 100 per account. */
 		taskPerHour: 30,

@@ -88,9 +88,7 @@ test('with the task token a delegation fires the task, naming the intent and its
 	expect(fired[0]).toContain(i.name);
 	expect(fired[0]).toContain(i.id);
 	expect(fired[0]).toContain(`avenMAIA/i-${i.name.slice(2)}`);
-	expect(
-		(await titles(i.id)).some((t) => t.startsWith('Cloud worker started: live fired task trig_'))
-	).toBe(true);
+	expect(await titles(i.id)).toContain(`Cloud worker started for ${i.name}: live fired its task`);
 });
 
 test('without the task token the delegation is dispatched to GitHub as before', async () => {
