@@ -5,13 +5,16 @@ import type { Check, Forge } from '../../api/forge';
 
 export const b64 = (s: string) => Buffer.from(s).toString('base64');
 
-/** gate.define's input for a test gate at `path` (rule == 1, tested); `extra` overrides any field. */
+/**
+ * gate.define's input for a gate at `path` (a test, rule == 1); `extra` overrides any field. A
+ * test gate is tested, any other runner measured, unless `extra` gives the strength.
+ */
 export const gateDef = (path: string, extra: Record<string, unknown> = {}) => ({
 	title: path,
 	runner: 'test',
 	spec: { path },
 	rule: '== 1',
-	strength: 'tested',
+	strength: (extra.runner ?? 'test') === 'test' ? 'tested' : 'measured',
 	source: { base64: b64(`// ${path}`) },
 	...extra
 });
