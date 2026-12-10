@@ -46,6 +46,38 @@ export const prActor = defineActor({
 	],
 	messages: { event },
 	effects: ['github'],
+	story: {
+		summary: 'GitHub tells Live of each PR event; Live switches a ready PR\'s auto-merge on.',
+		lanes: ['GitHub', 'Live'],
+		steps: [
+			{
+				id: 'event',
+				lane: 'GitHub',
+				title: 'GitHub reports a PR event',
+				detail: 'opened, ready or pushed',
+				when: { event: 'pull_request' },
+				states: ['open']
+			},
+			{
+				id: 'merging',
+				lane: 'Live',
+				title: 'Live switches auto-merge on',
+				detail: 'a ready PR into main',
+				when: { event: 'ready PR' },
+				states: ['merging'],
+				via: 'github'
+			},
+			{
+				id: 'closed',
+				lane: 'GitHub',
+				title: 'GitHub closes the PR',
+				detail: 'merged or closed',
+				when: { event: 'closed' },
+				states: ['closed']
+			}
+		],
+		loops: [{ from: 'merging', to: 'event', label: 'every push' }]
+	},
 	handle: ({ key, state }, m): Result<Data> | void => {
 		const e = m.payload;
 		if (e.action === 'closed') return { state: 'closed', say: `PR #${key} closed` };

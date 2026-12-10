@@ -70,6 +70,36 @@ export const pipelineActor = defineActor({
 	messages: { tick: tickPayload, survey: surveyAnswer },
 	effects: ['github'],
 	tick: { every_s: 600 },
+	story: {
+		summary: 'Every 10 minutes Live surveys the pipeline on GitHub and sends one heal per problem.',
+		lanes: ['Live', 'GitHub'],
+		steps: [
+			{
+				id: 'tick',
+				lane: 'Live',
+				title: 'A schedule starts a survey',
+				when: { schedule: true },
+				states: ['watching']
+			},
+			{
+				id: 'survey',
+				lane: 'GitHub',
+				title: 'GitHub answers with the pipeline',
+				detail: 'branches, PRs and runs',
+				when: { event: 'survey' },
+				via: 'github'
+			},
+			{
+				id: 'heal',
+				lane: 'Live',
+				title: 'Live sends one heal each',
+				detail: 'alarms in its say',
+				when: { event: 'survey answer' },
+				via: 'github'
+			}
+		],
+		loops: [{ from: 'heal', to: 'tick', label: 'every 10 minutes' }]
+	},
 	handle: (_s, m) => {
 		if (m.type === 'tick')
 			return {
