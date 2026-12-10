@@ -3,18 +3,12 @@
 // a verified email on the same user. The token then carries it, so every environment (next) knows
 // the person is at level 2 without accounts of its own. The code mail goes out through live's
 // Postmark server; the level 2 mail is next's own (api/ops/onboarding.ts).
-import type { User } from '../identity';
+import { systemPrincipal } from '../principal';
 import { startMail } from '../mail';
 import { contextFor } from '../ops';
 
 /** The account system, as the one that asks for a code mail: no person, no role to act with. */
-const ACCOUNTS: User = {
-	id: 'accounts',
-	name: 'Accounts',
-	role: 'traveler',
-	liveRole: 'traveler',
-	agent: false
-};
+const ACCOUNTS = systemPrincipal('accounts', 'Accounts');
 
 const PLACEHOLDER = /@passkey\.invalid$/;
 

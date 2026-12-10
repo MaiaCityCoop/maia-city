@@ -95,13 +95,12 @@ export async function refresh(
 	return open.length;
 }
 
-/** One delivery: once per id; the PRs it touches refreshed; a ready PR's auto-merge switched on. */
+/**
+ * One delivery, already verified and claimed once by the route (I-308, api/inbound.ts): the PRs it
+ * touches refreshed; a ready PR's auto-merge switched on. id names the delivery in logs only.
+ */
 export async function applyDelivery(ctx: OpContext, id: string, event: string, p: Payload) {
-	const [fresh] = await ctx.db.query(
-		`INSERT INTO github_delivery (id, event) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING RETURNING id`,
-		[id, event]
-	);
-	if (!fresh) return { duplicate: true };
+	log('info', 'github.delivery', { key: id, kind: event });
 	const linked = await linkOnOpen(ctx, event, p);
 	const prs = await touched(ctx, event, p);
 	const closed = p.pull_request && p.action === 'closed' ? [p.pull_request.number] : [];
@@ -164,7 +163,7 @@ export async function switchAutoMerge(ctx: OpContext, event: string, p: Payload)
 	return sent !== 'none';
 }
 
-/** The fallback: every open intent's PR read again (one GitHub call), old deliveries dropped. */
+/** The fallback: every open intent's PR read again (one GitHub call). */
 export async function refreshOpen(ctx: OpContext) {
 	const open = await ctx.db.query<{ pr_number: number }>(
 		`SELECT pr_number::int AS pr_number FROM intent
@@ -173,7 +172,6 @@ export async function refreshOpen(ctx: OpContext) {
 	await ctx.db.query(`DELETE FROM pr_facts WHERE pr_number <> ALL($1::int[])`, [
 		open.map((o) => o.pr_number)
 	]);
-	await ctx.db.query(`DELETE FROM github_delivery WHERE received_at < now() - interval '7 days'`);
 	const refreshed = await refresh(
 		ctx,
 		open.map((o) => ({ number: o.pr_number }))
