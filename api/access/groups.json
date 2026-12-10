@@ -16,6 +16,7 @@
 		"github": ["webhook-github"],
 		"polar": ["webhook-polar"],
 		"postmark": ["webhook-postmark"],
+		"prs": ["system-prs"],
 		"release": ["system-release"],
 		"schedule": ["system-schedule"],
 		"zernio": ["webhook-zernio"]
@@ -61,6 +62,9 @@
 		},
 		"system-release": {
 			"description": "The public release read, for the deploy and the promotion (I-335)"
+		},
+		"system-prs": {
+			"description": "The public PR snapshot read, for scripts/wait-pr.ts (I-319)"
 		}
 	}
 }

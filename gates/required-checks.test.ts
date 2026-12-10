@@ -12,7 +12,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { Check } from '../api/forge';
 import { CHECK, type CheckKey } from '../api/checks';
-import { reconcile, type Facts } from '../scripts/reconcile';
+import { reconcile, type Facts } from '../api/reconcile';
 import { checksOf, drift, generated, type Ruleset } from '../api/rulesets';
 import { desired } from '../scripts/rulesets';
 

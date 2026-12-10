@@ -15,12 +15,10 @@ const NEW = 'b'.repeat(40);
 const checks = (head: string, o: { failed?: string[]; pending?: string[]; passed?: string[] }) => ({
 	state: 'OPEN',
 	head,
-	headRef: 'aven/x',
 	base: 'main',
 	failed: o.failed ?? [],
 	pending: o.pending ?? [],
-	passed: o.passed ?? [],
-	remaining: 4000
+	passed: o.passed ?? []
 });
 
 function deps(answers: ReturnType<typeof checks>[]) {
@@ -72,9 +70,15 @@ test("a PR into main is not settled before the judge's check reports", async () 
 	expect(d.calls).toBe(2);
 });
 
-test('the command line waits for the local HEAD of the PR branch, read from the head commit', () => {
+test('the command line waits for the local HEAD of the PR branch, read from the head commit', async () => {
 	const src = readFileSync('scripts/wait-pr.ts', 'utf8');
-	expect(src).toMatch(/headRefOid/);
-	expect(src).toMatch(/baseRefName/);
 	expect(src).toMatch(/rev-parse/);
+	// I-319: live's snapshot names the head commit and the base the wait settles on.
+	const { fromSnapshot } = await import('../scripts/wait-pr');
+	const facts = { conflict: false, review: false, queued: false, base: 'main' };
+	const c = fromSnapshot({
+		head_sha: NEW,
+		facts: { ...facts, checks: [{ name: 'maia judge', state: 'running' }] }
+	});
+	expect(c).toMatchObject({ state: 'OPEN', head: NEW, base: 'main', pending: ['maia judge'] });
 });
