@@ -24,6 +24,11 @@ export type Secret = {
 	 * but a fake that reports success.
 	 */
 	live?: 'required';
+	/**
+	 * I-381: GitHub's environment live holds it (only the live branch may deploy there), and only
+	 * a step of live's deploy reads it (scripts/workflow-secrets.ts, the gate of I-381).
+	 */
+	github?: 'live';
 };
 
 export const SECRETS = {
@@ -43,6 +48,7 @@ export const SECRETS = {
 	},
 	auth: {
 		env: 'BETTER_AUTH_SECRET',
+		github: 'live',
 		owners: ['api/auth.ts', 'api/judge-seal.ts', 'scripts/bundle-smoke.ts'],
 		hosts: [],
 		description:
@@ -50,6 +56,7 @@ export const SECRETS = {
 	},
 	redpill: {
 		env: 'REDPILL_API_KEY',
+		github: 'live',
 		owners: ['api/ai.ts', 'api/asr.ts', 'api/ops/brain-recall.ts', 'scripts/brain-record.ts'],
 		hosts: ['tee.redpill.ai'],
 		description: "avenMAIA's model, speech to text and the brain's embeddings, set on live only."
@@ -88,6 +95,7 @@ export const SECRETS = {
 	},
 	zernio: {
 		env: 'ZERNIO_API_KEY',
+		github: 'live',
 		owners: ['api/zernio.ts', 'scripts/zernio-webhook.ts', 'scripts/bundle-smoke.ts'],
 		hosts: ['api.zernio.com'],
 		live: 'required',
@@ -96,6 +104,7 @@ export const SECRETS = {
 	},
 	githubWebhook: {
 		env: 'MAIA_GITHUB_WEBHOOK_SECRET',
+		github: 'live',
 		owners: ['api/inbound.ts'],
 		hosts: [],
 		description:
@@ -103,6 +112,7 @@ export const SECRETS = {
 	},
 	cloudWorkerFire: {
 		env: 'MAIA_CLOUD_WORKER_FIRE_TOKEN',
+		github: 'live',
 		owners: ['api/cloud-worker.ts'],
 		hosts: ['api.anthropic.com'],
 		description:
@@ -110,6 +120,7 @@ export const SECRETS = {
 	},
 	cloudWorkerFire2: {
 		env: 'MAIA_CLOUD_WORKER_FIRE_TOKEN_2',
+		github: 'live',
 		owners: ['api/cloud-worker.ts'],
 		hosts: ['api.anthropic.com'],
 		description:
@@ -117,6 +128,7 @@ export const SECRETS = {
 	},
 	cloudWorkerFire3: {
 		env: 'MAIA_CLOUD_WORKER_FIRE_TOKEN_3',
+		github: 'live',
 		owners: ['api/cloud-worker.ts'],
 		hosts: ['api.anthropic.com'],
 		description:
@@ -124,6 +136,7 @@ export const SECRETS = {
 	},
 	zernioWebhook: {
 		env: 'ZERNIO_WEBHOOK_SECRET',
+		github: 'live',
 		owners: ['api/inbound.ts', 'scripts/zernio-webhook.ts'],
 		hosts: ['api.zernio.com'],
 		description:
@@ -131,6 +144,7 @@ export const SECRETS = {
 	},
 	supadata: {
 		env: 'SUPADATA_API_KEY',
+		github: 'live',
 		owners: ['api/extract/supadata.ts'],
 		hosts: ['api.supadata.ai'],
 		description: "Transcripts of other channels' YouTube videos (live only)."

@@ -10,23 +10,16 @@
 // The live-only secrets are the GitHub environment live's to hold (Samuel moves the values, I-381).
 //   bun scripts/workflow-secrets.ts   prints each break and exits 1 if there is one
 import { readdirSync, readFileSync } from 'node:fs';
+import { SECRETS, type Secret } from '../api/services/registry';
 
-/** Secrets only live's deploy may read: held by the GitHub environment `live`. */
-export const LIVE_ONLY = [
-	'BETTER_AUTH_SECRET',
-	'REDPILL_API_KEY',
-	'ZERNIO_API_KEY',
-	'ZERNIO_WEBHOOK_SECRET',
-	'MAIA_GITHUB_WEBHOOK_SECRET',
-	'MAIA_CLOUD_WORKER_FIRE_TOKEN',
-	'MAIA_CLOUD_WORKER_FIRE_TOKEN_2',
-	'MAIA_CLOUD_WORKER_FIRE_TOKEN_3',
-	'SUPADATA_API_KEY'
-] as const;
+/** Secrets only live's deploy may read: the registry's `github: 'live'` (api/services/registry.ts). */
+export const LIVE_ONLY: string[] = (Object.values(SECRETS) as Secret[])
+	.filter((s) => s.github === 'live')
+	.map((s) => s.env);
 
-// The GitHub App's key (MAIA_BOT_APP_ID, MAIA_BOT_PRIVATE_KEY) is live's too, but promote.yml and
-// gate-runner.yml still mint tokens with it outside any environment; it stays a repository secret
-// until I-321 and I-352 retire those paths, and joins LIVE_ONLY then.
+// The GitHub App's key is live's too, but promote.yml and gate-runner.yml still mint tokens with it
+// outside any environment; it stays a repository secret until I-321 and I-352 retire those paths,
+// and is marked github: 'live' then.
 
 /** Our own repository: its reusable workflows are pinned by the branch the rules protect. */
 const OWN = 'MaiaCityCoop/maia.city/';

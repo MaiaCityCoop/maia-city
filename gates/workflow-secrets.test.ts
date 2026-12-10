@@ -25,6 +25,9 @@ test('the live deploy hands its secrets to the steps that use them, and only tho
 	);
 	const names = readers.map((s: any) => s.name ?? s.uses);
 	// The deploy action (the function's env), the Zernio webhook, the next-only contract and the pages.
+	// The registry marks them (github: 'live'); the App key joins once I-321 and I-352 land.
+	expect(LIVE_ONLY).toContain('BETTER_AUTH_SECRET');
+	expect(LIVE_ONLY).toContain('MAIA_CLOUD_WORKER_FIRE_TOKEN_3');
 	for (const k of LIVE_ONLY)
 		expect(readers.filter((s: any) => env(s)[k] === guard(k)).length, k).toBeGreaterThan(0);
 	expect(names).toContain('./.github/actions/deploy-env');

@@ -11,10 +11,14 @@ inputs:
   MAIA_BOT_PRIVATE_KEY: { required: false, default: '', description: 'Function secret (neon.ts)' }
   ZERNIO_API_KEY: { required: false, default: '', description: 'Function secret (neon.ts)' }
   ZERNIO_WEBHOOK_SECRET: { required: false, default: '', description: 'Function secret (neon.ts)' }
-  MAIA_GITHUB_WEBHOOK_SECRET: { required: false, default: '', description: 'Function secret (neon.ts)' }
-  MAIA_CLOUD_WORKER_FIRE_TOKEN: { required: false, default: '', description: 'Function secret (neon.ts)' }
-  MAIA_CLOUD_WORKER_FIRE_TOKEN_2: { required: false, default: '', description: 'Function secret (neon.ts)' }
-  MAIA_CLOUD_WORKER_FIRE_TOKEN_3: { required: false, default: '', description: 'Function secret (neon.ts)' }
+  MAIA_GITHUB_WEBHOOK_SECRET:
+    { required: false, default: '', description: 'Function secret (neon.ts)' }
+  MAIA_CLOUD_WORKER_FIRE_TOKEN:
+    { required: false, default: '', description: 'Function secret (neon.ts)' }
+  MAIA_CLOUD_WORKER_FIRE_TOKEN_2:
+    { required: false, default: '', description: 'Function secret (neon.ts)' }
+  MAIA_CLOUD_WORKER_FIRE_TOKEN_3:
+    { required: false, default: '', description: 'Function secret (neon.ts)' }
   SUPADATA_API_KEY: { required: false, default: '', description: 'Function secret (neon.ts)' }
 outputs:
   api-url: { description: 'Deployed API URL', value: '${{ steps.env.outputs.api }}' }
