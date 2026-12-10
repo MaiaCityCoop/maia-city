@@ -61,16 +61,11 @@ async function settle(ctx: OpContext, post: string) {
 	return { state: p.state, url: (a.data as { url?: string | null }).url ?? null };
 }
 
-/** A Zernio event for one of our posts, found by Zernio's id; a duplicate event changes nothing. */
+/** A Zernio event for one of our posts, found by Zernio's id; the route applies each event once (I-308). */
 export async function applyEvent(
 	ctx: OpContext,
 	event: { id: string; event: string; post: ZernioPost }
 ) {
-	const fresh = await ctx.db.query(
-		`INSERT INTO content_zernio_event (id, event) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING id`,
-		[event.id, event.event]
-	);
-	if (!fresh.length) return { applied: false, duplicate: true };
 	const publication = publicationOf(event.post);
 	const [actor] = await ctx.db.query<{ key: string }>(
 		`SELECT key FROM actor WHERE kind = 'post' AND data->>'external_id' = $1`,

@@ -25,6 +25,11 @@ export type Op<I extends z.ZodType = z.ZodType, O = unknown> = {
 	 * api/access/capabilities.json, and a group in groups.json must grant it, or nobody may run it.
 	 */
 	capability?: string;
+	/**
+	 * I-305: it hands back text from outside (an ingested page, a transcript, a stored file). An
+	 * agent gets the answer fenced as data (api/brain/fence.ts).
+	 */
+	outside?: boolean;
 	input: I;
 	run: (ctx: OpContext, input: z.output<I>) => Promise<O>;
 };

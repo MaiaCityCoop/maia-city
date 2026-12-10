@@ -8,3 +8,5 @@ bun.lockb
 # Miscellaneous
 /static/
 .claude/approvals.yml
+# I-209: lake writes its own manifest
+lean/lake-manifest.json

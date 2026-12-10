@@ -95,6 +95,7 @@ export const libraryOps = [
 	defineOp({
 		name: 'artifact.library',
 		kind: 'query',
+		outside: true,
 		description:
 			"Every artifact, newest first, with its blob size and type and how many things reference it. Filter by kind. An artifact is a file we store or a link elsewhere (I-192): intents, gates and our repository's PRs are not artifacts." +
 			PAGING(1000),
@@ -112,6 +113,7 @@ export const libraryOps = [
 	defineOp({
 		name: 'artifact.get',
 		kind: 'query',
+		outside: true,
 		description:
 			'One artifact with its authors (each account it came from and the identity behind it, I-189) and what references it: intents that list it, and trace records that rest on it (with their intents).',
 		input: z.object({ id: uuid }),
@@ -145,6 +147,7 @@ export const libraryOps = [
 	defineOp({
 		name: 'artifact.ingest',
 		kind: 'mutation',
+		outside: true,
 		description:
 			"Add any http(s) link as an artifact, read from the source (I-169): use it for every link instead of artifact.add. It keeps the original's title, a description of at most 3 sentences, a summary (an overview, then the key points as bullets), the original text (a YouTube transcript, a page's text; read it with blob.text on source_hash) and the thumbnail; the account the source credits (a YouTube channel, the site) becomes its author, an identity (I-189). subtype names the source (youtube, web); status partial means the original could not be read (a video without captions). A link ingested before is returned as it is (deduped: true); refresh: true reads it again. intent links it there.",
 		input: z.object({
@@ -241,6 +244,7 @@ export const libraryOps = [
 	defineOp({
 		name: 'blob.text',
 		kind: 'query',
+		outside: true,
 		description: 'The contents of a text blob (Markdown, text, JSON, code; up to 256 KB), by hash.',
 		input: z.object({ hash: z.string().regex(/^[0-9a-f]{64}$/) }),
 		run: async (ctx, { hash }) => {

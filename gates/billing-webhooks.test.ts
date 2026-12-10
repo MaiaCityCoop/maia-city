@@ -201,7 +201,11 @@ test('the hourly reconcile heals missed events, and a failed read takes nothing 
 	// u-1 cannot be read right now: it stays as it was.
 	failing = new Set(['u-1']);
 	// The engine's pass keeps the billing actor's tick; the next pass handles it.
-	const pass = () => app.request('/jobs/actors', { method: 'POST' });
+	// I-308: each pass stands for a schedule minute later; the job's interval guard is cleared first.
+	const pass = async () => {
+		await sql('DELETE FROM job_slot');
+		return app.request('/jobs/actors', { method: 'POST' });
+	};
 	await pass();
 	await pass();
 	expect(await isCitizen('u-4')).toBe(true);
