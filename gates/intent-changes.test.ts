@@ -7,9 +7,10 @@
 //     the at it last answered, and false otherwise;
 //   - the worker's instructions watch with intent.changes, and read GitHub only to learn why a check
 //     failed.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { User } from '../api/identity';
+import { useLocal } from '../test/helpers/local';
 
 const admin: User = {
 	id: 'u-changes',
@@ -18,25 +19,7 @@ const admin: User = {
 	liveRole: 'admin',
 	agent: false
 };
-let run: (name: string, input: object) => Promise<any>;
-let sql: (q: string, p?: unknown[]) => Promise<any[]>;
-let stop = async () => {};
-
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-changes-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	const ctx = ops.contextFor(admin);
-	run = (name, input) => ops.runOp(name, input, admin);
-	// One database for the whole file, even if another file's local live replaces the global one.
-	sql = (q, p = []) => ctx.db.query(q, p);
-});
-afterAll(() => stop());
+const { run, sql } = useLocal('gate-changes', { as: admin });
 
 const facts = (judge: string) => ({
 	conflict: false,

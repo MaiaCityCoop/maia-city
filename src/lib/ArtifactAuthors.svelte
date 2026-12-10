@@ -20,7 +20,7 @@
 		<ul>
 			{#each authors as a (a.account_id)}
 				<li>
-					<button class="ref" onclick={() => onIdentity(a.identity_id)}>
+					<button type="button" class="ref" onclick={() => onIdentity(a.identity_id)}>
 						<span class="tag">{PLATFORM_LABEL[a.platform] ?? a.platform}</span>{a.name}
 						<span class="in">{a.handle}</span>
 					</button>
