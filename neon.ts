@@ -71,15 +71,8 @@ export default defineConfig({
 	buckets: {
 		data: { access: 'private' }
 	},
-	// I-101: the shared brain keeps itself. Every 4 hours the API runs what is due: decay, linking
-	// and lessons, deep once a day. The opt-in jobs (dream, own hour, day's work) stay off.
+	// I-267: the brain's upkeep and billing's reconcile are actor ticks, kept by the engine's pass.
 	triggers: {
-		'brain-upkeep': {
-			type: 'schedule',
-			function: 'api',
-			cron: '7 */4 * * *',
-			functionPath: '/jobs/brain-upkeep'
-		},
 		// I-261: the actor engine's pass: due messages, then the one outbox (I-249) drains. I-264: a
 		// post's own tick reads Zernio back there (no schedule of its own any more).
 		actors: {
@@ -101,13 +94,6 @@ export default defineConfig({
 			function: 'api',
 			cron: '*/10 * * * *',
 			functionPath: '/jobs/thumbnails'
-		},
-		// I-134: read citizenship back from Polar (webhooks can be missed); next only has a key.
-		'billing-reconcile': {
-			type: 'schedule',
-			function: 'api',
-			cron: '23 * * * *',
-			functionPath: '/jobs/billing-reconcile'
 		}
 	},
 	branch: (branch) => {

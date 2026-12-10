@@ -8,12 +8,11 @@
 // budget and pause; a write to one service never waits for the other.
 // I-261: a row names its adapter (github, claudeTasks), whose budget it spends, and an actor's
 // effect names the message its answer comes back as (reply); the actor engine drains it each minute.
-// I-287: fires spread over the worker tasks: each fire goes to the task with the most of its own
-// hourly budget left, a task that refuses it (429) hands it to the next, and all of them together
-// stay under the total budget. The start's trace names the task.
 // I-262: mail goes through here too (the postmark adapter); a send's answer carries Postmark's id.
 // I-264: so do Zernio's writes (a post's publish, read, reschedule, cancel), whose answer is Zernio's
 // word on the post, and a post's link to its live URL, a write to our own store.
+// I-267: Polar's writes (billing's sync, reconcile, a customer's state, invoices) and the brain's
+// upkeep cycle go through here too, each adapter under its own budget, sent with the context.
 import { type Adapter, adapterOf } from '../actors';
 import { getFire } from '../cloud-worker';
 import { config } from '../config';
@@ -21,10 +20,13 @@ import { type AutoMerge, type Check, getForge } from '../forge';
 import type { Action } from '../reconcile';
 import { canonical } from '../gates';
 import { log } from '../log';
-import { deliverFire, taskRoom, throttled, traceStarts } from './fire-tasks';
 import { deliverMail, type MailWrite } from '../mail';
 import { getPublisher, type PublishInput } from '../zernio';
+import { deliverFire, taskRoom, throttled, traceStarts } from './fire-tasks';
 import type { OpContext } from './registry';
+import { polarReady } from './billing';
+import type { PolarWrite } from './billing-events';
+import { upkeep } from './brain-upkeep';
 
 /** GitHub's sends per window, below its secondary limits (80 a minute, 500 an hour). */
 export const BUDGET = { perMinute: 60, perHour: 400 };
@@ -35,7 +37,9 @@ const SERVICE: Record<Adapter, { perMinute: number; perHour: number }> = {
 	// Postmark allows far more; this only keeps a loop from mailing thousands.
 	postmark: { perMinute: 120, perHour: 2000 },
 	zernio: { perMinute: 30, perHour: 600 },
-	stories: { perMinute: 600, perHour: 36_000 }
+	stories: { perMinute: 600, perHour: 36_000 },
+	polar: { perMinute: 30, perHour: 600 },
+	brain: { perMinute: 2, perHour: 12 }
 };
 type Service = Adapter;
 /** How long a row a drain took stays its own before another drain may take it. */
@@ -56,10 +60,7 @@ export type Write =
 	| { kind: 'automerge'; pr: AutoMerge }
 	/** I-252: one action of the healing pass (re-run, cancel, start, reopen, land, drop). */
 	| { kind: 'heal'; action: Exclude<Action, { do: 'alarm' }> }
-	/**
-	 * I-250, I-285: a fire of the cloud worker's task, naming the intent it starts or wakes. I-287:
-	 * did is the trace title the start is recorded with once a task takes it.
-	 */
+	/** I-250, I-285: a fire naming the intent it starts or wakes; I-287: did is its trace title. */
 	| { kind: 'fire'; intent: string; text: string; did?: string }
 	/** I-262: one mail of a flow, sent once (its id is its mail actor's key). */
 	| { kind: 'mail'; mail: MailWrite }
@@ -69,7 +70,11 @@ export type Write =
 	| { kind: 'reschedule'; post: string; externalId: string; scheduledFor: string; timezone: string }
 	| { kind: 'cancel'; post: string; externalId: string }
 	/** I-264: a posted post's live URL as an artifact the post points at (our own store). */
-	| { kind: 'link'; post: string; platform: string; url: string };
+	| { kind: 'link'; post: string; platform: string; url: string }
+	/** I-267: one write to Polar, made by the billing actor. */
+	| PolarWrite
+	/** I-267: one cycle of the brain's upkeep (it runs only what is due). */
+	| { kind: 'upkeep' };
 
 /** The writes that are about one post: one unsent write of each kind per post. */
 const POST_WRITES = ['publish', 'read', 'reschedule', 'cancel', 'link'] as const;
@@ -94,22 +99,20 @@ export function keyOf(w: Write): string {
 	if (w.kind === 'fire') return `fire:${w.intent}`;
 	if (w.kind === 'mail') return `mail:${w.mail.id}`;
 	if (isPostWrite(w)) return `${w.kind}:${w.post}`;
+	if (w.kind === 'polar')
+		return `polar:${w.op}${'user' in w ? `:${w.user}` : 'order' in w ? `:${w.order}` : ''}`;
+	if (w.kind === 'upkeep') return 'upkeep:brain';
 	if (w.kind === 'automerge') return `automerge:${w.pr.number}`;
 	if (w.kind === 'heal') return `heal:${healSubject(w.action)}`;
 	return `dispatch:${w.event}:${w.subject ?? canonical(w.payload)}`;
 }
 
 type Row = { id: string; kind: Write['kind']; body: Write; attempts: number; seq: number };
-/** What delivering a row said: the worker task a fire went to, or the service's answer. */
-type Outcome = { task?: string; result?: unknown };
 
 const serviceOf = adapterOf;
-/**
- * Whether this environment can send to the service at all (live only, or a test's recorder). Mail
- * always can: without a token it stays in the process (api/mail).
- */
+/** Whether this environment can send to the service at all; mail, posts and upkeep always can. */
 const reachable = (s: Service) =>
-	s === 'claudeTasks' ? !!getFire() : s === 'github' ? !!getForge() : true;
+	s === 'claudeTasks' ? !!getFire() : s === 'github' ? !!getForge() : s !== 'polar' || polarReady();
 
 /**
  * Who an effect's answer goes to: an actor instance and the message type it comes back as. I-275:
@@ -198,24 +201,19 @@ async function room(ctx: OpContext, s: Service): Promise<number> {
 	if (n?.throttled) return 0;
 	const { perMinute, perHour } = SERVICE[s];
 	const total = Math.min(perMinute - n!.minute, perHour - n!.hour);
-	if (s !== 'claudeTasks') return Math.max(0, total);
-	const left = [...(await taskRoom(ctx)).values()].reduce((a, b) => a + b, 0);
-	return Math.max(0, Math.min(total, left));
+	// I-287: fires also stay within what the worker tasks have left this hour, together.
+	const tasks = s === 'claudeTasks' ? [...(await taskRoom(ctx)).values()] : [total];
+	return Math.max(
+		0,
+		Math.min(
+			total,
+			tasks.reduce((a, b) => a + b, 0)
+		)
+	);
 }
 
 /** A refused or failed send is tried again after 30 s, 60 s, 120 s ... up to 15 minutes. */
 const backoffS = (attempts: number) => Math.min(30 * 2 ** (attempts - 1), MAX_BACKOFF_S);
-
-/**
- * Sends one write: a fire says which worker task took it (I-287); an object another service
- * answers rides on the reply to the actor that asked (I-262).
- */
-async function deliver(ctx: OpContext, w: Write, left: Map<string, number>): Promise<Outcome> {
-	if (w.kind === 'fire') return { task: await deliverFire(w, left) };
-	if (w.kind === 'mail') return { result: await deliverMail(w.mail) };
-	if (isPostWrite(w)) return { result: await deliverPost(ctx, w) };
-	return { result: await deliverForge(w) };
-}
 
 /** I-264: a post's link, once: the artifact is made only while the post points at none. */
 async function link(ctx: OpContext, w: Extract<Write, { kind: 'link' }>) {
@@ -239,7 +237,16 @@ async function deliverPost(ctx: OpContext, w: PostWrite): Promise<unknown> {
 	return zernio.cancel(w.externalId);
 }
 
-async function deliverForge(w: Exclude<Write, { kind: 'fire' | 'mail' } | PostWrite>) {
+/** Sends one write; an object it answers rides on the reply to the actor that asked (I-262). */
+async function deliver(ctx: OpContext, w: Write, left: Map<string, number>): Promise<unknown> {
+	if (w.kind === 'mail') return deliverMail(w.mail);
+	if (isPostWrite(w)) return deliverPost(ctx, w);
+	// Loaded at call time: billing's webhook sends the billing actor messages (actors -> outbox), so a
+	// static import of billing-events would close an import cycle (I-183).
+	if (w.kind === 'polar') return (await import('./billing-events')).polarWrite(ctx, w);
+	if (w.kind === 'upkeep') return upkeep(ctx);
+	// I-287: the worker task with the most left takes it; its answer names the task.
+	if (w.kind === 'fire') return { task: await deliverFire(w, left) };
 	const forge = getForge();
 	if (!forge) throw new Error('no_forge');
 	if (w.kind === 'check') return forge.check(w.check);
@@ -269,16 +276,17 @@ async function deliverAll(ctx: OpContext, rows: Row[], left: Map<string, number>
 	const sent: Delivered[] = [];
 	const failed: Failed[] = [];
 	for (const [i, row] of rows.entries()) {
-		let out: Outcome = {};
+		let result: unknown = null;
 		const failure = await deliver(ctx, row.body, left).then(
 			(r) => {
-				out = r;
+				result = r;
 				return null;
 			},
 			(e: Error) => e
 		);
 		if (!failure) {
-			sent.push({ ...row, result: answerOf(out.result), task: out.task });
+			const answer = answerOf(result);
+			sent.push({ ...row, result: answer, task: answer?.task as string | undefined });
 			continue;
 		}
 		log('warn', 'forge.write_refused', { key: keyOf(row.body), error: failure });
