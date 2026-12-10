@@ -2,26 +2,17 @@
 // and against a deployed Neon branch with CONTRACT_TARGET=neon (after deploying next).
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { Adapters, LiveHandle } from '../api/adapters';
+import { startTestLocal } from './helpers/local';
 
 const target = process.env.CONTRACT_TARGET === 'neon' ? 'neon' : 'pglite';
 let adapters: Adapters;
 let stop = async () => {};
 
 beforeAll(async () => {
-	if (target === 'pglite') {
-		const { startLocal } = await import('../api/local');
-		const local = await startLocal({
-			dataDir: 'memory://',
-			apiUrl: 'http://localhost:0',
-			filesDir: `/tmp/maia-contract-${Date.now()}`
-		});
-		adapters = local.adapters;
-		stop = local.stop;
-	} else {
-		const { getAdapters } = await import('../api/adapters');
-		adapters = getAdapters();
-		stop = () => adapters.db.pool.end();
-	}
+	if (target === 'pglite') ({ stop } = await startTestLocal('contract'));
+	const { getAdapters } = await import('../api/adapters');
+	adapters = getAdapters();
+	if (target === 'neon') stop = () => adapters.db.pool.end();
 });
 afterAll(() => stop());
 
