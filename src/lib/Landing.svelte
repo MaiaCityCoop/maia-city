@@ -8,6 +8,7 @@
 	import HexButton from './HexButton.svelte';
 	import { roundedPoly } from './hex';
 	import Icon, { type IconName } from './Icon.svelte';
+	import { socialLayout } from './landing-socials';
 	import sceneUrl from './assets/dawn-scene.svg?url';
 
 	let { onJoin, onSignIn }: { onJoin: () => void; onSignIn: () => void } = $props();
@@ -65,24 +66,10 @@
 	let gridH = $state(450);
 	/** The button's centre, in the grid layer's coordinates. */
 	let origin = $state({ x: 720, y: 300 });
-	/*
-	 * The social links: a triangle of five grid cells pointing up, as wide as the button.
-	 * Each cell is [column, row] from the apex column's base cell; odd columns sit half a row
-	 * lower, so the anchor column must be even. Wide screens: right of the button, the base on
-	 * the button's row. Narrow screens: under the button.
-	 */
-	const TRIANGLE = [
-		[-2, 0],
-		[-1, -0.5],
-		[0, -1],
-		[1, -0.5],
-		[2, 0]
-	];
-	const TRI_W = 4 * COL + 2 * R;
-	const TRI_H = 2 * ROW;
-	const socialLeft = (i: number) => (TRIANGLE[i][0] + 2) * COL;
-	const socialTop = (i: number) => (TRIANGLE[i][1] + 1) * ROW;
-	/** How far the triangle moves to sit on grid cells. */
+	/* The social links (landing-socials.ts): tiles of the grid, as wide as the button. Wide
+	 * screens: right of the button, the base on the button's row. Narrow screens: above it. */
+	const social = socialLayout(R, COL, ROW);
+	/** How far the socials move to sit on grid cells. */
 	let snap = $state({ x: 0, y: 0 });
 
 	const hexes = $derived.by(() => {
@@ -108,11 +95,11 @@
 		origin = { x: cx - g.left, y: cy - g.top };
 		if (!socialEl) return;
 		const n = socialEl.getBoundingClientRect();
-		const left = n.left - snap.x; // where the triangle sits before snapping
+		const left = n.left - snap.x; // where the socials sit before snapping
 		const top = n.top - snap.y;
-		// The anchor: the base cell under the apex, 2 columns in and 1.5 rows down.
-		const ax = left + 2 * COL + R;
-		const ay = top + 1.5 * ROW;
+		// The anchor: the centre of the middle column's base cell.
+		const ax = left + social.anchor.x;
+		const ay = top + social.anchor.y;
 		const wide = !matchMedia('(max-width: 1000px)').matches;
 		// Wide: snap towards the centre so it never pokes past the page margin, base on the
 		// button's row. Narrow: the nearest even column and row.
@@ -151,7 +138,7 @@
 		<!-- Static, trusted asset: the approved Dawn scene (night city, singularity, solarpunk city). -->
 		{@html scene}
 	</div>
-	<p class="worlds text-2xs" aria-hidden="true">
+	<p class="worlds text-xs" aria-hidden="true">
 		<span>You work to survive.</span><span>Robots work. We own them.</span>
 	</p>
 
@@ -202,15 +189,12 @@
 					<button type="button" class="pill tracking-button" onclick={onSignIn}>Sign in</button>
 				</nav>
 			</div>
-			<HexButton ripple width={CTA_W} height={ROW} inset={GAP} onclick={onJoin} bind:el={ctaEl}>
-				Join the waitlist
-			</HexButton>
 			{#if shown.length}
 				<nav
 					class="socials"
 					aria-label="Social media"
 					bind:this={socialEl}
-					style="width: {TRI_W}px; height: {TRI_H}px; transform: translate({snap.x}px, {snap.y}px)"
+					style="width: {social.width}px; height: {social.height}px; transform: translate({snap.x}px, {snap.y}px)"
 				>
 					{#each shown as s, i (s.name)}
 						<a
@@ -218,7 +202,7 @@
 							aria-label="Maia City on {s.name}"
 							target="_blank"
 							rel="noopener"
-							style="left: {socialLeft(i)}px; top: {socialTop(i)}px; width: {2 *
+							style="left: {social.left(i)}px; top: {social.top(i)}px; width: {2 *
 								R}px; height: {ROW}px"
 						>
 							<svg class="social-shape" viewBox="{-R} {-ROW / 2} {2 * R} {ROW}" aria-hidden="true">
@@ -229,6 +213,9 @@
 					{/each}
 				</nav>
 			{/if}
+			<HexButton ripple width={CTA_W} height={ROW} inset={GAP} onclick={onJoin} bind:el={ctaEl}>
+				Join the waitlist
+			</HexButton>
 		</div>
 	</div>
 </main>
@@ -474,22 +461,21 @@
 			display: flex;
 			flex-direction: column;
 		}
-		/* The whole scene at full width, both worlds in view, cropped to the band between the
-		   captions (y 120) and the singularity's label (y 580) of the 1440 x 900 plan. */
+		/* The whole scene at full width, both worlds in view, cropped from the top of the sky
+		   (y 0) to under the singularity's label (y 580) of the 1440 x 900 plan. */
 		.sky {
 			position: relative;
 			inset: auto;
-			aspect-ratio: 1440 / 460;
+			aspect-ratio: 1440 / 580;
 			overflow: hidden;
 		}
 		.sky :global(.dawn-scene) {
 			height: auto;
 			aspect-ratio: 1440 / 900;
-			margin-top: calc(-120 / 1440 * 100%);
 		}
-		/* The horizon sits at y 450 of the plan, 330 below the crop's top edge. */
+		/* The horizon sits at y 450 of the plan, 450 below the crop's top edge. */
 		.hexgrid {
-			top: calc(100vw * 330 / 1440 + 2px);
+			top: calc(100vw * 450 / 1440 + 2px);
 			height: auto;
 			bottom: 0;
 		}
@@ -543,19 +529,31 @@
 		.sky :global(text[font-family^='Unbounded']) {
 			display: none;
 		}
+		/* The scene's two lines, in the free sky above the skyline (I-364): readable HTML text
+		   instead of the scaled-down SVG captions, in the scene's own colours. */
 		.worlds {
-			display: grid;
-			grid-template-columns: 1fr 1fr;
-			gap: 12px;
+			position: absolute;
+			top: 0;
+			left: 0;
+			right: 0;
+			display: flex;
+			justify-content: space-between;
+			gap: 16px;
 			margin: 0;
-			padding: 14px 20px 0;
+			padding: 10px 16px 0;
 			font-family: var(--display);
 			line-height: 1.4;
 			text-transform: uppercase;
+			pointer-events: none;
+		}
+		.worlds span {
+			max-width: 12em;
+			text-wrap: balance;
+			color: var(--cream);
 		}
 		.worlds span:last-child {
 			text-align: right;
-			color: var(--gold);
+			color: var(--ground);
 		}
 	}
 </style>
