@@ -95,6 +95,7 @@ export const SYSTEMS = {
 	github: systemPrincipal('github', 'GitHub'),
 	polar: systemPrincipal('polar', 'Polar'),
 	postmark: systemPrincipal('postmark', 'Postmark'),
+	prs: systemPrincipal('prs', 'PR snapshot'),
 	release: systemPrincipal('release', 'release'),
 	schedule: systemPrincipal('schedule', 'schedule'),
 	zernio: systemPrincipal('zernio', 'Zernio')

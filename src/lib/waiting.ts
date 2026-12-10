@@ -13,6 +13,8 @@ export type PrFacts = {
 	/** When the head commit was committed: a draft silent for an hour has lost its worker. */
 	pushed_at?: string;
 	changes_requested?: boolean;
+	/** I-319: the branch the PR goes into: wait-pr settles a PR into main only after the judge. */
+	base?: string;
 };
 
 /** The checks main's rulesets require: until all have reported, a PR cannot merge. */
