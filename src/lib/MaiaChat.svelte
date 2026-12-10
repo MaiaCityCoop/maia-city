@@ -170,13 +170,9 @@
 			<ChatSteps steps={liveSteps} {onIntent} />
 		{/if}
 		{#if busy && liveText}
-			<!-- The bubble keeps white-space, but Svelte trims the breaks at the edges of the tag and of
-			     the {#if}: the compiled template is the same as on one line (checked on I-360). -->
-			<p class="msg assistant streaming radius-sm" class:unverified>
-				{liveText}{#if unverified}
-					<small class="badge text-xs">unverified, checking the receipt</small>
-				{/if}
-			</p>
+			<!-- The bubble keeps white-space, so it holds the text alone; its note is drawn by .unverified
+			     (I-360: a formatter lays an {#if} on lines of its own). -->
+			<p class="msg assistant streaming radius-sm" class:unverified>{liveText}</p>
 		{/if}
 		{#if busy}
 			<div class="msg assistant thinking radius-sm" role="status" aria-live="polite">
@@ -342,9 +338,11 @@
 	.streaming.unverified {
 		opacity: 0.7;
 	}
-	.badge {
+	.streaming.unverified::after {
+		content: 'unverified, checking the receipt';
 		display: block;
 		margin-top: 0.3rem;
+		font-size: var(--text-xs);
 		color: var(--muted);
 	}
 	/* I-283: one rounded container on the card's raised surface; the log above it may shrink, it may not. */
