@@ -23,13 +23,13 @@ import {
 	type AdapterName,
 	adapterOf,
 	FIRST_KINDS,
+	failureOf,
 	kindSpec,
 	OUTBOX,
 	outboxAdapter,
 	type Write
 } from '../outbox';
 import { log } from '../log';
-import { failureOf } from '../outbox/failure';
 import type { OpContext } from './registry';
 import { alone } from './tx';
 
