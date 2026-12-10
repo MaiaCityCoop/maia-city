@@ -27,6 +27,7 @@ import { harnessOps } from './harness';
 import { claimOps } from './claims';
 import { contentOps } from './content';
 import { intentOps } from './intents';
+import { intentPrOps } from './intent-pr';
 import { traceOps } from './trace';
 import { identityOps } from './identities';
 import { libraryOps } from './library';
@@ -69,6 +70,7 @@ export const ops: (Op & { capability: string })[] = [
 	...actorFlowOps,
 	...billingOps,
 	...intentOps,
+	...intentPrOps,
 	...traceOps,
 	...claimOps,
 	...gateOps,

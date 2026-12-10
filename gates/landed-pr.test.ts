@@ -79,8 +79,8 @@ test('every merge an agent makes into main is a squash; only promotions keep mer
 			expect(`${f}: ${line.trim()}`).toMatch(/--squash|'--squash'/);
 		}
 	}
-	// The PR helper says how intent PRs land.
-	expect(read('scripts/pr.ts')).toMatch(/squash/i);
+	// The op that opens intent PRs says how they land (I-299).
+	expect(read('api/ops/intent-pr.ts')).toMatch(/squash/i);
 });
 
 test('every caller of the runner grants each permission its jobs ask for', () => {
