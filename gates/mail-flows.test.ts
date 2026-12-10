@@ -3,10 +3,10 @@
 // template, stream, sample values) and the mail module sends only through them, so the admin
 // Automations view can never drift from what runs. Every template is reached by a flow and
 // renders with its flow's sample values; each flow shows its numbers from mail_message (I-148);
-// only admins read it; the view is read-only, draws trigger -> condition/wait -> mail, and is
-// its own chunk; since I-154 it is an admins' app in src/lib/apps.ts; since I-263 the mail flows
-// are lanes of the Flows view (src/lib/MailLane.svelte). Since I-262 each flow is an actor and its
-// numbers come from its instances' states.
+// only admins read it; the view is read-only and its own chunk; since I-154 it is an admins' app
+// in src/lib/apps.ts; since I-263 the mail flows are in the Flows view. Since I-262 each flow is an
+// actor and its numbers come from its instances' states; since I-317 it is drawn on the flow canvas
+// like every actor, and its inspector shows the mail.
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { ada, useBrain } from '../test/helpers/brain';
@@ -76,7 +76,7 @@ test('mail.flows shows every flow with its mail and its numbers; only admins rea
 test('the mail flows are drawn in the Flows view, the admins’, read-only, its own chunk', async () => {
 	const page = read('src/routes/+page.svelte');
 	// I-154: no tab bar; Flows is an admins' app in the registry, opened from its Dashboard tile.
-	// I-263: the Flows view replaced Automations; the mail flows are its mail lanes until I-262.
+	// I-263: the Flows view replaced Automations. I-317: a mail flow is an actor on its canvas.
 	const { appsFor } = await import('../src/lib/apps');
 	expect(appsFor('admin').find((a) => a.view === 'flows')?.title).toBe('Flows');
 	expect(appsFor('traveler').map((a) => a.view)).not.toContain('flows');
@@ -90,10 +90,11 @@ test('the mail flows are drawn in the Flows view, the admins’, read-only, its 
 	const view = read('src/lib/Flows.svelte');
 	const ops = [...view.matchAll(/op<[^>]*>\(\s*'([a-z_.]+)'/g)].map((m) => m[1]);
 	expect(ops).toContain('mail.flows');
-	expect(view).toMatch(/<MailLane\b/);
-	const lane = read('src/lib/MailLane.svelte');
-	for (const v of [view, lane])
+	// I-317: each mail flow is an actor on the flow canvas; its inspector shows the mail.
+	const inspector = read('src/lib/flow/Inspector.svelte');
+	expect(view).toMatch(/mail=\{mailOf\(node\)\}/);
+	expect(inspector).toContain('{mail.mail.subject}');
+	expect(inspector).toContain('{mail.mail.text}');
+	for (const v of [view, inspector])
 		expect(v).not.toMatch(/<(input|textarea|select|form)\b|contenteditable|\{@html/);
-	for (const node of ['trigger', 'condition', 'mail'])
-		expect(lane).toContain(`class="node ${node}"`);
 });
