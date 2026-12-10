@@ -2,27 +2,18 @@
 // BLAKE3, deduped) kept as an artifact of kind image, and the model reads it in that turn only:
 // later turns carry a short note instead of the bytes. The token estimate counts an image as a
 // fixed cost, not its base64 length, so one screenshot cannot spend a whole turn's budget.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import type { User } from '../api/identity';
+import { useLocal } from '../test/helpers/local';
 
-let runOp: (name: string, input: unknown, user: any) => Promise<any>;
 let setAiGateway: (g: any) => void;
-let stop = async () => {};
-const admin = { id: 'u-images', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const admin: User = { id: 'u-images', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const { run: runOp } = useLocal('gate-images', { as: admin, env: { REDPILL_API_KEY: 'rp-test' } });
 
 beforeAll(async () => {
-	process.env.REDPILL_API_KEY = 'rp-test';
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-images-${process.pid}`
-	});
-	stop = local.stop;
-	({ runOp } = await import('../api/ops'));
 	({ setAiGateway } = await import('../api/ai'));
 });
-afterAll(() => stop());
 
 type Msg = { role: string; content: string | null; images?: string[] };
 /** A 1x1 PNG. */

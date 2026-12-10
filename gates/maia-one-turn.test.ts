@@ -4,26 +4,26 @@
 // beside input instead of inside it; live answered bad_input and she only said she stopped.
 // Now one search with several words answers every op it names, a key outside op/input/each/fields
 // is refused saying where it belongs, and a turn that ends on a failed call says that error.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { beforeAll, expect, test } from 'bun:test';
+import type { User } from '../api/identity';
+import { useLocal } from '../test/helpers/local';
 
-let runOp: (name: string, input: unknown, user: any) => Promise<any>;
 let setAiGateway: (g: any) => void;
-let stop = async () => {};
-const admin = { id: 'u-one-turn', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const admin: User = {
+	id: 'u-one-turn',
+	name: 'Ada',
+	role: 'admin',
+	liveRole: 'admin',
+	agent: false
+};
+const { run: runOp } = useLocal('gate-one-turn', {
+	as: admin,
+	env: { REDPILL_API_KEY: 'rp-test' }
+});
 
 beforeAll(async () => {
-	process.env.REDPILL_API_KEY = 'rp-test';
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-one-turn-${process.pid}`
-	});
-	stop = local.stop;
-	({ runOp } = await import('../api/ops'));
 	({ setAiGateway } = await import('../api/ai'));
 });
-afterAll(() => stop());
 
 type Msg = { role: string; content: string | null };
 const call = (name: string, args: unknown) => ({

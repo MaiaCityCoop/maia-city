@@ -33,6 +33,23 @@ src/lib/GameScreen.svelte
 src/lib/Markdown.svelte
 src/lib/SignRelease.svelte
 
+# I-361 (slice 5 of I-315): Biome formats these Svelte files (biome.jsonc).
+src/lib/ArtifactAuthors.svelte
+src/lib/Async.svelte
+src/lib/BlobImage.svelte
+src/lib/Icon.svelte
+src/lib/Logo.svelte
+src/lib/Waitlist.svelte
+src/lib/shell/AsideMeta.svelte
+src/lib/shell/AsideNav.svelte
+src/lib/shell/AsideSection.svelte
+src/lib/shell/BottomBar.svelte
+src/lib/shell/Shell.svelte
+src/routes/+layout.svelte
+src/routes/privacy-policy/+page.svelte
+src/routes/profile/+page.svelte
+src/routes/site-notice/+page.svelte
+
 # Package Managers
 package-lock.json
 pnpm-lock.yaml

@@ -4,30 +4,21 @@
 // A claim with no change behind it is withdrawn, she is asked again with a tool required, and
 // if still nothing changed the admin is told so. Past false claims stop reaching her as her own
 // words, Waiting means intent.delegate, and an intent's title in her reply is its real one.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { beforeAll, expect, test } from 'bun:test';
 import { claimsAction, trueTitles } from '../api/maia-ground';
+import type { User } from '../api/identity';
+import { useLocal } from '../test/helpers/local';
 
-let runOp: (name: string, input: unknown, user: any) => Promise<any>;
 let setAiGateway: (g: any) => void;
-let sql: (q: string, p?: unknown[]) => Promise<any[]>;
-let stop = async () => {};
-const admin = { id: 'u-honest', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const admin: User = { id: 'u-honest', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const { run: runOp, sql } = useLocal('gate-honest', {
+	as: admin,
+	env: { REDPILL_API_KEY: 'rp-test' }
+});
 
 beforeAll(async () => {
-	process.env.REDPILL_API_KEY = 'rp-test';
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-honest-${process.pid}`
-	});
-	stop = local.stop;
-	({ runOp } = await import('../api/ops'));
 	({ setAiGateway } = await import('../api/ai'));
-	const { getAdapters } = await import('../api/adapters');
-	sql = (q, p = []) => getAdapters().db.query(q, p);
 });
-afterAll(() => stop());
 
 type Msg = { role: string; content: string | null };
 type Sent = { messages: Msg[]; toolChoice?: string };
