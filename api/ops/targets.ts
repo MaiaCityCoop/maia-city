@@ -2,7 +2,7 @@
 // the gates get harder; each target is read from what harness.metrics already measured (one copy of
 // every number) and held to its rule by the gates' own compare. A target nothing measures yet is
 // null, never met by default.
-import { compare, parseRule } from '../gates/rule';
+import { compare, parseRule } from '../gates';
 import type { OpContext } from './registry';
 import { ratio, type Ceiling } from './throughput';
 
