@@ -3,8 +3,9 @@
 import type { CiClaims } from '../ci';
 import { judgeValue } from '../gates';
 import { judgeReport } from '../judge';
+import { judgeSealed } from '../judge-seal';
 import type { OpContext } from './registry';
-import { type Earlier, sameInputs } from './verdict-inputs';
+import { EARLIER, type Earlier, sameInputs } from './verdict-inputs';
 
 type Planned = { gate_id: string; name: string; def_hash: string };
 
@@ -34,15 +35,21 @@ async function sameTree(ctx: OpContext, ci: CiClaims): Promise<string[]> {
 	return same;
 }
 
-/** The newest verdict of each planned gate version on these commits (and refs, if given). */
+/**
+ * The newest verdict of each planned gate version on these commits (and refs, if given). I-322: a
+ * newest row without the judge's seal counts as a failure: it is evidence of tampering, never a pass,
+ * and no older row stands in for it.
+ */
 async function newest(ctx: OpContext, gates: Planned[], shas: string[], ref?: string) {
-	const rows = await ctx.db.query<Earlier & { pass: boolean }>(
-		`SELECT DISTINCT ON (gate_id, def_hash) id, gate_id, def_hash, value, pass, commit_sha, input_hash FROM verdict
-		 WHERE commit_sha = ANY($1::text[]) AND def_hash = ANY($2::text[]) AND ($3::text IS NULL OR ref = $3)
-		 ORDER BY gate_id, def_hash, at DESC, xmin::text::bigint DESC`,
+	const rows = await ctx.db.query<Earlier>(
+		`SELECT DISTINCT ON (v.gate_id, v.def_hash) ${EARLIER} FROM verdict v
+		 WHERE v.commit_sha = ANY($1::text[]) AND v.def_hash = ANY($2::text[]) AND ($3::text IS NULL OR v.ref = $3)
+		 ORDER BY v.gate_id, v.def_hash, v.at DESC, v.xmin::text::bigint DESC`,
 		[shas, gates.map((g) => g.def_hash), ref ?? null]
 	);
-	return new Map(rows.map((v) => [`${v.gate_id} ${v.def_hash}`, v]));
+	return new Map(
+		rows.map((v) => [`${v.gate_id} ${v.def_hash}`, { ...v, pass: v.pass && judgeSealed(v) }])
+	);
 }
 
 /**
@@ -61,9 +68,7 @@ export async function reuseVerdicts(ctx: OpContext, ci: CiClaims, gates: Planned
 	const todo = gates.filter((g) => !own.get(key(g))?.pass);
 	if (!todo.length) return { reused: true, from: [ci.sha], missing: [], verdicts: [] };
 	const shas = await sameTree(ctx, ci);
-	const earlier = shas.length
-		? await newest(ctx, todo, shas)
-		: new Map<string, Earlier & { pass: boolean }>();
+	const earlier = shas.length ? await newest(ctx, todo, shas) : new Map<string, Earlier>();
 	// A failure on this commit or its tree is evidence: only gates neither judged look at inputs.
 	const unjudged = todo.filter((g) => !own.has(key(g)) && !earlier.has(key(g)));
 	const unchanged = await sameInputs(ctx, ci, unjudged);
