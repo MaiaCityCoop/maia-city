@@ -1,6 +1,7 @@
 // What the gate runner may call (role 'ci', reached only through runCiOp with a verified
 // GitHub OIDC token): which gates to run, their sources by hash, and reports to the judge.
 import * as z from 'zod';
+import { branchOf } from '../access';
 import type { CiClaims } from '../ci';
 import { BUILDING, LANDING, STATE_IS, UNSIGNED } from '../intent-lifecycle';
 import { CHECK_NAME, getForge } from '../forge';
@@ -356,10 +357,7 @@ export const ciOps = [
 		description:
 			"A push to next: the judge posts 'maia ci' on the token's commit, success when CI passed a main commit with the same git tree, failure otherwise. The live promotion PR's head is this commit.",
 		input: z.object({}).strict(),
-		run: (ctx) => {
-			if (pushedBranch(ctx.ci) !== 'next') throw new OpError(400, 'next_only');
-			return carryCiPass(ctx, ctx.ci!);
-		}
+		run: (ctx) => carryCiPass(ctx, ctx.ci!)
 	}),
 	defineOp({
 		name: 'gate.apply',
@@ -368,7 +366,6 @@ export const ciOps = [
 			"I-14: a push to main landed this PR, so the judge activates and retires what its intent proposed, before main's plan is made.",
 		input: z.object({ pr: z.number().int().positive() }),
 		run: async (ctx, { pr }) => {
-			if (pushedBranch(ctx.ci) !== 'main') throw new OpError(400, 'main_only');
 			const applied = await applyGateChanges(ctx, pr);
 			if (applied.length) await recheckOpen(ctx, pr);
 			return { applied };
@@ -386,7 +383,6 @@ export const ciOps = [
 				.max(50)
 		}),
 		run: async (ctx, { shas }) => {
-			if (pushedBranch(ctx.ci) !== 'main') throw new OpError(400, 'main_only');
 			return { restored: await restoreReverted(ctx, shas) };
 		}
 	}),
@@ -445,11 +441,11 @@ export const ciOps = [
 	})
 ];
 
-/** Which branch a push token is for; state ops accept only pushes. */
-function pushedBranch(ci: CiClaims | undefined) {
-	if (!ci || ci.event !== 'push') throw new OpError(400, 'push_only');
-	return /^refs\/heads\/(main|next|live)$/.exec(ci.ref)?.[1] ?? null;
-}
+/**
+ * The branch a push token is for. I-384: only a push token of that branch's runner group reaches a
+ * state op (api/access/groups.json), so the op reads the branch and never checks it again.
+ */
+const pushedBranch = (ctx: OpContext) => branchOf(ctx.ci!)!;
 
 /** States each branch moves intents from, and to. */
 const ADVANCE: Record<'next' | 'live', { from: string[]; to: string }> = {
@@ -560,8 +556,7 @@ export const stateOps = [
 				.optional()
 		}),
 		run: async (ctx, input) => {
-			const stage = pushedBranch(ctx.ci);
-			if (!stage) throw new OpError(400, 'push_only');
+			const stage = pushedBranch(ctx);
 			if (input.switch != null && stage !== 'next') throw new OpError(400, 'switch_next_only');
 			const wait = input.switch ?? 0;
 			const seconds = wait ? Math.max(1, input.seconds - wait) : input.seconds;
@@ -578,7 +573,6 @@ export const stateOps = [
 			"How many runtime invariants broke on next, as its /health answers after the smoke run (next's push only). Each active runtime gate (spec.path runtime/invariants) judges the count; a failing one keeps the train from being proposed.",
 		input: z.object({ invariants: z.number().int().min(0).max(1e9) }),
 		run: async (ctx, { invariants }) => {
-			if (pushedBranch(ctx.ci) !== 'next') throw new OpError(400, 'next_only');
 			const verdicts = await judgeReported(
 				ctx,
 				'runtime',
@@ -597,7 +591,6 @@ export const stateOps = [
 			"The planned gates whose locked source differs from main's committed file at their spec.path, as main's push job reads them from git (a gate with no file there is not counted). Each active divergence gate (spec.path divergence/gate-sources) judges how many there are; the log names them.",
 		input: z.object({ gates: z.array(z.string().regex(/^G-\d+$/)).max(1000) }),
 		run: async (ctx, { gates }) => {
-			if (pushedBranch(ctx.ci) !== 'main') throw new OpError(400, 'main_only');
 			const unit = gates.length ? `not main's file (${gates.join(', ')})` : "not main's file";
 			const verdicts = await judgeReported(
 				ctx,
@@ -619,7 +612,6 @@ export const stateOps = [
 			paths: z.array(z.string().min(1).max(500)).max(5000).optional()
 		}),
 		run: async (ctx, { pr, paths }) => {
-			if (pushedBranch(ctx.ci) !== 'main') throw new OpError(400, 'main_only');
 			const [i] = await ctx.db.query<{ id: string; seq: string; state: string }>(
 				'SELECT id, seq, state FROM intent WHERE pr_number = $1',
 				[pr]
@@ -647,8 +639,7 @@ export const stateOps = [
 		description: 'Intents whose merge commit may now be on the pushed branch (next or live).',
 		input: z.object({}),
 		run: async (ctx) => {
-			const branch = pushedBranch(ctx.ci);
-			if (branch !== 'next' && branch !== 'live') throw new OpError(400, 'next_or_live_only');
+			const branch = pushedBranch(ctx) as 'next' | 'live';
 			const rows = await ctx.db.query<{ seq: string; merge_sha: string }>(
 				`SELECT seq, merge_sha FROM intent WHERE merge_sha IS NOT NULL AND state = ANY($1::text[]) ORDER BY seq`,
 				[ADVANCE[branch].from]
@@ -663,8 +654,7 @@ export const stateOps = [
 			'These merge commits are on the pushed branch and its environment serves them: next marks their intents as being checked on next (they stay merged), live moves them to live.',
 		input: z.object({ shas: z.array(z.string().regex(/^[0-9a-f]{40}$/)).max(200) }),
 		run: async (ctx, { shas }) => {
-			const branch = pushedBranch(ctx.ci);
-			if (branch !== 'next' && branch !== 'live') throw new OpError(400, 'next_or_live_only');
+			const branch = pushedBranch(ctx) as 'next' | 'live';
 			const { from, to } = ADVANCE[branch];
 			if (branch === 'next') {
 				// I-78: on next a merged intent is being checked; it moves to proposal once next is green.
@@ -707,9 +697,8 @@ export const stateOps = [
 			gates: z.array(z.string().max(20)).max(50).optional()
 		}),
 		run: async (ctx, { status, gates }) => {
-			const ci = ctx.ci;
-			if (!ci || ci.event !== 'merge_group' || ci.pr == null)
-				throw new OpError(400, 'merge_queue_only');
+			// I-384: only a merge-queue token (ci-queue) reaches this op, and it always names its PR.
+			const ci = ctx.ci!;
 			const [i] = await ctx.db.query<{ id: string; seq: string }>(
 				`UPDATE intent SET queued_at = CASE WHEN $2 = 'queued' THEN now() ELSE NULL END
 				 WHERE pr_number = $1 RETURNING id, seq`,
@@ -735,7 +724,6 @@ export const stateOps = [
 			'next measured every planned gate green at this push: merged intents whose merge commits it carries move to proposal (I-78), and one release of everything in proposal opens for this commit, where a person signs it with a passkey (I-11).',
 		input: z.object({ shas: z.array(z.string().regex(/^[0-9a-f]{40}$/)).max(200) }),
 		run: async (ctx, { shas }) => {
-			if (pushedBranch(ctx.ci) !== 'next') throw new OpError(400, 'next_only');
 			const rows = await ctx.db.query<{ id: string; seq: string }>(
 				`SELECT id, seq FROM intent WHERE merge_sha = ANY($1::text[]) AND ${STATE_IS('state', 'merged')}`,
 				[shas]
@@ -760,7 +748,6 @@ export const stateOps = [
 			"main's newest commit whose verdicts all passed: the lower bound when a red main is bisected.",
 		input: z.object({}),
 		run: async (ctx) => {
-			if (pushedBranch(ctx.ci) !== 'main') throw new OpError(400, 'main_only');
 			const [row] = await ctx.db.query<{ commit_sha: string }>(
 				`SELECT commit_sha FROM verdict WHERE ref = 'refs/heads/main'
 				 GROUP BY commit_sha HAVING bool_and(pass)
@@ -780,7 +767,6 @@ export const stateOps = [
 			gates: z.array(z.string().max(20)).min(1).max(50)
 		}),
 		run: async (ctx, { pr, sha, gates }) => {
-			if (pushedBranch(ctx.ci) !== 'main') throw new OpError(400, 'main_only');
 			const i = await blamed(ctx, pr, sha, gates);
 			if (!i) return { moved: [] };
 			await appendTrace(ctx, {
@@ -806,7 +792,6 @@ export const stateOps = [
 			checks: z.array(z.string().max(40)).min(1).max(20)
 		}),
 		run: async (ctx, { pr, sha, checks }) => {
-			if (pushedBranch(ctx.ci) !== 'next') throw new OpError(400, 'next_only');
 			const i = await blamed(ctx, pr, sha, checks);
 			if (!i) return { moved: [] };
 			await appendTrace(ctx, {

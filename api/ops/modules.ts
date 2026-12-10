@@ -5,7 +5,6 @@
 export { actorFlowOps } from './actor-flows';
 export { actorOps } from './actors';
 export { artifactFromBranchOps } from './artifact-from-branch';
-export { billingOps } from './billing';
 export { billingEventOps } from './billing-events';
 export { billingSelfOps } from './billing-self';
 export { bootOps } from './boot';

@@ -1,12 +1,11 @@
-// I-133 Billing 1: products and the webhook as code. billing.sync runs in next, with the key next
-// holds, when CI asks: Polar's products are made to match api/billing/products.ts, and the
-// webhook is registered. The secret Polar returns stays in this database; no op returns it.
+// I-133 Billing 1: products and the webhook as code. The billing actor's sync (I-267, through the
+// outbox once per deployed commit) makes Polar's products match api/billing/products.ts and
+// registers the webhook; no CI token asks for it (I-384). The secret Polar returns stays in this
+// database; no op returns it.
 import type { Polar } from '@polar-sh/sdk/2026-10';
-import * as z from 'zod';
-import { getPolar } from '../billing';
-import { PRODUCTS, WEBHOOK_EVENTS } from '../billing';
+import { getPolar, PRODUCTS, WEBHOOK_EVENTS } from '../billing';
 import { config } from '../config';
-import { defineOp, OpError, type OpContext } from './registry';
+import type { OpContext } from './registry';
 
 type Wanted = (typeof PRODUCTS)[number];
 type Existing = Awaited<ReturnType<Polar['products']['list']>>['items'][number];
@@ -154,18 +153,3 @@ export async function sync(ctx: OpContext, polar: Polar) {
 	const products = await syncProducts(ctx, polar);
 	return { ...products, webhook: await syncWebhook(ctx, polar) };
 }
-
-export const billingOps = [
-	defineOp({
-		name: 'billing.sync',
-		kind: 'mutation',
-		description:
-			"Make Polar's products match the products file and register our one webhook for every event type, removing any other. Counts only.",
-		input: z.object({}),
-		run: async (ctx) => {
-			const polar = getPolar();
-			if (!polar) throw new OpError(400, 'billing_unavailable');
-			return sync(ctx, polar);
-		}
-	})
-];

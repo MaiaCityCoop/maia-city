@@ -7,9 +7,12 @@
 		"avenMAIA": ["avenmaia"]
 	},
 	"runners": {
-		"gates": ["ci-gates"],
-		"ci": ["ci-workflow"],
-		"billing": ["billing-runner"]
+		"gates pull_request": ["ci-pr"],
+		"gates merge_group": ["ci-queue"],
+		"gates push main": ["ci-main"],
+		"gates push next": ["ci-next"],
+		"gates push live": ["ci-live"],
+		"ci push main": ["ci-workflow"]
 	},
 	"systems": {
 		"accounts": ["system-accounts"],
@@ -33,14 +36,31 @@
 			"description": "avenMAIA, acting for her person: a subset of that account, full intent, todo, trace, artifact and identity management, reads and the brain; never more than her person (I-176)",
 			"agent": true
 		},
-		"ci-gates": {
-			"description": "The gate runner, by its verified GitHub OIDC token"
+		"ci-pr": {
+			"description": "The gate runner on a pull request, by its verified GitHub OIDC token: plans, reads sources and reports for its own commit; never moves state (I-384)"
+		},
+		"ci-queue": {
+			"description": "The gate runner in the merge queue: a PR run, and the queue's own state.queue (I-384)",
+			"includes": ["ci-pr"]
+		},
+		"ci-push": {
+			"description": "What a gate runner push run on main, next or live shares: a run, its stage time, the sync of delivered states (I-384)",
+			"includes": ["ci-pr"]
+		},
+		"ci-main": {
+			"description": "The gate runner on a push to main (I-384)",
+			"includes": ["ci-push"]
+		},
+		"ci-next": {
+			"description": "The gate runner on a push to next (I-384)",
+			"includes": ["ci-push"]
+		},
+		"ci-live": {
+			"description": "The gate runner on a push to live (I-384)",
+			"includes": ["ci-push"]
 		},
 		"ci-workflow": {
 			"description": "ci.yml on main: reports only its own pass (I-68)"
-		},
-		"billing-runner": {
-			"description": "The billing sync workflow (I-133)"
 		},
 		"webhook-github": {
 			"description": "GitHub's webhook, by its verified signature (I-335)"

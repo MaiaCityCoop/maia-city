@@ -88,12 +88,27 @@ export function effective(group: string, seen: string[] = []): Set<string> {
 export const roleGroups = (role?: string | null): string[] => (role && SPEC.roles[role]) || [];
 
 /**
+ * I-384: a runner group is keyed by what the verified token proves: the workflow ('gates' for the
+ * gate runner, 'ci' for ci.yml), the event and, on a push, the branch. A pull request's token thus
+ * holds only what groups.json gives "gates pull_request", whatever op it asks for. A push of any
+ * other ref is in no group.
+ */
+const runnerKey = (ci: CiClaims) =>
+	[ci.runner ?? 'gates', ci.event, ci.event === 'push' ? branchOf(ci) : null]
+		.filter(Boolean)
+		.join(' ');
+
+/** The long-lived branch a push token's ref names (main, next or live), else null. */
+export const branchOf = (ci: CiClaims) =>
+	/^refs\/heads\/(main|next|live)$/.exec(ci.ref)?.[1] as 'main' | 'next' | 'live' | undefined;
+
+/**
  * The groups a principal is in. An agent client named in groups.json (avenMAIA) has its own
  * groups instead of its person's; any other agent has its person's, less what is human-only. A
  * system principal (built only at the door, api/ops/index.ts) is in the groups its id declares.
  */
 export function groupsOf(user: User, ci?: CiClaims): string[] {
-	if (ci) return SPEC.runners[ci.runner ?? 'gates'] ?? [];
+	if (ci) return SPEC.runners[runnerKey(ci)] ?? [];
 	if (isSystem(user)) return SPEC.systems[user.id] ?? [];
 	const own = user.agent && user.client ? SPEC.clients[user.client] : undefined;
 	return own ?? roleGroups(user.role);
@@ -168,7 +183,7 @@ const RUNNER_GROUPS = Object.values(SPEC.runners).flat();
 
 /**
  * A CI op, for a verified GitHub OIDC token: one no runner holds is unknown here (404, as it is
- * reached through runOp); one another runner holds is forbidden (I-68, I-133).
+ * reached through runOp); one another runner group holds is forbidden (I-68, I-384).
  */
 export function authorizeCi(ci: CiClaims, capability: string): void {
 	if (!holds(RUNNER_GROUPS, capability)) throw new OpError(404, 'unknown_op');

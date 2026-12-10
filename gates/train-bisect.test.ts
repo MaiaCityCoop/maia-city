@@ -101,7 +101,7 @@ test('a red train sends only the guilty intent back to working; the rest stay', 
 			{ pr: 302, sha: 'f'.repeat(40), checks: ['mcp'] },
 			push('refs/heads/main')
 		),
-		'next_only'
+		'forbidden'
 	);
 	const r = await runCiOp(
 		'state.red_train',

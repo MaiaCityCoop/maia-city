@@ -4,7 +4,7 @@ import * as z from 'zod';
 import { restoreGateChanges } from '../judge';
 import { IS_OPEN, isDelivered } from '../intent-lifecycle';
 import { appendTrace, moveIntent } from './intents';
-import { defineOp, OpError, type OpContext } from './registry';
+import { defineOp, type OpContext } from './registry';
 
 type Row = {
 	id: string;
@@ -99,9 +99,7 @@ export const syncOps = [
 			reverted: z.array(name).max(5000)
 		}),
 		run: async (ctx, { intents, reverted }) => {
-			const ci = ctx.ci;
-			if (!ci || ci.event !== 'push' || !/^refs\/heads\/(main|next|live)$/.test(ci.ref))
-				throw new OpError(400, 'push_only');
+			// I-384: only a push token of main, next or live (ci-push) reaches this op.
 			const git = new Map(intents.map((i) => [i.name, i]));
 			const rows = await ctx.db.query<Row>(
 				`SELECT id, 'I-' || seq AS name, state, delegate_to, next_at FROM intent

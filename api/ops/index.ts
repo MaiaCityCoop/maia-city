@@ -126,7 +126,7 @@ export async function runCiOp(name: string, rawInput: unknown, ci: CiClaims): Pr
 	return observed(name, 'ci', async () => {
 		const op = byName.get(name);
 		if (!op) throw new OpError(404, 'unknown_op');
-		// I-68, I-133: each runner holds its own ops (api/access/capabilities); none holds another's.
+		// I-68, I-384: each runner group, by workflow, event and branch, holds only its own ops.
 		authorizeCi(ci, op.capability);
 		const input = parse(op, rawInput);
 		return [input, await op.run({ ...contextFor(CI_USER), ci }, input)];

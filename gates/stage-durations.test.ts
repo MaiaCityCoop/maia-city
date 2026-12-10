@@ -75,7 +75,7 @@ test('the stage comes from the token; PRs report none; each stage has its own ga
 	expect((await report('live', 60)).verdicts).toEqual([]);
 	await expect(
 		ci('stage.report', { seconds: 10 }, claims.pr(9, 'f'.repeat(40), { runId: 'p' }))
-	).rejects.toThrow('push_only');
+	).rejects.toThrow('forbidden');
 	await expect(ci('stage.report', { seconds: -1 }, push('main'))).rejects.toThrow();
 });
 

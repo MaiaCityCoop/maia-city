@@ -8,7 +8,7 @@
 //   - a principal in no group is refused everything; a group grants only declared capabilities.
 //   - a human-only capability (a release signature, a post approval) is never granted to an
 //     agent, and an agent never has more than the person it acts for.
-//   - CI capabilities belong to the runners alone, each runner to its own (I-68, I-133).
+//   - CI capabilities belong to the runners alone, each workflow to its own (I-68, I-384).
 //   - the effective grants are golden, one file per capability, so every change is a diff.
 // That the decisions live only there is counted by gates/arch/access-outside-caps.ts (== 0).
 import { expect, test } from 'bun:test';
@@ -111,21 +111,26 @@ test('human-only capabilities never reach an agent; an agent never exceeds its p
 	for (const c of catalog(undefined, agent as never)) expect(human, c.name).not.toContain(c.name);
 });
 
-test('CI capabilities are the runners’ alone, each runner its own', async () => {
+test('CI capabilities are the runners’ alone, each workflow its own', async () => {
 	const { runners, roles } = groupsSpec();
 	const { effective, authorizeCi } = await access();
 	const held = (gs: string[]) => new Set(gs.flatMap((g) => [...effective(g)]));
 	const people = held(Object.values(roles).flat());
+	// I-384: a runner group is keyed "<workflow> <event>[ <branch>]"; one workflow's events and
+	// branches share its PR run, two workflows share nothing.
+	const workflow = (key: string) => key.split(' ')[0];
 	const sets = Object.entries(runners).map(([r, gs]) => [r, held(gs)] as const);
 	for (const [r, caps] of sets) {
 		for (const c of caps) expect(people.has(c), `${r}: ${c}`).toBe(false);
 		for (const [other, theirs] of sets)
-			if (other !== r)
+			if (workflow(other) !== workflow(r))
 				for (const c of caps) expect(theirs.has(c), `${r}/${other}: ${c}`).toBe(false);
 	}
-	const ci = (runner?: string) => ({ runner }) as never;
+	const main = { ref: 'refs/heads/main', event: 'push' };
+	const ci = (runner?: string) => ({ ...main, runner }) as never;
 	expect(() => authorizeCi(ci('ci'), 'ci.passed')).not.toThrow();
 	expect(() => authorizeCi(ci(), 'ci.passed')).toThrow('forbidden');
+	expect(() => authorizeCi(ci('ci'), 'gate.report')).toThrow('forbidden');
 	expect(() => authorizeCi(ci('ci'), 'intent.get')).toThrow('unknown_op');
 });
 

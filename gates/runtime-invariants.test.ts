@@ -66,11 +66,11 @@ test('runtime.report on next judges every active runtime gate; a broken invarian
 		[2, false]
 	]);
 	// Reported on next only: main measures, live serves what next already passed.
-	await expect(ci('runtime.report', { invariants: 0 }, push('main'))).rejects.toThrow('next_only');
-	await expect(ci('runtime.report', { invariants: 0 }, push('live'))).rejects.toThrow('next_only');
+	await expect(ci('runtime.report', { invariants: 0 }, push('main'))).rejects.toThrow('forbidden');
+	await expect(ci('runtime.report', { invariants: 0 }, push('live'))).rejects.toThrow('forbidden');
 	await expect(
 		ci('runtime.report', { invariants: 0 }, claims.pr(9, 'e'.repeat(40), { runId: 'p' }))
-	).rejects.toThrow(/(next|push)_only/);
+	).rejects.toThrow('forbidden');
 	await expect(ci('runtime.report', { invariants: -1 }, push('next'))).rejects.toThrow();
 });
 

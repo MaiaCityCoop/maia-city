@@ -1,1 +1,1 @@
-["ci-gates"]
+["ci-live", "ci-main", "ci-next", "ci-pr", "ci-push", "ci-queue"]
