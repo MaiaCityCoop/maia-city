@@ -156,7 +156,6 @@ test('a ruleset changed on GitHub by hand is drift, named; the files match thems
 		found.some((d) => d.startsWith('checks: live: rules is') && d.includes('maia judge@any'))
 	).toBe(true);
 	expect(found).toContain('made by hand: on GitHub but in no file under .github/rulesets');
-	expect(read('.github/workflows/reconcile.yml')).toContain('bun scripts/rulesets.ts');
 });
 
 test('a promotion that cannot merge for 10 minutes is an alarm naming the check it lacks', () => {

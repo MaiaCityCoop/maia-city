@@ -4,7 +4,7 @@
 // CI, then waits (every 30 s at most, I-105) until GitHub shows the PR and prints its URL.
 //   bun scripts/pr.ts --title "What changed (I-123)" [--body "..." | --body-file path] [--branch b]
 // Push the branch first. No App key is ever on this machine.
-// An intent PR into main lands by squash (auto-merge.yml, I-56): one commit per intent whose
+// An intent PR into main lands by squash (live switches auto-merge on, I-56, I-251): one commit per intent whose
 // subject ends in "(#PR)". Never merge one with --merge; only promotions keep merge commits (I-141).
 import { readFileSync } from 'node:fs';
 import { openPrOf } from './gh';

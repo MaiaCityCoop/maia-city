@@ -3,7 +3,8 @@
 // decides from the facts alone; run as a script, it gathers the facts with gh and each
 // environment's /health and carries out the actions with the App token (GH_TOKEN). I-203: a revert
 // of main that can never land (red on its own checks, or conflicting) is closed with a note.
-// No package imports: the job never runs `bun install`.
+// I-254: live runs the pass every 10 minutes (/jobs/reconcile) and the workflow is gone; this
+// script stays as a manual tool: `GH_TOKEN=<token> bun scripts/reconcile.ts`. No package imports.
 import { landPr, tools } from './gh';
 import { API as HEALTH } from './provenance';
 import { BRANCHES, HEALED_WORKFLOWS, requiredOn } from '../api/checks';
