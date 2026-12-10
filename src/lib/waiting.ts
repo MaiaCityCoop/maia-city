@@ -1,7 +1,15 @@
 // I-61: why a card with an open PR waits. No runtime dependencies, so gates can import it.
 
-/** title: a check run's own title (the judge's says what holds it, I-225). */
-export type PrCheck = { name: string; state: 'passed' | 'failed' | 'running'; title?: string };
+/**
+ * title: a check run's own title (the judge's says what holds it, I-225). waiting: a running check
+ * run that has no runner yet (I-366: live holds worker starts on these).
+ */
+export type PrCheck = {
+	name: string;
+	state: 'passed' | 'failed' | 'running';
+	title?: string;
+	waiting?: true;
+};
 /** I-259: draft, labels, pushed_at and changes_requested are what live's stall sweep reads. */
 export type PrFacts = {
 	conflict: boolean;

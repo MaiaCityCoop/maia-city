@@ -24,21 +24,21 @@ export type Secret = {
 export const SECRETS = {
 	database: {
 		env: 'DATABASE_URL',
-		owners: ['api/adapters/index.ts', 'scripts/bundle-smoke.mjs'],
+		owners: ['api/adapters/index.ts', 'scripts/bundle-smoke.ts'],
 		hosts: ['neon.tech'],
 		deploy: 'neon',
 		description: "This environment's Postgres: the pool the Neon adapters open."
 	},
 	realtime: {
 		env: 'NEON_REALTIME_SECRET',
-		owners: ['api/adapters/index.ts', 'scripts/bundle-smoke.mjs'],
+		owners: ['api/adapters/index.ts', 'scripts/bundle-smoke.ts'],
 		hosts: [],
 		deploy: 'neon',
 		description: 'Seals the live queries a browser may subscribe to (Neon Realtime).'
 	},
 	auth: {
 		env: 'BETTER_AUTH_SECRET',
-		owners: ['api/auth.ts', 'api/judge-seal.ts', 'scripts/bundle-smoke.mjs'],
+		owners: ['api/auth.ts', 'api/judge-seal.ts', 'scripts/bundle-smoke.ts'],
 		hosts: [],
 		description:
 			"Better Auth's signing secret: the account system (live) refuses to start without it. The judge derives its verdict seal key from it (I-322)."

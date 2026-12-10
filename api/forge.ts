@@ -6,7 +6,7 @@ import { SignJWT } from 'jose';
 import type { PrCheck, PrFacts } from '../src/lib/waiting';
 /** I-319: what pr_facts stores of a PR, for api code that must not reach into src (G-249). */
 export type { PrFacts };
-import { CHECK, checkState, type CheckContext } from './checks';
+import { CHECK, checkState as classify, type CheckContext } from './checks';
 import { config } from './config';
 import { API, gh } from './forge-http';
 import { branchesAndRuns, pipelineMethods } from './forge-pipeline';
@@ -138,6 +138,17 @@ type OpenPull = Pull & {
 const PULL = `mergeable reviewDecision isInMergeQueue isDraft baseRefName labels(first: 20) { nodes { name } }
 	commits(last: 1) { nodes { commit { committedDate statusCheckRollup { contexts(first: 100) { nodes {
 	... on CheckRun { name status conclusion title } ... on StatusContext { context state } } } } } } }`;
+
+/** I-366: GitHub's statuses of a check run that waits for a runner. */
+const WAITING = ['QUEUED', 'WAITING', 'PENDING', 'REQUESTED'];
+
+/** I-319's one classifier (api/checks.ts), and I-366: a running check run that waits for a runner says so. */
+export function checkState(c: CheckContext): PrCheck {
+	const check = classify(c);
+	return check.state === 'running' && 'status' in c && WAITING.includes(c.status)
+		? { ...check, waiting: true }
+		: check;
+}
 
 /** I-252, I-319: every open PR, with its snapshot, in one GraphQL call. */
 const OPEN_PULLS = `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {
