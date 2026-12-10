@@ -21,4 +21,5 @@ export {
 	type TreeEntry,
 	type TreeIndex
 } from './inputs';
+export { gitBlobId } from './git-oid';
 export { SEAL_VERSION, sealHolds, sealKey, sealOf, type Sealed } from './seal';

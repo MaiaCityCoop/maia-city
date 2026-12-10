@@ -30,7 +30,7 @@ test('the menu shows name and role, signs out, closes on Escape or outside, stay
 	const menu = pill.slice(pill.search(/<div\s+class="account\b[^"]*"\s+role="menu"/));
 	expect(menu).toMatch(/\{me\.name\}/);
 	expect(menu).toMatch(/\{me\.role\}/);
-	expect(menu).toMatch(/role="menuitem"[^>]*onclick=\{onSignOut\}[^>]*>Sign out</);
+	expect(menu).toMatch(/role="menuitem"[^>]*onclick=\{onSignOut\}[^>]*>\s*Sign out\s*</);
 	expect(pill).toMatch(/e\.key === 'Escape'/);
 	expect(pill).toMatch(/onpointerdown=\{outside\}/);
 	expect(pill).toMatch(/window\.innerWidth - w - MARGIN/);

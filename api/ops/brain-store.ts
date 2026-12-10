@@ -1,8 +1,8 @@
 // I-97 The brain's store helpers: every database call of the brain lives under api/ops (G-34), and
 // later brains (recall, consolidation, wake, view) build on these rather than repeat them.
 import * as z from 'zod';
-import type { Memory } from '../brain/types';
-import { reconsolidate } from '../brain/laws';
+import type { Memory } from '../brain';
+import { reconsolidate } from '../brain';
 import { OpError, type OpContext, one } from './registry';
 import { authorize } from '../access';
 import { transaction } from './tx';

@@ -11,7 +11,7 @@
 //   HETZNER_API_KEY   DNS (live only; Hetzner Cloud DNS API first, legacy dns.hetzner.com second)
 import { AccountClient, ServerClient } from 'postmark';
 import type { WebhookRequestTriggers } from 'postmark/dist/client/models';
-import { postmarkWebhookAuth } from '../api/mail/webhook';
+import { postmarkWebhookAuth } from '../api/postmark-webhook';
 import { hetznerDns, type Dns, type DnsRecord } from './hetzner-dns';
 import { apiUrl, wanted, ZONE, type Env } from './postmark-state';
 import { retry } from '../api/retry';

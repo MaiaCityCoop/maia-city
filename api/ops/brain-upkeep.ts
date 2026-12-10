@@ -13,9 +13,9 @@ import {
 	UPKEEP,
 	writtenLesson,
 	type Depth
-} from '../brain/consolidate';
-import { decayStep, livedHours } from '../brain/laws';
-import type { Memory } from '../brain/types';
+} from '../brain';
+import { decayStep, livedHours } from '../brain';
+import type { Memory } from '../brain';
 import { askPass } from './brain-ask';
 import { brainEmbedder, indexPending, INDEX } from './brain-recall';
 import { tx, type Q, M_MEMORY_ROW } from './brain-store';

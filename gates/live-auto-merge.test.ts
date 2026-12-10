@@ -1,4 +1,5 @@
 // G (I-251) Live switches a PR's auto-merge on itself, on every push.
+// v2 (I-379): this is main's file; the active version had diverged from it since #672.
 // 2026-12-10: a workflow minted the App's token after every CI run only to switch auto-merge on,
 // though live already hears every push through GitHub's webhook. Now:
 //   - a ready PR into main from this repository gets auto-merge switched on by live, through the

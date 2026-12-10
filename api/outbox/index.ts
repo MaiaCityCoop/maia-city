@@ -14,6 +14,7 @@ import { zernio } from './zernio';
 
 export { BUDGET } from './github';
 export type { FireWrite } from './claude-tasks';
+export { type Failure, failureOf } from './failure';
 
 export const OUTBOX = {
 	github,
@@ -40,6 +41,9 @@ const KINDS: Record<string, Kind<Write>> = Object.assign(
 	...Object.values(OUTBOX).map((a) => a.kinds)
 );
 export const kindSpec = (kind: Write['kind']) => KINDS[kind]!;
+
+/** I-402: the kinds a drain takes before any other, whatever their age. */
+export const FIRST_KINDS = Object.keys(KINDS).filter((k) => KINDS[k]!.first);
 
 /** The adapter a kind goes through. */
 export const adapterOf = (kind: Write['kind']): AdapterName =>
