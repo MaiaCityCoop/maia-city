@@ -297,6 +297,27 @@ async function judgeAll(ctx: OpContext, reports: z.infer<typeof report>[]) {
 	return { results };
 }
 
+/**
+ * I-22, I-321: a commit the gate runner's bisect blamed (on main, or in next's train) is reverted
+ * by live: one outbox write per commit, which opens the revert PR as the App. Answers the PR's
+ * intent when it is still unsigned work to hand back.
+ */
+async function blamed(ctx: OpContext, pr: number, sha: string, failed: string[]) {
+	const [i] = await ctx.db.query<{ id: string; seq: string; state: string }>(
+		'SELECT id, seq, state FROM intent WHERE pr_number = $1',
+		[pr]
+	);
+	const open = i && (UNSIGNED as readonly string[]).includes(i.state) ? i : null;
+	await send(ctx, {
+		kind: 'revert',
+		sha,
+		pr,
+		intent: open ? `I-${open.seq}` : null,
+		gates: failed
+	});
+	return open;
+}
+
 export const ciOps = [
 	defineOp({
 		name: 'gate.sources',
@@ -669,24 +690,21 @@ export const stateOps = [
 		name: 'state.red',
 		kind: 'mutation',
 		description:
-			"Bisect on main blamed this PR's commit: its intent goes back to working with the failing gates and the revert recipe.",
+			"Bisect on main blamed this PR's commit: live opens a PR that reverts it (I-321), and its intent goes back to working with the failing gates.",
 		input: z.object({
 			pr: z.number().int().positive(),
 			sha: z.string().regex(/^[0-9a-f]{40}$/),
 			gates: z.array(z.string().max(20)).min(1).max(50)
 		}),
 		run: async (ctx, { pr, sha, gates }) => {
-			const [i] = await ctx.db.query<{ id: string; seq: string; state: string }>(
-				'SELECT id, seq, state FROM intent WHERE pr_number = $1',
-				[pr]
-			);
-			if (!i || !(UNSIGNED as readonly string[]).includes(i.state)) return { moved: [] };
+			const i = await blamed(ctx, pr, sha, gates);
+			if (!i) return { moved: [] };
 			await appendTrace(ctx, {
 				about: [i.id],
 				kind: 'blocked',
 				title: `Red on main: ${gates.join(', ')}`,
 				description: `Bisect blamed ${sha.slice(0, 7)} (PR #${pr}) at main ${ctx.ci!.sha.slice(0, 7)}`,
-				summary: `The commit of PR #${pr} turned these gates red on main: ${gates.join(', ')}. Revert it on a branch and open a PR:\n\n\`\`\`\ngit revert ${sha}\n\`\`\`\n\nThen fix the change and ship it again as a new PR.`
+				summary: `The commit of PR #${pr} turned these gates red on main: ${gates.join(', ')}. Live opens a PR that reverts it and merges itself (I-22, I-321); by hand:\n\n\`\`\`\ngit revert ${sha}\n\`\`\`\n\nThen fix the change and ship it again as a new PR.`
 			});
 			await handBack(ctx, i, pr, `Red on main at ${ctx.ci!.sha.slice(0, 7)}`);
 			return { moved: [`I-${i.seq}`] };
@@ -697,24 +715,21 @@ export const stateOps = [
 		name: 'state.red_train',
 		kind: 'mutation',
 		description:
-			"next's smoke check failed after a promotion and the train bisect blamed this PR's commit on main: its intent goes back to working; the train's other intents are untouched.",
+			"next's smoke check failed after a promotion and the train bisect blamed this PR's commit on main: live opens a PR into main that reverts it (I-321) and its intent goes back to working; the train's other intents are untouched.",
 		input: z.object({
 			pr: z.number().int().positive(),
 			sha: z.string().regex(/^[0-9a-f]{40}$/),
 			checks: z.array(z.string().max(40)).min(1).max(20)
 		}),
 		run: async (ctx, { pr, sha, checks }) => {
-			const [i] = await ctx.db.query<{ id: string; seq: string; state: string }>(
-				'SELECT id, seq, state FROM intent WHERE pr_number = $1',
-				[pr]
-			);
-			if (!i || !(UNSIGNED as readonly string[]).includes(i.state)) return { moved: [] };
+			const i = await blamed(ctx, pr, sha, checks);
+			if (!i) return { moved: [] };
 			await appendTrace(ctx, {
 				about: [i.id],
 				kind: 'blocked',
 				title: `Red on next: ${checks.join(', ')}`,
 				description: `Train bisect blamed ${sha.slice(0, 7)} (PR #${pr}) at next ${ctx.ci!.sha.slice(0, 7)}`,
-				summary: `After the promotion, next's smoke check failed (${checks.join(', ')}) and a local run of each train commit blamed PR #${pr}. The rest of the train moves on. A revert PR into main opens by itself (I-22); by hand:\n\n\`\`\`\ngit revert ${sha}\n\`\`\`\n\nThen fix the change and ship it again as a new PR.`
+				summary: `After the promotion, next's smoke check failed (${checks.join(', ')}) and a local run of each train commit blamed PR #${pr}. The rest of the train moves on. Live opens a revert PR into main that merges itself (I-22, I-321); by hand:\n\n\`\`\`\ngit revert ${sha}\n\`\`\`\n\nThen fix the change and ship it again as a new PR.`
 			});
 			await handBack(ctx, i, pr, `Red on next at ${ctx.ci!.sha.slice(0, 7)}`);
 			return { moved: [`I-${i.seq}`] };
