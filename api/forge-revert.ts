@@ -5,6 +5,7 @@
 // GitHub has no revert endpoint, so the revert is made with its git data API: an undo commit (the
 // guilty commit's parent's tree, on top of the guilty commit) merged into a branch at main's head.
 // Their merge base is the guilty commit, so the merge is exactly `git revert`; a conflict is 409.
+import { gh, ghWrite } from './forge-http';
 import { openOrUpdatePr, type PrCall } from './forge-pr';
 
 /** What a red run hands live: the guilty commit, its PR, the intent and the gates that failed. */
@@ -68,7 +69,8 @@ export async function revertPr(call: PrCall, repo: string, r: RevertWrite): Prom
 			head: undo.sha
 		})) as typeof merged;
 	} catch (e) {
-		await call('DELETE', `${at}/git/refs/${ref}`).catch(() => undefined);
+		// The branch goes either way: a later red run makes it afresh.
+		await call('DELETE', `${at}/git/refs/${ref}`);
 		if (status(e) === 409) return { skipped: 'conflict' };
 		throw e;
 	}
@@ -93,4 +95,19 @@ export async function revertPr(call: PrCall, repo: string, r: RevertWrite): Prom
 		draft: false
 	});
 	return { pr };
+}
+
+/**
+ * The forge's revert on GitHub, with the App's installation token. A DELETE answers 204 with no
+ * body, so it goes through ghWrite; everything else answers JSON.
+ */
+export function revertMethods(repo: string, token: () => Promise<string>) {
+	const call: PrCall = async (method, path, body) =>
+		method === 'DELETE'
+			? ghWrite(path, await token(), method)
+			: gh(path, await token(), {
+					method,
+					...(body === undefined ? {} : { body: JSON.stringify(body) })
+				});
+	return { revert: (r: RevertWrite) => revertPr(call, repo, r) };
 }

@@ -9,7 +9,7 @@ import { config } from './config';
 import { API, gh, mergePr } from './forge-http';
 import { pipelineMethods } from './forge-pipeline';
 import { noOpenPr, prMethods, type PrWrite } from './forge-pr';
-import type { RevertResult, RevertWrite } from './forge-revert';
+import { revertMethods, type RevertResult, type RevertWrite } from './forge-revert';
 export { noOpenPr, type PrWrite };
 import type { Statement } from './provenance';
 import type { Action, Facts } from './reconcile';
@@ -278,6 +278,7 @@ function appForge(appId: string, pem: string, repo: string): Forge {
 		},
 		...pipelineMethods(repo, installationToken),
 		...prMethods(repo, installationToken),
+		...revertMethods(repo, installationToken),
 		async autoMerge(pr) {
 			const token = await installationToken();
 			const res = await gh<{ errors?: { message: string }[] }>('/graphql', token, {
