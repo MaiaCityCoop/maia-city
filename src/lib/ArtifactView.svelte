@@ -3,6 +3,7 @@
 	// One artifact, blob or link, with a preview in place and what references it.
 	import { onMount } from 'svelte';
 	import { blobUrl as urlOf, openBlob } from './blobs';
+	import BlobImage from './BlobImage.svelte';
 	import Icon from './Icon.svelte';
 	import Markdown from './Markdown.svelte';
 	import ArtifactAbout from './ArtifactAbout.svelte';
@@ -43,7 +44,7 @@
 	};
 	let r = $state<Full | null>(null);
 	let error = $state<string | null>(null);
-	/** What the preview shows: a signed URL for images and PDFs, text for text blobs. */
+	/** What the preview shows: a signed URL for PDFs, text for text blobs (images: BlobImage). */
 	let blobUrl = $state<string | null>(null);
 	let text = $state<string | null>(null);
 
@@ -67,9 +68,8 @@
 		try {
 			r = await op<Full>('artifact.get', { id });
 			if (r.blob_hash) {
-				if (r.blob_type?.startsWith('image/') || r.blob_type === 'application/pdf')
-					blobUrl = await urlOf(r.blob_hash);
-				else
+				if (r.blob_type === 'application/pdf') blobUrl = await urlOf(r.blob_hash);
+				else if (!r.blob_type?.startsWith('image/'))
 					text = await op<{ text: string }>('blob.text', { hash: r.blob_hash })
 						.then((t) => t.text)
 						// a text that cannot be read shows the artifact without it
@@ -108,14 +108,15 @@
 	<div class="main">
 		<section class="card preview">
 			<h3 class="eyebrow">Preview</h3>
-			{#if isImage && blobUrl}
-				<img src={blobUrl} alt={r.title} />
+			{#if isImage && r.blob_hash}
+				<!-- I-284: the image itself, fitted to the screen; a picture that cannot load says so. -->
+				<BlobImage hash={r.blob_hash} alt={r.title} fallback={noImage} />
 			{:else if isPdf && blobUrl}
 				<iframe src={blobUrl} title={r.title}></iframe>
 			{:else if text != null}
 				{#if isMarkdown}<Markdown {text} />{:else}<pre>{text}</pre>{/if}
-			{:else if r.thumbnail_url}
-				<img src={r.thumbnail_url} alt={r.title} />
+			{:else if r.thumbnail_hash}
+				<BlobImage hash={r.thumbnail_hash} url={r.thumbnail_url} alt={r.title} />
 			{:else if group === 'link' && r.url}
 				<div class="linkcard">
 					<span class="site">{site}</span>
@@ -131,6 +132,10 @@
 {:else if !error}
 	<p class="empty">Loading...</p>
 {/if}
+
+{#snippet noImage()}
+	<p class="empty">The image is loading or could not be shown.</p>
+{/snippet}
 
 {#snippet details()}
 	{#if r}
@@ -236,10 +241,12 @@
 	.main {
 		min-width: 0;
 	}
-	.preview img {
+	.preview :global(img) {
 		display: block;
 		max-width: 100%;
+		height: auto;
 		max-height: 70vh;
+		object-fit: contain;
 		margin: 0 auto;
 		border-radius: var(--radius-sm);
 	}

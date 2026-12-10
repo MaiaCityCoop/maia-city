@@ -453,6 +453,12 @@
 		display: flex;
 		flex-direction: column;
 	}
+	/* I-293: on a phone the board's own bottom padding (its columns' shadow room) is the whole gap. */
+	@media (max-width: 760px) {
+		main.fit {
+			padding-bottom: 0;
+		}
+	}
 	.handoff {
 		background: var(--card);
 		border-radius: var(--radius);

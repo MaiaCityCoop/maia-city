@@ -1,7 +1,8 @@
 // G (I-128) Content 3: an approved post goes out through Zernio and its state comes back. Only a post
 // a person approved is sent, keyed by its id so a retry never posts twice; Zernio schedules it;
 // reschedule and cancel go through Zernio; a verified webhook or the reconcile poll sets posted,
-// failed and the live URL, which becomes an artifact the post points at. ZERNIO_API_KEY reaches the
+// failed and the live URL, which becomes an artifact the post points at. I-264: the post's state
+// from approval on is its post actor's, read through stories' one view of posts. ZERNIO_API_KEY reaches the
 // live environment only: everywhere else the publisher is a fake that cannot publish, and nothing
 // here may reach zernio.com. The real client speaks API v2, checked against a stub here.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
@@ -13,6 +14,7 @@ let run: (name: string, input: object, user?: User) => Promise<any>;
 let zernio: any;
 let app: any;
 let sql: (q: string, p?: unknown[]) => Promise<any[]>;
+let POSTS = '';
 let stop = async () => {};
 const person: User = { id: 'u-sam', name: 'Sam', role: 'admin', liveRole: 'admin', agent: false };
 const agent: User = { ...person, agent: true, session: 'mcp-content' };
@@ -40,6 +42,7 @@ beforeAll(async () => {
 	run = (name, input, user = agent) => ops.runOp(name, input, user);
 	zernio = await import('../api/zernio');
 	app = (await import('../api/index')).app;
+	({ POSTS } = await import('../api/ops/content'));
 	sql = (q, p = []) =>
 		import('../api/adapters').then(({ getAdapters }) => getAdapters().db.query(q, p));
 });
@@ -62,7 +65,13 @@ async function approvedPost(text: string, scheduled_at: string | null = '2027-01
 	await run('content.approve', { post }, person);
 	return post as string;
 }
-const row = async (id: string) => (await sql('SELECT * FROM content_post WHERE id = $1', [id]))[0];
+const row = async (id: string) =>
+	(
+		await sql(
+			`SELECT state, external_id, url, error, artifact_id, scheduled_at FROM ${POSTS} WHERE id = $1`,
+			[id]
+		)
+	)[0];
 const sign = (body: string) => createHmac('sha256', SECRET).update(body).digest('hex');
 const webhook = (body: string, signature: string | null) =>
 	app.request('/webhooks/zernio', {
@@ -180,7 +189,7 @@ test('the reconcile poll brings back what a missed webhook would have said', asy
 		error: 'duplicate content'
 	});
 	const out = await run('content.reconcile', {});
-	expect(out.changed).toBeGreaterThanOrEqual(2);
+	expect(out.checked).toBeGreaterThanOrEqual(2);
 	expect(await row(ok)).toMatchObject({ state: 'posted', url: 'https://x.com/maiacity/status/2' });
 	expect(await row(bad)).toMatchObject({ state: 'failed', error: 'duplicate content' });
 });
