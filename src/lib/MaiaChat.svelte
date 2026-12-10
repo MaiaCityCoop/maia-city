@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { chatError } from './maia-errors';
 	import Icon from './Icon.svelte';
-	import Logo from './Logo.svelte';
 	// Talk to avenMAIA (I-30). The one deliberate text input in the app (G-5 allows exactly this
 	// file): everything she does goes through maia.chat, as you, marked as agent avenMAIA.
 	// Her work streams (I-33): steps as they start and end, text as she writes it, unverified
@@ -13,6 +12,9 @@
 	import { streamText, tidy } from './maia-stream.ts';
 	import VoiceInput from './VoiceInput.svelte';
 	import ChatImages from './ChatImages.svelte';
+	import ChatThinking from './ChatThinking.svelte';
+	import Logo from './Logo.svelte';
+	import { sendsOnEnter } from './chat-keys';
 	import { addImages, MAX_IMAGES, type Attached } from './maia-images';
 
 	/** ok is undefined while the step runs. */
@@ -63,14 +65,6 @@
 	$effect(() => {
 		void [messages.length, liveText, liveSteps.length, busy, error, loading];
 		log?.scrollTo({ top: log.scrollHeight });
-	});
-	/** Seconds since the question was sent, while avenMAIA works. */
-	let waited = $state(0);
-	$effect(() => {
-		if (!busy) return;
-		waited = 0;
-		const tick = setInterval(() => (waited += 1), 1000);
-		return () => clearInterval(tick);
 	});
 
 	/** Applies one streamed event to the answer being written. */
@@ -130,10 +124,8 @@
 		}
 	}
 
-	/** On a phone (a coarse pointer) return is a new line and the send button sends. */
-	const touch = () => matchMedia('(pointer: coarse)').matches;
 	function onKey(e: KeyboardEvent) {
-		if (e.key === 'Enter' && !e.shiftKey && !touch()) {
+		if (sendsOnEnter(e, matchMedia('(pointer: coarse)').matches)) {
 			e.preventDefault();
 			send();
 		}
@@ -171,17 +163,7 @@
 		{/if}
 		{#if busy}
 			<div class="msg assistant thinking" role="status" aria-live="polite">
-				<Logo size={22} class="spark" />
-				<span>
-					avenMAIA is thinking<span class="dots"><i>.</i><i>.</i><i>.</i></span>
-					<small>
-						{waited < 4
-							? 'asking the attested model'
-							: waited < 15
-								? 'working on the board and verifying the answer'
-								: 'still working, longer requests take up to a minute'} · {waited} s
-					</small>
-				</span>
+				<Logo size={22} class="spark" /><ChatThinking />
 			</div>
 		{/if}
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -303,14 +285,8 @@
 		display: flex;
 		align-items: center;
 		gap: 0.6rem;
-		color: var(--navy);
 	}
-	.thinking small {
-		display: block;
-		color: var(--muted);
-		font-size: 0.78rem;
-	}
-	:global(.spark) {
+	.thinking :global(.spark) {
 		flex: none;
 		animation: spark 1.6s ease-in-out infinite;
 	}
@@ -325,30 +301,9 @@
 			opacity: 1;
 		}
 	}
-	.dots i {
-		font-style: normal;
-		animation: dot 1.2s infinite;
-	}
-	.dots i:nth-child(2) {
-		animation-delay: 0.2s;
-	}
-	.dots i:nth-child(3) {
-		animation-delay: 0.4s;
-	}
-	@keyframes dot {
-		0%,
-		80%,
-		100% {
-			opacity: 0.15;
-		}
-		40% {
-			opacity: 1;
-		}
-	}
 	@media (prefers-reduced-motion: reduce) {
 		.chat,
-		:global(.spark),
-		.dots i {
+		.thinking :global(.spark) {
 			animation: none;
 		}
 	}

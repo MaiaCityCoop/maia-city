@@ -14,7 +14,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { compile, compileModule } from 'svelte/compiler';
 import { render } from 'svelte/server';
-import type { Attached } from '../src/lib/maia-images';
+import { sendsOnEnter } from '../src/lib/chat-keys';
 
 const root = new URL('../', import.meta.url).pathname;
 /** Builds a component of src/lib with everything it imports, compiled for the server; SvelteKit's
@@ -171,7 +171,7 @@ test('with text or images it grows into a card: thumbnails on top, the field, th
 	expect(markup.match(/bind:images=\{attached\}/g)?.length).toBe(1);
 	// Drawn full: every thumbnail, each with a round x to remove it.
 	const { MAX_IMAGES } = await built('maia-images.ts');
-	const full: Attached[] = Array.from({ length: MAX_IMAGES }, (_, i) => ({
+	const full: { hash: string; src: string }[] = Array.from({ length: MAX_IMAGES }, (_, i) => ({
 		hash: `${i}`.padStart(64, '0'),
 		src: `data:image/png;base64,${i}`
 	}));
@@ -227,8 +227,12 @@ test("from the card's lowest edge to the nav pill is the bar's own gap", () => {
 });
 
 test('return sends on a wide screen, is a new line on a phone; Escape and the backdrop close', () => {
-	expect(chat).toContain("const touch = () => matchMedia('(pointer: coarse)').matches;");
-	expect(chat).toMatch(/if \(e\.key === 'Enter' && !e\.shiftKey && !touch\(\)\) \{/);
+	const enter = { key: 'Enter', shiftKey: false };
+	expect(sendsOnEnter(enter, false)).toBe(true);
+	expect(sendsOnEnter({ ...enter, shiftKey: true }, false)).toBe(false);
+	expect(sendsOnEnter(enter, true)).toBe(false);
+	expect(sendsOnEnter({ key: 'a', shiftKey: false }, false)).toBe(false);
+	expect(chat).toContain("if (sendsOnEnter(e, matchMedia('(pointer: coarse)').matches)) {");
 	expect(markup).toContain('<div class="backdrop" role="presentation" onclick={onClose}></div>');
 	expect(chat).toMatch(/if \(e\.key === 'Escape'\) onClose\(\);/);
 });
