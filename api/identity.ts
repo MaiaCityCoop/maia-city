@@ -1,6 +1,6 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import type { MiddlewareHandler } from 'hono';
-import { config, JWT_AUDIENCE } from './config';
+import { config } from './config';
 import { getAdapters } from './adapters';
 import { CITIZEN_SQL } from './ops/citizen';
 import { ensureMemberIdentity } from './ops/identities';
@@ -28,9 +28,12 @@ const jwks = createRemoteJWKSet(new URL(`${config.authUrl}/api/auth/jwks`), {
 });
 const asRole = (v: unknown): Role => (v === 'admin' ? 'admin' : 'traveler');
 
-/** Browser sessions: live's JWT for the app (audience maia-city). */
+/**
+ * Browser sessions: live's JWT for this environment's app. I-304: only this environment's audience
+ * (config.audience); a token minted for another environment is refused.
+ */
 export const resolveUser = (authorization: string | undefined) =>
-	resolve(authorization, JWT_AUDIENCE);
+	resolve(authorization, config.audience);
 
 /** Agents: live's OAuth access token, bound to this environment's MCP URL. */
 export const resolveAgent = (authorization: string | undefined) =>
