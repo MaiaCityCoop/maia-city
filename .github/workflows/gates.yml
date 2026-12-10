@@ -10,10 +10,9 @@ on:
   # I-59: the merge queue measures each PR on top of main; the runner marks it queued on the board.
   merge_group:
   # I-60: a lost push is made good by starting the run again (live's healing pass dispatches it
-  # on main, next or live), and a daily run keeps main measured. The judge trusts these like the push.
+  # on main, next or live), and live's nightly actor dispatches the daily run that keeps main measured
+  # (I-320). The judge trusts these like the push.
   workflow_dispatch:
-  schedule:
-    - cron: '37 4 * * *'
 
 # A called workflow gets no permission its caller does not grant: every one gate-runner.yml's jobs
 # ask for is granted here, or GitHub refuses the run at startup (I-141: pull-requests on main).
