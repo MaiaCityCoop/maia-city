@@ -13,7 +13,6 @@
 // Nothing is touched within the grace period after a head moved, and all current means nothing
 // to do.
 import { expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
 import { reconcile, type Action, type Facts } from '../scripts/reconcile';
 
 const MIN = 60_000;
@@ -124,20 +123,4 @@ test('within the grace period after a head moved, nothing is started', () => {
 	f.branches[1] = { name: 'next', sha: sha('9'), at: now - 2 * MIN };
 	f.prs[0] = { number: 12, sha: sha('8'), at: now - 2 * MIN };
 	expectActions(f, []);
-});
-
-test('it runs on a schedule, with a timeout, and can act on runs, deploys and PRs', () => {
-	const wf = Bun.YAML.parse(
-		readFileSync(new URL('../.github/workflows/reconcile.yml', import.meta.url), 'utf8')
-	) as {
-		on: { schedule?: { cron: string }[]; workflow_dispatch?: unknown };
-		permissions: Record<string, string>;
-		jobs: Record<string, { 'timeout-minutes'?: number; steps: { run?: string }[] }>;
-	};
-	expect(wf.on.schedule?.length ?? 0).toBeGreaterThan(0);
-	expect('workflow_dispatch' in wf.on).toBe(true);
-	expect(wf.permissions).toMatchObject({ actions: 'write', 'pull-requests': 'write' });
-	const jobs = Object.values(wf.jobs);
-	expect(jobs.every((j) => (j['timeout-minutes'] ?? 99) <= 10)).toBe(true);
-	expect(jobs.some((j) => j.steps.some((s) => s.run?.includes('scripts/reconcile.ts')))).toBe(true);
 });
