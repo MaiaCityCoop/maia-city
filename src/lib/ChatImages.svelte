@@ -1,7 +1,7 @@
 <script lang="ts">
 	// I-232: the images of a chat message as thumbnails; while one is being written, each can be
-	// removed. Stored images are read through blob.url, as the artifact view does.
-	import { blobUrl } from './blobs';
+	// removed. Stored images are read the one way (BlobImage, I-284), as the artifact view does.
+	import BlobImage from './BlobImage.svelte';
 	import Icon from './Icon.svelte';
 	import type { Attached } from './maia-images';
 
@@ -10,17 +10,15 @@
 	const remove = (i: number) => (images = images.filter((_, k) => k !== i));
 </script>
 
+{#snippet placeholder()}
+	<span class="placeholder" aria-label="Image"></span>
+{/snippet}
+
 {#if images.length}
 	<div class="images" class:pending={removable}>
 		{#each images as img, i (img.hash + i)}
 			<figure>
-				{#await img.src ?? blobUrl(img.hash)}
-					<span class="placeholder" aria-label="Loading image"></span>
-				{:then src}
-					<img {src} alt="Sent to avenMAIA" />
-				{:catch}
-					<span class="placeholder" aria-label="Image unavailable"></span>
-				{/await}
+				<BlobImage hash={img.hash} url={img.src} alt="Sent to avenMAIA" fallback={placeholder} />
 				{#if removable}
 					<button type="button" aria-label="Remove image {i + 1}" onclick={() => remove(i)}>
 						<Icon name="x" size={12} />
@@ -47,7 +45,7 @@
 		position: relative;
 		margin: 0;
 	}
-	img,
+	.images :global(img),
 	.placeholder {
 		display: block;
 		width: 4.5rem;

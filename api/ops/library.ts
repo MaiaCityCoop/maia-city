@@ -15,6 +15,7 @@ import {
 	storeBlob,
 	type Write
 } from './intents';
+import { POSTS } from './content';
 import { defineOp, OpError, type OpContext } from './registry';
 import { offsetOf, paged, PAGING } from './page';
 
@@ -72,11 +73,11 @@ export const libraryOps = [
 				),
 				// I-139: each story's post states, for the column it sits in (src/lib/content.ts).
 				ctx.db.query<{ states: PostState[] }>(
-					`SELECT coalesce(array_agg(p.state) FILTER (WHERE p.state IS NOT NULL), '{}') AS states
-					 FROM content_story s LEFT JOIN content_post p ON p.story_id = s.id GROUP BY s.id`
+					`SELECT coalesce(array_agg(post.state) FILTER (WHERE post.state IS NOT NULL), '{}') AS states
+					 FROM content_story s LEFT JOIN ${POSTS} ON post.story_id = s.id GROUP BY s.id`
 				),
 				ctx.db.query<{ posted: number }>(
-					`SELECT count(*)::int AS posted FROM content_post WHERE state = 'posted'`
+					`SELECT count(*)::int AS posted FROM ${POSTS} WHERE state = 'posted'`
 				)
 			]);
 			const columns = Object.fromEntries(COLUMNS.map((c) => [c, 0])) as Record<Column, number>;

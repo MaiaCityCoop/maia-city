@@ -1,7 +1,9 @@
 // I-272: what a person reviews before signing, read from live's own records: per intent its First
 // principles, the areas its merge touched and whether the change is quiet. The one place these
 // rules live; the release ops only call them.
+import { getForge } from '../forge';
 import { isLooser } from '../gates';
+import { log } from '../log';
 import type { OpContext } from './registry';
 
 /** The areas a signer must look at, each with the paths that mean it. */
@@ -34,7 +36,7 @@ export function principlesOf(goal: string): string | null {
 }
 
 /** I-272: what each intent carries beyond the signed record, for the person reviewing it. */
-const REVIEW_COLUMNS = `i.id, i.goal, i.merge_paths, i.created_at,
+const REVIEW_COLUMNS = `i.id, i.goal, i.merge_paths, i.merge_sha, i.created_at,
 	(SELECT coalesce(json_agg(json_build_object('name', 'G-' || g.seq, 'rule', d.rule,
 	        'tolerance', d.tolerance, 'prev_rule', p.rule, 'prev_tolerance', p.tolerance) ORDER BY g.seq), '[]')
 	   FROM gate_change c JOIN gate g ON g.id = c.gate_id
@@ -60,6 +62,7 @@ type ReviewRow = {
 	id: string;
 	goal: string;
 	merge_paths: string[] | null;
+	merge_sha: string | null;
 	created_at: string;
 	rules: Rules[];
 	fix_rounds: number;
@@ -75,11 +78,47 @@ function loosens(r: Rules) {
 	return isLooser(r.rule, r.prev_rule) || Number(r.tolerance) > Number(r.prev_tolerance);
 }
 
+/** At most this many intents a review reads from the forge, so one view never fans out (G-150). */
+const FORGE_READS = 10;
+
+/**
+ * I-291: the paths a merge touched, from the forge, for an intent whose runner did not report them
+ * (a merge before I-272). Kept on the intent, so GitHub is asked once; null when it cannot be read,
+ * and the card then leaves the areas out (the log says why).
+ */
+async function pathsFromForge(ctx: OpContext, r: ReviewRow): Promise<string[] | null> {
+	const forge = getForge();
+	if (!r.merge_sha || !forge?.commit || !forge.compare) return null;
+	try {
+		const [parent] = (await forge.commit(r.merge_sha)).parents;
+		if (!parent) return null;
+		const paths = (await forge.compare(parent, r.merge_sha)).map((f) => f.path);
+		await ctx.db.query('UPDATE intent SET merge_paths = $2 WHERE id = $1 AND merge_paths IS NULL', [
+			r.id,
+			paths
+		]);
+		return paths;
+	} catch (e) {
+		log('warn', 'release.areas_unread', { intent: r.id, error: e });
+		return null;
+	}
+}
+
+/** Fills in the merge paths the runner did not report, for the first FORGE_READS such intents. */
+async function withPaths(ctx: OpContext, rows: ReviewRow[]) {
+	const missing = rows.filter((r) => !r.merge_paths && r.merge_sha).slice(0, FORGE_READS);
+	for (const r of missing) r.merge_paths = await pathsFromForge(ctx, r);
+	return rows;
+}
+
 /** I-272: each intent with its principles, gate rules, touched areas and numbers. */
 export async function reviewed(ctx: OpContext, intents: Shown[]) {
-	const rows = await ctx.db.query<ReviewRow>(
-		`SELECT ${REVIEW_COLUMNS} FROM intent i WHERE i.id = ANY($1::uuid[])`,
-		[intents.map((i) => i.id)]
+	const rows = await withPaths(
+		ctx,
+		await ctx.db.query<ReviewRow>(
+			`SELECT ${REVIEW_COLUMNS} FROM intent i WHERE i.id = ANY($1::uuid[])`,
+			[intents.map((i) => i.id)]
+		)
 	);
 	const by = new Map(rows.map((r) => [r.id, r]));
 	return intents.map((i) => {
