@@ -289,34 +289,34 @@ export async function applyGateChanges(ctx: OpContext, pr: number) {
  * replaced. Only a gate that still holds this intent's version goes back.
  */
 export async function restoreGateChanges(ctx: OpContext, intent: string) {
-	const changes = await ctx.db.query<{
+	// What each applied change left on its gate (a retirement keeps the version it had), and what
+	// it replaced.
+	const blamed = `SELECT gate_id, prev_def_hash, prev_state,
+	   coalesce(def_hash, prev_def_hash) AS left_hash,
+	   CASE WHEN def_hash IS NULL THEN 'retired' ELSE 'active' END AS left_state
+	 FROM gate_change WHERE intent_id = $1 AND applied_at IS NOT NULL`;
+	// A later merge on top now undoes to what this one replaced.
+	const relinked = await ctx.db.query<{ gate_id: string }>(
+		`WITH b AS (${blamed})
+		 UPDATE gate_change l SET prev_def_hash = b.prev_def_hash, prev_state = b.prev_state
+		 FROM b WHERE l.gate_id = b.gate_id AND l.intent_id <> $1 AND l.applied_at IS NOT NULL
+		   AND l.prev_def_hash IS NOT DISTINCT FROM b.left_hash AND l.prev_state = b.left_state
+		 RETURNING l.gate_id`,
+		[intent]
+	);
+	// Only a gate that still holds what this merge left goes back.
+	const restore = await ctx.db.query<{
 		gate_id: string;
-		def_hash: string | null;
 		prev_def_hash: string | null;
 		prev_state: string;
 	}>(
-		`SELECT gate_id, def_hash, prev_def_hash, prev_state FROM gate_change
-		 WHERE intent_id = $1 AND applied_at IS NOT NULL`,
-		[intent]
+		`WITH b AS (${blamed})
+		 SELECT b.gate_id, b.prev_def_hash, b.prev_state FROM b JOIN gate g ON g.id = b.gate_id
+		 WHERE g.def_hash IS NOT DISTINCT FROM b.left_hash AND g.state = b.left_state
+		   AND NOT b.gate_id = ANY($2::uuid[])`,
+		[intent, relinked.map((r) => r.gate_id)]
 	);
-	for (const c of changes) {
-		// What this merge left on the gate: a retirement keeps the version it had.
-		const left = [c.def_hash ?? c.prev_def_hash, c.def_hash ? 'active' : 'retired'];
-		const later = await ctx.db.query(
-			`UPDATE gate_change SET prev_def_hash = $3, prev_state = $4
-			 WHERE gate_id = $1 AND intent_id <> $2 AND applied_at IS NOT NULL
-			   AND prev_def_hash IS NOT DISTINCT FROM $5 AND prev_state = $6
-			 RETURNING intent_id`,
-			[c.gate_id, intent, c.prev_def_hash, c.prev_state, ...left]
-		);
-		if (later.length) continue;
-		const [still] = await ctx.db.query(
-			`SELECT 1 FROM gate g
-			 WHERE g.id = $1 AND g.def_hash IS NOT DISTINCT FROM $2 AND g.state = $3`,
-			[c.gate_id, ...left]
-		);
-		if (still) await setVersion(ctx, c.gate_id, c.prev_def_hash, c.prev_state);
-	}
+	for (const c of restore) await setVersion(ctx, c.gate_id, c.prev_def_hash, c.prev_state);
 	await ctx.db.query('UPDATE gate_change SET applied_at = NULL WHERE intent_id = $1', [intent]);
 }
 
