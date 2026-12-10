@@ -1,0 +1,6 @@
+{
+	"dashboard.summary": {
+		"description": "Counts for the admin dashboard",
+		"groups": ["admin", "avenmaia"]
+	}
+}

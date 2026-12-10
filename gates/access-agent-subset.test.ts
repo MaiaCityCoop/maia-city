@@ -7,11 +7,10 @@
 // A capability narrowed to one agent client (brain.dream_claim: a Claude Code session) is still the
 // person's: their groups grant it, and only who runs it is narrowed.
 import { expect, test } from 'bun:test';
-import capabilitiesJson from '../api/access/capabilities.json';
 import groupsJson from '../api/access/groups.json';
-import { authorize, effective, may, roleGroups } from '../api/access';
+import { authorize, declared, effective, may, roleGroups } from '../api/access';
 
-const CAPS = Object.keys(capabilitiesJson.capabilities);
+const CAPS = Object.keys(declared());
 const ROLES = [...Object.keys(groupsJson.roles), null, 'no-such-role'];
 const CLIENTS = [...Object.keys(groupsJson.clients), 'Claude Code', 'Some Other Agent', null];
 
@@ -41,7 +40,7 @@ test('no agent, for any person, may do what that person may not', () => {
 });
 
 test('a human-only capability is never an agent’s, whoever it acts for', () => {
-	const humanOnly = Object.entries(capabilitiesJson.capabilities as Record<string, any>)
+	const humanOnly = Object.entries(declared())
 		.filter(([, c]) => c.humanOnly)
 		.map(([k]) => k);
 	expect(humanOnly.length).toBeGreaterThan(0);
