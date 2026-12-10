@@ -29,21 +29,21 @@ test('each destination accepts its types within its limits', () => {
 });
 
 test('drafted by agents, approved only by a person, and an edit takes approval away', async () => {
-	const { id: story } = await app.run('content.create_story', { title: 'Day 1' });
+	const { id: story } = await app.run('stories.create_story', { title: 'Day 1' });
 	const long = { story, platform: 'x', type: 'text', content: { text: 'a'.repeat(300) } };
-	await expect(app.run('content.draft', long)).rejects.toThrow('bad_content');
-	const { id: post } = await app.run('content.draft', { ...long, content: { text: 'We began.' } });
-	await expect(app.run('content.approve', { post }, sam)).rejects.toThrow('wrong_state');
-	await app.run('content.submit', { post });
-	await expect(app.run('content.approve', { post })).rejects.toThrow('humans_only');
-	expect(await app.run('content.approve', { story }, sam)).toEqual({ approved: 1 });
-	expect((await app.run('content.story', { story })).column).toBe('scheduled');
-	await app.run('content.edit', { post, content: { text: 'We began today.' } });
-	const after = await app.run('content.story', { story });
+	await expect(app.run('stories.draft', long)).rejects.toThrow('bad_content');
+	const { id: post } = await app.run('stories.draft', { ...long, content: { text: 'We began.' } });
+	await expect(app.run('stories.approve', { post }, sam)).rejects.toThrow('wrong_state');
+	await app.run('stories.submit', { post });
+	await expect(app.run('stories.approve', { post })).rejects.toThrow('humans_only');
+	expect(await app.run('stories.approve', { story }, sam)).toEqual({ approved: 1 });
+	expect((await app.run('stories.story', { story })).column).toBe('scheduled');
+	await app.run('stories.edit', { post, content: { text: 'We began today.' } });
+	const after = await app.run('stories.story', { story });
 	expect(after.column).toBe('derive');
 	expect(after.posts[0].approved_by).toBe(null);
-	await app.run('content.drop', { post });
-	expect((await app.run('content.story', { story })).column).toBe('story');
+	await app.run('stories.drop', { post });
+	expect((await app.run('stories.story', { story })).column).toBe('story');
 	const traveler = { ...ada, role: 'traveler' };
-	await expect(app.run('content.stories', {}, traveler)).rejects.toThrow('forbidden');
+	await expect(app.run('stories.stories', {}, traveler)).rejects.toThrow('forbidden');
 });

@@ -8,7 +8,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { ServerClient } from 'postmark';
 import { getAdapters } from '../adapters';
-import { config } from '../config';
+import { config, isPglite } from '../config';
 import { recordSent } from '../ops/mail';
 import type { OpContext } from '../ops/registry';
 import { kindOf } from './actors';
@@ -19,7 +19,7 @@ export { FLOWS, type FlowName, type FlowValues } from './flows';
 export { templates, type TemplateName, type Templates } from './templates';
 import { FLOWS, type FlowName, type FlowValues } from './flows';
 import { templates, type TemplateName, type Templates } from './templates';
-import { credential } from '../services';
+import { credential, SECRETS } from '../services';
 import { postmarkWebhookAuth } from '../postmark-webhook';
 
 export type Sent = {
@@ -116,6 +116,10 @@ export async function deliverMail(
 			postmarkId
 		});
 	const token = credential('postmark');
+	// I-382: off PGlite a mail without Postmark is an error (the outbox retries it), never kept
+	// in the process and reported delivered.
+	if (!token && !isPglite)
+		throw new Error(`${SECRETS.postmark.env} is not set: mail cannot be sent`);
 	if (!token) {
 		box.push({ to: w.to, flow: flowName, template, subject, text });
 		await keep(null);
