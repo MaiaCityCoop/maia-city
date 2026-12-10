@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { chatError } from './maia-errors';
-	import Icon from './Icon.svelte';
 	import Logo from './Logo.svelte';
 	// Talk to avenMAIA (I-30). The one deliberate text input in the app (G-5 allows exactly this
 	// file): everything she does goes through maia.chat, as you, marked as agent avenMAIA.
@@ -30,7 +29,10 @@
 			.then((h) => (messages = h.messages))
 			// no history yet (or not readable): the chat starts empty
 			.catch(() => {})
-			.finally(() => (loading = false));
+			.finally(() => {
+				loading = false;
+				queueMicrotask(() => log?.scrollTo({ top: log.scrollHeight }));
+			});
 	});
 	let draft = $state('');
 	/** I-232: images stored for the message being written, sent with it by hash. */
@@ -47,12 +49,6 @@
 	const liveText = $derived(streamText(rounds));
 	const unverified = $derived(rounds.some((r) => r.text && !r.verified));
 	let log: HTMLElement | undefined = $state();
-	/** I-235: one rule keeps the newest message in view. An effect runs after the DOM is updated, so
-	 *  it scrolls to the real bottom, whatever grew the log: history, a message, a step, the stream. */
-	$effect(() => {
-		void [messages.length, liveText, liveSteps.length, busy, error, loading];
-		log?.scrollTo({ top: log.scrollHeight });
-	});
 	/** Seconds since the question was sent, while avenMAIA works. */
 	let waited = $state(0);
 	$effect(() => {
@@ -75,6 +71,7 @@
 			const i = liveSteps.findLastIndex((s) => s.tool === d.tool && s.ok === undefined);
 			if (i >= 0) liveSteps[i] = { ...liveSteps[i], ok: d.ok === true };
 		}
+		queueMicrotask(() => log?.scrollTo({ top: log.scrollHeight }));
 	}
 
 	/** Streams the answer; falls back to the plain op only if the stream never opened. */
@@ -121,6 +118,7 @@
 			busy = false;
 			rounds = [];
 			liveSteps = [];
+			queueMicrotask(() => log?.scrollTo({ top: log.scrollHeight }));
 		}
 	}
 
@@ -155,6 +153,11 @@
 
 <div class="backdrop" role="presentation" onclick={onClose}></div>
 <div class="chat" role="dialog" aria-label="avenMAIA" aria-modal="true" tabindex="-1">
+	<header>
+		<strong>avenMAIA</strong>
+		<span class="eyebrow">orchestrates intents</span>
+		<button class="close" aria-label="Close" onclick={onClose}>Close</button>
+	</header>
 	<div class="log" bind:this={log}>
 		{#if loading}
 			<p class="hint">Loading your conversation with avenMAIA.</p>
@@ -222,10 +225,6 @@
 		<!-- I-39: speech becomes the prompt, sent the same way as typed text. -->
 		<VoiceInput disabled={busy} onTranscript={(text) => ((draft = text), send())} />
 	</form>
-	<!-- I-235: no header; the chat is closed by the one close tab, a half circle at its bottom centre. -->
-	<button class="control close-tab down" aria-label="Close" onclick={onClose}>
-		<Icon name="x" size={16} />
-	</button>
 </div>
 
 <style>
@@ -238,11 +237,10 @@
 	.chat {
 		position: fixed;
 		left: 50%;
-		/* I-235: lower, its close tab just clear of the pill's star; a little larger than 36rem x 40rem. */
-		bottom: calc(var(--pill-safe) + 5.25rem);
+		bottom: 6.5rem;
 		transform: translateX(-50%);
-		width: min(40rem, calc(100vw - 2rem));
-		max-height: min(76vh, 44rem);
+		width: min(36rem, calc(100vw - 2rem));
+		max-height: min(70vh, 40rem);
 		display: flex;
 		flex-direction: column;
 		background: var(--card);
@@ -250,26 +248,19 @@
 		box-shadow: var(--shadow);
 		z-index: var(--z-modal-top);
 	}
-	/* Slides up from the bar; the tab moves with it. */
-	.chat {
-		animation: rise 0.22s ease-out;
+	header {
+		display: flex;
+		align-items: baseline;
+		gap: 0.6rem;
+		padding: 0.8rem 1rem 0.5rem;
 	}
-	@keyframes rise {
-		from {
-			opacity: 0;
-			transform: translate(-50%, 1.5rem);
-		}
-	}
-	.close-tab {
-		position: absolute;
-		top: 100%;
-		left: 50%;
-		transform: translateX(-50%);
+	.close {
+		margin-left: auto;
 	}
 	.log {
 		flex: 1;
 		overflow-y: auto;
-		padding: 0.8rem 1rem 0;
+		padding: 0 1rem;
 	}
 	.hint {
 		color: var(--muted);
@@ -335,7 +326,6 @@
 		}
 	}
 	@media (prefers-reduced-motion: reduce) {
-		.chat,
 		:global(.spark),
 		.dots i {
 			animation: none;

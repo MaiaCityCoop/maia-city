@@ -3,12 +3,10 @@
 	// views, I-119) beside it (Samuel, 2026-12-09), the centre (the nav pill when signed in), the right
 	// aside's button. The aside buttons show only on a phone or tablet, where the asides are drawers,
 	// and only when the view has that aside. Every round button shares the pill's height and its
-	// distance from the bottom. I-235: every button is the one dark control (+layout.svelte); an open
-	// drawer's button stays dark and becomes its close tab, sliding out to the drawer's edge.
+	// distance from the bottom.
 	import type { Snippet } from 'svelte';
 	import { BACK } from '../back';
 	import Icon from '../Icon.svelte';
-	import { drawerToggle } from './drawer-tab';
 	import { shell } from './slots.svelte';
 
 	let { center }: { center: Snippet } = $props();
@@ -19,18 +17,17 @@
 <div class="bar">
 	<div class="edge start">
 		{#if s.left}
-			{@const t = drawerToggle('left', shell.drawer)}
 			<button
-				class={t.class}
+				class="round toggle"
 				aria-label="Navigation"
 				aria-expanded={shell.drawer === 'left'}
 				onclick={() => toggle('left')}
 			>
-				<Icon name={t.icon} size={t.size} />
+				<Icon name="panel-left" size={20} />
 			</button>
 		{/if}
 		{#if s.back}
-			<button class="round control" aria-label={BACK[s.back.to]} onclick={s.back.onclick}>
+			<button class="round" aria-label={BACK[s.back.to]} onclick={s.back.onclick}>
 				<Icon name="back" size={20} />
 			</button>
 		{/if}
@@ -38,14 +35,13 @@
 	<div class="center">{@render center()}</div>
 	<div class="edge end">
 		{#if s.right}
-			{@const t = drawerToggle('right', shell.drawer)}
 			<button
-				class={t.class}
+				class="round toggle"
 				aria-label="Details"
 				aria-expanded={shell.drawer === 'right'}
 				onclick={() => toggle('right')}
 			>
-				<Icon name={t.icon} size={t.size} />
+				<Icon name="panel-right" size={20} />
 			</button>
 		{/if}
 	</div>
@@ -79,8 +75,7 @@
 	.end {
 		justify-content: flex-end;
 	}
-	/* The shape only: colour, shadow and hover are the dark control's; an open toggle is a tab. */
-	.round:not(.close-tab) {
+	.round {
 		width: var(--pill-height);
 		height: var(--pill-height);
 		padding: 0;
@@ -88,27 +83,21 @@
 		border-radius: 50%;
 		display: grid;
 		place-items: center;
+		color: var(--muted);
+		background: color-mix(in srgb, var(--card) 80%, transparent);
+		backdrop-filter: blur(12px);
+		box-shadow: var(--shadow);
 	}
-	/* Open, a toggle slides out to its drawer's edge with the drawer (0.22s, Shell.svelte). */
-	.toggle.close-tab {
-		transition: transform 0.22s ease-out;
+	.round:hover:not(:disabled) {
+		color: var(--ink);
 	}
-	.start .toggle.close-tab {
-		transform: translateX(calc(var(--drawer-width) - max(0.6rem, env(safe-area-inset-left))));
-		/* the half it no longer takes, so back stays where it was */
-		margin-right: calc(var(--pill-height) / 2);
-	}
-	.end .toggle.close-tab {
-		transform: translateX(calc(-1 * var(--drawer-width) + max(0.6rem, env(safe-area-inset-right))));
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.toggle.close-tab {
-			transition: none;
-		}
+	.toggle[aria-expanded='true'] {
+		color: var(--navy);
+		background: var(--card);
 	}
 	/* A wide screen shows the asides beside the content: no buttons for them. */
 	@media (min-width: 1024px) {
-		.bar .toggle {
+		.toggle {
 			display: none;
 		}
 	}
