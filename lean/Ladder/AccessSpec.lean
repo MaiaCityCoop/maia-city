@@ -1,6 +1,8 @@
 /-
 I-349: the shape of api/access's two files, with names as indexes. lean/Ladder/AccessData.lean
 (written by scripts/lean-access.ts) fills it in; lean/Ladder/Access.lean models authorize on it.
+Only shapes live here: every definition the theorems read is in Access.lean, which the proof gate
+of I-363 hash-locks, so a PR cannot change what a theorem means from this unlocked file.
 -/
 namespace Ladder.Access
 
@@ -35,10 +37,5 @@ structure Principal where
   agent : Bool
   client : Option Nat
   deriving DecidableEq, Repr
-
-/-- Membership by Nat.beq, which the kernel computes directly on numerals. -/
-def mem (c : Nat) : List Nat → Bool
-  | [] => false
-  | x :: xs => Nat.beq x c || mem c xs
 
 end Ladder.Access

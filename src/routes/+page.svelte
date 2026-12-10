@@ -32,7 +32,7 @@
 	 *  ?v=membership (anyone signed in, I-135),
 	 *  ?v=game (the citizens' screen, where a paid checkout returns, I-136),
 	 *  ?v=journey (levels, invite, village: the onboarding, I-146),
-	 *  ?v=inbox (every mail in and out, admins only, I-148),
+	 *  ?v=inbox&m=<uuid> (every mail in and out and an open one, admins only, I-148, I-370),
 	 *  ?v=flows (every flow, admins only, I-263; ?v=automations before it lands there too),
 	 *  ?v=identities&p=<uuid> (every author and its accounts, admins only, I-189),
 	 *  ?v=profile (your own account, anyone signed in; /profile/ leads here, I-236). */
@@ -306,7 +306,7 @@
 				{:else if view === 'inbox'}
 					<!-- I-148: every mail, admins only; its own chunk, fetched when opened. -->
 					{#await import('#lib/Inbox.svelte') then { default: Inbox }}
-						<Inbox />
+						<Inbox mail={route.m} onMail={(m) => go({ v: 'inbox', m })} />
 					{/await}
 				{:else if view === 'stories'}
 					<!-- I-127: the Stories view is its own chunk, fetched when opened. -->
