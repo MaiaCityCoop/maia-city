@@ -75,13 +75,54 @@ function answersOf(json: unknown): unknown[] {
 	return wrapped.flatMap((r) => (Array.isArray(r.result) ? r.result : [r.result]));
 }
 
+type Older = {
+	intent: string;
+	gates: (Measurable & Held & { name: string; source_hash: string })[];
+};
+/** A live that does not serve I-300 yet answers one object per gate; read it as rows. */
+function fromObjects(p: Older): Preview {
+	const columns = [
+		'name',
+		'runner',
+		'path',
+		'test',
+		'rule',
+		'tolerance',
+		'baseline',
+		'main',
+		'source'
+	];
+	const gates = p.gates.map((g) => [
+		g.name,
+		g.runner,
+		g.spec.path,
+		g.spec.name ?? null,
+		g.rule,
+		g.tolerance,
+		g.baseline,
+		g.main,
+		g.source_hash
+	]);
+	return { intent: p.intent, columns, gates };
+}
+
+/** One saved answer: a preview (rows, or live's older objects) or a sources answer. */
+type Answer = Partial<Sources> & {
+	intent: string;
+	columns?: string[];
+	gates?: Row[] | Older['gates'];
+};
+
 /** The preview and every planned source the saved answers hold. */
 export function readAnswers(jsons: unknown[]) {
 	let preview: Preview | undefined;
 	const sources = new Map<string, Uint8Array>();
 	for (const a of jsons.flatMap(answersOf)) {
-		const x = a as Partial<Preview & Sources> | null;
-		if (x && Array.isArray(x.gates) && Array.isArray(x.columns)) preview = x as Preview;
+		const x = a as Answer | null;
+		if (x?.gates && x.columns)
+			preview = { intent: x.intent, columns: x.columns, gates: x.gates as Row[] };
+		else if (x?.gates)
+			preview = fromObjects({ intent: x.intent, gates: x.gates as Older['gates'] });
 		else if (x && x.sources)
 			for (const [name, s] of Object.entries(x.sources))
 				sources.set(name, new Uint8Array(Buffer.from(s.base64, 'base64')));
