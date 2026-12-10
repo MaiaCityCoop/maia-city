@@ -60,7 +60,9 @@ test('no commits, PRs, paths group is left on the dashboard or the Artifacts pag
 	expect(dashboard).not.toMatch(/commits, PRs, paths/i);
 	expect(dashboard).not.toMatch(/\.blobs\b/);
 	expect(read('ArtifactLibrary.svelte')).not.toMatch(/commits, PRs, paths/i);
-	expect(read('artifact-group.ts')).not.toMatch(/'git'/);
+	expect(
+		readFileSync(new URL('../api/shared/artifact-group.ts', import.meta.url), 'utf8')
+	).not.toMatch(/'git'/);
 });
 
 test('the judge keeps a log only for a failing verdict, and the gate page opens it', async () => {

@@ -90,13 +90,13 @@ test('the app registry, the dashboard and the view say Skills and list gates by 
 	const { routeTitle } = await import('../src/lib/apps');
 	expect(routeTitle('gates')).toBe('Skills');
 	expect(lib).not.toMatch(/<h2>Skills<\/h2>/);
-	expect(lib).toMatch(/import \{[^}]*SKILLS[^}]*\} from '\.\/skills'/);
+	expect(lib).toMatch(/import \{[^}]*SKILLS[^}]*\} from '\.\.\/\.\.\/api\/shared'/);
 	expect(lib).toMatch(/\{#each groups as group/);
 });
 
 test('the intent page groups its gates and the global guidelines by Skill, collapsible, own gates marked', async () => {
 	const detail = readFileSync('src/lib/IntentDetail.svelte', 'utf8');
-	expect(detail).toMatch(/import \{[^}]*SKILLS[^}]*\} from '\.\/skills'/);
+	expect(detail).toMatch(/import \{[^}]*SKILLS[^}]*\} from '\.\.\/\.\.\/api\/shared'/);
 	expect(detail).toMatch(/<details class="skill"/);
 	expect(detail).toMatch(
 		/<summary>[\s\S]*group\.skill[\s\S]*group\.gates\.length[\s\S]*<\/summary>/
