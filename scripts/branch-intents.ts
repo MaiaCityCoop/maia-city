@@ -14,6 +14,10 @@ function namesOf(c: Commit): string[] {
 	return [...new Set(groups.flatMap((m) => m[1]!.match(/I-\d+/g)!))];
 }
 
+/** I-379: the commits a commit message says it reverts, in order. */
+export const revertedShas = (message: string): string[] =>
+	[...message.matchAll(/This reverts commit ([0-9a-f]{40})/g)].map((m) => m[1]!);
+
 /** The branch's commits, newest first, merges left out (a promotion only repeats main). */
 function log(dir: string, ref: string): Commit[] {
 	const p = Bun.spawnSync(
@@ -39,8 +43,7 @@ function counted(commits: Commit[]) {
 			for (const n of namesOf(c)) lost.add(n);
 			continue;
 		}
-		const reverts = [...c.body.matchAll(/This reverts commit ([0-9a-f]{40})/g)].map((m) => m[1]!);
-		for (const sha of reverts) undone.add(sha);
+		for (const sha of revertedShas(c.body)) undone.add(sha);
 		if (c.subject.startsWith('Revert ')) continue;
 		for (const n of namesOf(c)) held.set(n, [...(held.get(n) ?? []), c.sha]);
 	}
