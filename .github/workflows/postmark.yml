@@ -17,7 +17,7 @@ on:
         scripts/postmark-state.ts,
         scripts/postmark-sync.ts,
         scripts/hetzner-dns.ts,
-        api/mail/webhook.ts
+        api/mail/webhook.ts,
       ]
   workflow_dispatch:
     inputs:

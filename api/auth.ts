@@ -15,8 +15,10 @@ import { requiredCredential } from './services';
 export type Role = 'admin' | 'traveler';
 
 function displayName(raw: string | null | undefined): string {
-	const name = (raw ?? '')
-		.replace(/[\u0000-\u001f]/g, '')
+	// Control characters (U+0000 to U+001F) are dropped one by one, not by a regex of them.
+	const name = Array.from(raw ?? '')
+		.filter((c) => c >= ' ')
+		.join('')
 		.trim()
 		.slice(0, 40);
 	return name || 'Traveler';
