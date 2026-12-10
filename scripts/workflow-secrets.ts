@@ -53,6 +53,20 @@ function liveRead(value: string, key: string, env: string | undefined): boolean 
 	return false;
 }
 
+/** Rule 4 for one live-only secret in one job: each read that is not on a step of live's own. */
+function liveReads(file: string, job: string, j: Job, key: string): string[] {
+	const read = (v: string) => new RegExp(`secrets\\.${key}\\b`).test(v);
+	const env = environmentName(j);
+	const wrong = strings([...(j.steps ?? []).map((s) => [s.env, s.with])])
+		.filter((v) => read(v) && !liveRead(v, key, env))
+		.map((v) => `${file}: job ${job} reads ${key} outside live's environment: ${v}`);
+	if (strings(j.env).some(read)) wrong.unshift(`${file}: job ${job} reads ${key} at job level`);
+	const elsewhere = strings({ ...j, env: undefined, steps: undefined }).some(read);
+	const inRun = (j.steps ?? []).some((s) => strings({ ...s, env: 0, with: 0 }).some(read));
+	if (elsewhere || inRun) wrong.push(`${file}: job ${job} reads ${key} outside a step's env`);
+	return wrong;
+}
+
 /** Every break of the four rules in one workflow or action file; empty when there is none. */
 export function breaks(file: string, flow: Flow, text: string, live: string[]): string[] {
 	const wrong: string[] = [];
@@ -72,20 +86,7 @@ export function breaks(file: string, flow: Flow, text: string, live: string[]): 
 		const why = s.uses && unpinned(s.uses);
 		if (why) wrong.push(`${file}: job ${job} ${why}`);
 	}
-	for (const key of live) {
-		const read = (v: string) => new RegExp(`secrets\\.${key}\\b`).test(v);
-		for (const [job, j] of jobs) {
-			if (strings(j.env).some(read)) wrong.push(`${file}: job ${job} reads ${key} at job level`);
-			const env = environmentName(j);
-			for (const s of j.steps ?? [])
-				for (const v of strings([s.env, s.with]).filter(read))
-					if (!liveRead(v, key, env))
-						wrong.push(`${file}: job ${job} reads ${key} outside live's environment: ${v}`);
-			const elsewhere = strings({ ...j, env: undefined, steps: undefined }).some(read);
-			const inRun = (j.steps ?? []).some((s) => strings({ ...s, env: 0, with: 0 }).some(read));
-			if (elsewhere || inRun) wrong.push(`${file}: job ${job} reads ${key} outside a step's env`);
-		}
-	}
+	for (const key of live) for (const [job, j] of jobs) wrong.push(...liveReads(file, job, j, key));
 	return wrong;
 }
 
