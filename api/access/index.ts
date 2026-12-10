@@ -179,6 +179,9 @@ export function checkOp<O extends Op>(op: O): O & { capability: string } {
 	return { ...op, capability };
 }
 
+/** I-349: groups.json as it is, for the Lean model's generator (scripts/lean-access.ts). */
+export const accessGroups = (): Readonly<Groups> => SPEC;
+
 /** The effective grants, group by capability: test/golden/access/<capability>.json, turned around. */
 export function matrix(): Record<string, string[]> {
 	return Object.fromEntries(

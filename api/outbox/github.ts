@@ -1,0 +1,82 @@
+// The outbox's GitHub adapter (I-249): checks, workflow dispatches, auto-merge (I-251) and the
+// healing pass's actions (I-252) and intent PRs (I-299), under GitHub's limits for content-creating requests.
+import type { AutoMerge, Check, PrWrite } from '../forge';
+import { canonical } from '../gates';
+import type { Action } from '../reconcile';
+import { adapter } from './adapter';
+
+/** GitHub's sends per window, below its secondary limits (80 a minute, 500 an hour). */
+export const BUDGET = { perMinute: 60, perHour: 400 };
+
+type Heal = Exclude<Action, { do: 'alarm' }>;
+export type GithubWrite =
+	| { kind: 'check'; check: Check }
+	| {
+			kind: 'dispatch';
+			event: string;
+			payload: Record<string, unknown>;
+			/** What makes two dispatches the same; the payload when left out. */
+			subject?: string;
+	  }
+	/** I-251: switch a PR's auto-merge on (or merge it when it is already clean). */
+	| { kind: 'automerge'; pr: AutoMerge }
+	/** I-252: one action of the healing pass (re-run, cancel, start, reopen, land, drop). */
+	| { kind: 'heal'; action: Heal }
+	/** I-299: an intent's PR, opened or updated; one per branch. */
+	| ({ kind: 'pr' } & PrWrite);
+
+/** What one healing action is about: a run, a PR, or a workflow on a branch. */
+const healSubject = (a: Heal) =>
+	a.do === 'rerun' || a.do === 'cancel'
+		? `${a.do}:${a.run}`
+		: a.do === 'dispatch'
+			? `dispatch:${a.workflow}@${a.ref}`
+			: `${a.do}:${a.pr}`;
+
+const forge = async () => {
+	const f = (await import('../forge')).getForge();
+	if (!f) throw new Error('no_forge');
+	return f;
+};
+
+export const github = adapter<GithubWrite>({
+	budget: BUDGET,
+	reachable: async () => !!(await import('../forge')).getForge(),
+	kinds: {
+		check: {
+			key: (w) => `check:${w.check.sha}:${w.check.name}`,
+			deliver: async (_ctx, w) => (await forge()).check(w.check)
+		},
+		dispatch: {
+			key: (w) => `dispatch:${w.event}:${w.subject ?? canonical(w.payload)}`,
+			deliver: async (_ctx, w) => {
+				const f = await forge();
+				if (!f.dispatch) throw new Error('no_dispatch');
+				return f.dispatch(w.event, w.payload);
+			}
+		},
+		automerge: {
+			key: (w) => `automerge:${w.pr.number}`,
+			deliver: async (_ctx, w) => {
+				const f = await forge();
+				if (!f.autoMerge) throw new Error('no_auto_merge');
+				return f.autoMerge(w.pr);
+			}
+		},
+		heal: {
+			key: (w) => `heal:${healSubject(w.action)}`,
+			deliver: async (_ctx, w) => {
+				const f = await forge();
+				if (!f.heal) throw new Error('no_heal');
+				return f.heal(w.action);
+			}
+		},
+		pr: {
+			key: (w) => `pr:${w.branch}`,
+			deliver: async (_ctx, w) => {
+				const f = await forge();
+				return { number: await (f.openPr ?? (await import('../forge')).noOpenPr)(w) };
+			}
+		}
+	}
+});
