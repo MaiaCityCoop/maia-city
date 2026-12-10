@@ -385,20 +385,15 @@
 		.board {
 			grid-template-columns: repeat(8, 85vw);
 			scroll-snap-type: x mandatory;
-			/* I-293: the columns' shadow room, and all the gap left below them (main.fit keeps none). */
 			padding-bottom: 0.75rem;
 		}
 		.board:has(> .collapsed) {
 			grid-template-columns: repeat(7, 85vw) 2.4rem;
 		}
+		/* I-293: the board clips below its padding, so the shadow must fade out inside it. */
 		.column {
-			/* I-293: the board clips below its padding (it scrolls sideways), so on a phone the
-			   column's shadow is a tighter one that fades out inside the board's bottom padding
-			   (3 + 8 px of 12 px), not --shadow cut flat into a grey band. */
 			scroll-snap-align: start;
-			box-shadow:
-				0 1px 2px color-mix(in srgb, var(--ink) 4%, transparent),
-				0 3px 8px color-mix(in srgb, var(--ink) 6%, transparent);
+			box-shadow: var(--shadow-close);
 		}
 	}
 </style>
