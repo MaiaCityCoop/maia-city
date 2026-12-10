@@ -46,7 +46,7 @@ export default defineConfig({
 					value: process.env.MAIA_GITHUB_WEBHOOK_SECRET,
 					required: 'default-branch'
 				},
-				// I-250: fires the cloud worker's task; unset, a delegation is dispatched to GitHub instead.
+				// I-250: fires the cloud worker's task; unset, this environment starts no cloud worker.
 				MAIA_CLOUD_WORKER_FIRE_TOKEN: {
 					value: process.env.MAIA_CLOUD_WORKER_FIRE_TOKEN,
 					required: false
@@ -74,8 +74,8 @@ export default defineConfig({
 	},
 	// I-335: one trigger per scheduled row of the JOBS table (api/jobs.ts), named by its path's last
 	// part: the actor engine's pass every minute (I-261: the outbox drains there; I-267: the brain's
-	// upkeep and billing's reconcile are actor ticks), the healing pass (I-252), the pipeline watch
-	// between them (I-271) and the thumbnails (I-284).
+	// upkeep and billing's reconcile are actor ticks; I-320: so are the thumbnails and the nightly CI
+	// and gate runs), the healing pass (I-252) and the pipeline watch between them (I-271).
 	triggers: Object.fromEntries(
 		Object.entries(JOBS).flatMap(([path, job]) =>
 			job.cron

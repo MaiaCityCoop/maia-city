@@ -232,7 +232,7 @@ export const claimOps = [
 		name: 'intent.needs',
 		kind: 'mutation',
 		description:
-			"Set what an intent needs before its work may start, replacing its list: other intents, each at level 'merged' (default: its code is on main, to build on) or 'live' (its behaviour runs on live). Only while the intent is idea, defined or working. Refused for an unknown intent (not_found), the intent itself (self) and a cycle (cycle). A delegation to Claude waits until every need has reached its level, and its worker starts when the last one does; an archived need never lands, so its card says so and a person decides.",
+			"Set what an intent needs before its work may start, replacing its list: other intents, each at level 'merged' (default: its code is on main, to build on) or 'live' (its behaviour runs on live). Only while the intent is idea, defined or working. Refused for an unknown intent (not_found), the intent itself (self) and a cycle (cycle). A delegation to Claude waits until every need has reached its level, and its worker starts when the last one does; an archived need never lands, so its card says so and a person decides. Set one only where the intent calls, imports, extends or removes code not on main yet (I-367): touching the same files is never a need, since slices that share files merge main and live heals the conflict.",
 		input: z.object({
 			intent: intentKey,
 			needs: z

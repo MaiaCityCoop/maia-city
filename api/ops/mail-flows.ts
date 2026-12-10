@@ -18,7 +18,7 @@ type Numbers = {
 	opened: number;
 	bounced: number;
 	failed: number;
-	last_sent: string | Date | null;
+	last_sent: string | null;
 };
 
 /** The mail a flow sends, rendered with its sample values. */
@@ -68,7 +68,6 @@ export const mailFlowOps = [
 					(name) => {
 						const f = FLOWS[name];
 						const { flow: _, ...n } = by.get(name) ?? { flow: name, ...ZERO };
-						const last = n.last_sent instanceof Date ? n.last_sent.toISOString() : n.last_sent;
 						return {
 							name,
 							trigger: f.trigger,
@@ -78,7 +77,7 @@ export const mailFlowOps = [
 							stream: f.stream,
 							mail: preview(name),
 							actor: actors.get(kindOf(name)) ?? null,
-							numbers: { ...n, last_sent: last }
+							numbers: n
 						};
 					}
 				)

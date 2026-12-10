@@ -61,9 +61,9 @@ export interface Intent {
 	position: number;
 	branch: string | null;
 	pr_number: number | null;
-	created_at: Date;
-	updated_at: Date;
-	state_since: Date;
+	created_at: string;
+	updated_at: string;
+	state_since: string;
 }
 
 export const BOARD_SQL = `SELECT id, seq, title, description, state, position, branch, pr_number, updated_at, state_since, delegate_to,

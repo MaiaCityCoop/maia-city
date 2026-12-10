@@ -118,7 +118,9 @@
 <div class="notebook" class:reading={memory} aria-busy={!s && !error}>
 	<div class="desk">
 		<section class="list" aria-label={b.ROOM_LABEL[kind as b.Room]}>
-			{#if error}<p class="error" role="alert">{error}</p>{/if}
+			{#if error}
+				<p class="error" role="alert">{error}</p>
+			{/if}
 			{#if mind}
 				{#await import('./BrainGraph.svelte') then Graph}
 					<Graph.default {memory} onMemory={(id: string) => onMemory(id)} />
@@ -131,12 +133,15 @@
 						<li>
 							{#if kind === 'memories'}
 								<button
+									type="button"
 									class="rowb"
 									aria-current={memory === i.id ? 'true' : undefined}
 									onclick={() => onMemory(i.id)}
 								>
 									<span class="meta">
-										{#each b.rowMeta(m(i)) as x, j (x)}<span class:k={j > 0}>{x}</span>{/each}
+										{#each b.rowMeta(m(i)) as x, j (x)}
+											<span class:k={j > 0}>{x}</span>
+										{/each}
 									</span>
 									<span class="words">{m(i).content}</span>
 								</button>
@@ -149,7 +154,7 @@
 										Held at {b.pct(x.confidence)} · revised {x.revisions} times
 									</span>
 									{#if x.rests_on}
-										<button class="rowb" onclick={() => onMemory(x.rests_on!.id)}>
+										<button type="button" class="rowb" onclick={() => onMemory(x.rests_on!.id)}>
 											<span class="meta"><span>rests on</span></span>
 											<span class="words">{x.rests_on.content}</span>
 										</button>
@@ -161,10 +166,18 @@
 									<span class="meta">
 										<span>{b.shortDay(x.created_at)}</span>
 										<span class="k">{b.by(x)}</span>
-										{#if x.kind}<span class="k">{x.kind}</span>{/if}
-										{#if x.mood}<span>mood, in its words: {x.mood}</span>{/if}
-										{#if x.project}<span>{x.project}</span>{/if}
-										{#if x.waiting}<span class="k">waiting on you</span>{/if}
+										{#if x.kind}
+											<span class="k">{x.kind}</span>
+										{/if}
+										{#if x.mood}
+											<span>mood, in its words: {x.mood}</span>
+										{/if}
+										{#if x.project}
+											<span>{x.project}</span>
+										{/if}
+										{#if x.waiting}
+											<span class="k">waiting on you</span>
+										{/if}
 									</span>
 									<span class="text">{x.text}</span>
 								</div>
@@ -177,9 +190,13 @@
 								: 'Nothing here yet.'}
 						</li>
 					{/each}
-					{#if next}<li>
-							<button class="more" onclick={() => load(true).catch(fail)}>More</button>
-						</li>{/if}
+					{#if next}
+						<li>
+							<button type="button" class="more" onclick={() => load(true).catch(fail)}>
+								More
+							</button>
+						</li>
+					{/if}
 				</ul>
 			{/if}
 		</section>
@@ -223,9 +240,11 @@
 			<div class="state-line">
 				<span class="dot" class:cold={warmth === 0} style:--k={warmth} aria-hidden="true"></span>
 				<div class="state">
-					{#if s?.newest_at}<b>{warmth > 0 ? 'Still warm' : 'Gone cold'}</b> · a memory kept {ago(
-							s.newest_at
-						)} ago{:else}Reading its memory{/if}
+					{#if s?.newest_at}
+						<b>{warmth > 0 ? 'Still warm' : 'Gone cold'}</b> · a memory kept {ago(s.newest_at)} ago
+					{:else}
+						Reading its memory
+					{/if}
 				</div>
 			</div>
 		</AsideSection>
@@ -244,6 +263,7 @@
 			]}
 		/>
 		<button
+			type="button"
 			class="to-mind"
 			aria-pressed={mind}
 			onclick={() => (mind ? (mind = false) : toMind(null))}

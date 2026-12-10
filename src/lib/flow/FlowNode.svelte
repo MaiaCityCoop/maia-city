@@ -38,6 +38,7 @@
 </script>
 
 <button
+	type="button"
 	class="node {n.type}"
 	class:lit
 	class:here
@@ -61,8 +62,12 @@
 		<span class="why">{why}</span>
 	{:else if n.stats}
 		<span class="sub">
-			{n.stats.instances} in it{#if n.stats.waiting}&nbsp;· {n.stats.waiting} waiting{/if}{#if n.stats.failed}&nbsp;·
-				<span class="bad">{n.stats.failed} failed</span>{/if}
+			{n.stats.instances} in it{#if n.stats.waiting}
+				&nbsp;· {n.stats.waiting} waiting
+			{/if}{#if n.stats.failed}
+				&nbsp;·
+				<span class="bad">{n.stats.failed} failed</span>
+			{/if}
 		</span>
 	{:else if n.sub}
 		<span class="sub">{n.sub}</span>

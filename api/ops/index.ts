@@ -20,26 +20,11 @@ import { OpError, type Emit, type Op, type OpContext } from './registry';
 /** The stories app's ops (I-126, I-128), named stories.* since I-139. */
 const storiesOps = [...contentOps, ...contentPublishOps] as Op[];
 
-/**
- * I-139: the stories ops' old names (content.*), kept for one release so agents that learned them
- * still work; each is the same op, and says which name replaces it.
- */
-function oldName(op: Op): Op {
-	const name = op.name.replace(/^stories\./, 'content.');
-	return {
-		...op,
-		name,
-		capability: op.capability ?? op.name,
-		description: `Old name of ${op.name}, kept for one release: use ${op.name}.`
-	};
-}
-
 /** Every query and mutation the app and agents can run. */
 export const ops: (Op & { capability: string })[] = [
 	...(Object.values(modules).flat() as Op[]),
 	...[...agentBrainOps, ...(brainViewOps as Op[])].map(fencedForAgents),
-	...storiesOps,
-	...storiesOps.map(oldName)
+	...storiesOps
 ].map((op) => checkOp(fencedOutside(op as Op)));
 /** Every op, each with the capability it needs (I-173). */
 export const allOps = () => ops;
@@ -95,6 +80,7 @@ export const SYSTEMS = {
 	github: systemPrincipal('github', 'GitHub'),
 	polar: systemPrincipal('polar', 'Polar'),
 	postmark: systemPrincipal('postmark', 'Postmark'),
+	prs: systemPrincipal('prs', 'PR snapshot'),
 	release: systemPrincipal('release', 'release'),
 	schedule: systemPrincipal('schedule', 'schedule'),
 	zernio: systemPrincipal('zernio', 'Zernio')
