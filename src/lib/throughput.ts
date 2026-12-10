@@ -26,7 +26,39 @@ export type Throughput = {
 	};
 	ceilings: Ceiling[];
 	nearest: string | null;
+	/** I-302: quality beside speed, and which of it rose since the window before. */
+	quality?: {
+		revert_rate: number;
+		red_mains: number;
+		main_gate_failures: number;
+		expired_claims: number;
+		unmeasured_on_main: string[];
+		rising: string[];
+	};
 };
+
+export const QUALITY_LABEL: Record<string, string> = {
+	revert_rate: 'reverts',
+	red_mains: 'red mains',
+	main_gate_failures: 'gate failures on main',
+	expired_claims: 'expired claims',
+	unmeasured_on_main: 'gates unmeasured on main'
+};
+
+/** I-302: the quality line that always stands beside merges per day; what rose is named. */
+export function qualityLine(q: NonNullable<Throughput['quality']>): string {
+	const parts = [
+		`${Math.round(q.revert_rate * 1000) / 10}% reverts`,
+		`${q.red_mains} red mains`,
+		`${q.main_gate_failures} gate failures on main`,
+		`${q.expired_claims} expired claims`,
+		...(q.unmeasured_on_main.length
+			? [`${q.unmeasured_on_main.length} gates unmeasured on main`]
+			: [])
+	];
+	const up = q.rising.map((k) => QUALITY_LABEL[k] ?? k);
+	return `Quality: ${parts.join(', ')}${up.length ? `; rising: ${up.join(', ')}` : ''}`;
+}
 
 export const CEILING_LABEL: Record<string, string> = {
 	worker_fires_per_hour: 'worker fires an hour',
@@ -66,6 +98,7 @@ export function throughputLines(t: Throughput): string[] {
 	const near = t.ceilings.find((x) => x.name === t.nearest);
 	return [
 		`${t.flow.merged_per_day} merged and ${t.flow.live_per_day} live a day`,
+		...(t.quality ? [qualityLine(t.quality)] : []),
 		slow
 			? `Slowest stage: ${STAGE_LABEL[slow[0]] ?? slow[0]}, median ${slow[1].median_hours} h`
 			: 'No stage finished yet',

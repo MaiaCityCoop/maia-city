@@ -22,6 +22,7 @@ import { canonical } from '../gates';
 import { log } from '../log';
 import { deliverMail, type MailWrite } from '../mail';
 import { getPublisher, type PublishInput } from '../zernio';
+import { deliverFire, taskRoom, throttled, traceStarts } from './fire-tasks';
 import type { OpContext } from './registry';
 import { polarReady } from './billing';
 import type { PolarWrite } from './billing-events';
@@ -59,8 +60,8 @@ export type Write =
 	| { kind: 'automerge'; pr: AutoMerge }
 	/** I-252: one action of the healing pass (re-run, cancel, start, reopen, land, drop). */
 	| { kind: 'heal'; action: Exclude<Action, { do: 'alarm' }> }
-	/** I-250, I-285: a fire of the cloud worker's task, naming the intent it starts or wakes. */
-	| { kind: 'fire'; intent: string; text: string }
+	/** I-250, I-285: a fire naming the intent it starts or wakes; I-287: did is its trace title. */
+	| { kind: 'fire'; intent: string; text: string; did?: string }
 	/** I-262: one mail of a flow, sent once (its id is its mail actor's key). */
 	| { kind: 'mail'; mail: MailWrite }
 	/** I-264: a post to Zernio, keyed by our post id (its Idempotency-Key and externalId). */
@@ -199,14 +200,20 @@ async function room(ctx: OpContext, s: Service): Promise<number> {
 	);
 	if (n?.throttled) return 0;
 	const { perMinute, perHour } = SERVICE[s];
-	return Math.max(0, Math.min(perMinute - n!.minute, perHour - n!.hour));
+	const total = Math.min(perMinute - n!.minute, perHour - n!.hour);
+	// I-287: fires also stay within what the worker tasks have left this hour, together.
+	const tasks = s === 'claudeTasks' ? [...(await taskRoom(ctx)).values()] : [total];
+	return Math.max(
+		0,
+		Math.min(
+			total,
+			tasks.reduce((a, b) => a + b, 0)
+		)
+	);
 }
 
 /** A refused or failed send is tried again after 30 s, 60 s, 120 s ... up to 15 minutes. */
 const backoffS = (attempts: number) => Math.min(30 * 2 ** (attempts - 1), MAX_BACKOFF_S);
-
-/** The service said slow down: the rest of this drain waits too. */
-const throttled = (e: Error) => /: (403|429)\b/.test(e.message);
 
 /** I-264: a post's link, once: the artifact is made only while the post points at none. */
 async function link(ctx: OpContext, w: Extract<Write, { kind: 'link' }>) {
@@ -231,18 +238,15 @@ async function deliverPost(ctx: OpContext, w: PostWrite): Promise<unknown> {
 }
 
 /** Sends one write; an object it answers rides on the reply to the actor that asked (I-262). */
-async function deliver(ctx: OpContext, w: Write): Promise<unknown> {
+async function deliver(ctx: OpContext, w: Write, left: Map<string, number>): Promise<unknown> {
 	if (w.kind === 'mail') return deliverMail(w.mail);
 	if (isPostWrite(w)) return deliverPost(ctx, w);
 	// Loaded at call time: billing's webhook sends the billing actor messages (actors -> outbox), so a
 	// static import of billing-events would close an import cycle (I-183).
 	if (w.kind === 'polar') return (await import('./billing-events')).polarWrite(ctx, w);
 	if (w.kind === 'upkeep') return upkeep(ctx);
-	if (w.kind === 'fire') {
-		const fire = getFire();
-		if (!fire) throw new Error('no_fire');
-		return fire(w.text);
-	}
+	// I-287: the worker task with the most left takes it; its answer names the task.
+	if (w.kind === 'fire') return { task: await deliverFire(w, left) };
 	const forge = getForge();
 	if (!forge) throw new Error('no_forge');
 	if (w.kind === 'check') return forge.check(w.check);
@@ -260,7 +264,7 @@ async function deliver(ctx: OpContext, w: Write): Promise<unknown> {
 
 type Failed = { id: string; error: string; wait: number };
 /** A sent row with what its service answered, as the reply carries it (an object, or nothing). */
-type Delivered = Row & { result: Record<string, unknown> | null };
+type Delivered = Row & { result: Record<string, unknown> | null; task?: string };
 const answerOf = (r: unknown) =>
 	r && typeof r === 'object' && !Array.isArray(r) ? (r as Record<string, unknown>) : null;
 
@@ -268,12 +272,12 @@ const answerOf = (r: unknown) =>
  * Sends the taken rows one by one. When the service says slow down (403, 429), the rest of the batch
  * waits too instead of asking again at once.
  */
-async function deliverAll(ctx: OpContext, rows: Row[]) {
+async function deliverAll(ctx: OpContext, rows: Row[], left: Map<string, number>) {
 	const sent: Delivered[] = [];
 	const failed: Failed[] = [];
 	for (const [i, row] of rows.entries()) {
 		let result: unknown = null;
-		const failure = await deliver(ctx, row.body).then(
+		const failure = await deliver(ctx, row.body, left).then(
 			(r) => {
 				result = r;
 				return null;
@@ -281,7 +285,8 @@ async function deliverAll(ctx: OpContext, rows: Row[]) {
 			(e: Error) => e
 		);
 		if (!failure) {
-			sent.push({ ...row, result: answerOf(result) });
+			const answer = answerOf(result);
+			sent.push({ ...row, result: answer, task: answer?.task as string | undefined });
 			continue;
 		}
 		log('warn', 'forge.write_refused', { key: keyOf(row.body), error: failure });
@@ -314,8 +319,8 @@ async function record(ctx: OpContext, sent: Delivered[], failed: Failed[]) {
 	if (sent.length)
 		await ctx.db.query(
 			`WITH done AS (
-			   UPDATE forge_outbox o SET sent_at = now(), error = NULL
-			   FROM unnest($1::uuid[], $2::jsonb[], $3::jsonb[]) AS s(id, body, result)
+			   UPDATE forge_outbox o SET sent_at = now(), error = NULL, task = s.task
+			   FROM unnest($1::uuid[], $2::jsonb[], $3::jsonb[], $4::text[]) AS s(id, body, result, task)
 			   WHERE o.id = s.id AND o.body = s.body
 			   RETURNING o.key, o.reply, s.result)
 			 INSERT INTO actor_message (id, kind, key, type, payload, cause, correlation)
@@ -326,7 +331,8 @@ async function record(ctx: OpContext, sent: Delivered[], failed: Failed[]) {
 			[
 				sent.map((r) => r.id),
 				sent.map((r) => JSON.stringify(r.body)),
-				sent.map((r) => (r.result ? JSON.stringify(r.result) : null))
+				sent.map((r) => (r.result ? JSON.stringify(r.result) : null)),
+				sent.map((r) => r.task ?? null)
 			]
 		);
 	if (failed.length)
@@ -357,8 +363,10 @@ async function drainService(ctx: OpContext, s: Service, max: number) {
 		: [];
 	// RETURNING keeps no order: oldest first, as they were taken.
 	rows.sort((a, b) => a.seq - b.seq);
-	const { sent, failed } = await deliverAll(ctx, rows);
+	const left = s === 'claudeTasks' && rows.length ? await taskRoom(ctx) : new Map<string, number>();
+	const { sent, failed } = await deliverAll(ctx, rows, left);
 	await record(ctx, sent, failed);
+	await traceStarts(ctx, sent);
 	return { sent: sent.length, failed: failed.length };
 }
 

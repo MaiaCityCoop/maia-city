@@ -6,8 +6,8 @@
 // and its dreaming are gone. I-278: live's rules reach a session through CLAUDE.md and rules.get.
 // I-279: live's MCP briefs every session from the shared brain itself (the wake on connect and in
 // rules.get, a cue on intent.claim), so the mod's wake and cue are gone too, and with them every
-// context block. What stays: the held claim's heartbeat and inbox (I-26) and session files with
-// their switch in the /maia pane (I-54).
+// context block. What stays: the held claim's heartbeat and inbox (I-26). I-281: session files
+// left too; scripts/session-files.ts and artifact.from_branch carry them.
 import { expect, mock, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 
@@ -24,10 +24,10 @@ test('the worker loop, the board view, the owner loop and the dream brief are go
 	expect(s).not.toContain("'intent.pr_status'");
 });
 
-test('the pane keeps only the held claim and the session-files switch: the board lives on the web', () => {
+test('the pane keeps only the held claim: the board lives on the web', () => {
 	const s = src();
 	expect(s).not.toMatch(/Take |Delegated to Claude|Ready to build|Refresh/);
-	expect(s).toMatch(/key="media"/);
+	expect(s).not.toMatch(/key="media"/);
 	const types = readFileSync(`${MOD}/types/index.d.ts`, 'utf8');
 	expect(types).not.toMatch(/BoardState|WorkerState|ReadyIntent|board:|worker:/);
 });
@@ -44,7 +44,7 @@ test('only the cloud task dreams: nothing in the mod asks for a dream', () => {
 		expect(readFileSync(`${MOD}/hooks/${f}`, 'utf8'), f).not.toMatch(/dream_claim|dreamTick/);
 });
 
-test('what nothing else carries yet stays: heartbeat, inbox, session files; no rules, wake or cue', () => {
+test('what nothing else carries yet stays: heartbeat, inbox; no session files, rules, wake or cue', () => {
 	const s = src();
 	expect(s).not.toMatch(
 		/prompt\.context|maiaBrain|RULES_BLOCK|from '\.\/brain'|\bcue\(|session\.compact/
@@ -52,8 +52,6 @@ test('what nothing else carries yet stays: heartbeat, inbox, session files; no r
 	expect(existsSync(`${MOD}/hooks/brain.ts`)).toBe(false);
 	expect(s).toMatch(/'intent\.heartbeat'/);
 	expect(s).toMatch(/deliverInbox\(/);
-	expect(s).toMatch(/attachMedia\(/);
-	expect(s).toMatch(/tool: 'SendUserFile'/);
 });
 
 type F = (...a: any[]) => any;
@@ -100,7 +98,7 @@ test('run for real: no board poll, no PR hook, no dream, no turn note; the claim
 		prompt: { submit: async () => {} }
 	};
 	await hooks['session.start']($, { cwd: '/w' }, (e: unknown) => e);
-	await hooks['prompt.submit']($, { text: 'maia worker' }, async (e: unknown) => e);
+	await hooks['prompt.submit']?.($, { text: 'maia worker' }, async (e: unknown) => e);
 	const claimed = {
 		results: [
 			{
