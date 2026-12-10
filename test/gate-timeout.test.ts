@@ -36,14 +36,14 @@ test('the gate command keeps a name filter and the 60 s limit', () => {
 		'60000',
 		'--reporter=junit',
 		'--reporter-outfile=/tmp/c/report.xml',
-		'gates/a.test.ts',
+		'./gates/a.test.ts',
 		'-t',
 		'x'
 	]);
 	// I-268: the runner and the local gates:changed measure through the one module.
 	const runner = Bun.file('scripts/gate-measure.ts');
 	return runner.text().then((src) => {
-		expect(src).toMatch(/run\(ws, testCommand\(g\.spec, files\)\)/);
+		expect(src).toMatch(/run\(ws, testCommand\(g\.spec, files\)[,)]/);
 		expect(src).not.toMatch(/\['bun', 'test', g\.spec\.path/);
 	});
 });
