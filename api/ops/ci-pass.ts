@@ -2,14 +2,14 @@
 // next carries it when its tree matches. Moved out of api/judge.ts (I-93): it writes no verdict
 // or baseline, only ci_pass.
 import type { CiClaims } from '../ci';
-import { CI_CHECK_NAME } from '../forge';
+import { CI_CHECK_NAME, getForge } from '../forge';
 import { send } from './forge-outbox';
 import { OpError, type OpContext } from './registry';
 
 /** The commit's git tree, asked of GitHub; never taken from the run. */
-async function treeOf(ctx: OpContext, sha: string): Promise<string> {
-	const forge = ctx.forge;
-	if (!forge) throw new OpError(400, 'no_forge');
+async function treeOf(sha: string): Promise<string> {
+	const forge = getForge();
+	if (!forge?.commit) throw new OpError(400, 'no_forge');
 	// An unreadable commit is answered as unknown_commit just below.
 	const c = await forge.commit(sha).catch(() => null);
 	if (!c) throw new OpError(404, 'unknown_commit');
@@ -35,7 +35,7 @@ async function postCi(ctx: OpContext, sha: string, pass: boolean, summary: strin
  * it and posts 'maia ci' on it: the next promotion PR's head is exactly this commit.
  */
 export async function recordCiPass(ctx: OpContext, ci: CiClaims) {
-	const tree = await treeOf(ctx, ci.sha);
+	const tree = await treeOf(ci.sha);
 	await ctx.db.query(
 		`INSERT INTO ci_pass (commit_sha, tree_sha, run_id) VALUES ($1, $2, $3)
 		 ON CONFLICT (commit_sha) DO NOTHING`,
@@ -50,7 +50,7 @@ export async function recordCiPass(ctx: OpContext, ci: CiClaims) {
  * success on this next commit (the live promotion PR's head); otherwise failure, with why.
  */
 export async function carryCiPass(ctx: OpContext, ci: CiClaims) {
-	const tree = await treeOf(ctx, ci.sha);
+	const tree = await treeOf(ci.sha);
 	const [hit] = await ctx.db.query<{ commit_sha: string }>(
 		'SELECT commit_sha FROM ci_pass WHERE tree_sha = $1 ORDER BY at DESC LIMIT 1',
 		[tree]

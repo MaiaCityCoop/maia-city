@@ -24,13 +24,13 @@ const admin: User = {
 let ctx: OpContext;
 let sql: (q: string, p?: unknown[]) => Promise<any[]>;
 let stop = async () => {};
-let setForge: (f: Partial<Forge> | null) => void = () => {};
+let setForge: (f: Forge | null) => void = () => {};
 let outbox: typeof import('../api/ops/forge-outbox');
 
 const order: string[] = [];
 let healError: Error | null = null;
 let checkError: Error | null = null;
-const forge: Partial<Forge> = {
+const forge: Forge = {
 	check: async (c) => {
 		order.push(`check:${c.sha}`);
 		if (checkError) throw checkError;

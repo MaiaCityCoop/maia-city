@@ -41,7 +41,7 @@ let reads: { path: string; sha: string }[] = [];
 let gates: Record<string, { id: string; def_hash: string }> = {};
 
 async function fakeGithub() {
-	const forge: Partial<Forge> = {
+	const forge: Forge = {
 		check: async () => {},
 		pulls: async () => ({}),
 		history: async (ref) => (ref === BRANCH ? [PUSHED, OLDER] : [ELSEWHERE]),
