@@ -17,7 +17,7 @@ import {
 	readdirSync,
 	writeFileSync
 } from 'node:fs';
-import { availableParallelism } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join, normalize } from 'node:path';
 import { judgeValue } from '../api/gates';
 import { findGuilty, type Guilty } from './bisect';
@@ -30,8 +30,10 @@ import {
 	laneRun,
 	sandboxCommand,
 	sandboxOn,
+	sandboxPath,
 	syncWorkspace
 } from './gate-sandbox';
+import { forProofs, toolchain } from './lean';
 import { callLive, LIVE } from './live-call';
 import { inParallel } from './pool';
 import { retry } from '../api/retry';
@@ -53,7 +55,7 @@ type Gate = {
 	name: string;
 	title: string;
 	def_hash: string;
-	runner: 'test' | 'metric';
+	runner: 'test' | 'metric' | 'proof';
 	spec: { path: string; name?: string };
 	rule: string;
 	source_hash: string;
@@ -253,6 +255,11 @@ async function measureAll(gates: Gate[]): Promise<Result[]> {
 			() => placed.add(g.gate_id),
 			() => {}
 		);
+	// I-209: the pinned Lean toolchain, fetched before any gate runs, only when a proof is planned.
+	// I-306: in the sandbox, from a cache outside the runner's home, read-only to the lane users.
+	if (sandboxOn()) process.env.LEAN_CACHE ??= join(tmpdir(), 'maia-lean');
+	await forProofs(gates);
+	if (sandboxOn() && gates.some((g) => g.runner === 'proof')) sandboxPath(await toolchain());
 	return inParallel(gates, PARALLEL, (g, lane) =>
 		placed.has(g.gate_id)
 			? measured(g, lane).catch(() => ({ ...g, value: 0, ms: 0, log: 'error' }))
@@ -670,11 +677,18 @@ async function blameTrain(failed: string[]): Promise<boolean> {
 		checkoutAt(sha);
 		return (await smokeLocally(sha, failed)).length === 0;
 	};
-	const guilty = await findGuilty({ dir: WS, good: range.good, bad: range.bad, check: probe });
+	let why = '';
+	const guilty = await findGuilty({
+		dir: WS,
+		good: range.good,
+		bad: range.bad,
+		check: probe,
+		say: (w) => (why = w)
+	});
 	Bun.spawnSync(['git', 'checkout', '-qf', SHA], { cwd: WS });
 	if (!guilty || guilty.pr == null) {
 		console.log(
-			`::warning::next is red (${failed.join(', ')}) but no train commit fails locally: the whole train waits`
+			`::warning::next is red (${failed.join(', ')}) but no train commit is to blame (${why || 'no PR'}): the whole train waits`
 		);
 		return false;
 	}
@@ -714,13 +728,12 @@ async function blame(red: { gate: Gate; limit: number }[]) {
 		}
 		return true;
 	};
-	const guilty = await findGuilty({ dir: WS, good, bad: SHA, check: probe });
+	let why = '';
+	const guilty = await findGuilty({ dir: WS, good, bad: SHA, check: probe, say: (w) => (why = w) });
 	Bun.spawnSync(['git', 'checkout', '-qf', SHA], { cwd: WS });
 	const names = red.map((r) => r.gate.name);
 	if (!guilty) {
-		console.log(
-			`::warning::${names.join(', ')} red on main but green on a re-run: flaky, nobody blamed`
-		);
+		console.log(`::warning::${names.join(', ')} red on main, but nobody blamed: ${why}`);
 		return;
 	}
 	console.log(`Red on main: blamed ${guilty.sha.slice(0, 7)} "${guilty.subject}"`);

@@ -224,9 +224,15 @@ export function prepareSandbox() {
 	}
 }
 
+const tools: string[] = [];
+/** A tool's bin dir (outside the runner's home: the Lean toolchain, I-209) the sandbox may run. */
+export function sandboxPath(dir: string) {
+	if (!tools.includes(dir)) tools.push(dir);
+}
+
 /** A clean environment for a run in the sandbox. */
 export const sandboxEnv = (home: string) => ({
-	PATH: SANDBOX_PATH,
+	PATH: [...tools, SANDBOX_PATH].join(':'),
 	HOME: home,
 	TMPDIR: home,
 	TZ: 'UTC',
