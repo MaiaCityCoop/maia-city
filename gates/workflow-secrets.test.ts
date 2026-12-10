@@ -5,7 +5,17 @@
 // runs in an environment, only where that environment is live. The repository has no break; each
 // kind of break is caught; the live deploy hands its secrets to the two steps that use them.
 import { expect, test } from 'bun:test';
-import { breaks, files, LIVE_ONLY, unpinned, type Flow } from '../scripts/workflow-secrets';
+import { SECRETS } from '../api/services/registry';
+import {
+	breaks as breaksOf,
+	files,
+	liveOnly,
+	unpinned,
+	type Flow
+} from '../scripts/workflow-secrets';
+
+const LIVE_ONLY = liveOnly(SECRETS);
+const breaks = (file: string, flow: Flow, text: string) => breaksOf(file, flow, text, LIVE_ONLY);
 
 const SHA = '0c5077e51419868618aeaa5fe8019c62421857d6';
 const guard = (k: string) => `\${{ github.ref_name == 'live' && secrets.${k} || '' }}`;

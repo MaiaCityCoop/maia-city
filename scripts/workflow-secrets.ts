@@ -8,14 +8,13 @@
 //      environment, as `secrets.X` in the live environment or behind `github.ref_name == 'live'`
 //      in the branch's own environment; never at job level, where every step sees it.
 // The live-only secrets are the GitHub environment live's to hold (Samuel moves the values, I-381).
-//   bun scripts/workflow-secrets.ts   prints each break and exits 1 if there is one
 import { readdirSync, readFileSync } from 'node:fs';
-import { SECRETS } from '../api/services';
 
 /** Secrets only live's deploy may read: the registry's `github: 'live'` (api/services/registry.ts). */
-export const LIVE_ONLY: string[] = (Object.values(SECRETS) as { env: string; github?: 'live' }[])
-	.filter((s) => s.github === 'live')
-	.map((s) => s.env);
+export const liveOnly = (secrets: Record<string, { env: string; github?: 'live' }>) =>
+	Object.values(secrets)
+		.filter((s) => s.github === 'live')
+		.map((s) => s.env);
 
 // The GitHub App's key is live's too, but promote.yml and gate-runner.yml still mint tokens with it
 // outside any environment; it stays a repository secret until I-321 and I-352 retire those paths,
@@ -55,7 +54,7 @@ function liveRead(value: string, key: string, env: string | undefined): boolean 
 }
 
 /** Every break of the four rules in one workflow or action file; empty when there is none. */
-export function breaks(file: string, flow: Flow, text: string): string[] {
+export function breaks(file: string, flow: Flow, text: string, live: string[]): string[] {
 	const wrong: string[] = [];
 	if (strings(flow.env).some((s) => /secrets\./.test(s)))
 		wrong.push(`${file}: workflow-level env reads a secret`);
@@ -73,7 +72,7 @@ export function breaks(file: string, flow: Flow, text: string): string[] {
 		const why = s.uses && unpinned(s.uses);
 		if (why) wrong.push(`${file}: job ${job} ${why}`);
 	}
-	for (const key of LIVE_ONLY) {
+	for (const key of live) {
 		const read = (v: string) => new RegExp(`secrets\\.${key}\\b`).test(v);
 		for (const [job, j] of jobs) {
 			if (strings(j.env).some(read)) wrong.push(`${file}: job ${job} reads ${key} at job level`);
@@ -100,10 +99,4 @@ export function files(root = '.github') {
 		const text = readFileSync(file, 'utf8');
 		return { file, text, flow: Bun.YAML.parse(text) as Flow };
 	});
-}
-
-if (import.meta.main) {
-	const wrong = files().flatMap(({ file, flow, text }) => breaks(file, flow, text));
-	for (const w of wrong) console.error(w);
-	process.exit(wrong.length ? 1 : 0);
 }
