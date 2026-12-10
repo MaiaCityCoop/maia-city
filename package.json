@@ -13,8 +13,8 @@
 		"preview": "bunx --bun vite preview",
 		"prepare": "svelte-kit sync || echo ''",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
-		"lint": "prettier --check .",
-		"format": "prettier --write .",
+		"lint": "biome ci . && prettier --check .",
+		"format": "biome check --write . && prettier --write .",
 		"dev:api": "bun --env-file=.env.local api/dev.ts",
 		"db:migrate": "bun api/migrate.ts",
 		"build:api": "bun build api/index.ts --target=node --outdir=dist-api --external pg-native",
@@ -22,7 +22,7 @@
 		"test:e2e": "bun run build:e2e && bunx playwright test",
 		"build:e2e": "rm -rf .e2e && bunx --bun vite build --mode e2e-live && mv build .e2e-live-tmp && bunx --bun vite build --mode e2e-local && mkdir -p .e2e && mv .e2e-live-tmp .e2e/live && mv build .e2e/local",
 		"test": "bun --no-env-file test --timeout 60000 test/ gates/",
-		"golden": "bun --no-env-file scripts/golden.ts --write && prettier --write test/golden",
+		"golden": "bun --no-env-file scripts/golden.ts --write && biome format --write test/golden",
 		"test:bundle": "bun run build:fn && bun scripts/bundle-smoke.mjs",
 		"check:neon": "bun --no-env-file scripts/check-neon-config.ts",
 		"ci:lanes": "bun scripts/ci-lanes.ts",
@@ -32,6 +32,7 @@
 		"build:fn": "bun scripts/build-fn.mjs"
 	},
 	"devDependencies": {
+		"@biomejs/biome": "2.6.9",
 		"@electric-sql/pglite-pgvector": "0.1.2",
 		"@fontsource-variable/bricolage-grotesque": "^5.3.1",
 		"@fontsource-variable/dm-sans": "^5.3.1",
