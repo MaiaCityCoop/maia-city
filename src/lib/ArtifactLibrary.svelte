@@ -2,6 +2,7 @@
 	import { errorText } from './error-text';
 	// Every artifact, stored blob or link, as the same card. Read-only; filter by chips.
 	import { onMount } from 'svelte';
+	import BlobImage from './BlobImage.svelte';
 	import Icon, { type IconName } from './Icon.svelte';
 	import {
 		op,
@@ -68,14 +69,25 @@
 <div class="grid">
 	{#each shown as r (r.id)}
 		<button class="card" data-group={artifactGroup(r)} onclick={() => onOpen(r.id)}>
-			{#if r.thumbnail_url}
-				<img class="tile thumb" src={r.thumbnail_url} alt="" loading="lazy" />
+			<!-- I-284: an image or a link with a picture shows its thumbnail; else the file tile. -->
+			{#if r.thumbnail_hash}
+				<BlobImage
+					class="tile thumb"
+					hash={r.thumbnail_hash}
+					url={r.thumbnail_url}
+					alt=""
+					loading="lazy"
+					fallback={tile}
+				/>
 			{:else}
+				{@render tile()}
+			{/if}
+			{#snippet tile()}
 				<span class="tile">
 					<Icon name={r.blob_hash ? 'file' : (KIND_ICON[r.kind] ?? 'link')} size={20} />
 					<span class="type">{r.blob_type ?? r.kind}</span>
 				</span>
-			{/if}
+			{/snippet}
 			<span class="body">
 				<span class="eyebrow">
 					{r.kind}{#if r.subtype}
@@ -150,7 +162,7 @@
 	.card:focus-visible {
 		outline: 2px solid var(--amber);
 	}
-	.tile {
+	.grid :global(.tile) {
 		height: 3.4rem;
 		border-radius: 10px;
 		display: grid;
@@ -161,7 +173,7 @@
 		border: 1px solid var(--line);
 		color: var(--ink);
 	}
-	.thumb {
+	.grid :global(.thumb) {
 		width: 3.4rem;
 		object-fit: cover;
 		padding: 0;

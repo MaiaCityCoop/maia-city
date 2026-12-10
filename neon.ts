@@ -92,6 +92,13 @@ export default defineConfig({
 			cron: '*/10 * * * *',
 			functionPath: '/jobs/reconcile'
 		},
+		// I-284: image artifacts stored before thumbnails existed get theirs, a few each pass.
+		thumbnails: {
+			type: 'schedule',
+			function: 'api',
+			cron: '*/10 * * * *',
+			functionPath: '/jobs/thumbnails'
+		},
 		// I-134: read citizenship back from Polar (webhooks can be missed); next only has a key.
 		'billing-reconcile': {
 			type: 'schedule',

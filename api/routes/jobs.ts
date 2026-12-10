@@ -10,6 +10,7 @@ import { reconcile } from '../ops/content-publish';
 import { run as runActors } from '../ops/actors';
 import { refreshOpen } from '../ops/github-events';
 import { reconcileLive } from '../ops/reconcile-live';
+import { backfillThumbnails } from '../thumbs/store';
 
 /** The schedule acts as no one: not an agent, not a person who could switch a paid job on. */
 const SCHEDULE: User = {
@@ -47,4 +48,9 @@ jobs.on(['GET', 'POST'], '/reconcile', async (c) =>
 // I-134: citizenship read back from Polar, in case a webhook was missed (next only); counts out.
 jobs.on(['GET', 'POST'], '/billing-reconcile', async (c) =>
 	c.json(await billingReconcile(contextFor(SCHEDULE), new Date(), { hourly: true }))
+);
+
+// I-284: image artifacts stored without a thumbnail get theirs, a few each pass; counts out.
+jobs.on(['GET', 'POST'], '/thumbnails', async (c) =>
+	c.json(await backfillThumbnails(contextFor(SCHEDULE)))
 );
