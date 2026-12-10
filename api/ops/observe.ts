@@ -7,7 +7,7 @@ import { invariant } from '../invariant';
 import { log } from '../log';
 import { OpError } from './registry';
 
-export type Principal = 'person' | 'agent' | 'ci';
+export type Principal = 'person' | 'agent' | 'ci' | 'system';
 
 type Check = (result: unknown, input: Record<string, unknown>) => [boolean, string] | null;
 

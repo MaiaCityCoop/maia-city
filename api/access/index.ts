@@ -37,6 +37,8 @@ type Groups = {
 	roles: Record<string, string[]>;
 	clients: Record<string, string[]>;
 	runners: Record<string, string[]>;
+	/** I-335: each system principal (a webhook, the schedule) by its id, and its own groups. */
+	systems: Record<string, string[]>;
 	groups: Record<string, Group>;
 };
 
@@ -87,10 +89,12 @@ export const roleGroups = (role?: string | null): string[] => (role && SPEC.role
 
 /**
  * The groups a principal is in. An agent client named in groups.json (avenMAIA) has its own
- * groups instead of its person's; any other agent has its person's, less what is human-only.
+ * groups instead of its person's; any other agent has its person's, less what is human-only. A
+ * system principal (built only at the door, api/ops/index.ts) is in the groups its id declares.
  */
 export function groupsOf(user: User, ci?: CiClaims): string[] {
 	if (ci) return SPEC.runners[ci.runner ?? 'gates'] ?? [];
+	if (user.role === 'system') return SPEC.systems[user.id] ?? [];
 	const own = user.agent && user.client ? SPEC.clients[user.client] : undefined;
 	return own ?? roleGroups(user.role);
 }

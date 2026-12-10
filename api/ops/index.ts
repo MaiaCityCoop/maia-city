@@ -4,6 +4,8 @@ import { config } from '../config';
 import { getAdapters } from '../adapters';
 import type { CiClaims } from '../ci';
 import type { User } from '../identity';
+import { type Inbound, type Provider, verifyInbound } from '../inbound';
+import { JOBS } from '../jobs';
 import { systemPrincipal } from '../principal';
 import { fencedForAgents, fencedOutside } from '../brain/fence';
 import { agentBrainOps } from './brain-agent';
@@ -11,6 +13,7 @@ import { contentPublishOps } from './content-publish';
 import { brainViewOps } from './brain-view';
 import { contentOps } from './content';
 import * as modules from './modules';
+import { logRun, takeSlot } from './job-runs';
 import { observed } from './observe';
 import { OpError, type Emit, type Op, type OpContext } from './registry';
 
@@ -71,7 +74,8 @@ export async function runOp(
 	user: User,
 	emit?: Emit
 ): Promise<unknown> {
-	return observed(name, user.agent ? 'agent' : 'person', async () => {
+	const kind = user.role === 'system' ? 'system' : user.agent ? 'agent' : 'person';
+	return observed(name, kind, async () => {
 		const op = byName.get(name);
 		if (!op) throw new OpError(404, 'unknown_op');
 		// I-173: the one check. CI ops are granted to no person, only to runOp's CI twin below.
@@ -79,6 +83,53 @@ export async function runOp(
 		const input = parse(op, rawInput);
 		return [input, await op.run({ ...contextFor(user), emit }, input)];
 	});
+}
+
+/**
+ * I-335: who acts for each door from outside, the only system principals there are. Each is in the
+ * groups api/access/groups.json declares for its id (systems), so it holds its own door's ops and
+ * nothing else; webhooks, jobs, the release read and the account system run through runOp as them.
+ */
+export const SYSTEMS = {
+	accounts: systemPrincipal('accounts', 'Accounts'),
+	github: systemPrincipal('github', 'GitHub'),
+	polar: systemPrincipal('polar', 'Polar'),
+	postmark: systemPrincipal('postmark', 'Postmark'),
+	release: systemPrincipal('release', 'release'),
+	schedule: systemPrincipal('schedule', 'schedule'),
+	zernio: systemPrincipal('zernio', 'Zernio')
+} as const;
+export type SystemId = keyof typeof SYSTEMS;
+
+/** Runs one op as a declared system principal: the same door as everyone's. */
+export const runSystem = (system: SystemId, name: string, input: unknown = {}) =>
+	runOp(name, input, SYSTEMS[system]);
+
+/**
+ * I-308, I-335: a webhook's request, proved by its provider (api/inbound.ts) under its own system
+ * principal before anything is read; null when the proof fails. The op it then runs applies it once.
+ */
+export const verifyAs = (provider: Provider & SystemId, req: Request): Promise<Inbound | null> =>
+	verifyInbound(contextFor(SYSTEMS[provider]), provider, req);
+
+/**
+ * I-308, I-277, I-335: one scheduled job through the door: its path's slot first (null: too soon,
+ * nothing done), then its op run as the schedule, then the run logged (ok or not).
+ */
+export async function runJob(path: string): Promise<{ result: unknown } | null> {
+	const job = JOBS[path];
+	if (!job) throw new OpError(404, 'not_found');
+	const ctx = contextFor(SYSTEMS.schedule);
+	if (!(await takeSlot(ctx, path))) return null;
+	const started = new Date();
+	let ok = false;
+	try {
+		const result = await runOp(job.op, {}, SYSTEMS.schedule);
+		ok = true;
+		return { result };
+	} finally {
+		await logRun(ctx, { path, started, ended: new Date(), ok });
+	}
 }
 
 /** The gate runner's identity: no account, only what its verified token says. */

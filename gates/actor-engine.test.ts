@@ -272,10 +272,12 @@ test('declarations are plain data, and the ops read an actor and send it a messa
 });
 
 test('one Neon schedule runs the engine every minute and drains the outbox', async () => {
-	const neon = readFileSync('neon.ts', 'utf8');
-	expect(neon).toMatch(/cron: '\* \* \* \* \*',\s*functionPath: '\/jobs\/actors'/);
+	// I-335: neon.ts schedules the JOBS table (api/jobs.ts).
+	const { JOBS } = await import('../api/jobs');
+	expect(JOBS['/jobs/actors']?.cron).toBe('* * * * *');
+	expect((await import('../neon')).default.triggers?.actors?.functionPath).toBe('/jobs/actors');
 	// The outbox has one drain: the engine's pass, not a schedule of its own.
-	expect(neon).not.toContain('/jobs/forge-outbox');
+	expect(Object.keys(JOBS)).not.toContain('/jobs/forge-outbox');
 	const { jobs } = await import('../api/routes/jobs');
 	await to('s', 'add', { n: 1 });
 	const r = await (await jobs.request('/actors', { method: 'POST' })).json();

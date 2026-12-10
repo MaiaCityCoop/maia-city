@@ -12,7 +12,11 @@ const read = (f: string) => readFileSync(f, 'utf8');
 const files = (dir: string): string[] =>
 	readdirSync(dir).flatMap((f) => {
 		const p = join(dir, f);
-		return statSync(p).isDirectory() ? files(p) : p.endsWith('.ts') && !p.endsWith('.test.ts') ? [p] : [];
+		return statSync(p).isDirectory()
+			? files(p)
+			: p.endsWith('.ts') && !p.endsWith('.test.ts')
+				? [p]
+				: [];
 	});
 const API = files('api');
 
@@ -22,7 +26,8 @@ test('an op context is built only in api/ops/index.ts', () => {
 
 test('a system principal is built only at the door, and each is declared in groups.json', async () => {
 	const builders = API.filter(
-		(f) => !['api/principal.ts', 'api/ops/index.ts'].includes(f) && /systemPrincipal\(/.test(read(f))
+		(f) =>
+			!['api/principal.ts', 'api/ops/index.ts'].includes(f) && /systemPrincipal\(/.test(read(f))
 	);
 	expect(builders).toEqual([]);
 	const groups = (await import('../api/access/groups.json')).default as {

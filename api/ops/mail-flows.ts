@@ -5,7 +5,7 @@
 // adapters) and the numbers come from its instances' states, where a mail's state lives.
 import * as z from 'zod';
 import { declarations } from '../actors';
-import { kindOf } from '../mail';
+import { kindOf, startMail } from '../mail';
 import { FLOWS } from '../mail/flows';
 import { templates, type TemplateName } from '../mail/templates';
 import { defineOp } from './registry';
@@ -34,6 +34,16 @@ export function preview(name: keyof typeof FLOWS) {
 const ZERO = { total: 0, delivered: 0, opened: 0, bounced: 0, failed: 0, last_sent: null };
 
 export const mailFlowOps = [
+	defineOp({
+		name: 'mail.code',
+		kind: 'mutation',
+		description:
+			"I-146, I-262: a sign-in code mail through the email-code flow's actor; only the account system (live) asks for one. Answers the mail's id.",
+		input: z.object({ email: z.string().email(), otp: z.string().min(1).max(32) }),
+		run: async (ctx, { email, otp }) => ({
+			mail: await startMail(ctx, 'email-code', email, { otp })
+		})
+	}),
 	defineOp({
 		name: 'mail.flows',
 		kind: 'query',
