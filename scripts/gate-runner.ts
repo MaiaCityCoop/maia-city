@@ -17,12 +17,23 @@ import {
 	readdirSync,
 	writeFileSync
 } from 'node:fs';
-import { availableParallelism } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join, normalize } from 'node:path';
 import { judgeValue } from '../api/gates';
 import { findGuilty, type Guilty } from './bisect';
 import { acceptResults, type Result } from './gate-results';
-import { measure as measureIn, run as runIn } from './gate-measure';
+import { measure as measureIn } from './gate-measure';
+import {
+	enterSandbox as enter,
+	install,
+	laneIds,
+	laneRun,
+	sandboxCommand,
+	sandboxOn,
+	sandboxPath,
+	syncWorkspace
+} from './gate-sandbox';
+import { forProofs, toolchain } from './lean';
 import { callLive, LIVE } from './live-call';
 import { inParallel } from './pool';
 import { retry } from '../api/retry';
@@ -44,14 +55,13 @@ type Gate = {
 	name: string;
 	title: string;
 	def_hash: string;
-	runner: 'test' | 'metric';
+	runner: 'test' | 'metric' | 'proof';
 	spec: { path: string; name?: string };
 	rule: string;
 	source_hash: string;
 };
 type Verdict = { gate: string; value: number; limit: number; pass: boolean; tightened: boolean };
 
-const run = (cmd: string[]) => runIn(WS, cmd);
 /**
  * I-239: only a push run records what a gate read: it runs merged code under main's runner, so
  * the judge may reuse its verdict elsewhere. Needs the image's strace (nothing is installed at run
@@ -60,7 +70,27 @@ const run = (cmd: string[]) => runIn(WS, cmd);
 const RECORDS = MODE === null && !!Bun.which('strace');
 if (MODE === null && !RECORDS)
 	console.log('::warning::no strace on this runner: gate inputs are not recorded (I-239)');
-const measure = (g: Gate, record = false) => measureIn(WS, g, record);
+const measure = (g: Gate, record = false, lane = 0) => measureIn(WS, g, record, lane);
+
+/**
+ * I-306: before the commit under test runs at all, the sandbox is set up and proven to hold, and
+ * the workspace's generated files are made inside it. `results` is where this job writes.
+ */
+function enterSandbox(results: string) {
+	if (enter(WS, results))
+		console.log(
+			'Measuring in the sandbox: a user per lane, no network, a private view of the checkout'
+		);
+	syncWorkspace(WS);
+}
+
+/** I-306: an older commit of the workspace, installed without its scripts (blame probes). */
+function checkoutAt(sha: string) {
+	Bun.spawnSync(['git', 'checkout', '-qf', sha], { cwd: WS });
+	if (!existsSync(join(WS, 'package.json'))) return;
+	install(WS);
+	syncWorkspace(WS);
+}
 
 // The measuring job has no token, and must not need one. I-246: the others hold none either: each
 // call to live asks live-call.ts for one, fetched again before it expires.
@@ -200,8 +230,8 @@ async function placeSource(g: Gate) {
 }
 
 /** One gate measured (its source already placed): a failed run is 0; NaN means no number was printed. */
-async function measured(g: Gate): Promise<Result> {
-	const m = await measure(g, RECORDS);
+async function measured(g: Gate, lane: number): Promise<Result> {
+	const m = await measure(g, RECORDS, lane);
 	return {
 		gate_id: g.gate_id,
 		def_hash: g.def_hash,
@@ -225,9 +255,14 @@ async function measureAll(gates: Gate[]): Promise<Result[]> {
 			() => placed.add(g.gate_id),
 			() => {}
 		);
-	return inParallel(gates, PARALLEL, (g) =>
+	// I-209: the pinned Lean toolchain, fetched before any gate runs, only when a proof is planned.
+	// I-306: in the sandbox, from a cache outside the runner's home, read-only to the lane users.
+	if (sandboxOn()) process.env.LEAN_CACHE ??= join(tmpdir(), 'maia-lean');
+	await forProofs(gates);
+	if (sandboxOn() && gates.some((g) => g.runner === 'proof')) sandboxPath(await toolchain());
+	return inParallel(gates, PARALLEL, (g, lane) =>
 		placed.has(g.gate_id)
-			? measured(g).catch(() => ({ ...g, value: 0, ms: 0, log: 'error' }))
+			? measured(g, lane).catch(() => ({ ...g, value: 0, ms: 0, log: 'error' }))
 			: Promise.resolve({ ...g, value: 0, ms: 0, log: 'source could not be placed' })
 	);
 }
@@ -346,6 +381,7 @@ async function reportAll(gates: Gate[], get: (g: Gate) => Promise<Result | undef
 async function measureGates() {
 	const plan = await fetchPlan();
 	const todo = afterReuse(plan.gates, await reuse());
+	if (todo.length) enterSandbox('gate-results');
 	const all = new Map((await measureAll(todo)).map((m) => [m.gate_id, m]));
 	await reportAll(todo, async (g) => all.get(g.gate_id));
 	return results;
@@ -503,6 +539,7 @@ if (MODE === 'measure') {
 		sources.set(g.source_hash, new Uint8Array(readFileSync(join(dir, 'sources', g.source_hash))));
 	// I-96: the matrix splits the plan; each job measures every n-th gate.
 	const [shard, shards] = (process.env.SHARD ?? '1/1').split('/').map(Number) as [number, number];
+	enterSandbox(out);
 	const measuredAll = await measureAll(plan.gates.filter((_, i) => i % shards === shard - 1));
 	mkdirSync(out, { recursive: true });
 	writeFileSync(join(out, `results-${shard}.json`), JSON.stringify(measuredAll));
@@ -583,20 +620,30 @@ function writeGuilty(guilty: Guilty, intent: string | undefined, names: string[]
 /** Starts this workspace's API on PGlite, as `sha`, and runs the failed smoke checks on it. */
 async function smokeLocally(sha: string, failed: string[]) {
 	const port = 8790;
-	const p = Bun.spawn(['bun', 'api/dev.ts'], {
-		cwd: WS,
-		stdout: 'ignore',
-		stderr: 'ignore',
-		env: {
-			PATH: process.env.PATH ?? '',
-			HOME: process.env.HOME ?? '/tmp',
-			PORT: String(port),
-			MAIA_DB_DIR: 'memory://',
-			MAIA_FILES_DIR: `/tmp/maia-train-${sha.slice(0, 7)}`,
-			MAIA_COMMIT: sha,
-			AUTH_URL: 'http://localhost:9'
-		}
-	});
+	const env = {
+		PATH: process.env.PATH ?? '',
+		HOME: process.env.HOME ?? '/tmp',
+		PORT: String(port),
+		MAIA_DB_DIR: 'memory://',
+		MAIA_FILES_DIR: `/tmp/maia-train-${sha.slice(0, 7)}`,
+		MAIA_COMMIT: sha,
+		AUTH_URL: 'http://localhost:9'
+	};
+	// I-306: the older commit runs as a lane's user. It keeps the network, as smoke reaches it on
+	// localhost: it is still kept from the runner's environment, its files and its token.
+	const lane = sandboxOn() ? laneIds(0) : null;
+	const box = lane ? laneRun(lane, WS) : null;
+	const p = Bun.spawn(
+		lane && box
+			? sandboxCommand(['bun', 'api/dev.ts'], {
+					lane,
+					env: { ...env, ...box.env },
+					view: box.view,
+					network: true
+				})
+			: ['bun', 'api/dev.ts'],
+		{ cwd: WS, stdout: 'ignore', stderr: 'ignore', env: box ? { PATH: env.PATH } : env }
+	);
 	try {
 		const url = `http://localhost:${port}`;
 		await retry(
@@ -611,6 +658,7 @@ async function smokeLocally(sha: string, failed: string[]) {
 	} finally {
 		p.kill();
 		await p.exited;
+		box?.done();
 	}
 }
 
@@ -626,15 +674,21 @@ async function blameTrain(failed: string[]): Promise<boolean> {
 		return false;
 	}
 	const probe = async (sha: string) => {
-		Bun.spawnSync(['git', 'checkout', '-qf', sha], { cwd: WS });
-		await run(['bun', 'install', '--frozen-lockfile']);
+		checkoutAt(sha);
 		return (await smokeLocally(sha, failed)).length === 0;
 	};
-	const guilty = await findGuilty({ dir: WS, good: range.good, bad: range.bad, check: probe });
+	let why = '';
+	const guilty = await findGuilty({
+		dir: WS,
+		good: range.good,
+		bad: range.bad,
+		check: probe,
+		say: (w) => (why = w)
+	});
 	Bun.spawnSync(['git', 'checkout', '-qf', SHA], { cwd: WS });
 	if (!guilty || guilty.pr == null) {
 		console.log(
-			`::warning::next is red (${failed.join(', ')}) but no train commit fails locally: the whole train waits`
+			`::warning::next is red (${failed.join(', ')}) but no train commit is to blame (${why || 'no PR'}): the whole train waits`
 		);
 		return false;
 	}
@@ -667,21 +721,19 @@ async function blame(red: { gate: Gate; limit: number }[]) {
 	const passes = (g: Gate, limit: number, value: number) =>
 		judgeValue(`${g.rule.split(' ')[0]} ${limit}`, value, null).pass;
 	const probe = async (sha: string) => {
-		Bun.spawnSync(['git', 'checkout', '-qf', sha], { cwd: WS });
-		if (existsSync(join(WS, 'package.json'))) await run(['bun', 'install', '--frozen-lockfile']);
+		checkoutAt(sha);
 		for (const { gate, limit } of red) {
 			await placeSource(gate);
 			if (!passes(gate, limit, (await measure(gate)).value)) return false;
 		}
 		return true;
 	};
-	const guilty = await findGuilty({ dir: WS, good, bad: SHA, check: probe });
+	let why = '';
+	const guilty = await findGuilty({ dir: WS, good, bad: SHA, check: probe, say: (w) => (why = w) });
 	Bun.spawnSync(['git', 'checkout', '-qf', SHA], { cwd: WS });
 	const names = red.map((r) => r.gate.name);
 	if (!guilty) {
-		console.log(
-			`::warning::${names.join(', ')} red on main but green on a re-run: flaky, nobody blamed`
-		);
+		console.log(`::warning::${names.join(', ')} red on main, but nobody blamed: ${why}`);
 		return;
 	}
 	console.log(`Red on main: blamed ${guilty.sha.slice(0, 7)} "${guilty.subject}"`);

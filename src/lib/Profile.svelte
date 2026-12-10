@@ -4,31 +4,41 @@
 	// /profile/. Everything here is Better Auth on the account system (live), which every
 	// environment's browser already talks to: no op of ours in between. Admins manage other people
 	// in Members; everyone manages themselves here. Typing happens only in RenameField (G-5).
+	// I-314: each part loads on its own (loadProfile); a part Better Auth guards with a fresh session
+	// (the session list, deleting) asks "Confirm it's you" in place instead of failing the page.
 	import { onMount } from 'svelte';
-	import { authClient, refreshToken } from './api';
+	import { authClient, confirmWithPasskey, refreshToken } from './api';
 	import EmailLevel from './EmailLevel.svelte';
 	import { errorText } from './error-text';
+	import {
+		loadProfile,
+		loadSessions,
+		needsStepUp,
+		STEP_UP_TEXT,
+		type Account,
+		type Key,
+		type Part,
+		type Result
+	} from './profile-load';
 	import RenameField from './RenameField.svelte';
 
 	let { onChanged, onSignOut }: { onChanged: () => void; onSignOut: () => void } = $props();
 
-	type Result<T> = { data: T | null; error: { message?: string } | null };
-	type Key = { id: string; name?: string | null; createdAt: Date | string; deviceType?: string };
-	type Account = { name: string; email: string; emailVerified: boolean };
-
 	let account = $state<Account | null>(null);
-	let keys = $state<Key[]>([]);
-	let sessions = $state(0);
+	let keys = $state<Part<Key[]>>({ ok: true, data: [] });
+	let sessions = $state<Part<number>>({ ok: true, data: 0 });
 	let loading = $state(true);
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 	let editing = $state<'name' | string | null>(null);
 	let addingEmail = $state(false);
 	let confirmDelete = $state(false);
+	let deleteStepUp = $state(false);
 
 	/** A placeholder address (a passkey-only account) is no email at all. */
 	const realEmail = (a: Account) => (/@passkey\.invalid$/.test(a.email) ? null : a.email);
 	const day = (d: Date | string) => new Date(d).toLocaleDateString();
+	const keyList = $derived(keys.ok ? keys.data : []);
 
 	async function must<T>(call: Promise<Result<T>>): Promise<T> {
 		const res = await call;
@@ -36,25 +46,43 @@
 		return res.data as T;
 	}
 
+	const calls = {
+		getSession: () => authClient.getSession(),
+		listUserPasskeys: () => authClient.passkey.listUserPasskeys(),
+		listSessions: () => authClient.listSessions()
+	};
+
 	async function load() {
 		loading = true;
 		error = null;
+		const p = await loadProfile(calls);
+		loading = false;
+		if (p.accountError) {
+			error = p.accountError;
+			return;
+		}
+		if (!p.account) return onSignOut();
+		account = p.account;
+		keys = p.keys;
+		sessions = p.sessions;
+	}
+
+	/** The one step-up: a passkey sign-in renews the session, then only the asking part retries. */
+	async function confirmThen(retry: () => Promise<unknown>) {
+		if (!account) return;
+		busy = true;
+		error = null;
 		try {
-			const [session, list, all] = await Promise.all([
-				must(authClient.getSession()),
-				must(authClient.passkey.listUserPasskeys()),
-				must(authClient.listSessions())
-			]);
-			if (!session) return onSignOut();
-			account = session.user;
-			keys = (list ?? []) as Key[];
-			sessions = all?.length ?? 0;
+			await confirmWithPasskey(account.id);
+			await retry();
 		} catch (e) {
 			error = errorText(e);
 		} finally {
-			loading = false;
+			busy = false;
 		}
 	}
+
+	const confirmSessions = () => confirmThen(async () => (sessions = await loadSessions(calls)));
 
 	/** One action at a time; its failure is shown, the page reloads what it shows after. */
 	async function act(step: () => Promise<unknown>) {
@@ -104,17 +132,13 @@
 	async function deleteAccount() {
 		busy = true;
 		error = null;
-		try {
-			await must(authClient.deleteUser({}));
-		} catch (e) {
-			// Better Auth asks for a session younger than a day before it deletes anything.
-			error = /session.*expired|fresh/i.test(errorText(e))
-				? 'For your safety, sign out and in again, then delete within a day.'
-				: errorText(e);
-			busy = false;
-			return;
-		}
-		onSignOut();
+		deleteStepUp = false;
+		const res = await authClient.deleteUser({});
+		busy = false;
+		if (!res.error) return onSignOut();
+		// Better Auth deletes only with a fresh session: ask for the passkey, then delete.
+		if (needsStepUp(res.error)) deleteStepUp = true;
+		else error = res.error.message ?? 'That did not work. Try again.';
 	}
 
 	onMount(load);
@@ -169,8 +193,9 @@
 
 		<article class="card" aria-labelledby="profile-keys">
 			<h2 id="profile-keys">Passkeys</h2>
+			{#if !keys.ok}<p class="error" role="alert">{keys.error}</p>{/if}
 			<ul class="keys">
-				{#each keys as key (key.id)}
+				{#each keyList as key (key.id)}
 					<li>
 						{#if editing === key.id}
 							<RenameField
@@ -190,8 +215,8 @@
 								<!-- The last passkey stays: without it nobody could sign in to this account. -->
 								<button
 									onclick={() => removeKey(key.id)}
-									disabled={busy || keys.length < 2}
-									title={keys.length < 2 ? 'Your only passkey: add another first' : undefined}
+									disabled={busy || keyList.length < 2}
+									title={keyList.length < 2 ? 'Your only passkey: add another first' : undefined}
 								>
 									Remove
 								</button>
@@ -205,10 +230,17 @@
 
 		<article class="card" aria-labelledby="profile-sessions">
 			<h2 id="profile-sessions">Sessions</h2>
-			<p class="value">
-				Signed in on {sessions}
-				{sessions === 1 ? 'device' : 'devices'}.
-			</p>
+			{#if sessions.ok}
+				<p class="value">
+					Signed in on {sessions.data}
+					{sessions.data === 1 ? 'device' : 'devices'}.
+				</p>
+			{:else if sessions.stepUp}
+				<p class="hint">{sessions.error}</p>
+				<button class="primary" onclick={confirmSessions} disabled={busy}>Confirm it's you</button>
+			{:else}
+				<p class="error" role="alert">{sessions.error}</p>
+			{/if}
 			<button onclick={signOutEverywhere} disabled={busy}>Sign out everywhere</button>
 		</article>
 
@@ -219,6 +251,12 @@
 					This deletes your account, its passkeys and its sessions on Maia City for good. It cannot
 					be undone.
 				</p>
+				{#if deleteStepUp}
+					<p class="hint">{STEP_UP_TEXT.delete}</p>
+					<button class="primary" onclick={() => confirmThen(deleteAccount)} disabled={busy}>
+						Confirm it's you
+					</button>
+				{/if}
 				<span class="actions">
 					<button class="delete" onclick={deleteAccount} disabled={busy}>Delete my account</button>
 					<button onclick={() => (confirmDelete = false)} disabled={busy}>Keep it</button>

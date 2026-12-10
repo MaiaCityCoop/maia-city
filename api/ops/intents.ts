@@ -1039,6 +1039,7 @@ export const intentOps = [
 	defineOp({
 		name: 'artifact.list',
 		kind: 'query',
+		outside: true,
 		description:
 			'All artifacts, newest first. q finds words in the title, note or URL.' + PAGING(500),
 		input: z.object({ q: z.string().max(200).optional(), ...paged(500, 500) }),

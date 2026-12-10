@@ -51,12 +51,14 @@ test('many sources and reports travel in one call each', async () => {
 	expect(runner).toContain("'gate.reports'");
 });
 
-test('measuring is split, e2e runs beside the lanes, and ci still requires both', () => {
+test('measuring is split, e2e and the proofs run beside the lanes, and ci requires all', () => {
 	const runner = yaml('.github/workflows/gate-runner.yml').jobs.measure;
 	expect(runner.strategy.matrix.shard).toEqual([1, 2]);
 	const { jobs } = yaml('.github/workflows/ci.yml');
 	expect(jobs.e2e.needs).toBeUndefined();
-	expect(jobs.ci.needs).toEqual(['lanes', 'e2e']);
+	// I-209: the Lean proofs and their differential test run in their own job, beside the lanes.
+	expect(jobs.proofs.needs).toBeUndefined();
+	expect(jobs.ci.needs).toEqual(['lanes', 'e2e', 'proofs']);
 	expect(jobs.ci.if).toBe('always()');
 	expect(jobs.ci.steps[0].run).toContain('success');
 });
