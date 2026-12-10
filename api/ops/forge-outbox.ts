@@ -25,8 +25,9 @@ import { canonical } from '../gates';
 import { log } from '../log';
 import { deliverMail, type MailWrite } from '../mail';
 import type { PublishInput } from '../zernio';
-import { deliverFire, taskRoom, throttled, traceStarts } from './fire-tasks';
+import { allTasksRoom, deliverFire, taskRoom, throttled, traceStarts } from './fire-tasks';
 import type { OpContext } from './registry';
+import { alone } from './tx';
 import { polarReady } from './billing';
 import type { PolarWrite } from './billing-events';
 import { upkeep } from './brain-upkeep';
@@ -35,9 +36,10 @@ import { deliverPost, isPostWrite } from './post-writes';
 /** GitHub's sends per window, below its secondary limits (80 a minute, 500 an hour). */
 export const BUDGET = { perMinute: 60, perHour: 400 };
 /** Each adapter's budget; which kinds go through which adapter is declared in api/actors. */
-const SERVICE: Record<Adapter, { perMinute: number; perHour: number }> = {
+const SERVICE: Record<Adapter, { perMinute: number; perHour: number; alone?: true }> = {
 	github: BUDGET,
-	claudeTasks: { perMinute: 10, perHour: config.cloudWorker.firesPerHour },
+	// I-350: one drain at a time reads the tasks' room and fires, or two would both spend it.
+	claudeTasks: { perMinute: 10, perHour: config.cloudWorker.firesPerHour, alone: true },
 	// Postmark allows far more; this only keeps a loop from mailing thousands.
 	postmark: { perMinute: 120, perHour: 2000 },
 	zernio: { perMinute: 30, perHour: 600 },
@@ -211,14 +213,8 @@ async function room(ctx: OpContext, s: Service): Promise<number> {
 	const { perMinute, perHour } = SERVICE[s];
 	const total = Math.min(perMinute - n!.minute, perHour - n!.hour);
 	// I-287: fires also stay within what the worker tasks have left this hour, together.
-	const tasks = s === 'claudeTasks' ? [...(await taskRoom(ctx)).values()] : [total];
-	return Math.max(
-		0,
-		Math.min(
-			total,
-			tasks.reduce((a, b) => a + b, 0)
-		)
-	);
+	const tasks = s === 'claudeTasks' ? await allTasksRoom(ctx) : total;
+	return Math.max(0, Math.min(total, tasks));
 }
 
 /** A refused or failed send is tried again after 30 s, 60 s, 120 s ... up to 15 minutes. */
@@ -252,6 +248,7 @@ async function deliver(ctx: OpContext, w: Write, left: Map<string, number>): Pro
 }
 
 type Failed = { id: string; error: string; wait: number };
+const NONE = { sent: [] as Delivered[], failed: [] as Failed[] };
 /** A sent row with what its service answered, as the reply carries it (an object, or nothing). */
 type Delivered = Row & { result: Record<string, unknown> | null; task?: string };
 const answerOf = (r: unknown) =>
@@ -338,7 +335,6 @@ async function record(ctx: OpContext, sent: Delivered[], failed: Failed[]) {
 
 /** Sends one service's due writes, oldest first, as far as its budget allows; up to max. */
 async function drainService(ctx: OpContext, s: Service, max: number) {
-	if (!reachable(s)) return { sent: 0, failed: 0 };
 	const n = Math.min(max, await room(ctx, s));
 	const rows = n
 		? await ctx.db.query<Row>(
@@ -353,10 +349,9 @@ async function drainService(ctx: OpContext, s: Service, max: number) {
 	// RETURNING keeps no order: oldest first, as they were taken.
 	rows.sort((a, b) => a.seq - b.seq);
 	const left = s === 'claudeTasks' && rows.length ? await taskRoom(ctx) : new Map<string, number>();
-	const { sent, failed } = await deliverAll(ctx, rows, left);
-	await record(ctx, sent, failed);
-	await traceStarts(ctx, sent);
-	return { sent: sent.length, failed: failed.length };
+	const done = await deliverAll(ctx, rows, left);
+	await record(ctx, done.sent, done.failed);
+	return done;
 }
 
 /**
@@ -366,10 +361,13 @@ async function drainService(ctx: OpContext, s: Service, max: number) {
  */
 export async function drain(ctx: OpContext, max = 20) {
 	const done = { sent: 0, failed: 0 };
-	for (const s of Object.keys(SERVICE) as Service[]) {
-		const r = await drainService(ctx, s, max);
-		done.sent += r.sent;
-		done.failed += r.failed;
+	for (const s of (Object.keys(SERVICE) as Service[]).filter(reachable)) {
+		const go = (c: OpContext) => drainService(c, s, max);
+		// I-350: a service drained alone is skipped while another drain holds it.
+		const r = SERVICE[s].alone ? await alone(ctx, `outbox:${s}`, go, NONE) : await go(ctx);
+		await traceStarts(ctx, r.sent);
+		done.sent += r.sent.length;
+		done.failed += r.failed.length;
 	}
 	const [left] = await ctx.db.query<{ n: number }>(
 		'SELECT count(*)::int AS n FROM forge_outbox WHERE sent_at IS NULL'

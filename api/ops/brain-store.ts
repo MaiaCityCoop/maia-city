@@ -3,7 +3,7 @@
 import * as z from 'zod';
 import type { Memory } from '../brain/types';
 import { reconsolidate } from '../brain/laws';
-import { OpError, type OpContext } from './registry';
+import { OpError, type OpContext, one } from './registry';
 import { authorize } from '../access';
 import { transaction } from './tx';
 
@@ -52,12 +52,13 @@ export const SHOWN = `m.id, m.content, m.context, m.impact, m.kind, m.domain, m.
  * version. Forgotten ones are not found; faded ones (decay) are.
  */
 export async function current(q: Q, id: string): Promise<Memory> {
-	const [start] = await q<{ id: string }>(
-		`SELECT id FROM brain_memory WHERE id = $1
+	const start = await one(
+		q<{ id: string }>(
+			`SELECT id FROM brain_memory WHERE id = $1
 		 UNION ALL SELECT memory_id FROM brain_note WHERE id = $1`,
-		[id]
+			[id]
+		)
 	);
-	if (!start) throw new OpError(404, 'not_found');
 	// I-244: the live version along corrections, followed in one statement.
 	const [m] = await q<Memory>(
 		`WITH RECURSIVE ahead AS (

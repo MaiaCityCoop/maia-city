@@ -30,26 +30,27 @@
 
 <svelte:window onkeydown={key} />
 
-<header class="top">
-	<h1><Logo size="2rem" /> <span class="title">{s.title ?? title}</span></h1>
+<header class="top card">
+	<h1 class="text-xl"><Logo size="2rem" /> <span class="title">{s.title ?? title}</span></h1>
 </header>
 
 <div class="body" class:left={!!s.left} class:right={!!s.right}>
 	{#if s.left}
-		<aside class="side l" class:open={shell.drawer === 'left'} aria-label="Navigation">
+		<aside class="side card l" class:open={shell.drawer === 'left'} aria-label="Navigation">
 			{@render s.left()}
 		</aside>
 	{/if}
 	<div class="content">{@render children()}</div>
 	{#if s.right}
-		<aside class="side r" class:open={shell.drawer === 'right'} aria-label="Details">
+		<aside class="side card r" class:open={shell.drawer === 'right'} aria-label="Details">
 			{@render s.right()}
 		</aside>
 	{/if}
 </div>
 
 {#if shell.drawer}
-	<button class="scrim" aria-label="Close panel" onclick={() => (shell.drawer = null)}></button>
+	<button class="scrim plain" aria-label="Close panel" onclick={() => (shell.drawer = null)}
+	></button>
 {/if}
 
 <BottomBar {center} />
@@ -64,13 +65,9 @@
 		align-items: center;
 		margin-bottom: 1rem;
 		padding: 0.55rem 0.9rem;
-		background: var(--card);
-		border-radius: var(--radius);
-		box-shadow: var(--shadow);
 	}
 	h1 {
 		margin: 0;
-		font-size: 1.45rem;
 		display: flex;
 		align-items: center;
 		gap: 0.8rem;
@@ -114,9 +111,6 @@
 		overflow-y: auto;
 		box-sizing: border-box;
 		padding: 1rem;
-		background: var(--card);
-		border-radius: var(--radius);
-		box-shadow: var(--shadow);
 	}
 	.scrim {
 		display: none;
@@ -135,7 +129,8 @@
 			max-height: none;
 			width: var(--drawer-width);
 			z-index: var(--z-nav);
-			border-radius: 0;
+			/* a drawer meets the screen's edge: a square card */
+			--card-radius: 0;
 			padding: calc(1rem + env(safe-area-inset-top)) 1rem calc(var(--bar-room) + 1rem);
 			/* closed, a drawer has no box: nothing reaches past the screen's edge (G-148) */
 			display: none;
@@ -158,9 +153,6 @@
 			position: fixed;
 			inset: 0;
 			z-index: var(--z-pane-over);
-			padding: 0;
-			border: 0;
-			border-radius: 0;
 			background: rgb(6 10 28 / 35%);
 		}
 	}

@@ -16,7 +16,7 @@ import {
 	type Write
 } from './intents';
 import { POSTS } from './content';
-import { defineOp, OpError, type OpContext } from './registry';
+import { defineOp, OpError, type OpContext, one } from './registry';
 import { offsetOf, paged, PAGING } from './page';
 
 const TXID = 'pg_current_xact_id()::text AS txid';
@@ -118,11 +118,12 @@ export const libraryOps = [
 			'One artifact with its authors (each account it came from and the identity behind it, I-189) and what references it: intents that list it, and trace records that rest on it (with their intents).',
 		input: z.object({ id: uuid }),
 		run: async (ctx, { id }) => {
-			const [found] = await ctx.db.query<{ thumbnail_hash: string | null }>(
-				`SELECT ${ARTIFACT_COLUMNS} FROM artifact s LEFT JOIN blob b ON b.hash = s.blob_hash WHERE s.id = $1`,
-				[id]
+			const found = await one(
+				ctx.db.query<{ thumbnail_hash: string | null }>(
+					`SELECT ${ARTIFACT_COLUMNS} FROM artifact s LEFT JOIN blob b ON b.hash = s.blob_hash WHERE s.id = $1`,
+					[id]
+				)
 			);
-			if (!found) throw new OpError(404, 'not_found');
 			const [artifact] = await withThumbnails(ctx, [found]);
 			const [intents, trace, authors] = await Promise.all([
 				ctx.db.query(
@@ -230,12 +231,13 @@ export const libraryOps = [
 			kind: artifactKind.optional()
 		}),
 		run: async (ctx, i) => {
-			const [w] = await ctx.db.query<Write>(
-				`UPDATE artifact SET title = coalesce($2, title), note = coalesce($3, note), kind = coalesce($4, kind)
+			const w = await one(
+				ctx.db.query<Write>(
+					`UPDATE artifact SET title = coalesce($2, title), note = coalesce($3, note), kind = coalesce($4, kind)
 				 WHERE id = $1 RETURNING id, ${TXID}`,
-				[i.id, i.title ?? null, i.note ?? null, i.kind ?? null]
+					[i.id, i.title ?? null, i.note ?? null, i.kind ?? null]
+				)
 			);
-			if (!w) throw new OpError(404, 'not_found');
 			return w;
 		}
 	}),
@@ -246,11 +248,12 @@ export const libraryOps = [
 		description: 'The contents of a text blob (Markdown, text, JSON, code; up to 256 KB), by hash.',
 		input: z.object({ hash: z.string().regex(/^[0-9a-f]{64}$/) }),
 		run: async (ctx, { hash }) => {
-			const [b] = await ctx.db.query<{ size: string; content_type: string }>(
-				'SELECT size, content_type FROM blob WHERE hash = $1',
-				[hash]
+			const b = await one(
+				ctx.db.query<{ size: string; content_type: string }>(
+					'SELECT size, content_type FROM blob WHERE hash = $1',
+					[hash]
+				)
 			);
-			if (!b) throw new OpError(404, 'not_found');
 			if (!isText(b.content_type) || Number(b.size) > MAX_TEXT) throw new OpError(400, 'not_text');
 			const bytes = await ctx.files.get(`blobs/${hash}`);
 			if (!bytes) throw new OpError(404, 'not_found');

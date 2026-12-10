@@ -1,0 +1,12 @@
+{
+	"maia.chat": {
+		"description": "Talk to avenMAIA",
+		"offered": false,
+		"groups": ["admin"]
+	},
+	"maia.history": {
+		"description": "Your conversation with avenMAIA, oldest first",
+		"offered": false,
+		"groups": ["admin"]
+	}
+}

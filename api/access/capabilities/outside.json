@@ -1,0 +1,7 @@
+{
+	"outside.unfenced": {
+		"description": "Read text from outside (ingested pages, blobs) raw, not fenced as data for an agent",
+		"humanOnly": true,
+		"groups": ["admin"]
+	}
+}

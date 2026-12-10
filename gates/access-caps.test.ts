@@ -1,15 +1,15 @@
 // G (I-173) Capabilities are the one source of truth for access, and nothing is open by default.
 // What this pins, whatever the engine underneath looks like:
-//   - api/access/capabilities.json declares every capability; api/access/groups.json grants them
-//     to named groups, which may include other groups, and says which groups a principal is in
-//     (by role, by the agent client acting, by the CI runner). Nothing else grants anything.
+//   - api/access/capabilities/<area>.json declares every capability and the named groups that hold
+//     it (I-355); api/access/groups.json says what a group includes and which groups a principal is
+//     in (by role, by the agent client acting, by the CI runner). Nothing else grants anything.
 //   - every op needs exactly one declared capability (its own name unless it names another): an
 //     op whose capability is not declared does not register.
 //   - a principal in no group is refused everything; a group grants only declared capabilities.
 //   - a human-only capability (a release signature, a post approval) is never granted to an
 //     agent, and an agent never has more than the person it acts for.
 //   - CI capabilities belong to the runners alone, each runner to its own (I-68, I-133).
-//   - the effective grants (group by capability) are a golden file, so every change is a diff.
+//   - the effective grants are golden, one file per capability, so every change is a diff.
 // That the decisions live only there is counted by gates/arch/access-outside-caps.ts (== 0).
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
@@ -17,16 +17,15 @@ import { useBrain } from '../test/helpers/brain';
 
 useBrain('access-caps');
 
-type Spec = { capabilities: Record<string, { description: string; humanOnly?: boolean }> };
 type Groups = {
 	roles: Record<string, string[]>;
 	runners: Record<string, string[]>;
-	groups: Record<string, { agent?: boolean; includes?: string[]; grants: string[] }>;
+	groups: Record<string, { agent?: boolean; includes?: string[] }>;
 };
-const capsSpec = (): Spec => JSON.parse(readFileSync('api/access/capabilities.json', 'utf8'));
 const groupsSpec = (): Groups => JSON.parse(readFileSync('api/access/groups.json', 'utf8'));
 
 const access = () => import('../api/access');
+const capsSpec = async () => ({ capabilities: (await access()).declared() });
 const registry = () => import('../api/ops');
 
 /** Signed in, but with no role: in no group. */
@@ -35,7 +34,7 @@ const admin = { id: 'u-admin', name: 'Ada', role: 'admin', liveRole: 'admin', ag
 const agent = { ...admin, agent: true, client: 'Claude Code' };
 
 test('every op needs one declared capability, and every declared one is used', async () => {
-	const declared = new Set(Object.keys(capsSpec().capabilities));
+	const declared = new Set(Object.keys((await capsSpec()).capabilities));
 	const { allOps } = await registry();
 	const used = new Set<string>();
 	for (const op of allOps()) {
@@ -65,7 +64,7 @@ test('an op whose capability is not declared does not register', async () => {
 test('nothing is granted by default: no group, no access, for every op', async () => {
 	const { authorize, groupsOf } = await access();
 	expect(groupsOf(nobody as never)).toEqual([]);
-	for (const c of Object.keys(capsSpec().capabilities))
+	for (const c of Object.keys((await capsSpec()).capabilities))
 		expect(() => authorize(nobody as never, c), c).toThrow();
 	expect(() => authorize(admin as never, 'no.such.capability')).toThrow();
 	const { allOps, runOp } = await registry();
@@ -78,13 +77,14 @@ test('nothing is granted by default: no group, no access, for every op', async (
 	}
 });
 
-test('groups grant only declared capabilities, through acyclic includes', async () => {
-	const declared = new Set(Object.keys(capsSpec().capabilities));
+test('capabilities name only defined groups, which include through acyclic includes', async () => {
 	const { groups, roles, runners } = groupsSpec();
-	for (const [name, g] of Object.entries(groups)) {
-		for (const c of g.grants) expect(declared.has(c), `${name} grants ${c}`).toBe(true);
-		for (const i of g.includes ?? []) expect(groups[i], `${name} includes ${i}`).toBeDefined();
+	for (const [c, spec] of Object.entries((await capsSpec()).capabilities)) {
+		expect(spec.groups.length, `${c} is held by some group`).toBeGreaterThan(0);
+		for (const g of spec.groups) expect(groups[g], `${c} names ${g}`).toBeDefined();
 	}
+	for (const [name, g] of Object.entries(groups))
+		for (const i of g.includes ?? []) expect(groups[i], `${name} includes ${i}`).toBeDefined();
 	for (const g of [...Object.values(roles), ...Object.values(runners)].flat())
 		expect(groups[g], g).toBeDefined();
 	const { effective } = await access();
@@ -92,7 +92,7 @@ test('groups grant only declared capabilities, through acyclic includes', async 
 });
 
 test('human-only capabilities never reach an agent; an agent never exceeds its person', async () => {
-	const human = Object.entries(capsSpec().capabilities)
+	const human = Object.entries((await capsSpec()).capabilities)
 		.filter(([, c]) => c.humanOnly)
 		.map(([n]) => n);
 	expect(human).toEqual(expect.arrayContaining(['release.sign', 'stories.approve']));
@@ -129,8 +129,7 @@ test('CI capabilities are the runners’ alone, each runner its own', async () =
 	expect(() => authorizeCi(ci('ci'), 'intent.get')).toThrow('unknown_op');
 });
 
-test('the effective grants are the golden matrix: every change is a reviewed diff', async () => {
-	const { matrix } = await access();
-	const golden = JSON.parse(readFileSync('test/golden/access/matrix.json', 'utf8'));
-	expect(matrix()).toEqual(golden);
+test('the effective grants are the golden files: every change is a reviewed diff', async () => {
+	const { holders, readAccess } = await import('../scripts/golden');
+	expect(readAccess()).toEqual(await holders());
 });

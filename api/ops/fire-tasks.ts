@@ -29,6 +29,11 @@ export async function taskRoom(ctx: OpContext): Promise<Map<string, number>> {
 	return new Map(fireTasks().map((t) => [t.id, Math.max(0, taskPerHour - (by.get(t.id) ?? 0))]));
 }
 
+/** I-287: the starts every reachable task has left this hour, together. */
+export async function allTasksRoom(ctx: OpContext) {
+	return [...(await taskRoom(ctx)).values()].reduce((a, b) => a + b, 0);
+}
+
 /**
  * I-287: fires a start at the task with the most budget left; a task that says slow down is passed
  * over for the rest of the drain and the next one is asked. Says which task took it.
