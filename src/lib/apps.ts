@@ -15,7 +15,7 @@ export type AppView =
 	| 'identities'
 	| 'membership'
 	| 'inbox'
-	| 'automations';
+	| 'flows';
 
 /** The drawn icons a card may show (each one is an IconName of Icon.svelte). Kept here, not
  *  imported, so plain TypeScript (gates, tests) reads this file without the Svelte compiler. */
@@ -114,11 +114,11 @@ export const APPS: readonly App[] = [
 		who: 'admin'
 	},
 	{
-		view: 'automations',
-		title: 'Automations',
+		view: 'flows',
+		title: 'Flows',
 		icon: 'path',
-		group: 'Mail',
-		line: 'Every mail flow: trigger, timing, numbers.',
+		group: 'Work',
+		line: 'Every flow as it runs: states, numbers, one route.',
 		size: 'small',
 		who: 'admin'
 	},

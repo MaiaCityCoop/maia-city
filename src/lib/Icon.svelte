@@ -32,6 +32,8 @@
 		| 'mail'
 		| 'home'
 		| 'up'
+		| 'plus'
+		| 'arrow-up'
 		| 'down'
 		| 'mic'
 		| 'recording'
@@ -161,6 +163,10 @@
 		<path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-5h-6v5H5a1 1 0 0 1-1-1z" />
 	{:else if name === 'up'}
 		<path d="M6 15l6-6 6 6" />
+	{:else if name === 'plus'}
+		<path d="M12 5v14M5 12h14" />
+	{:else if name === 'arrow-up'}
+		<path d="M12 19V5M6 11l6-6 6 6" />
 	{:else if name === 'down'}
 		<path d="M6 9l6 6 6-6" />
 	{:else if name === 'mic'}

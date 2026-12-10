@@ -56,7 +56,10 @@ and stop. A PR a local session opened keeps its author (G-170): you only push to
    test first and proposed with `gate.define` on the intent), then `intent.move` it to defined.
 5. Build it; a `trace.append` at each checkpoint. Before pushing: `bun install`, then
    `bun run ci:lanes`, CI's own lanes with CI's build env (I-270); a `::warning::` names a lane that
-   ran on another Node than CI's. Push to the branch.
+   ran on another Node than CI's. Then the gates the judge will hold the PR to (I-268): save
+   `gate.preview` { intent }'s answer as a JSON file (a large answer the tool already saved to a file
+   is fine as it is) and run `bun run gates:changed <file>`; fix any FAIL before you push. A live
+   that answers unknown_op does not serve it yet: skip this step. Push to the branch.
 6. Run `bun scripts/pr.ts --title "<what changed> (I-<n>)" --body-file <file> --branch <branch>`: it
    updates the PR as avenMAIA and marks the draft ready (with a fire text and no PR yet, it opens
    one). Never open a PR yourself with the gh CLI.

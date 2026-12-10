@@ -50,6 +50,8 @@ export type Write =
 	| { kind: 'heal'; action: Exclude<Action, { do: 'alarm' }> }
 	/** I-250: a fire of the cloud worker's task, naming the intent it starts. */
 	| { kind: 'fire'; intent: string; text: string }
+	/** I-259: a label put on a PR anew (needs-fixing wakes its worker). */
+	| { kind: 'label'; pr: number; label: string }
 	/** I-264: a post to Zernio, keyed by our post id (its Idempotency-Key and externalId). */
 	| { kind: 'publish'; post: string; input: PublishInput }
 	| { kind: 'read'; post: string; externalId: string }
@@ -82,6 +84,7 @@ export function keyOf(w: Write): string {
 	if (isPostWrite(w)) return `${w.kind}:${w.post}`;
 	if (w.kind === 'automerge') return `automerge:${w.pr.number}`;
 	if (w.kind === 'heal') return `heal:${healSubject(w.action)}`;
+	if (w.kind === 'label') return `label:${w.pr}:${w.label}`;
 	return `dispatch:${w.event}:${w.subject ?? canonical(w.payload)}`;
 }
 
@@ -229,6 +232,10 @@ async function deliver(ctx: OpContext, w: Write): Promise<unknown> {
 	if (w.kind === 'heal') {
 		if (!forge.heal) throw new Error('no_heal');
 		return void (await forge.heal(w.action));
+	}
+	if (w.kind === 'label') {
+		if (!forge.label) throw new Error('no_label');
+		return void (await forge.label(w.pr, w.label));
 	}
 	if (!forge.dispatch) throw new Error('no_dispatch');
 	return void (await forge.dispatch(w.event, w.payload));
