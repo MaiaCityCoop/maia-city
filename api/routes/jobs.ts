@@ -7,6 +7,7 @@ import { contextFor } from '../ops';
 import { upkeep } from '../ops/brain-upkeep';
 import { reconcile as billingReconcile } from '../ops/billing-events';
 import { reconcile } from '../ops/content-publish';
+import { drainJob } from '../ops/forge-outbox';
 import { refreshOpen } from '../ops/github-events';
 
 /** The schedule acts as no one: not an agent, not a person who could switch a paid job on. */
@@ -30,6 +31,11 @@ jobs.on(['GET', 'POST'], '/content-reconcile', async (c) =>
 // I-220: every open PR's state read again, in case a GitHub delivery was lost; called by the
 // reconcile pass each run. Counts out.
 jobs.on(['GET', 'POST'], '/pr-facts', async (c) => c.json(await refreshOpen(contextFor(SCHEDULE))));
+
+// I-249: GitHub writes waiting in the outbox (over the budget, or refused) are sent; counts out.
+jobs.on(['GET', 'POST'], '/forge-outbox', async (c) =>
+	c.json(await drainJob(contextFor(SCHEDULE)))
+);
 
 // I-134: citizenship read back from Polar, in case a webhook was missed (next only); counts out.
 jobs.on(['GET', 'POST'], '/billing-reconcile', async (c) =>

@@ -2,9 +2,11 @@
 // GitHub, as the App, for the intent's draft PR (the cloud-draft workflow); the Maia cloud worker
 // task fires on that draft, claims the intent and builds it there. A new delegation asks
 // (intent.delegate), and so does an intent handed back after a red main or next (ci.ts). Where no
-// App key is set (next, tests, a laptop) nothing is asked. The intent says what happened.
+// App key is set (next, tests, a laptop) nothing is asked. The intent says what happened; a
+// dispatch GitHub refuses waits in the outbox and is sent again (I-249).
 import * as z from 'zod';
 import { getForge } from '../forge';
+import { send } from './forge-outbox';
 import { appendTrace } from './intents';
 import { offsetOf, paged, PAGING } from './page';
 import { defineOp, type OpContext } from './registry';
@@ -17,25 +19,27 @@ export async function startWorker(
 	ctx: OpContext,
 	intent: { id: string; name: string; title: string }
 ) {
-	const dispatch = getForge()?.dispatch;
-	if (!dispatch) return;
-	const said = await dispatch('intent-delegated', {
-		intent: intent.id,
-		name: intent.name,
-		title: intent.title
-	}).then(
-		() => ({
-			kind: 'note',
-			title: `Cloud worker asked for ${intent.name}: its draft PR opens on GitHub`,
-			outcome: 'ok'
-		}),
-		(err: Error) => ({
-			kind: 'tried',
-			title: `Cloud worker not started for ${intent.name}`,
-			description: err.message.slice(0, 280),
-			outcome: 'fail'
-		})
-	);
+	if (!getForge()?.dispatch) return;
+	// I-249: through the outbox: a dispatch GitHub refuses now waits there and is sent again.
+	const sent = await send(ctx, {
+		kind: 'dispatch',
+		event: 'intent-delegated',
+		payload: { intent: intent.id, name: intent.name, title: intent.title },
+		subject: intent.id
+	});
+	const said =
+		sent === 'sent'
+			? {
+					kind: 'note',
+					title: `Cloud worker asked for ${intent.name}: its draft PR opens on GitHub`,
+					outcome: 'ok'
+				}
+			: {
+					kind: 'note',
+					title: `Cloud worker for ${intent.name} waits in the outbox`,
+					description: 'GitHub refused the dispatch for now; live sends it again by itself.',
+					outcome: 'open'
+				};
 	await appendTrace(ctx, { about: [intent.id], ...said });
 }
 

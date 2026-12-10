@@ -5,6 +5,7 @@ import type { CiClaims } from '../ci';
 import { CHECK_NAME, getForge } from '../forge';
 import { applyGateChanges, judgeReport, restoreGateChanges, reuseVerdicts } from '../judge';
 import { carryCiPass, recordCiPass } from './ci-pass';
+import { send } from './forge-outbox';
 import { withChanges } from './gate-changes';
 import { plannedGates, RUNNABLE } from './gates';
 import { heldByCommit } from './in-commit';
@@ -144,9 +145,12 @@ export async function finish(ctx: OpContext, ci: CiClaims, headSha: string) {
 			'UPDATE run_plan SET pr = $2, head_sha = $3, finished_at = now() WHERE run_id = $1',
 			[ci.runId, ci.pr, headSha]
 		);
-	const forge = getForge();
-	if (forge) await forge.check({ sha: headSha, name: CHECK_NAME, conclusion, title, summary });
-	return { conclusion, missing, failing, open, posted: !!forge };
+	// I-249: through the outbox: a refused post waits and is sent again, never lost.
+	const sent = await send(ctx, {
+		kind: 'check',
+		check: { sha: headSha, name: CHECK_NAME, conclusion, title, summary }
+	});
+	return { conclusion, missing, failing, open, posted: sent !== 'none' };
 }
 
 const sha64 = z.string().regex(/^[0-9a-f]{64}$/);

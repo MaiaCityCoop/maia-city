@@ -9,6 +9,7 @@
 //     gone quiet) is labeled needs-fixing as the App, and the worker fires again to fix it; a person's
 //     question (needs-person) holds it; open-pr marks the draft ready when the worker is done;
 //   - an intent handed back after a red main or next asks for a fresh draft, so it is fixed forward;
+//   - a dispatch GitHub refuses waits in live's outbox and is sent again by its drain (I-249);
 //   - a draft that never opened is opened by the sweep: live trusts needs-fixing.yml from main, on its
 //     schedule, by hand or after a failed run (I-237), as the cloud runner, which may ask cloud.pending
 //     and cloud.prs and nothing else.
@@ -89,7 +90,7 @@ test('a new delegation to Claude asks GitHub for the draft once, naming the inte
 	expect(sent).toHaveLength(2);
 });
 
-test('without the App nothing is asked; a refused dispatch is said and the delegation stands', async () => {
+test('without the App nothing is asked; a refused dispatch waits in the outbox and is sent later (I-249)', async () => {
 	const quiet = await idea('No App here');
 	await run('intent.delegate', { intent: quiet.id, to: 'claude' });
 	expect(sent).toHaveLength(0);
@@ -98,9 +99,20 @@ test('without the App nothing is asked; a refused dispatch is said and the deleg
 	setForge(recorder(true));
 	const i = await idea('Refused');
 	await run('intent.delegate', { intent: i.id, to: 'claude' });
-	expect(await titles(i.id)).toContain(`Cloud worker not started for ${i.name}`);
+	expect(await titles(i.id)).toContain(`Cloud worker for ${i.name} waits in the outbox`);
 	const { delegate_to } = (await run('intent.get', { intent: i.id })) as { delegate_to: string };
 	expect(delegate_to).toBe('claude');
+
+	// GitHub takes writes again: the drain sends the waiting dispatch, once.
+	sent.length = 0;
+	setForge(recorder());
+	await sql(`UPDATE forge_outbox SET not_before = now() WHERE sent_at IS NULL`);
+	const { drain } = await import('../api/ops/forge-outbox');
+	const { contextFor } = await import('../api/ops');
+	expect((await drain(contextFor(admin))).sent).toBe(1);
+	expect(sent).toEqual([
+		{ event: 'intent-delegated', payload: { intent: i.id, name: i.name, title: 'Refused' } }
+	]);
 });
 
 /** A gh stand-in: answers by command, records every command and every PR it opens. */
