@@ -63,11 +63,13 @@
 	});
 </script>
 
-{#if error}<p class="error" role="alert">{error}</p>{/if}
+{#if error}
+	<p class="error" role="alert">{error}</p>
+{/if}
 
 <div class="grid">
 	{#each shown as r (r.id)}
-		<button class="card" data-group={artifactGroup(r)} onclick={() => onOpen(r.id)}>
+		<button type="button" class="card" data-group={artifactGroup(r)} onclick={() => onOpen(r.id)}>
 			<!-- I-284: an image or a link with a picture shows its thumbnail; else the file tile. -->
 			{#if r.thumbnail_hash}
 				<BlobImage
@@ -90,17 +92,25 @@
 			<span class="body">
 				<span class="eyebrow">
 					{r.kind}{#if r.subtype}
-						· {subtypeLabel(r.subtype)}{/if} · {ago(r.created_at)}
+						· {subtypeLabel(r.subtype)}
+					{/if}
+					· {ago(r.created_at)}
 				</span>
 				<span class="title">{r.title}</span>
 				<span class="source">{artifactSource(r)}</span>
-				{#if r.description || r.note}<span class="note">{r.description || r.note}</span>{/if}
-				{#if r.status === 'partial'}<span class="partial">No transcript or text</span>{/if}
+				{#if r.description || r.note}
+					<span class="note">{r.description || r.note}</span>
+				{/if}
+				{#if r.status === 'partial'}
+					<span class="partial">No transcript or text</span>
+				{/if}
 			</span>
 			<span class="refs" title="referenced by">{r.refs}</span>
 		</button>
 	{:else}
-		{#if loaded}<p class="empty">No artifacts yet.</p>{/if}
+		{#if loaded}
+			<p class="empty">No artifacts yet.</p>
+		{/if}
 	{/each}
 </div>
 
