@@ -141,10 +141,7 @@
 						{/if}
 						{#if i.pr_number && (i.state === 'defined' || i.state === 'working')}
 							<span class="claim">
-								{waitingReason(
-									i.pr_number ? board.prs[i.pr_number] : undefined,
-									i.needs_decision
-								)}
+								{waitingReason(i.pr_number ? board.prs[i.pr_number] : undefined, i.needs_decision)}
 							</span>
 						{/if}
 						{#if waits[i.id]}
