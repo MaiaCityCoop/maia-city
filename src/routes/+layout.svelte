@@ -115,8 +115,10 @@
 		--pill-safe: max(0px, calc(env(safe-area-inset-bottom) - 1rem));
 		/* I-196: the shell's asides, and the room the bottom bar keeps under the content. */
 		--aside-width: 17rem;
-		/* I-235: an aside as a drawer on a phone or tablet; its close tab slides to this edge. */
-		--drawer-width: min(var(--aside-width), 85vw);
+		/* I-235: an aside as a drawer on a phone or tablet; its close tab slides to this edge. I-257:
+		   a little wider than the column (80% of a 390 px phone), leaving room for the scrim, back
+		   and the close tab side by side. */
+		--drawer-width: min(20rem, 80vw);
 		--bar-room: calc(var(--pill-height) + var(--pill-safe) + 1rem);
 	}
 	.page {
