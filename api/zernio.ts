@@ -5,7 +5,7 @@
 // planned time. Pure apart from fetch, so the mapping and the signature check are tested directly.
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import * as z from 'zod';
-import { config } from './config';
+import { config, isPglite } from './config';
 import { retry } from './retry';
 import { credential, egress } from './services';
 
@@ -385,10 +385,29 @@ export function setPublisher(p: Publisher | null) {
 	installed = p;
 }
 
-/** The real client where the live key is set; everywhere else the fake. */
+/**
+ * I-382: a deployed environment without the key (next) has no publisher: every call is an error
+ * naming the key, never a fake that reports a post published.
+ */
+function unconfigured(): Publisher {
+	const refuse = async (): Promise<never> => {
+		throw new Error(`ZERNIO_API_KEY is not set on ${config.env}: Zernio is not configured here`);
+	};
+	return {
+		real: false,
+		captions: refuse,
+		accounts: refuse,
+		publish: refuse,
+		reschedule: refuse,
+		cancel: refuse,
+		read: refuse
+	};
+}
+
+/** The real client where the key is set; on PGlite (dev, tests) the fake; elsewhere none. */
 export function getPublisher(): Publisher {
 	if (installed) return installed;
 	const key = credential('zernio');
-	installed = key ? zernioPublisher(key) : fakePublisher();
+	installed = key ? zernioPublisher(key) : isPglite ? fakePublisher() : unconfigured();
 	return installed;
 }

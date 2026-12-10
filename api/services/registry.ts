@@ -19,6 +19,11 @@ export type Secret = {
 	 * provides it (env pull). false: never deployed (dev and tests only).
 	 */
 	deploy?: 'neon' | false;
+	/**
+	 * I-382: live refuses to start without it (api/boot.ts), because nothing would stand in for it
+	 * but a fake that reports success.
+	 */
+	live?: 'required';
 };
 
 export const SECRETS = {
@@ -66,6 +71,7 @@ export const SECRETS = {
 		env: 'POSTMARK_SERVER_TOKEN',
 		owners: ['api/mail/index.ts'],
 		hosts: ['api.postmarkapp.com'],
+		live: 'required',
 		description: "Postmark's server token; its webhooks authenticate with a pair derived from it."
 	},
 	githubAppId: {
@@ -84,7 +90,9 @@ export const SECRETS = {
 		env: 'ZERNIO_API_KEY',
 		owners: ['api/zernio.ts', 'scripts/zernio-webhook.ts'],
 		hosts: ['api.zernio.com'],
-		description: 'Publishing through Zernio (live only); without it a fake publishes nowhere.'
+		live: 'required',
+		description:
+			'Publishing through Zernio (live only); without it a publish is an error (a fake only on PGlite).'
 	},
 	githubWebhook: {
 		env: 'MAIA_GITHUB_WEBHOOK_SECRET',

@@ -8,7 +8,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { ServerClient } from 'postmark';
 import { getAdapters } from '../adapters';
-import { config } from '../config';
+import { config, isPglite } from '../config';
 import { recordSent } from '../ops/mail';
 import type { OpContext } from '../ops/registry';
 import { kindOf } from './actors';
@@ -113,6 +113,10 @@ export async function deliverMail(
 			postmarkId
 		});
 	const token = credential('postmark');
+	// I-382: off PGlite a mail without Postmark is an error (the outbox retries it), never kept
+	// in the process and reported delivered.
+	if (!token && !isPglite)
+		throw new Error(`POSTMARK_SERVER_TOKEN is not set on ${config.env}: mail cannot be sent`);
 	if (!token) {
 		box.push({ to: w.to, flow: flowName, template, subject, text });
 		await keep(null);
