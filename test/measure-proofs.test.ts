@@ -226,6 +226,34 @@ describe('dead code (I-208)', () => {
 	});
 });
 
+describe('the pipeline declared once (I-318)', () => {
+	test('pipeline-second-paths counts mints, schedules beyond one, script re-exports, check readers beyond one and repository names beyond one', () => {
+		const repo = "'MaiaCityCoop/maia.city'";
+		const r = on(
+			{
+				'.github/workflows/a.yml':
+					'on:\n  schedule:\n    - cron: "0 * * * *"\njobs:\n  a:\n    steps:\n      - uses: actions/create-github-app-token@v1\n',
+				'neon.ts': "export default { a: { cron: '* * * * *' }, b: { cron: '0 * * * *' } };\n",
+				'scripts/shim.ts': "export * from '../api/x';\n",
+				'scripts/caller.ts': "import { x } from '../api/x';\nexport const y = x;\n",
+				'api/x.ts': `export const x = ${repo};\nexport const z = 'check-runs?per_page=1';\n`,
+				'scripts/one.ts': `const R = process.env.GITHUB_REPOSITORY ?? ${repo};\nconst c = 'statusCheckRollup';\n`,
+				'docs/readme.ts': `const r = ${repo};\n`
+			},
+			'pipeline-second-paths',
+			(dir) => {
+				git(dir, 'init', '-q');
+				git(dir, 'add', '.');
+			}
+		);
+		// 1 mint, 1 cron + 1 Neon trigger beyond one, 1 shim, 1 reader beyond one, 1 name beyond one.
+		expect(r.count).toBe(6);
+		expect(r.log).toContain('scripts/shim.ts');
+		expect(r.log).not.toContain('scripts/caller.ts');
+		expect(r.log).toContain('1 repository names written out beyond one declaration');
+	});
+});
+
 describe('every measure is proved (I-186)', () => {
 	test('unproved-measures counts a tracked measure no test runs, not a helper, a proved one or an untracked one', () => {
 		const r = on(
