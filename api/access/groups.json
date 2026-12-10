@@ -92,6 +92,7 @@
 				"gate.skill",
 				"gate.withdraw",
 				"harness.metrics",
+				"pipeline.health",
 				"identity.create",
 				"identity.get",
 				"identity.link",

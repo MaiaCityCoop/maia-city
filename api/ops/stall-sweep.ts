@@ -18,6 +18,7 @@ import { relaunchPending } from './worker';
 type Stored = Awaited<ReturnType<Forge['pulls']>>[number];
 
 type Row = {
+	id: string;
 	pr_number: number;
 	name: string;
 	held: boolean;
@@ -46,14 +47,10 @@ export function factsOf(r: Row, now: number): PrFacts {
 	};
 }
 
-/**
- * Labels needs-fixing every open intent PR (or only these) that needs its worker; says which and why.
- * A label still in the outbox, or sent within the hour, counts as labeled: no second write.
- */
-export async function sweepStalled(ctx: OpContext, only?: number[], now = Date.now()) {
-	if (only && !only.length) return [];
-	const rows = await ctx.db.query<Row>(
-		`SELECT i.pr_number::int AS pr_number, 'I-' || i.seq AS name, f.facts,
+/** Every open intent PR live has facts for (or only these), with its intent, claim and last label. */
+export async function openPrs(ctx: OpContext, only?: number[]) {
+	return ctx.db.query<Row>(
+		`SELECT i.id, i.pr_number::int AS pr_number, 'I-' || i.seq AS name, f.facts,
 		        EXISTS (SELECT 1 FROM claim c WHERE c.intent_id = i.id AND c.holder IS NOT NULL
 		                AND c.expires_at > now()) AS held,
 		        (SELECT max(coalesce(o.sent_at, now())) FROM forge_outbox o
@@ -63,6 +60,15 @@ export async function sweepStalled(ctx: OpContext, only?: number[], now = Date.n
 		 ORDER BY i.pr_number`,
 		[HOLDABLE, only ?? null, LABEL]
 	);
+}
+
+/**
+ * Labels needs-fixing every open intent PR (or only these) that needs its worker; says which and why.
+ * A label still in the outbox, or sent within the hour, counts as labeled: no second write.
+ */
+export async function sweepStalled(ctx: OpContext, only?: number[], now = Date.now()) {
+	if (only && !only.length) return [];
+	const rows = await openPrs(ctx, only);
 	const due = rows
 		.map((r) => ({ r, why: needs(factsOf(r, now), now) }))
 		.filter((d): d is { r: Row; why: string } => !!d.why);

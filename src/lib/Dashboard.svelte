@@ -11,6 +11,7 @@
 	import { COLUMNS, type Column } from './content';
 	import { COLUMN_LABEL } from './stories-view';
 	import { throughputLines, type Throughput } from './throughput';
+	import { healthLines, type PipelineHealth } from './pipeline-health';
 
 	let { role, onGo }: { role: string; onGo: (view: AppView) => void } = $props();
 	const apps = $derived(appsFor(role));
@@ -28,6 +29,8 @@
 	let error = $state<string | null>(null);
 	/** I-274: throughput over the last 7 days, from harness.metrics; the last line is the nearest ceiling. */
 	let t = $state<Throughput | null>(null);
+	/** I-271: the pipeline watcher's last reading of each signal, from pipeline.health. */
+	let h = $state<PipelineHealth | null>(null);
 
 	const sum = (o: Record<string, number> | undefined, keys?: string[]) =>
 		Object.entries(o ?? {})
@@ -49,10 +52,12 @@
 	onMount(async () => {
 		if (role !== 'admin') return;
 		try {
-			[s, t] = await Promise.all([
+			[s, t, h] = await Promise.all([
 				op<Summary>('dashboard.summary'),
 				// The card is extra: without it the Dashboard still shows its apps.
-				op<Throughput>('harness.metrics').catch(() => null)
+				op<Throughput>('harness.metrics').catch(() => null),
+				// So is the pipeline health card (I-271).
+				op<PipelineHealth>('pipeline.health').catch(() => null)
 			]);
 		} catch (e) {
 			error = errorText(e);
@@ -108,6 +113,16 @@
 		<span class="title">Throughput</span>
 		<ul>
 			{#each throughputLines(t) as l, i (i)}<li class:near={i === 4}>{l}</li>{/each}
+		</ul>
+	</section>
+{/if}
+
+{#if h?.signals.length}
+	<section class="throughput tile" aria-label="Pipeline health">
+		<span class="eyebrow"><Icon name="gauge" size={14} /> Watcher · every 10 minutes</span>
+		<span class="title">Pipeline health</span>
+		<ul>
+			{#each healthLines(h) as l (l.name)}<li class:near={l.crossed}>{l.text}</li>{/each}
 		</ul>
 	</section>
 {/if}

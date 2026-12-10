@@ -10,7 +10,8 @@ export const SCHEDULE: Record<string, string> = {
 	'/jobs/content-reconcile': '*/10 * * * *',
 	'/jobs/actors': '* * * * *',
 	'/jobs/reconcile': '*/10 * * * *',
-	'/jobs/billing-reconcile': '23 * * * *'
+	'/jobs/billing-reconcile': '23 * * * *',
+	'/jobs/watch': '5-59/10 * * * *'
 };
 
 const KEEP_MS = 30 * 86_400_000;

@@ -11,6 +11,7 @@ import { run as runActors } from '../ops/actors';
 import { refreshOpen } from '../ops/github-events';
 import { reconcileLive } from '../ops/reconcile-live';
 import { logRun } from '../ops/job-runs';
+import { watch } from '../ops/watch';
 
 /** The schedule acts as no one: not an agent, not a person who could switch a paid job on. */
 const SCHEDULE: User = {
@@ -52,6 +53,9 @@ jobs.on(['GET', 'POST'], '/actors', async (c) =>
 jobs.on(['GET', 'POST'], '/reconcile', async (c) =>
 	c.json(await reconcileLive(contextFor(SCHEDULE)))
 );
+
+// I-271: the pipeline watch: every signal measured, a crossed one traced and the watcher fired.
+jobs.on(['GET', 'POST'], '/watch', async (c) => c.json(await watch(contextFor(SCHEDULE))));
 
 // I-134: citizenship read back from Polar, in case a webhook was missed (next only); counts out.
 jobs.on(['GET', 'POST'], '/billing-reconcile', async (c) =>

@@ -92,6 +92,14 @@ export default defineConfig({
 			cron: '*/10 * * * *',
 			functionPath: '/jobs/reconcile'
 		},
+		// I-271: the pipeline watch, between the healing passes: every signal measured, a crossed one
+		// traced and the watcher fired.
+		watch: {
+			type: 'schedule',
+			function: 'api',
+			cron: '5-59/10 * * * *',
+			functionPath: '/jobs/watch'
+		},
 		// I-134: read citizenship back from Polar (webhooks can be missed); next only has a key.
 		'billing-reconcile': {
 			type: 'schedule',

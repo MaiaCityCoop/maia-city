@@ -2,8 +2,43 @@
 // board already records: state records in the trace, the judge's verdicts and the claims.
 // I-274: and throughput (api/ops/throughput.ts): every stage, cost per merge, every ceiling.
 import * as z from 'zod';
-import { defineOp } from './registry';
+import { defineOp, type OpContext } from './registry';
 import { DAY, hours, rank, ratio, throughput } from './throughput';
+
+/** Reverts per merge, failed verdicts per verdict and leases that ran out while held, in a window. */
+export async function rates(ctx: OpContext, window: string[]) {
+	const [flow, verdicts, claims] = await Promise.all([
+		ctx.db.query<{ merged: number; reverted: number }>(
+			`SELECT count(*) FILTER (WHERE kind = 'state' AND title LIKE '% -> merged')::int AS merged,
+				        count(*) FILTER (WHERE kind = 'note' AND title LIKE 'PR #% cleared: back to a worker')::int AS reverted
+				 FROM trace WHERE at >= $1 AND at < $2`,
+			window
+		),
+		ctx.db.query<{ pr: number; pr_failed: number; main: number; main_failed: number }>(
+			`SELECT count(*) FILTER (WHERE pr_number IS NOT NULL)::int AS pr,
+				        count(*) FILTER (WHERE pr_number IS NOT NULL AND NOT pass)::int AS pr_failed,
+				        count(*) FILTER (WHERE ref = 'refs/heads/main')::int AS main,
+				        count(*) FILTER (WHERE ref = 'refs/heads/main' AND NOT pass)::int AS main_failed
+				 FROM verdict WHERE at >= $1 AND at < $2`,
+			window
+		),
+		ctx.db.query<{ expired: number }>(
+			`SELECT count(*)::int AS expired FROM claim
+				 WHERE holder IS NOT NULL AND expires_at >= $1 AND expires_at < least($2::timestamptz, now())`,
+			window
+		)
+	]);
+	const f = flow[0]!;
+	const v = verdicts[0]!;
+	return {
+		revert_rate: { merged: f.merged, reverted: f.reverted, rate: ratio(f.reverted, f.merged) },
+		gate_failure_rate: {
+			pr: { verdicts: v.pr, failed: v.pr_failed, rate: ratio(v.pr_failed, v.pr) },
+			main: { verdicts: v.main, failed: v.main_failed, rate: ratio(v.main_failed, v.main) }
+		},
+		expired_claims: claims[0]!.expired
+	};
+}
 
 export const harnessOps = [
 	defineOp({
@@ -16,7 +51,7 @@ export const harnessOps = [
 			const end = to ? new Date(to) : new Date();
 			const start = from ? new Date(from) : new Date(end.getTime() - 7 * DAY);
 			const window = [start.toISOString(), end.toISOString()];
-			const [live, flow, verdicts, claims, more] = await Promise.all([
+			const [live, r, more] = await Promise.all([
 				ctx.db.query<{ ms: string }>(
 					`SELECT (extract(epoch FROM t.at - i.created_at) * 1000)::bigint AS ms
 					 FROM trace t JOIN ref r ON r.from_id = t.id AND r.rel = 'about'
@@ -24,30 +59,10 @@ export const harnessOps = [
 					 WHERE t.kind = 'state' AND t.title LIKE '% -> live' AND t.at >= $1 AND t.at < $2`,
 					window
 				),
-				ctx.db.query<{ merged: number; reverted: number }>(
-					`SELECT count(*) FILTER (WHERE kind = 'state' AND title LIKE '% -> merged')::int AS merged,
-					        count(*) FILTER (WHERE kind = 'note' AND title LIKE 'PR #% cleared: back to a worker')::int AS reverted
-					 FROM trace WHERE at >= $1 AND at < $2`,
-					window
-				),
-				ctx.db.query<{ pr: number; pr_failed: number; main: number; main_failed: number }>(
-					`SELECT count(*) FILTER (WHERE pr_number IS NOT NULL)::int AS pr,
-					        count(*) FILTER (WHERE pr_number IS NOT NULL AND NOT pass)::int AS pr_failed,
-					        count(*) FILTER (WHERE ref = 'refs/heads/main')::int AS main,
-					        count(*) FILTER (WHERE ref = 'refs/heads/main' AND NOT pass)::int AS main_failed
-					 FROM verdict WHERE at >= $1 AND at < $2`,
-					window
-				),
-				ctx.db.query<{ expired: number }>(
-					`SELECT count(*)::int AS expired FROM claim
-					 WHERE holder IS NOT NULL AND expires_at >= $1 AND expires_at < least($2::timestamptz, now())`,
-					window
-				),
+				rates(ctx, window),
 				throughput(ctx, { start: start.getTime(), end: end.getTime() }, window)
 			]);
 			const durations = live.map((r) => Number(r.ms)).sort((a, b) => a - b);
-			const f = flow[0];
-			const v = verdicts[0];
 			return {
 				from: window[0],
 				to: window[1],
@@ -56,12 +71,7 @@ export const harnessOps = [
 					median_hours: durations.length ? hours(rank(durations, 0.5)!) : null,
 					p80_hours: durations.length ? hours(rank(durations, 0.8)!) : null
 				},
-				revert_rate: { merged: f.merged, reverted: f.reverted, rate: ratio(f.reverted, f.merged) },
-				gate_failure_rate: {
-					pr: { verdicts: v.pr, failed: v.pr_failed, rate: ratio(v.pr_failed, v.pr) },
-					main: { verdicts: v.main, failed: v.main_failed, rate: ratio(v.main_failed, v.main) }
-				},
-				expired_claims: claims[0].expired,
+				...r,
 				...more
 			};
 		}
