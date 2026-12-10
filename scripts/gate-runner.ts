@@ -41,7 +41,8 @@ import { REPOSITORY } from '../api/urls';
 import { invariantCount, smoke } from './smoke';
 import { trainRange } from './train';
 import { OpCallError, tolerant } from './state-sync';
-import { branchReport, holds } from './branch-intents';
+import { branchReport, holds, revertedShas } from './branch-intents';
+import { committed, divergent } from './gate-sources';
 import { githubLookup, landedPr } from './landed-pr';
 import { commitStatuses, deployedAt, neonSwitch } from './neon-switch';
 
@@ -401,9 +402,19 @@ async function reportAll(gates: Gate[], get: (g: Gate) => Promise<Result | undef
 		);
 }
 
+/** I-379: the planned gates whose locked source is not main's file; they fail main's run. */
+const diverged: string[] = [];
+async function reportDivergence(gates: Gate[]) {
+	diverged.push(...divergent(gates, committed(WS, 'HEAD')));
+	if (diverged.length)
+		console.log(`::error::gate versions that are not main's file: ${diverged.join(', ')}`);
+	await tolerant('gate.divergence', () => callLive('gate.divergence', { gates: diverged }));
+}
+
 /** Asks live for the plan, measures every gate and reports it, in this one job (pushes). */
 async function measureGates() {
 	const plan = await fetchPlan();
+	if (REF === 'refs/heads/main') await reportDivergence(plan.gates);
 	const todo = afterReuse(plan.gates, await reuse());
 	if (todo.length) enterSandbox('gate-results');
 	const all = new Map((await measureAll(todo)).map((m) => [m.gate_id, m]));
@@ -600,6 +611,20 @@ const pr =
 		: null;
 // I-14: the merge activates the gate changes its intent proposed, before main is planned.
 if (pr) await tolerant('gate.apply', () => callLive('gate.apply', { pr }));
+// I-379: the push that lands a revert puts back the gate versions the reverted merges applied,
+// before main is planned: code and gate versions leave main together.
+const reverted =
+	REF === 'refs/heads/main'
+		? revertedShas(
+				Bun.spawnSync(['git', 'log', '-1', '--format=%B'], { cwd: WS }).stdout.toString()
+			)
+		: [];
+if (reverted.length) {
+	const r = await tolerant('gate.revert', () =>
+		callLive<{ restored: string[] }>('gate.revert', { shas: reverted })
+	);
+	if (r) console.log(`Revert landed: ${r.restored.join(', ') || 'no gate version'} put back`);
+}
 
 await measureGates();
 // Its intent becomes merged (I-9).
@@ -769,4 +794,4 @@ async function blame(red: { gate: Gate; limit: number }[]) {
 }
 
 await finishRun();
-await exitStage(results.every((r) => r.verdict?.pass) ? 0 : 1);
+await exitStage(results.every((r) => r.verdict?.pass) && !diverged.length ? 0 : 1);

@@ -14,7 +14,9 @@ export const RUNNABLE = ['test', 'metric', 'proof'];
  */
 export const REPORTED: Record<string, RegExp> = {
 	duration: /^stage\/(main|next|live)$/,
-	runtime: /^runtime\/invariants$/
+	runtime: /^runtime\/invariants$/,
+	// I-379: the planned gates whose locked source is not main's committed file, on main's push.
+	divergence: /^divergence\/gate-sources$/
 };
 export const POST_MERGE = Object.keys(REPORTED);
 

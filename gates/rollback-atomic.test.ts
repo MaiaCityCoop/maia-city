@@ -77,21 +77,30 @@ test("a hand-back keeps the culprit's gate versions until its revert lands on ma
 	expect(addedBefore.state).toBe('active');
 
 	// Bisect blames it: the intent goes back to a worker, its code is still on main, so are its gates.
-	const red = await ci('state.red', { pr: 701, sha: merge, gates: ['G-1'] }, push('main', '2'.repeat(40)));
+	const red = await ci(
+		'state.red',
+		{ pr: 701, sha: merge, gates: ['G-1'] },
+		push('main', '2'.repeat(40))
+	);
 	expect(red.moved).toHaveLength(1);
 	expect(await version(kept.id)).toEqual(applied);
 	expect((await version(added.id)).state).toBe('active');
 
 	// gate.revert is main's alone, and a commit no merge applied restores nothing.
-	await expect(
-		ci('gate.revert', { shas: [merge] }, push('next', '3'.repeat(40)))
-	).rejects.toThrow('main_only');
-	expect((await ci('gate.revert', { shas: ['9'.repeat(40)] }, push('main', '3'.repeat(40)))).restored).toEqual([]);
+	await expect(ci('gate.revert', { shas: [merge] }, push('next', '3'.repeat(40)))).rejects.toThrow(
+		'main_only'
+	);
+	expect(
+		(await ci('gate.revert', { shas: ['9'.repeat(40)] }, push('main', '3'.repeat(40)))).restored
+	).toEqual([]);
 	expect(await version(kept.id)).toEqual(applied);
 
 	// The push that lands the revert puts back exactly what that merge changed, before it is planned.
 	const r = await ci('gate.revert', { shas: [merge] }, push('main', '4'.repeat(40)));
-	const names = [(await run('gate.get', { id: kept.id })).name, (await run('gate.get', { id: added.id })).name];
+	const names = [
+		(await run('gate.get', { id: kept.id })).name,
+		(await run('gate.get', { id: added.id })).name
+	];
 	expect(r.restored.sort()).toEqual(names.sort());
 	expect(await version(kept.id)).toEqual({ def_hash: kept.def_hash, state: 'active' });
 	expect((await version(added.id)).state).not.toBe('active');
@@ -102,7 +111,9 @@ test("a hand-back keeps the culprit's gate versions until its revert lands on ma
 	expect(plan.map((p: string[]) => p[0])).not.toContain(added.id);
 
 	// A second landing of the same revert changes nothing.
-	expect((await ci('gate.revert', { shas: [merge] }, push('main', '6'.repeat(40)))).restored).toEqual([]);
+	expect(
+		(await ci('gate.revert', { shas: [merge] }, push('main', '6'.repeat(40)))).restored
+	).toEqual([]);
 });
 
 test('the hand-back itself restores no gate version', async () => {
@@ -114,7 +125,9 @@ test('the hand-back itself restores no gate version', async () => {
 test('the reverted commits are read from a landed commit message', () => {
 	const a = 'a'.repeat(40);
 	const b = 'b'.repeat(40);
-	expect(revertedShas(`Revert "x" (#9)\n\nThis reverts commit ${a}.\n\n* This reverts commit ${b}.`)).toEqual([a, b]);
+	expect(
+		revertedShas(`Revert "x" (#9)\n\nThis reverts commit ${a}.\n\n* This reverts commit ${b}.`)
+	).toEqual([a, b]);
 	expect(revertedShas('Ship it (I-1) (#10)\n\nreverts nothing')).toEqual([]);
 });
 
@@ -143,14 +156,15 @@ test('main judges the divergent gates it reports; the runner reports them before
 		strength: 'measured',
 		source: { base64: b64('reported by the gate runner') }
 	});
+	const name = (await run('gate.get', { id: g.id })).name;
 	await expect(ci('gate.divergence', { gates: [] }, push('next', '7'.repeat(40)))).rejects.toThrow(
 		'main_only'
 	);
 	const red = await ci('gate.divergence', { gates: ['G-98'] }, push('main', '7'.repeat(40)));
-	const v = red.verdicts.find((x: { gate: string }) => x.gate === g.name);
+	const v = red.verdicts.find((x: { gate: string }) => x.gate === name);
 	expect(v).toMatchObject({ value: 1, pass: false });
 	const green = await ci('gate.divergence', { gates: [] }, push('main', '8'.repeat(40)));
-	expect(green.verdicts.find((x: { gate: string }) => x.gate === g.name)).toMatchObject({
+	expect(green.verdicts.find((x: { gate: string }) => x.gate === name)).toMatchObject({
 		value: 0,
 		pass: true
 	});

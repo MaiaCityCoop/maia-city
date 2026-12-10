@@ -168,7 +168,16 @@ export const gateOps = [
 			intent: intentKey.optional(),
 			title: z.string().trim().min(1).max(120),
 			description: z.string().max(4000).optional(),
-			runner: z.enum(['test', 'proof', 'metric', 'review', 'manual', 'duration', 'runtime']),
+			runner: z.enum([
+				'test',
+				'proof',
+				'metric',
+				'review',
+				'manual',
+				'duration',
+				'runtime',
+				'divergence'
+			]),
 			spec: z.object({
 				path: z.string().regex(/^[\w./-]+$/),
 				name: z.string().max(200).optional()
