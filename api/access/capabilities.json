@@ -219,6 +219,9 @@
 		"gate.list": {
 			"description": "All gates"
 		},
+		"gate.preview": {
+			"description": "The gates an intent's PR will measure, with what the judge holds each to (I-268)"
+		},
 		"gate.plan": {
 			"description": "The gates to run for the token's run"
 		},
