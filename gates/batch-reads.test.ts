@@ -131,7 +131,7 @@ test('avenMAIA has the same execute, decided by the same authorize', async () =>
 	const tool = maiaToolsFor({ name: 'Ada', role: 'admin' } as never).find(
 		(t) => t.function.name === 'execute'
 	);
-	const item = (tool?.function.parameters as { properties: { calls: { items: unknown } } })
+	const item = (tool!.function.parameters as { properties: { calls: { items: unknown } } })
 		.properties.calls.items as { properties: Record<string, unknown> };
 	expect(Object.keys(item.properties).sort()).toEqual(['each', 'fields', 'input', 'op']);
 	const her = { ...traveler, id: 'u-maia', name: 'avenMAIA', role: 'admin', liveRole: 'admin' };
