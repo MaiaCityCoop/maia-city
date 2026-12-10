@@ -6,7 +6,6 @@ import { run as runActors } from './actors';
 import { keepTicks } from './actor-ticks';
 import { refreshOpen } from './github-events';
 import { defineOp, type OpContext } from './registry';
-import { backfillThumbnails } from './thumbnails';
 import { watch } from './watch';
 
 const job = (name: string, description: string, run: (ctx: OpContext) => Promise<unknown>) =>
@@ -25,11 +24,6 @@ export const jobOps = [
 		'job.pr_facts',
 		'I-220: every open PR read again, in case a GitHub delivery was lost.',
 		refreshOpen
-	),
-	job(
-		'job.thumbnails',
-		'I-284: image artifacts stored without a thumbnail get theirs, a few each pass.',
-		(ctx) => backfillThumbnails(ctx)
 	),
 	job(
 		'job.watch',

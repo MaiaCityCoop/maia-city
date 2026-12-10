@@ -21,8 +21,6 @@ export const JOBS: Record<string, Job> = {
 	'/jobs/actors': { op: 'job.actors', minInterval: 30, cron: '* * * * *' },
 	// I-220: every open PR's state read again; I-266: the pipeline actor's survey reads it each pass.
 	'/jobs/pr-facts': { op: 'job.pr_facts', minInterval: 300 },
-	// I-284: image artifacts stored before thumbnails existed get theirs, a few each pass.
-	'/jobs/thumbnails': { op: 'job.thumbnails', minInterval: 300, cron: '*/10 * * * *' },
 	// I-271: the pipeline watch.
 	'/jobs/watch': { op: 'job.watch', minInterval: 300, cron: '5-59/10 * * * *' }
 };
