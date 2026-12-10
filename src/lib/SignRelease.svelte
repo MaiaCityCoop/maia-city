@@ -6,53 +6,35 @@
 	import { startAuthentication } from '@simplewebauthn/browser';
 	import { onMount } from 'svelte';
 	import { op, REPO } from './intents.svelte';
+	import {
+		cardOrder,
+		chips,
+		gateLine,
+		gateOrder,
+		numbersLine,
+		principleLines,
+		type ReleaseIntent,
+		signLabel
+	} from './release-card';
 
-	type Release = {
-		id: string;
-		name: string;
-		next_sha: string;
-		intents: {
-			id: string;
-			name: string;
-			title: string;
-			pr_number: number | null;
-			// I-272: what the signer reviews, per intent: its intent, not its diff.
-			principles?: string | null;
-			gates: {
-				name: string;
-				title: string;
-				change: 'new' | 'changed' | 'retired';
-				rule?: string | null;
-				prev_rule?: string | null;
-				loosens?: boolean;
-			}[];
-			areas?: string[] | null;
-			quiet?: boolean;
-			numbers?: { fix_rounds: number; reverts: number; idea_to_proposal_s: number };
-		}[];
-	};
+	type Release = { id: string; name: string; next_sha: string; intents: ReleaseIntent[] };
 
-	/** The rule a gate change sets, against the one it replaces. */
-	const ruleText = (g: Release['intents'][number]['gates'][number]) =>
-		g.change === 'retired'
-			? `was ${g.prev_rule ?? '?'}`
-			: g.prev_rule && g.prev_rule !== g.rule
-				? `${g.prev_rule} to ${g.rule}`
-				: (g.rule ?? '');
-
-	const days = (s: number) =>
-		s < 86400 ? `${Math.max(1, Math.round(s / 3600))} h` : `${Math.round(s / 86400)} d`;
+	// I-291: the board leaves out its own card for an intent the review already shows.
+	let { carried = $bindable([]), onOpen }: { carried?: string[]; onOpen?: (name: string) => void } =
+		$props();
 
 	let release = $state<Release | null>(null);
 	let busy = $state(false);
 	let note = $state<string | null>(null);
 	let failed = $state<string | null>(null);
+	let more = $state<Record<string, boolean>>({});
 
 	async function load() {
 		release = await op<Release | null>('release.pending').catch((e) => {
 			failed = errorText(e);
 			return null;
 		});
+		carried = release?.intents.map((i) => i.id) ?? [];
 	}
 
 	async function signIt() {
@@ -89,46 +71,54 @@
 		title={`${release.name}: next ${release.next_sha.slice(0, 7)}, ${release.intents.map((i) => i.name).join(', ')}`}
 		onclick={signIt}
 	>
-		{busy ? 'Signing...' : `Sign ${release.intents.length} for live`}
+		{busy ? 'Signing...' : signLabel(release.intents)}
 	</button>
 {/if}
-<!-- I-272: signing reviews intents, not diffs. Per intent: its First principles, its gate changes
-     with their rules (a loosening loud), the risky areas its merge touched and its numbers. I-14:
-     the gate changes are part of what the signature covers; the diff stays one click away. -->
+<!-- I-291: one compact card per intent (I-272's review): title, a chip row (loosens in red first)
+     and its numbers; the First principles, the gate changes and the diff open on tap. I-14: the
+     gate changes are part of what the signature covers. -->
 {#if release}
 	<ul class="review" aria-label="What this release carries">
-		{#each release.intents as i (i.id)}
-			<li>
-				<details open={!i.quiet}>
+		{#each cardOrder(release.intents) as i (i.id)}
+			<li class="rcard">
+				<details>
 					<summary>
-						<b>{i.name}</b>
-						{i.title}
-						{#if i.quiet}<span class="tag">quiet: tests and gates only</span>{/if}
-						{#if i.gates.some((g) => g.loosens)}<span class="tag loud">loosens a gate</span>{/if}
+						<span class="rtitle"><b>{i.name}</b> {i.title}</span>
+						<span class="chips">
+							{#each chips(i) as c (c.text)}<span class="chip" class:loud={c.loud}>
+									{c.text}
+								</span>{/each}
+						</span>
+						{#if i.numbers}<span class="meta">{numbersLine(i)}</span>{/if}
 					</summary>
-					{#if i.principles}<p class="principles">{i.principles}</p>{/if}
+					<dl class="principles">
+						{#each principleLines(i.principles) as p, k (k)}
+							{@const key = `${i.id}:${k}`}
+							<div>
+								{#if p.label}<dt>{p.label}</dt>{/if}
+								<dd class:clamp={!more[key]}>{p.text}</dd>
+								{#if p.text.length > 90}
+									<button class="more" onclick={() => (more[key] = !more[key])}>
+										{more[key] ? 'less' : 'more'}
+									</button>
+								{/if}
+							</div>
+						{/each}
+					</dl>
 					{#if i.gates.length}
 						<ul class="gates" aria-label={`Gate changes by ${i.name}`}>
-							{#each i.gates as g (g.name)}
-								<li title={g.title} class:loud={g.loosens}>
-									{g.name}
-									{g.change}
-									{ruleText(g)}
-									{#if g.loosens}<strong>loosens</strong>{/if}
-								</li>
+							{#each gateOrder(i.gates) as g (g.name)}
+								<li title={g.title} class:loud={g.loosens}>{gateLine(g)}</li>
 							{/each}
 						</ul>
 					{/if}
-					<p class="meta">
-						{#if i.areas == null}areas unknown{:else if i.areas.length}touches {i.areas.join(
-								', '
-							)}{:else}no risky area{/if}
-						{#if i.numbers}
-							· {i.numbers.fix_rounds} fix rounds · {i.numbers.reverts} reverts · {days(
-								i.numbers.idea_to_proposal_s
-							)} from idea{/if}
-						{#if i.pr_number}
-							· <a href={`${REPO}/pull/${i.pr_number}/files`} target="_blank">diff</a>{/if}
+					<p class="links">
+						{#if i.pr_number}<a href={`${REPO}/pull/${i.pr_number}/files`} target="_blank">
+								diff
+							</a>{/if}
+						{#if onOpen}<button class="more" onclick={() => onOpen(i.name)}>
+								open {i.name}
+							</button>{/if}
 					</p>
 				</details>
 			</li>
@@ -145,29 +135,102 @@
 		padding: 0;
 		font-size: 0.75rem;
 	}
-	.review > li + li {
-		margin-top: 0.3rem;
+	.rcard {
+		margin-top: 0.35rem;
+		padding: 0.45rem 0.6rem;
+		border-radius: 10px;
+		background: var(--card);
+		box-shadow: var(--shadow);
+		min-width: 0;
 	}
 	summary {
 		cursor: pointer;
+		list-style: none;
+		display: grid;
+		gap: 0.2rem;
 	}
-	.principles {
-		margin: 0.2rem 0;
-		white-space: pre-line;
+	summary::-webkit-details-marker {
+		display: none;
 	}
-	.gates {
-		margin: 0.2rem 0;
-		padding-left: 1rem;
-		font-size: 0.7rem;
+	/* I-291: collapsed, a card is at most two title lines, one chip row and one muted line. */
+	.rtitle {
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		overflow: hidden;
+		overflow-wrap: anywhere;
+	}
+	.chips {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.25rem;
+		max-height: 2.6rem;
+		overflow: hidden;
+	}
+	.chip {
+		padding: 0 0.4rem;
+		border-radius: 999px;
+		background: var(--line);
+		color: var(--muted);
+		font-size: 0.68rem;
+		white-space: nowrap;
+	}
+	.chip.loud {
+		background: var(--red);
+		color: var(--card);
+		font-weight: 700;
 	}
 	.meta {
-		margin: 0.2rem 0 0;
 		color: var(--muted);
-		font-size: 0.7rem;
+		font-size: 0.68rem;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
-	.tag {
-		margin-left: 0.3rem;
+	.principles {
+		margin: 0.4rem 0 0;
+	}
+	.principles div + div {
+		margin-top: 0.2rem;
+	}
+	dt {
+		font-weight: 700;
+		font-size: 0.68rem;
 		color: var(--muted);
+	}
+	dd {
+		margin: 0;
+		overflow-wrap: anywhere;
+	}
+	dd.clamp {
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		overflow: hidden;
+	}
+	.more {
+		border: 0;
+		background: none;
+		padding: 0;
+		font: inherit;
+		font-size: 0.68rem;
+		color: var(--muted);
+		text-decoration: underline;
+		cursor: pointer;
+	}
+	.gates {
+		list-style: none;
+		margin: 0.4rem 0 0;
+		padding: 0;
+		font-size: 0.7rem;
+		color: var(--muted);
+	}
+	.links {
+		display: flex;
+		gap: 0.6rem;
+		margin: 0.35rem 0 0;
 		font-size: 0.7rem;
 	}
 	.loud {

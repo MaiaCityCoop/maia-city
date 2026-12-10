@@ -1,8 +1,6 @@
 // Intents and the universal entities they reference. Nothing here is owned by an
 // intent: todos, artifacts, trace records and gates stand alone and are connected
 // through `ref` (from) -[rel]-> (to).
-import { blake3 } from '@noble/hashes/blake3.js';
-import { bytesToHex } from '@noble/hashes/utils.js';
 import * as z from 'zod';
 import { names, overlapping, touchesOf } from '../overlaps';
 import { tx } from './brain-store';
@@ -12,6 +10,12 @@ import { waitsOf } from './needs';
 import { DELIVERED, openWork } from './open-work';
 import { defineOp, OpError, type OpContext } from './registry';
 import { offsetOf, paged, PAGING } from './page';
+import { thumbnailFor } from './thumbnails';
+import { storeBlob } from './blob-store';
+
+// I-284: the blob store moved to its own module (thumbnails needs it too); its old importers keep
+// reading it here.
+export { blobHash, storeBlob } from './blob-store';
 
 /** I-162: how many free intents of each kind (delegated to Claude, other) intent.queue returns. */
 const QUEUE_EACH = 20;
@@ -78,7 +82,6 @@ const OWN_PASS = `(SELECT v.pass FROM verdict v
 	           WHEN i.pr_number IS NOT NULL THEN v.pr_number = i.pr_number
 	           ELSE v.ref = 'refs/heads/main' END
 	ORDER BY v.at DESC LIMIT 1)`;
-const MAX_BLOB = 5 * 1024 * 1024;
 /** I-181: every column of an intent row, named (no SELECT *). */
 const INTENT_ROW =
 	'id, seq, title, description, goal, research, state, position, branch, pr_number, created_by, created_at, updated_at, state_since, merge_sha, delegate_to, delegated_at, needs_decision, queued_at, next_at';
@@ -163,9 +166,11 @@ const REFERENCED = (
 export async function attach(ctx: OpContext, owner: string | null, r: ArtifactIn): Promise<Write> {
 	if ([r.url, r.blob_hash].filter((v) => v !== undefined).length !== 1)
 		throw new OpError(400, 'bad_input: give exactly one of url, blob_hash');
+	// I-284: an image gets its thumbnail as it is added, so the list shows the picture at once.
+	const thumbnail = r.blob_hash ? await thumbnailFor(ctx, r.blob_hash) : null;
 	const [w] = await ctx.db.query<Write>(
-		`INSERT INTO artifact (id, kind, title, note, url, blob_hash, created_by)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, ${TXID}`,
+		`INSERT INTO artifact (id, kind, title, note, url, blob_hash, thumbnail_hash, created_by)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, ${TXID}`,
 		[
 			crypto.randomUUID(),
 			r.kind,
@@ -173,6 +178,7 @@ export async function attach(ctx: OpContext, owner: string | null, r: ArtifactIn
 			r.note ?? '',
 			r.url ?? null,
 			r.blob_hash ?? null,
+			thumbnail,
 			ctx.user.id
 		]
 	);
@@ -484,24 +490,6 @@ export async function appendTrace(
 	let txid = row.txid;
 	for (const r of t.artifacts ?? []) txid = (await attach(ctx, id, r)).txid;
 	return { id, txid };
-}
-
-export function blobHash(bytes: Uint8Array) {
-	return bytesToHex(blake3(bytes));
-}
-
-/** Stores bytes by their BLAKE3 hash (once) and returns the hash. */
-export async function storeBlob(ctx: OpContext, bytes: Uint8Array, contentType: string) {
-	if (bytes.length > MAX_BLOB) throw new OpError(400, 'too_large');
-	const hash = blobHash(bytes);
-	const [known] = await ctx.db.query('SELECT 1 FROM blob WHERE hash = $1', [hash]);
-	if (!known) await ctx.files.put(`blobs/${hash}`, bytes, contentType);
-	await ctx.db.query(
-		`INSERT INTO blob (hash, size, content_type, created_by) VALUES ($1, $2, $3, $4)
-		 ON CONFLICT (hash) DO NOTHING`,
-		[hash, bytes.length, contentType, ctx.user.id]
-	);
-	return hash;
 }
 
 const traceKind = z.enum([

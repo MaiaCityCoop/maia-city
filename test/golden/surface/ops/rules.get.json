@@ -5,6 +5,12 @@
 	"input": {
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type": "object",
-		"properties": {}
+		"properties": {
+			"project": {
+				"description": "The repository whose memory the wake brings (its folder name); maia.city if left out.",
+				"type": "string",
+				"pattern": "^[\\w.-]{1,200}$"
+			}
+		}
 	}
 }
