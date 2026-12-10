@@ -26,6 +26,7 @@ const HUNG_MS = 45 * 60_000;
 
 /** What next's /health says it serves, or null when it cannot say; live is this process. */
 async function nextHealth(): Promise<Health | null> {
+	// Unreachable: next says nothing, and the pass treats its commit as unknown.
 	const res = await egress('environments', `${NEXT_API_URL}/health`).catch(() => null);
 	if (!res?.ok) return null;
 	// An answer that is not JSON says nothing either.

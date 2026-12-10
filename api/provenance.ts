@@ -4,6 +4,7 @@
 // .github/workflows/deploy.yml on that environment's branch for that very commit. Live's healing
 // pass runs it on its own bundle and next's (api/ops/reconcile-live.ts); scripts/provenance.ts runs
 // it by hand.
+import * as z from 'zod';
 
 export const REPO = 'MaiaCityCoop/maia.city';
 export const WORKFLOW = '.github/workflows/deploy.yml';
@@ -13,15 +14,25 @@ export const API: Record<'next' | 'live', string> = {
 };
 
 /** The in-toto statement inside an attestation (SLSA provenance v1), as far as it is read here. */
-export type Statement = {
-	subject: { name: string; digest: { sha256?: string } }[];
-	predicate: {
-		buildDefinition: {
-			externalParameters: { workflow: { ref: string; repository: string; path: string } };
-			resolvedDependencies: { uri?: string; digest: { gitCommit?: string } }[];
-		};
-	};
-};
+export const StatementSchema = z.object({
+	subject: z.array(
+		z.object({ name: z.string(), digest: z.object({ sha256: z.string().optional() }) })
+	),
+	predicate: z.object({
+		buildDefinition: z.object({
+			externalParameters: z.object({
+				workflow: z.object({ ref: z.string(), repository: z.string(), path: z.string() })
+			}),
+			resolvedDependencies: z.array(
+				z.object({
+					uri: z.string().optional(),
+					digest: z.object({ gitCommit: z.string().optional() })
+				})
+			)
+		})
+	})
+});
+export type Statement = z.infer<typeof StatementSchema>;
 export type Health = { commit?: string | null; bundle?: string | null };
 
 /** Why the bundle an environment serves cannot be traced to its commit; empty when it can. */

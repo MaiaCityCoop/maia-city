@@ -4,7 +4,7 @@
 import { HEALED_WORKFLOWS } from './checks';
 import type { Forge } from './forge';
 import { API, gh, ghWrite } from './forge-http';
-import type { Statement } from './provenance';
+import { StatementSchema, type Statement } from './provenance';
 import { dropNote, type Action, type Run, WORKFLOW_FILE } from './reconcile';
 import type { Ruleset } from './rulesets';
 import { egress } from './services';
@@ -148,9 +148,12 @@ async function readAttestations(repo: string, token: string, digest: string) {
 	const body = (await res.json()) as {
 		attestations: { bundle: { dsseEnvelope: { payload: string } } }[];
 	};
-	return body.attestations.map(
-		(a) => JSON.parse(Buffer.from(a.bundle.dsseEnvelope.payload, 'base64').toString()) as Statement
-	);
+	// A payload that is not a statement this reads attests nothing; verify names what is missing.
+	return body.attestations.flatMap((a) => {
+		const decoded = Buffer.from(a.bundle.dsseEnvelope.payload, 'base64').toString();
+		const parsed = StatementSchema.safeParse(JSON.parse(decoded));
+		return parsed.success ? [parsed.data] : [];
+	});
 }
 
 /** The forge's healing methods, for the repository, with the App's installation token. */

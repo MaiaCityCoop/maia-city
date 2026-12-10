@@ -9,7 +9,7 @@
 //     accepts each only from deploy.yml on its branch for the commit it names; otherwise an alarm;
 //   - a read GitHub refuses, or a next that does not answer, is a warning: unchecked, not drift;
 //   - the scripts and live share one copy of the rules (drift, verify), kept under api/.
-import { afterAll, afterEach, beforeAll, expect, spyOn, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, expect, mock, spyOn, test } from 'bun:test';
 import type { Forge } from '../api/forge';
 import type { User } from '../api/identity';
 import type { OpContext } from '../api/ops/registry';
@@ -92,6 +92,7 @@ afterEach(() => {
 });
 afterAll(async () => {
 	globalThis.fetch = realFetch;
+	mock.restore();
 	await stop();
 });
 
