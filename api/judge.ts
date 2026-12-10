@@ -194,8 +194,9 @@ export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
 		tightened = true;
 	}
 
-	// Every verdict on a PR lands in its intent's trace.
-	if (ci.pr != null) {
+	// A failing verdict on a PR lands in its intent's trace; the run's counts are one record at its
+	// finish (I-275), so a 270-gate run is not 270 records.
+	if (ci.pr != null && !pass) {
 		const [intent] = await ctx.db.query<{ id: string }>(
 			'SELECT id FROM intent WHERE pr_number = $1',
 			[ci.pr]
@@ -204,10 +205,11 @@ export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
 			await appendTrace(ctx, {
 				about: [intent.id],
 				kind: 'measured',
-				title: `G-${gate.seq} ${gate.title}: ${pass ? 'pass' : 'fail'}`.slice(0, 200),
+				title: `G-${gate.seq} ${gate.title}: fail`.slice(0, 200),
 				description: `${r.value} against ${gate.rule.split(' ')[0]} ${limit} on ${ci.sha.slice(0, 7)}`,
 				summary: `Measured commit ${ci.sha}.`,
-				outcome: pass ? 'ok' : 'fail'
+				outcome: 'fail',
+				data: { gate: `G-${gate.seq}`, value: r.value, limit, sha: ci.sha, run: ci.runId }
 			});
 	}
 

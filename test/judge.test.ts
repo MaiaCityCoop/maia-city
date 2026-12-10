@@ -133,12 +133,12 @@ test('a PR run is planned, measured and judged; main tightens the ratchet', asyn
 	expect(g.baselines.map((b: { value: number }) => Number(b.value))).toEqual([900]);
 	expect(g.verdicts[0].judge).toBe('judge-v3');
 
-	// Every PR verdict is in the intent's trace.
+	// I-275: every failing PR verdict is in the intent's trace; passing ones are counted in the run's
+	// one record at gate.finish.
 	const full = await run('intent.get', { intent: intent.id });
 	const measured = full.trace.filter((t: { kind: string }) => t.kind === 'measured');
-	expect(measured).toHaveLength(4);
-	expect(measured.map((t: { outcome: string }) => t.outcome)).toEqual(['fail', 'ok', 'ok', 'fail']);
-	expect(measured.some((t: { outcome: string }) => t.outcome === 'fail')).toBe(true);
+	expect(measured).toHaveLength(2);
+	expect(measured.map((t: { outcome: string }) => t.outcome)).toEqual(['fail', 'fail']);
 	// I-50: the commit is named in the record, not stored as an artifact.
 	expect(measured[0].artifacts).toEqual([]);
 	expect(measured[0].summary).toContain(sha('f'));

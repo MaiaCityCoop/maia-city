@@ -99,7 +99,7 @@ export const brainJobOps = [
 		name: 'brain.dream_claim',
 		kind: 'mutation',
 		description:
-			'Dreaming is always on (I-123). The maia mod asks this after a turn in a Claude Code session, and the Maia dreaming cloud task asks it through the claude.ai connector: it takes a due dream for the session, one session at a time (a 30-minute lease), at most every 4 hours, at most 6 in 24 hours, and only when something new came in since the last dream. Only a Claude session (Claude Code, or Claude through the connector) may: any other agent or a person is refused (claude_only). Returns { due: true, dream, material } (dream with brain.reflect and brain.journal, then brain.dream_done) or { due: false, reason }.',
+			'Dreaming is always on (I-123). The Maia dreaming cloud task asks this through the claude.ai connector (the maia mod no longer does, I-217): it takes a due dream for the session, one session at a time (a 30-minute lease), at most every 4 hours, at most 6 in 24 hours, and only when something new came in since the last dream. Only a Claude session (Claude Code, or Claude through the connector) may: any other agent or a person is refused (claude_only). Returns { due: true, dream, material } (dream with brain.reflect and brain.journal, then brain.dream_done) or { due: false, reason }.',
 		input: z.object({ session: z.string().min(1).max(256).optional() }),
 		run: async (ctx, i) => {
 			const session = sessionOf(ctx, i.session);

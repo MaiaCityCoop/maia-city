@@ -75,8 +75,18 @@ const serviceOf = adapterOf;
 /** Whether this environment can send to the service at all (live only, or a test's recorder). */
 const reachable = (s: Service) => (s === 'claudeTasks' ? !!getFire() : !!getForge());
 
-/** Who an effect's answer goes to: an actor instance and the message type it comes back as. */
-export type Reply = { kind: string; key: string; type: string };
+/**
+ * Who an effect's answer goes to: an actor instance and the message type it comes back as. I-275:
+ * with the message that emitted the effect (cause) and its trip's correlation, so the answer stays
+ * on that trip.
+ */
+export type Reply = {
+	kind: string;
+	key: string;
+	type: string;
+	cause?: string;
+	correlation?: string;
+};
 
 /** A statement, on the pool or inside a transaction (the actor engine commits effects with its step). */
 export type Exec = (sql: string, params?: unknown[]) => Promise<unknown>;
@@ -237,9 +247,11 @@ async function record(ctx: OpContext, sent: Row[], failed: Failed[]) {
 			   FROM unnest($1::uuid[], $2::jsonb[]) AS s(id, body)
 			   WHERE o.id = s.id AND o.body = s.body
 			   RETURNING o.key, o.reply)
-			 INSERT INTO actor_message (kind, key, type, payload)
-			 SELECT reply->>'kind', reply->>'key', reply->>'type', jsonb_build_object('ok', true, 'effect', key)
-			 FROM done WHERE reply IS NOT NULL`,
+			 INSERT INTO actor_message (id, kind, key, type, payload, cause, correlation)
+			 SELECT r.id, reply->>'kind', reply->>'key', reply->>'type',
+			        jsonb_build_object('ok', true, 'effect', key),
+			        (reply->>'cause')::uuid, coalesce((reply->>'correlation')::uuid, r.id)
+			 FROM done CROSS JOIN LATERAL (SELECT gen_random_uuid() AS id) r WHERE reply IS NOT NULL`,
 			[sent.map((r) => r.id), sent.map((r) => JSON.stringify(r.body))]
 		);
 	if (failed.length)

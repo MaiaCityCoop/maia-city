@@ -60,7 +60,6 @@ test('ops go to the server that answers as live, and a claim made through it is 
 					return text({ env: server === LIVE ? 'live' : 'next', operations: [] });
 				const results = (a.calls ?? []).map((c) => {
 					ran.push({ server, op: c.op, input: c.input });
-					if (c.op === 'intent.queue') return { ok: true, result: { intents: [], pending: [] } };
 					if (c.op === 'intent.heartbeat')
 						return { ok: true, result: { expires_at: '2026-12-09T14:00:00Z' } };
 					if (c.op === 'intent.inbox') return { ok: true, result: { messages: [] } };
@@ -79,8 +78,6 @@ test('ops go to the server that answers as live, and a claim made through it is 
 	await hooks['session.start']($, { cwd: '/w' }, (e: unknown) => e);
 	await new Promise((r) => setTimeout(r, 50));
 	expect(connected).toEqual([]);
-	expect(ran.map((r) => r.op)).toContain('intent.queue');
-	expect([...new Set(ran.map((r) => r.server))]).toEqual([LIVE]);
 
 	// The agent claims I-7 itself, through the live server's execute tool.
 	const claimed = {
@@ -108,4 +105,5 @@ test('ops go to the server that answers as live, and a claim made through it is 
 		op: 'intent.heartbeat',
 		input: { intent: 'i-7', token: 9 }
 	});
+	expect([...new Set(ran.map((r) => r.server))]).toEqual([LIVE]);
 });
