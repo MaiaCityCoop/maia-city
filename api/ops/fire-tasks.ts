@@ -5,11 +5,10 @@
 import { fireTasks, getFire, type Task } from '../cloud-worker';
 import { config } from '../config';
 import { log } from '../log';
-import type { Write } from './forge-outbox';
+import type { FireWrite } from '../outbox';
 import { appendTrace } from './intents';
 import type { OpContext } from './registry';
 
-type FireWrite = Extract<Write, { kind: 'fire' }>;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The service said slow down: the rest of this drain waits too. */
@@ -30,11 +29,6 @@ export async function taskRoom(ctx: OpContext): Promise<Map<string, number>> {
 	return new Map(fireTasks().map((t) => [t.id, Math.max(0, taskPerHour - (by.get(t.id) ?? 0))]));
 }
 
-/** I-287: the starts every reachable task has left this hour, together. */
-export async function allTasksRoom(ctx: OpContext) {
-	return [...(await taskRoom(ctx)).values()].reduce((a, b) => a + b, 0);
-}
-
 /**
  * I-362: workers at work, each one's push a few GitHub workflow runs: intents with a held lease
  * (any session's: each pushes and runs CI) and intents whose start went out in the last five
@@ -53,25 +47,22 @@ export async function workersAtWork(ctx: OpContext): Promise<number> {
 	return n!.n;
 }
 
-/** I-287, I-362: what a drain may still start: each task's room this hour, and workers at once. */
-export type Room = { tasks: Map<string, number>; workers: number } | null;
-export const fireRoom = async (ctx: OpContext): Promise<Room> => ({
-	tasks: await taskRoom(ctx),
-	workers: config.cloudWorker.atOnce - (await workersAtWork(ctx))
-});
+/** I-362: the workers a drain may still start, by the drain's task room (one map per drain). */
+const workerRoom = new WeakMap<Map<string, number>, number>();
 
 /**
  * I-287: fires a start at the task with the most budget left; a task that says slow down is passed
  * over for the rest of the drain and the next one is asked. Says which task took it. I-362: an
  * intent's start waits while atOnce workers are at work; the watcher's (it pushes nothing) never.
  */
-export async function deliverFire(w: FireWrite, room: Room) {
+export async function deliverFire(ctx: OpContext, w: FireWrite, left: Map<string, number>) {
 	const fire = getFire();
-	if (!fire || !room) throw new Error('no_fire');
+	if (!fire) throw new Error('no_fire');
 	const paced = UUID.test(w.intent);
-	if (paced && room.workers <= 0)
+	if (paced && !workerRoom.has(left))
+		workerRoom.set(left, config.cloudWorker.atOnce - (await workersAtWork(ctx)));
+	if (paced && workerRoom.get(left)! <= 0)
 		throw new Error(`waits: ${config.cloudWorker.atOnce} workers at work, GitHub's runs at once`);
-	const left = room.tasks;
 	const tasks = new Map(fireTasks().map((t) => [t.id, t] as [string, Task]));
 	let refusal: Error | null = null;
 	for (;;) {
@@ -84,7 +75,7 @@ export async function deliverFire(w: FireWrite, room: Room) {
 		);
 		if (!failure) {
 			left.set(task.id, left.get(task.id)! - 1);
-			if (paced) room.workers -= 1;
+			if (paced) workerRoom.set(left, workerRoom.get(left)! - 1);
 			return task.id;
 		}
 		if (!throttled(failure)) throw failure;
@@ -95,8 +86,13 @@ export async function deliverFire(w: FireWrite, room: Room) {
 }
 
 /** I-287: each start's trace names the task it went to, and the tasks this live cannot reach. */
-export async function traceStarts(ctx: OpContext, sent: { body: Write; task?: string }[]) {
-	const fires = sent.filter((r) => r.body.kind === 'fire' && r.task && UUID.test(r.body.intent));
+export async function traceStarts(
+	ctx: OpContext,
+	sent: { body: { kind: string }; task?: string }[]
+) {
+	const fires = sent.filter(
+		(r) => r.body.kind === 'fire' && r.task && UUID.test((r.body as FireWrite).intent)
+	);
 	if (!fires.length) return;
 	const reached = new Set(fireTasks().map((t) => t.id));
 	const skipped = config.cloudWorker.tasks.filter((t) => !reached.has(t.id)).map((t) => t.id);

@@ -206,8 +206,8 @@ test('no mail is sent outside an actor: callers trigger flows, only the adapter 
 	for (const f of files('api')) {
 		const src = read(f);
 		if (f !== 'api/mail/index.ts') expect(src, f).not.toMatch(/\.sendEmail\(|new ServerClient\(/);
-		if (f !== 'api/ops/forge-outbox.ts')
-			expect(src, f).not.toMatch(/(?<!function )\bdeliverMail\(/);
+		// I-325: the outbox's postmark adapter is the one place a mail is delivered.
+		if (f !== 'api/outbox/postmark.ts') expect(src, f).not.toMatch(/(?<!function )\bdeliverMail\(/);
 		expect(src, f).not.toMatch(/\bsendMail\(/);
 	}
 	expect(read('api/ops/onboarding.ts')).toMatch(/startMail\(\s*ctx,\s*'level-2'/);
