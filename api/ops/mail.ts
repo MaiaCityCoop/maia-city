@@ -7,7 +7,7 @@
 import * as z from 'zod';
 import type { Database } from '../adapters';
 import { tx } from './brain-store';
-import { defineOp, OpError, type OpContext } from './registry';
+import { defineOp, type OpContext, one } from './registry';
 
 export type OutMail = {
 	/** The mail's id: its actor's key. */
@@ -190,14 +190,15 @@ export const mailOps = [
 			'One mail whole: its text, HTML, attachments (metadata only) and the Postmark events on it (admins only, never agents).',
 		input: z.object({ id: z.uuid() }),
 		run: async (ctx, i) => {
-			const [m] = await ctx.db.query<Row & { postmark_id: string | null }>(
-				`SELECT m.id, direction, stream, from_address AS "from", to_address AS "to", subject,
+			const m = await one(
+				ctx.db.query<Row & { postmark_id: string | null }>(
+					`SELECT m.id, direction, stream, from_address AS "from", to_address AS "to", subject,
 				   text_body AS text, html_body AS html, flow, template, user_id, postmark_id,
 				   ${MAIL_STATUS} AS status, attachments, m.created_at, m.updated_at
 				 FROM mail_message m ${MAIL_ACTOR} WHERE m.id = $1`,
-				[i.id]
+					[i.id]
+				)
 			);
-			if (!m) throw new OpError(404, 'not_found');
 			const events = m.postmark_id
 				? await ctx.db.query<{ type: string; at: string | Date | null; detail: unknown }>(
 						`SELECT type, at, detail FROM mail_event WHERE postmark_id = $1

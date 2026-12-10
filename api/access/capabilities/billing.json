@@ -1,0 +1,53 @@
+{
+	"billing.backfill": {
+		"description": "After billing.sync (I-150)",
+		"groups": ["billing-runner"]
+	},
+	"billing.cancel": {
+		"description": "Cancel your subscription at the end of the period you paid for; you stay a citizen until then",
+		"offered": false,
+		"groups": ["traveler"]
+	},
+	"billing.change_plan": {
+		"description": "Move your subscription to another plan",
+		"offered": false,
+		"groups": ["traveler"]
+	},
+	"billing.checkout": {
+		"description": "Become a citizen (I-146",
+		"offered": false,
+		"groups": ["traveler"]
+	},
+	"billing.invoice": {
+		"description": "A short-lived download link for the invoice of one of your orders (an admin",
+		"offered": false,
+		"groups": ["traveler"]
+	},
+	"billing.membership": {
+		"description": "Your membership in this environment",
+		"offered": false,
+		"groups": ["traveler"]
+	},
+	"billing.order.any": {
+		"description": "Read any member's order, not only your own (invoices)",
+		"groups": ["admin"]
+	},
+	"billing.orders": {
+		"description": "What you have paid for, newest first, and whether its invoice can be downloaded (kept by us)",
+		"offered": false,
+		"groups": ["traveler"]
+	},
+	"billing.reconcile": {
+		"description": "Read every Polar customer's state again and write citizenship from it, healing missed webhooks",
+		"groups": ["admin"]
+	},
+	"billing.resume": {
+		"description": "Keep your subscription after all",
+		"offered": false,
+		"groups": ["traveler"]
+	},
+	"billing.sync": {
+		"description": "Make Polar's products match the products file and register our one webhook for every event type, removing any other",
+		"groups": ["billing-runner"]
+	}
+}

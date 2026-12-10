@@ -1,0 +1,6 @@
+{
+	"storage.test_upload": {
+		"description": "Store a test file (base64, max 5 MB) in this environment's bucket and return a 60-second download link",
+		"groups": ["admin"]
+	}
+}

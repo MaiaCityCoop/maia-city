@@ -14,7 +14,7 @@ import { recheckOpen } from './judge-check';
 import { appendTrace, linkPrByTitle, moveIntent } from './intents';
 import { openWork } from './open-work';
 import { openRelease } from './release';
-import { defineOp, OpError, type OpContext } from './registry';
+import { defineOp, OpError, type OpContext, one } from './registry';
 import { startWorker } from './worker';
 
 type Planned = { gate_id: string; name: string; def_hash: string };
@@ -266,8 +266,7 @@ const report = z.object({
 });
 /** A gate version's source by its hash, as base64; only hashes some version names (I-300: also gate.preview). */
 export async function sourceOf(ctx: OpContext, hash: string) {
-	const [known] = await ctx.db.query('SELECT 1 FROM gate_def WHERE source_hash = $1', [hash]);
-	if (!known) throw new OpError(404, 'not_found');
+	const known = await one(ctx.db.query('SELECT 1 FROM gate_def WHERE source_hash = $1', [hash]));
 	const bytes = await ctx.files.get(`blobs/${hash}`);
 	if (!bytes) throw new OpError(404, 'not_found');
 	return Buffer.from(bytes).toString('base64');
