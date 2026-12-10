@@ -10,6 +10,8 @@ import type { Write } from '../ops/forge-outbox';
 export const ADAPTERS = {
 	github: ['check', 'dispatch', 'automerge', 'heal', 'label'],
 	claudeTasks: ['fire'],
+	/** I-262: a mail of a flow, sent by Postmark (or kept in the process where no token is set). */
+	postmark: ['mail'],
 	/** I-267: Polar, billing's only way out (sync, reconcile, a customer's state, invoices). */
 	polar: ['polar'],
 	/** I-267: the brain's upkeep cycle, under its own budget. */

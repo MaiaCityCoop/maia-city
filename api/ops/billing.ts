@@ -146,6 +146,9 @@ export async function webhookSecret(ctx: OpContext): Promise<string | null> {
 	return row?.secret ?? null;
 }
 
+/** I-267: whether this environment holds a Polar key: the outbox's polar adapter sends only then. */
+export const polarReady = () => !!getPolar();
+
 /** Products and our one webhook, made to match the files; counts only (I-267: the billing actor's sync). */
 export async function sync(ctx: OpContext, polar: Polar) {
 	const products = await syncProducts(ctx, polar);

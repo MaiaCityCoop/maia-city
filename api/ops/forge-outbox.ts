@@ -8,6 +8,7 @@
 // budget and pause; a write to one service never waits for the other.
 // I-261: a row names its adapter (github, claudeTasks), whose budget it spends, and an actor's
 // effect names the message its answer comes back as (reply); the actor engine drains it each minute.
+// I-262: mail goes through here too (the postmark adapter); a send's answer carries Postmark's id.
 // I-267: Polar's writes (billing's sync, reconcile, a customer's state, invoices) and the brain's
 // upkeep cycle go through here too, each adapter under its own budget, sent with the context.
 import { type Adapter, adapterOf } from '../actors';
@@ -17,9 +18,10 @@ import { type AutoMerge, type Check, getForge } from '../forge';
 import type { Action } from '../reconcile';
 import { canonical } from '../gates';
 import { log } from '../log';
+import { deliverMail, type MailWrite } from '../mail';
 import type { OpContext } from './registry';
-import type { PolarWrite } from './billing-polar';
-import { getPolar } from '../billing/polar';
+import { polarReady } from './billing';
+import type { PolarWrite } from './billing-events';
 import { upkeep } from './brain-upkeep';
 
 /** GitHub's sends per window, below its secondary limits (80 a minute, 500 an hour). */
@@ -28,6 +30,8 @@ export const BUDGET = { perMinute: 60, perHour: 400 };
 const SERVICE: Record<Adapter, { perMinute: number; perHour: number }> = {
 	github: BUDGET,
 	claudeTasks: { perMinute: 10, perHour: config.cloudWorker.firesPerHour },
+	// Postmark allows far more; this only keeps a loop from mailing thousands.
+	postmark: { perMinute: 120, perHour: 2000 },
 	polar: { perMinute: 30, perHour: 600 },
 	brain: { perMinute: 2, perHour: 12 }
 };
@@ -54,6 +58,8 @@ export type Write =
 	| { kind: 'fire'; intent: string; text: string }
 	/** I-259: a label put on a PR anew (needs-fixing wakes its worker). */
 	| { kind: 'label'; pr: number; label: string }
+	/** I-262: one mail of a flow, sent once (its id is its mail actor's key). */
+	| { kind: 'mail'; mail: MailWrite }
 	/** I-267: one write to Polar, made by the billing actor. */
 	| PolarWrite
 	/** I-267: one cycle of the brain's upkeep (it runs only what is due). */
@@ -74,8 +80,9 @@ const healSubject = (a: Exclude<Action, { do: 'alarm' }>) =>
 export function keyOf(w: Write): string {
 	if (w.kind === 'check') return `check:${w.check.sha}:${w.check.name}`;
 	if (w.kind === 'fire') return `fire:${w.intent}`;
+	if (w.kind === 'mail') return `mail:${w.mail.id}`;
 	if (w.kind === 'polar')
-		return `polar:${w.op}${w.op === 'customer' ? `:${w.user}` : w.op === 'invoices' ? `:${w.order}` : ''}`;
+		return `polar:${w.op}${'user' in w ? `:${w.user}` : 'order' in w ? `:${w.order}` : ''}`;
 	if (w.kind === 'upkeep') return 'upkeep:brain';
 	if (w.kind === 'automerge') return `automerge:${w.pr.number}`;
 	if (w.kind === 'heal') return `heal:${healSubject(w.action)}`;
@@ -86,11 +93,15 @@ export function keyOf(w: Write): string {
 type Row = { id: string; kind: Write['kind']; body: Write; attempts: number; seq: number };
 
 const serviceOf = adapterOf;
-/** Whether this environment can send to the service at all (live only, or a test's recorder). */
+/**
+ * Whether this environment can send to the service at all (live only, or a test's recorder). Mail
+ * always can: without a token it stays in the process (api/mail).
+ */
 const REACHABLE: Record<Service, () => boolean> = {
 	github: () => !!getForge(),
 	claudeTasks: () => !!getFire(),
-	polar: () => !!getPolar(),
+	postmark: () => true,
+	polar: polarReady,
 	brain: () => true
 };
 const reachable = (s: Service) => REACHABLE[s]();
@@ -190,10 +201,12 @@ const backoffS = (attempts: number) => Math.min(30 * 2 ** (attempts - 1), MAX_BA
 /** The service said slow down: the rest of this drain waits too. */
 const throttled = (e: Error) => /: (403|429)\b/.test(e.message);
 
-async function deliver(ctx: OpContext, w: Write) {
+/** Sends one write; an object it answers rides on the reply to the actor that asked (I-262). */
+async function deliver(ctx: OpContext, w: Write): Promise<unknown> {
+	if (w.kind === 'mail') return deliverMail(w.mail);
 	// Loaded at call time: billing's webhook sends the billing actor messages (actors -> outbox), so a
-	// static import of the polar adapter would close an import cycle (I-183).
-	if (w.kind === 'polar') return (await import('./billing-polar')).polarWrite(ctx, w);
+	// static import of billing-events would close an import cycle (I-183).
+	if (w.kind === 'polar') return (await import('./billing-events')).polarWrite(ctx, w);
 	if (w.kind === 'upkeep') return upkeep(ctx);
 	if (w.kind === 'fire') {
 		const fire = getFire();
@@ -220,21 +233,29 @@ async function deliver(ctx: OpContext, w: Write) {
 }
 
 type Failed = { id: string; error: string; wait: number };
+/** A sent row with what its service answered, as the reply carries it (an object, or nothing). */
+type Delivered = Row & { result: Record<string, unknown> | null };
+const answerOf = (r: unknown) =>
+	r && typeof r === 'object' && !Array.isArray(r) ? (r as Record<string, unknown>) : null;
 
 /**
  * Sends the taken rows one by one. When the service says slow down (403, 429), the rest of the batch
  * waits too instead of asking again at once.
  */
 async function deliverAll(ctx: OpContext, rows: Row[]) {
-	const sent: Row[] = [];
+	const sent: Delivered[] = [];
 	const failed: Failed[] = [];
 	for (const [i, row] of rows.entries()) {
+		let result: unknown = null;
 		const failure = await deliver(ctx, row.body).then(
-			() => null,
+			(r) => {
+				result = r;
+				return null;
+			},
 			(e: Error) => e
 		);
 		if (!failure) {
-			sent.push(row);
+			sent.push({ ...row, result: answerOf(result) });
 			continue;
 		}
 		log('warn', 'forge.write_refused', { key: keyOf(row.body), error: failure });
@@ -263,20 +284,24 @@ async function deliverAll(ctx: OpContext, rows: Row[]) {
  * (I-261). A failed row waits its backoff; one that only waited behind a refusal keeps its attempt
  * count.
  */
-async function record(ctx: OpContext, sent: Row[], failed: Failed[]) {
+async function record(ctx: OpContext, sent: Delivered[], failed: Failed[]) {
 	if (sent.length)
 		await ctx.db.query(
 			`WITH done AS (
 			   UPDATE forge_outbox o SET sent_at = now(), error = NULL
-			   FROM unnest($1::uuid[], $2::jsonb[]) AS s(id, body)
+			   FROM unnest($1::uuid[], $2::jsonb[], $3::jsonb[]) AS s(id, body, result)
 			   WHERE o.id = s.id AND o.body = s.body
-			   RETURNING o.key, o.reply)
+			   RETURNING o.key, o.reply, s.result)
 			 INSERT INTO actor_message (id, kind, key, type, payload, cause, correlation)
 			 SELECT r.id, reply->>'kind', reply->>'key', reply->>'type',
-			        jsonb_build_object('ok', true, 'effect', key),
+			        coalesce(result, '{}'::jsonb) || jsonb_build_object('ok', true, 'effect', key),
 			        (reply->>'cause')::uuid, coalesce((reply->>'correlation')::uuid, r.id)
 			 FROM done CROSS JOIN LATERAL (SELECT gen_random_uuid() AS id) r WHERE reply IS NOT NULL`,
-			[sent.map((r) => r.id), sent.map((r) => JSON.stringify(r.body))]
+			[
+				sent.map((r) => r.id),
+				sent.map((r) => JSON.stringify(r.body)),
+				sent.map((r) => (r.result ? JSON.stringify(r.result) : null))
+			]
 		);
 	if (failed.length)
 		await ctx.db.query(
@@ -312,21 +337,21 @@ async function drainService(ctx: OpContext, s: Service, max: number) {
 }
 
 /**
- * Sends due writes, each adapter's under its own budget; up to max each. Each row is taken under a
- * short lease, so two drains never send the same row. Says what it did and what waits.
+ * Sends due writes, each service under its own budget (GitHub's, the task's, Postmark's); up to max
+ * each. Each row is taken under a short lease, so two drains never send the same row. Says what it
+ * did and what waits.
  */
 export async function drain(ctx: OpContext, max = 20) {
-	let sent = 0;
-	let failed = 0;
+	const done = { sent: 0, failed: 0 };
 	for (const s of Object.keys(SERVICE) as Service[]) {
-		const d = await drainService(ctx, s, max);
-		sent += d.sent;
-		failed += d.failed;
+		const r = await drainService(ctx, s, max);
+		done.sent += r.sent;
+		done.failed += r.failed;
 	}
 	const [left] = await ctx.db.query<{ n: number }>(
 		'SELECT count(*)::int AS n FROM forge_outbox WHERE sent_at IS NULL'
 	);
-	return { sent, failed, pending: left!.n };
+	return { ...done, pending: left!.n };
 }
 
 /** The drain of the engine's pass on Neon's schedule: sends what waits, forgets sent rows after a day. */

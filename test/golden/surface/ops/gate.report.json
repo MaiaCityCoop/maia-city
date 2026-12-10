@@ -26,6 +26,21 @@
 			"log": {
 				"type": "string",
 				"maxLength": 2000000
+			},
+			"inputs": {
+				"type": "object",
+				"properties": {
+					"files": {
+						"maxItems": 20000,
+						"type": "array",
+						"items": {
+							"type": "string",
+							"pattern": "^[fdp]:[^\\0]{1,1024}$"
+						}
+					}
+				},
+				"required": ["files"],
+				"additionalProperties": false
 			}
 		},
 		"required": ["gate_id", "def_hash", "value"]
