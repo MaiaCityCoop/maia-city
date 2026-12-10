@@ -5,6 +5,7 @@
 import { config } from './config';
 import type { User } from './identity';
 import { catalog, kindFor, OpError, runOp } from './ops';
+import { keepHeld } from './ops/held';
 import { log } from './log';
 
 /** The most items one call's each may run. */
@@ -111,8 +112,17 @@ async function runCall(user: User, call: OpCall) {
 	);
 }
 
-/** Runs the calls in order and stops at the first error, which it reports. */
+/**
+ * Runs the calls in order and stops at the first error, which it reports. Then, for the session
+ * holding a claim, renews its lease and adds the board's unread messages for it (I-280).
+ */
 export async function executeOps(user: User, calls: OpCall[]) {
+	const r = await runAll(user, calls);
+	const board = await keepHeld(user);
+	return board ? { ...r, board } : r;
+}
+
+async function runAll(user: User, calls: OpCall[]) {
 	const results: OpResult[] = [];
 	for (const [i, call] of calls.entries()) {
 		try {
