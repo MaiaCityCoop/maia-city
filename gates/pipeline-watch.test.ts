@@ -12,37 +12,24 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { User } from '../api/identity';
+import { useLocal } from '../test/helpers/local';
 import { signalsOf, THRESHOLDS, WINDOW_MS, watcherText, type WatchFacts } from '../api/watch';
 
 const admin: User = { id: 'u-watch', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
 const read = (f: string) => readFileSync(f, 'utf8');
 const HOUR = 3_600_000;
-let run: (name: string, input?: object) => Promise<any>;
-let sql: (q: string, p?: unknown[]) => Promise<any[]>;
-let watch: (now?: number) => Promise<{ crossed: string[]; fired: string[] }>;
 let app: { request: (path: string, init?: RequestInit) => Promise<Response> };
-let stop = async () => {};
 const fired: string[] = [];
+const { run, sql, ctx } = useLocal('gate-pipeline-watch', { as: admin });
+const watch = async (now?: number): Promise<{ crossed: string[]; fired: string[] }> =>
+	(await import('../api/ops/watch')).watch(ctx, now);
 
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-pipeline-watch-${process.pid}`
-	});
-	stop = local.stop;
-	sql = (q, p = []) => local.adapters.db.query(q, p);
-	const ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, admin);
-	const w = await import('../api/ops/watch');
-	watch = (now) => w.watch(ops.contextFor(admin), now);
 	app = (await import('../api/index')).app as never;
 	(await import('../api/cloud-worker')).setFire(async (text) => void fired.push(text));
 });
 afterAll(async () => {
 	(await import('../api/cloud-worker')).setFire(null);
-	await stop();
 });
 beforeEach(() => {
 	fired.length = 0;
