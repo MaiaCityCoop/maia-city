@@ -400,7 +400,7 @@ async function handBack(ctx: OpContext, i: { id: string; state: string }, pr: nu
 		`SELECT 'I-' || seq AS name, title FROM intent WHERE id = $1`,
 		[i.id]
 	);
-	if (it) await startWorker(ctx, { id: i.id, ...it });
+	if (it) await startWorker(ctx, { id: i.id, ...it }, 'hand_back');
 	// The state record stays the newest, as before (G-21).
 	await moveIntent(ctx, i.id, i.state, 'working', why);
 }

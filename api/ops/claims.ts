@@ -14,7 +14,7 @@ import {
 } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
 import { NEED_LEVELS, waitsOf, waitText } from './needs';
-import { startWorker } from './worker';
+import { startWorker, tellIntents } from './worker';
 
 const token = z.number().int().positive();
 
@@ -215,6 +215,9 @@ export const claimOps = [
 			});
 			if (i.to === 'claude' && row.delegate_to !== 'claude')
 				await startWorker(ctx, { id, name: row.name, title: row.title });
+			// I-265: taken back, its actor stops waiting or starting.
+			if (!i.to && row.delegate_to === 'claude')
+				await tellIntents(ctx, [{ key: id, type: 'withdraw', payload: {} }]);
 			return done;
 		}
 	}),

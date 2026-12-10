@@ -1,23 +1,24 @@
 // I-259: live wakes stalled work itself; nothing waits on a GitHub schedule (needs-fixing.yml's ran
 // once in a morning). The rule is needs() (api/stall.ts); the facts are live's own: pr_facts, which
 // GitHub's webhook and the healing pass keep current, the intent's claim, and the outbox, which
-// remembers when live last labeled a PR. A PR that needs its worker is labeled needs-fixing through
-// the outbox (kind label, GitHub's budget), and the Maia cloud worker task fires on that label.
+// remembers when live last labeled a PR. A PR that needs its worker is told to its intent's actor
+// (I-265), which labels it needs-fixing through the outbox (kind label, GitHub's budget); the Maia
+// cloud worker task fires on that label.
 // By event: a delivery about a PR sweeps that PR; one that says main moved sweeps every open intent
 // PR (a merge can make any of them conflict). By schedule: the healing pass (/jobs/reconcile) sweeps
 // them all, and fires the worker again for a delegation whose draft never opened.
 import { log } from '../log';
 import { LABEL, needs, type PrFacts } from '../stall';
 import type { Forge } from '../forge';
-import { sendAll } from './forge-outbox';
 import { HOLDABLE } from './intents';
 import type { OpContext } from './registry';
-import { relaunchPending } from './worker';
+import { relaunchPending, tellIntents } from './worker';
 
 /** What pr_facts stores of a PR: what the forge read (api stays below src, G-249). */
 type Stored = Awaited<ReturnType<Forge['pulls']>>[number];
 
 type Row = {
+	id: string;
 	pr_number: number;
 	name: string;
 	held: boolean;
@@ -53,7 +54,7 @@ export function factsOf(r: Row, now: number): PrFacts {
 export async function sweepStalled(ctx: OpContext, only?: number[], now = Date.now()) {
 	if (only && !only.length) return [];
 	const rows = await ctx.db.query<Row>(
-		`SELECT i.pr_number::int AS pr_number, 'I-' || i.seq AS name, f.facts,
+		`SELECT i.id, i.pr_number::int AS pr_number, 'I-' || i.seq AS name, f.facts,
 		        EXISTS (SELECT 1 FROM claim c WHERE c.intent_id = i.id AND c.holder IS NOT NULL
 		                AND c.expires_at > now()) AS held,
 		        (SELECT max(coalesce(o.sent_at, now())) FROM forge_outbox o
@@ -67,9 +68,13 @@ export async function sweepStalled(ctx: OpContext, only?: number[], now = Date.n
 		.map((r) => ({ r, why: needs(factsOf(r, now), now) }))
 		.filter((d): d is { r: Row; why: string } => !!d.why);
 	if (!due.length) return [];
-	await sendAll(
+	await tellIntents(
 		ctx,
-		due.map(({ r }) => ({ kind: 'label' as const, pr: r.pr_number, label: LABEL }))
+		due.map(({ r, why }) => ({
+			key: r.id,
+			type: 'stalled',
+			payload: { pr: r.pr_number, why: why.slice(0, 200) }
+		}))
 	);
 	const labeled = due.map(({ r, why }) => `#${r.pr_number} (${r.name}): ${why}`);
 	log('info', 'stall.labeled', { labeled });

@@ -135,6 +135,8 @@ type StepRecord = {
 	/** The message that caused the handled one; null for a root. */
 	caused_by: string | null;
 	correlation: string;
+	/** I-265: what the handler said happened; the record's title. */
+	say: string | null;
 };
 
 /**
@@ -143,7 +145,7 @@ type StepRecord = {
  */
 async function recordStep(q: Exec, s: StepRecord) {
 	const id = crypto.randomUUID();
-	const { correlation, ...data } = s;
+	const { correlation, say, ...data } = s;
 	await q(
 		`WITH t AS (
 		   INSERT INTO trace (id, kind, title, description, outcome, actor, subject, cause, correlation, data)
@@ -151,7 +153,7 @@ async function recordStep(q: Exec, s: StepRecord) {
 		 ) INSERT INTO ref (from_id, rel, to_id) SELECT id, 'about', $9::uuid FROM t WHERE $9::uuid IS NOT NULL`,
 		[
 			id,
-			`${s.type}: ${s.from} -> ${s.to}`.slice(0, 200),
+			(say ?? `${s.type}: ${s.from} -> ${s.to}`).slice(0, 200),
 			(s.error ?? '').slice(0, 280),
 			s.outcome === 'ok' ? 'ok' : 'fail',
 			`${s.kind}:${s.key}`.slice(0, 320),
@@ -237,7 +239,8 @@ export async function step(ctx: OpContext, kind: string, key: string): Promise<O
 			error: r.error ?? null,
 			ms: Math.round(performance.now() - t0),
 			caused_by: head.cause,
-			correlation: trip.correlation
+			correlation: trip.correlation,
+			say: r.outcome === 'ok' ? r.say! : null
 		});
 		if (r.outcome !== 'ok')
 			log('warn', 'actor.step', { kind, key, type: head.type, outcome: r.outcome, error: r.error });
@@ -285,6 +288,26 @@ export async function run(
 		if (!moved) break;
 	}
 	return { ...counts, outbox: await drainJob(ctx) };
+}
+
+/**
+ * I-265: sends messages and handles them now, as far as their inboxes allow: one pass, then a second
+ * for the answers the outbox sent back (an effect's reply), so an op's caller sees its effect's
+ * outcome before the op returns, as before the flow ran on actors.
+ */
+export async function tell(
+	ctx: OpContext,
+	ms: { kind: string; key: string; type: string; payload?: unknown }[]
+) {
+	if (!ms.length) return;
+	await insertMessages(
+		(sql, p) => ctx.db.query(sql, p),
+		ms.map((m) => ({ ...m, payload: checked(m.kind, m.type, m.payload), delay_s: 0 })),
+		null
+	);
+	const only = ms.length === 1 ? { kind: ms[0]!.kind, key: ms[0]!.key } : undefined;
+	await run(ctx, { budgetMs: 10_000, only });
+	await run(ctx, { budgetMs: 10_000, only });
 }
 
 /** An instance as the view and agents read it: state, data, newest steps, what waits in its inbox. */

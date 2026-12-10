@@ -390,6 +390,9 @@ async function prOpened(
 			title: `Delegation cleared: PR #${pr} opened`,
 			description: `Was delegated to ${wasDelegated}; the work continues on the PR.`
 		});
+	// I-265: its actor hears it, so the flow says working. worker.ts imports this module.
+	const { tellIntents } = await import('./worker');
+	await tellIntents(ctx, [{ key: id, type: 'linked', payload: { pr } }]);
 	if (state === 'defined') return moveIntent(ctx, id, 'defined', 'working', `PR #${pr} opened`);
 	return null;
 }

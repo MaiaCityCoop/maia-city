@@ -1,56 +1,35 @@
-// I-215: a delegated intent starts its own cloud session, from live's state alone. Live asks
-// GitHub, as the App, for the intent's draft PR (the cloud-draft workflow); the Maia cloud worker
-// task fires on that draft, claims the intent and builds it there. A new delegation asks
-// (intent.delegate), and so does an intent handed back after a red main or next (ci.ts). Where no
-// App key is set (next, tests, a laptop) nothing is asked. The intent says what happened; a
-// dispatch GitHub refuses waits in the outbox and is sent again (I-249).
+// I-215: a delegated intent starts its own cloud session, from live's state alone. I-265: the intent
+// actor (api/actors/intent.ts) decides and writes; this module reads the facts a pure handler cannot
+// (what the intent waits for, which port this environment has, who is free or due) and sends it the
+// message. With the task's token the actor fires the task (I-250); without it, it asks GitHub for the
+// draft PR that fires the task (I-215); where neither is set (next, tests, a laptop) nothing is asked.
+// Either goes through the outbox (I-249), and the actor's steps say on the intent what happened.
 import * as z from 'zod';
-import { fireText, getFire } from '../cloud-worker';
+import '../actors/intent';
+import { getFire } from '../cloud-worker';
 import { getForge } from '../forge';
-import { send } from './forge-outbox';
-import { appendTrace, HOLDABLE } from './intents';
+import { tell } from './actors';
+import { HOLDABLE } from './intents';
 import { NEED_LEVELS, waitsOf, waitText } from './needs';
 import { pageOf, paged, PAGING } from './page';
 import { defineOp, type OpContext } from './registry';
 
 type Delegated = { id: string; name: string; title: string };
+/** A message to an intent's actor. */
+type IntentMessage = { key: string; type: string; payload?: unknown };
 
 /** How long a delegation may go without its draft PR before the sweep opens it. */
 export const PENDING_MIN = 20;
 
-/**
- * Starts the intent's cloud worker, and traces it on the intent. I-250: with the task's token, live
- * fires the task itself with a text naming the intent; without it, it asks GitHub for the draft PR
- * that fires the task (I-215). Either goes through the outbox (I-249).
- */
-async function launch(ctx: OpContext, intent: Delegated) {
-	const fire = !!getFire();
-	if (!fire && !getForge()?.dispatch) return;
-	const sent = fire
-		? await send(ctx, { kind: 'fire', intent: intent.id, text: fireText(intent) })
-		: await send(ctx, {
-				kind: 'dispatch',
-				event: 'intent-delegated',
-				payload: { intent: intent.id, name: intent.name, title: intent.title },
-				subject: intent.id
-			});
-	const said =
-		sent === 'sent'
-			? {
-					kind: 'note',
-					title: fire
-						? `Cloud worker started for ${intent.name}: live fired its task`
-						: `Cloud worker asked for ${intent.name}: its draft PR opens on GitHub`,
-					outcome: 'ok'
-				}
-			: {
-					kind: 'note',
-					title: `Cloud worker for ${intent.name} waits in the outbox`,
-					description: `${fire ? 'The task' : 'GitHub'} refused it for now; live sends it again by itself.`,
-					outcome: 'open'
-				};
-	await appendTrace(ctx, { about: [intent.id], ...said });
-}
+/** The port this environment starts a worker by: the task's fire, GitHub's dispatch, or none. */
+const via = () => (getFire() ? 'fire' : getForge()?.dispatch ? 'dispatch' : 'none');
+
+/** Sends intent actors their messages and handles them now (api/ops/actors.ts tell). */
+export const tellIntents = (ctx: OpContext, ms: IntentMessage[]) =>
+	tell(
+		ctx,
+		ms.map((m) => ({ kind: 'intent', ...m }))
+	);
 
 /** Each of the given intents with what it still waits for (I-260), in one read. */
 async function withWaits<T extends Delegated>(ctx: OpContext, rows: T[]) {
@@ -61,21 +40,21 @@ async function withWaits<T extends Delegated>(ctx: OpContext, rows: T[]) {
 	return rows.map((r) => ({ ...r, waits: waits.get(r.id) ?? [] }));
 }
 
+/** A start message's payload: the intent, what it waits for, the port. */
+const startOf = (i: Delegated, waits = '') => ({ name: i.name, title: i.title, waits, via: via() });
+
 /**
  * Starts the intent's cloud worker once every intent it needs has reached the need's level (I-260):
- * a delegation and a hand-back call it. Until then the intent says what it waits for, and
- * startFreed starts it when the last one lands.
+ * a delegation (delegate) and a hand-back (hand_back) call it. Until then its actor waits and says
+ * for what, and startFreed frees it when the last one lands.
  */
-export async function startWorker(ctx: OpContext, intent: Delegated) {
+export async function startWorker(
+	ctx: OpContext,
+	intent: Delegated,
+	type: 'delegate' | 'hand_back' = 'delegate'
+) {
 	const [{ waits }] = await withWaits(ctx, [intent]);
-	if (!waits.length) return launch(ctx, intent);
-	await appendTrace(ctx, {
-		about: [intent.id],
-		kind: 'note',
-		title: `Waits for ${waitText(waits)}: its worker starts when they land`,
-		description: 'It needs them (intent.needs); live starts its worker when the last one lands.',
-		outcome: 'open'
-	});
+	await tellIntents(ctx, [{ key: intent.id, type, payload: startOf(intent, waitText(waits)) }]);
 }
 
 /** The delegations nobody works on yet: delegated to Claude, no PR, no live claim (I-260). */
@@ -89,23 +68,36 @@ const DELEGATIONS_MAX = 200;
 const meets = (level: string, state: string) =>
 	state === 'live' || (level === 'merged' && ['merged', 'proposal', 'shipping'].includes(state));
 
+/** States in which an intent has landed for its own actor: the flow ends there. */
+const LANDED = ['merged', 'proposal', 'shipping', 'live', 'archived'];
+
 /**
- * I-260: an intent moved from one state to another; start the worker of every free delegation whose
- * need on it this move met, and that now waits for nothing else. moveIntent calls it on every move
- * to merged or further, so a 'live' need starts its worker when the intent reaches live.
+ * I-260: an intent moved from one state to another. Its own actor hears that it landed; and every
+ * free delegation whose need on it this move met, and that now waits for nothing else, is freed.
+ * moveIntent calls it on every move to merged or further.
  */
 export async function startFreed(ctx: OpContext, moved: string, from: string, to: string) {
+	const ms: IntentMessage[] = [];
+	if (LANDED.includes(to) && !LANDED.includes(from)) {
+		const [own] = await ctx.db.query(
+			`SELECT 1 FROM actor WHERE kind = 'intent' AND key = $1 AND state <> 'done'`,
+			[moved]
+		);
+		if (own) ms.push({ key: moved, type: 'landed', payload: {} });
+	}
 	const levels = NEED_LEVELS.filter((l) => meets(l, to) && !meets(l, from));
-	if (!levels.length) return;
-	const needing = await ctx.db.query<Delegated>(
-		`SELECT i.id, 'I-' || i.seq AS name, i.title FROM intent i
-		 JOIN intent_need n ON n.intent_id = i.id AND n.need_id = $2 AND n.level = ANY($3::text[])
-		 WHERE ${FREE_DELEGATIONS}
-		 ORDER BY i.delegated_at, i.id LIMIT $4`,
-		[HOLDABLE, moved, levels, DELEGATIONS_MAX]
-	);
-	const free = (await withWaits(ctx, needing)).filter((r) => !r.waits.length);
-	for (const r of free) await launch(ctx, r);
+	if (levels.length) {
+		const needing = await ctx.db.query<Delegated>(
+			`SELECT i.id, 'I-' || i.seq AS name, i.title FROM intent i
+			 JOIN intent_need n ON n.intent_id = i.id AND n.need_id = $2 AND n.level = ANY($3::text[])
+			 WHERE ${FREE_DELEGATIONS}
+			 ORDER BY i.delegated_at, i.id LIMIT $4`,
+			[HOLDABLE, moved, levels, DELEGATIONS_MAX]
+		);
+		const free = (await withWaits(ctx, needing)).filter((r) => !r.waits.length);
+		ms.push(...free.map((r) => ({ key: r.id, type: 'freed', payload: startOf(r) })));
+	}
+	await tellIntents(ctx, ms);
 }
 
 /**
@@ -126,7 +118,8 @@ async function pending(ctx: OpContext): Promise<Delegated[]> {
 /**
  * I-259: live's schedule starts the worker again for a delegation whose draft never opened (a fire
  * the task dropped, a session that stopped before its PR), at most once per PENDING_MIN minutes: a
- * fire or dispatch for it still in the outbox, or sent since, counts. Says whom it started.
+ * fire or dispatch for it still in the outbox, or sent since, counts. Its actor gets 'relaunch'.
+ * Says whom it started.
  */
 export async function relaunchPending(ctx: OpContext) {
 	const due = await pending(ctx);
@@ -140,7 +133,10 @@ export async function relaunchPending(ctx: OpContext) {
 	);
 	const skip = new Set(asked.map((a) => a.id));
 	const again = due.filter((d) => !skip.has(d.id));
-	for (const d of again) await launch(ctx, d);
+	await tellIntents(
+		ctx,
+		again.map((d) => ({ key: d.id, type: 'relaunch', payload: startOf(d) }))
+	);
 	return again.map((d) => d.name);
 }
 
