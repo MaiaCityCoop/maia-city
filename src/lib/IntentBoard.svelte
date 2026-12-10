@@ -385,12 +385,15 @@
 		.board {
 			grid-template-columns: repeat(8, 85vw);
 			scroll-snap-type: x mandatory;
+			padding-bottom: 0.75rem;
 		}
 		.board:has(> .collapsed) {
 			grid-template-columns: repeat(7, 85vw) 2.4rem;
 		}
+		/* I-293: the board clips below its padding, so the shadow must fade out inside it. */
 		.column {
 			scroll-snap-align: start;
+			box-shadow: var(--shadow-close);
 		}
 	}
 </style>
