@@ -14,17 +14,57 @@
 // A PR that waits on a person (needs-person) is left alone, and so is one labeled within the hour.
 // The sweep also asks live (cloud.pending) for intents delegated a while ago that still have no PR,
 // a draft that never opened, and opens each.
-// No package imports: this job never runs `bun install`. I-259: the rule itself (needs) lives in
-// api/stall.ts, which live's own stall sweep reads too; this workflow retires once that runs on live.
+// No package imports: this job never runs `bun install`.
+import { CHECK } from '../api/checks';
 import { draftFor, type Delegated } from './cloud-draft';
 import { tools } from './gh';
 import { call, oidcToken } from './live-call';
-import { LABEL, type Linked, needs, PERSON, type PrFacts } from '../api/stall';
 import { OpCallError } from './state-sync';
 
-export { LABEL, needs, PERSON, QUIET_MS, type PrFacts } from '../api/stall';
-
 type Gh = Pick<ReturnType<typeof tools>, 'sh' | 'must'>;
+
+export const LABEL = 'needs-fixing';
+export const PERSON = 'needs-person';
+export const QUIET_MS = 60 * 60_000;
+const FAILED = ['failure', 'timed_out', 'cancelled', 'action_required'];
+
+/** What the sweep knows of one PR. */
+export type PrFacts = {
+	number: number;
+	draft: boolean;
+	labels: string[];
+	mergeable: string | null;
+	pushedAt: string;
+	labeledAt: string | null;
+	checks: { name: string; conclusion: string | null; output?: { title?: string | null } }[];
+	changesRequested: boolean;
+	/** The intent live links to this PR and whether a session holds its claim; null: none. */
+	intent: Linked | null;
+};
+
+/** What live says of one PR's intent (cloud.prs). */
+type Linked = { name: string; held: boolean };
+
+/** The judge's title when only the intent's open todos hold it (api/ops/ci.ts writes it). */
+const OPEN_ONLY = /^0 failed, 0 not reported, [1-9]\d* open$/;
+
+/** A judge red only because the intent's todos are open: every gate passed (I-225). */
+const openWorkOnly = (c: PrFacts['checks'][number]) =>
+	c.name === CHECK.judge.name && OPEN_ONLY.test(c.output?.title ?? '');
+
+/** Why the PR needs its worker again, or null when it does not. */
+export function needs(pr: PrFacts, now: number): string | null {
+	if (!pr.intent || pr.intent.held || pr.labels.includes(PERSON)) return null;
+	if (pr.labeledAt && now - Date.parse(pr.labeledAt) < QUIET_MS) return null;
+	const red = pr.checks.filter((c) => FAILED.includes(c.conclusion ?? ''));
+	const failed = red.find((c) => !openWorkOnly(c));
+	if (failed) return `${failed.name} ${failed.conclusion}`;
+	if (pr.mergeable === 'dirty') return 'it conflicts with main';
+	if (pr.changesRequested) return 'a review asked for changes';
+	const waits = pr.draft || red.length > 0;
+	if (waits && now - Date.parse(pr.pushedAt) > QUIET_MS) return 'its worker went quiet';
+	return null;
+}
 
 const json = <T>(gh: Gh, path: string): T => JSON.parse(gh.must(['gh', 'api', path])) as T;
 

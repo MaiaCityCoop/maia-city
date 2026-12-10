@@ -54,8 +54,6 @@ export type Forge = {
 	pipelineFacts?(): Promise<Pick<Facts, 'branches' | 'prs' | 'runs'>>;
 	/** I-252: carries out one healing action (an alarm is live's to raise, not GitHub's). */
 	heal?(a: Exclude<Action, { do: 'alarm' }>): Promise<void>;
-	/** I-259: puts a label on a PR anew (off, then on), so a workflow or task waiting on it fires. */
-	label?(pr: number, name: string): Promise<void>;
 	/** I-274: when each workflow run created since then started and ended (read-only). */
 	runTimes?(since: number): Promise<RunTime[]>;
 	/** I-255: the repository's rulesets on GitHub, each read whole. */
@@ -91,28 +89,18 @@ export function getForge(): Forge | null {
 }
 
 type Context =
-	| { name: string; status: string; conclusion: string | null; title?: string | null }
-	| { context: string; state: string };
+	{ name: string; status: string; conclusion: string | null } | { context: string; state: string };
 type Pull = {
 	mergeable: string;
 	reviewDecision: string | null;
 	isInMergeQueue: boolean;
-	isDraft?: boolean;
-	labels?: { nodes: { name: string }[] };
 	commits: {
-		nodes: {
-			commit: {
-				committedDate?: string;
-				statusCheckRollup: { contexts: { nodes: Context[] } } | null;
-			};
-		}[];
+		nodes: { commit: { statusCheckRollup: { contexts: { nodes: Context[] } } | null } }[];
 	};
 };
 
-// I-259: isDraft, labels, committedDate and a check's title are what live's stall sweep reads.
-const PULL = `mergeable reviewDecision isInMergeQueue isDraft labels(first: 20) { nodes { name } }
-	commits(last: 1) { nodes { commit { committedDate statusCheckRollup { contexts(first: 100) { nodes {
-	... on CheckRun { name status conclusion title } ... on StatusContext { context state } } } } } } }`;
+const PULL = `mergeable reviewDecision isInMergeQueue commits(last: 1) { nodes { commit { statusCheckRollup {
+	contexts(first: 100) { nodes { ... on CheckRun { name status conclusion } ... on StatusContext { context state } } } } } } }`;
 
 function checkState(c: Context): PrCheck {
 	if ('context' in c) {
@@ -121,21 +109,16 @@ function checkState(c: Context): PrCheck {
 	}
 	if (c.status !== 'COMPLETED') return { name: c.name, state: 'running' };
 	const ok = ['SUCCESS', 'SKIPPED', 'NEUTRAL'].includes(c.conclusion ?? '');
-	return { name: c.name, state: ok ? 'passed' : 'failed', ...(c.title ? { title: c.title } : {}) };
+	return { name: c.name, state: ok ? 'passed' : 'failed' };
 }
 
 function facts(p: Pull): PrFacts {
-	const head = p.commits.nodes[0]?.commit;
-	const contexts = head?.statusCheckRollup?.contexts.nodes ?? [];
+	const contexts = p.commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? [];
 	return {
 		conflict: p.mergeable === 'CONFLICTING',
 		review: p.reviewDecision === 'REVIEW_REQUIRED' || p.reviewDecision === 'CHANGES_REQUESTED',
 		queued: p.isInMergeQueue,
-		checks: contexts.map(checkState),
-		draft: !!p.isDraft,
-		labels: (p.labels?.nodes ?? []).map((l) => l.name),
-		...(head?.committedDate ? { pushed_at: head.committedDate } : {}),
-		changes_requested: p.reviewDecision === 'CHANGES_REQUESTED'
+		checks: contexts.map(checkState)
 	};
 }
 
@@ -257,17 +240,6 @@ function appForge(appId: string, pem: string, repo: string): Forge {
 			return { tree: c.tree.sha, parents: c.parents.map((p) => p.sha) };
 		},
 		...pipelineMethods(repo, installationToken),
-		async label(pr, name) {
-			const token = await installationToken();
-			const path = `/repos/${repo}/issues/${pr}/labels`;
-			// Off first (absent is fine), so GitHub sends a fresh 'labeled' event.
-			await gh(`${path}/${encodeURIComponent(name)}`, token, { method: 'DELETE' }).catch(
-				(e: Error) => {
-					if (!/: 404\b/.test(e.message)) throw e;
-				}
-			);
-			await gh(path, token, { method: 'POST', body: JSON.stringify({ labels: [name] }) });
-		},
 		async autoMerge(pr) {
 			const token = await installationToken();
 			const res = await gh<{ errors?: { message: string }[] }>('/graphql', token, {
