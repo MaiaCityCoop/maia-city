@@ -1,0 +1,78 @@
+// I-274: the Dashboard's Throughput card, from harness.metrics: how much moves, where it waits, what
+// a merge costs, and which hard ceiling is nearest. Plain TypeScript, so a gate reads it.
+
+type Spread = { count: number; median_hours: number | null; p80_hours: number | null };
+export type Ceiling = {
+	name: string;
+	used: number | null;
+	limit: number;
+	use: number | null;
+	refused?: number;
+	source: string;
+};
+export type Throughput = {
+	flow: {
+		merged_per_day: number;
+		live_per_day: number;
+		stages: Record<string, Spread>;
+		workers: { peak: number; average: number };
+	};
+	cost_per_merge: {
+		merges: number;
+		gate_verdicts: number | null;
+		ci_minutes: number | null;
+		worker_minutes: number | null;
+		fix_rounds: number | null;
+	};
+	ceilings: Ceiling[];
+	nearest: string | null;
+};
+
+export const CEILING_LABEL: Record<string, string> = {
+	worker_fires_per_hour: 'worker fires an hour',
+	claude_task_per_hour: "Claude's runs an hour per task",
+	claude_account_per_hour: "Claude's runs an hour per account",
+	github_writes_per_minute: 'GitHub writes a minute',
+	github_writes_per_hour: 'GitHub writes an hour',
+	actions_at_once: 'Actions runs at once',
+	neon_schedule_missed: 'Neon schedule runs missed'
+};
+
+export const STAGE_LABEL: Record<string, string> = {
+	waiting: 'Waiting',
+	define: 'Define',
+	working: 'Working',
+	pr_open: 'PR open',
+	to_proposal: 'To proposal',
+	to_signed: 'To signed',
+	to_live: 'To live'
+};
+
+const or = (n: number | null, unit: string) => (n === null ? `? ${unit}` : `${n} ${unit}`);
+
+/** The stage with the longest median: where work waits most. */
+export function slowestStage(t: Throughput): [string, Spread] | null {
+	return (
+		Object.entries(t.flow.stages)
+			.filter(([, s]) => s.median_hours !== null)
+			.sort(([, a], [, b]) => b.median_hours! - a.median_hours!)[0] ?? null
+	);
+}
+
+/** The card's lines, in reading order; the last names the nearest ceiling and its use. */
+export function throughputLines(t: Throughput): string[] {
+	const c = t.cost_per_merge;
+	const slow = slowestStage(t);
+	const near = t.ceilings.find((x) => x.name === t.nearest);
+	return [
+		`${t.flow.merged_per_day} merged and ${t.flow.live_per_day} live a day`,
+		slow
+			? `Slowest stage: ${STAGE_LABEL[slow[0]] ?? slow[0]}, median ${slow[1].median_hours} h`
+			: 'No stage finished yet',
+		`Workers at once: ${t.flow.workers.peak} at the peak, ${t.flow.workers.average} on average`,
+		`Per merge: ${or(c.gate_verdicts, 'verdicts')}, ${or(c.ci_minutes, 'CI min')}, ${or(c.worker_minutes, 'worker min')}, ${or(c.fix_rounds, 'fix rounds')}`,
+		near
+			? `Nearest ceiling: ${CEILING_LABEL[near.name] ?? near.name}, ${near.used} of ${near.limit} (${Math.round(near.use! * 100)}%)`
+			: 'No ceiling measured'
+	];
+}
