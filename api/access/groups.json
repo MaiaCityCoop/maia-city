@@ -37,6 +37,7 @@
 				"actor.get",
 				"actor.kinds",
 				"actor.send",
+				"trace.of",
 				"billing.order.any",
 				"billing.reconcile",
 				"blob.put",
@@ -248,7 +249,8 @@
 				"todo.add",
 				"todo.remove",
 				"todo.update",
-				"trace.append"
+				"trace.append",
+				"trace.of"
 			]
 		},
 		"ci-gates": {

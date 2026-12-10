@@ -532,6 +532,9 @@
 		"trace.append": {
 			"description": "Write one memory record at every checkpoint while working"
 		},
+		"trace.of": {
+			"description": "One subject's timeline or one round trip from the one trace (I-275)"
+		},
 		"village.join": {
 			"description": "Join a village (citizens only; one mock village for now)"
 		},

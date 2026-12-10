@@ -141,6 +141,7 @@
 		"todo.remove",
 		"todo.update",
 		"trace.append",
+		"trace.of",
 		"village.join",
 		"voice.use"
 	],
@@ -222,7 +223,8 @@
 		"todo.add",
 		"todo.remove",
 		"todo.update",
-		"trace.append"
+		"trace.append",
+		"trace.of"
 	],
 	"billing-runner": ["billing.backfill", "billing.sync"],
 	"ci-gates": [

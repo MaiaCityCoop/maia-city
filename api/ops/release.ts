@@ -10,6 +10,7 @@ import { tx } from './brain-store';
 import { send } from './forge-outbox';
 import { appendTrace, moveIntent } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
+import { reviewed, type Shown } from './release-review';
 
 const CHALLENGE_MS = 5 * 60_000;
 const uuid = z.uuid();
@@ -197,13 +198,13 @@ export const releaseOps = [
 		name: 'release.pending',
 		kind: 'query',
 		description:
-			'The release waiting in Proposal for a passkey signature: its next commit and the intents it carries; null when none.',
+			"The release waiting in Proposal for a passkey signature: its next commit and the intents it carries, each with what the signer reviews (I-272): the goal's First principles, its gate changes with rule, the rule replaced and loosens, the risk areas its merge touched (null: unknown), quiet (tests and gates only) and numbers (fix rounds, reverts, idea to proposal in seconds); null when none.",
 		input: z.object({}),
 		run: async (ctx) => {
-			const [r] = await ctx.db.query(
+			const [r] = await ctx.db.query<{ intents: Shown[] }>(
 				`SELECT ${STATUS_COLUMNS} FROM release r WHERE r.state = 'pending' ORDER BY r.seq DESC LIMIT 1`
 			);
-			return r ?? null;
+			return r ? { ...r, intents: await reviewed(ctx, r.intents) } : null;
 		}
 	}),
 	defineOp({
