@@ -8,6 +8,7 @@
 //     the fire in the outbox: never more than 90 an hour together;
 //   - the start's trace names the task it went to (the title stays: other gates read it).
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
+import { useNetwork } from '../api/services/transport';
 import type { Fire, Task } from '../api/cloud-worker';
 import type { User } from '../api/identity';
 import type { OpContext } from '../api/ops/registry';
@@ -139,12 +140,11 @@ test('a task whose token is not set is skipped, and the trace says so', async ()
 	delete process.env.MAIA_CLOUD_WORKER_FIRE_TOKEN;
 	delete process.env.MAIA_CLOUD_WORKER_FIRE_TOKEN_3;
 	process.env.MAIA_CLOUD_WORKER_FIRE_TOKEN_2 = 'sk-test-two';
-	const real = globalThis.fetch;
 	const urls: string[] = [];
-	globalThis.fetch = (async (url: string | URL) => {
+	useNetwork(async (url: string | URL) => {
 		urls.push(String(url));
 		return new Response('{}', { status: 200 });
-	}) as typeof fetch;
+	});
 	try {
 		const { fireTasks } = await import('../api/cloud-worker');
 		expect(fireTasks().map((t) => t.id)).toEqual([tasks[1].id]);
@@ -156,7 +156,7 @@ test('a task whose token is not set is skipped, and the trace says so', async ()
 		expect(t?.description).toContain(`Task ${tasks[1].id} took it.`);
 		expect(t?.description).toContain(`Skipped ${tasks[0].id}, ${tasks[2].id}`);
 	} finally {
-		globalThis.fetch = real;
+		useNetwork(null);
 		['', '_2', '_3'].forEach((s, k) => {
 			const name = `MAIA_CLOUD_WORKER_FIRE_TOKEN${s}`;
 			if (keep[k] === undefined) delete process.env[name];

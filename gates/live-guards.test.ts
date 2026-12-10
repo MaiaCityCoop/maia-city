@@ -10,6 +10,7 @@
 //   - a read GitHub refuses, or a next that does not answer, is a warning: unchecked, not drift;
 //   - the scripts and live share one copy of the rules (drift, verify), kept under api/.
 import { afterAll, afterEach, beforeAll, expect, mock, spyOn, test } from 'bun:test';
+import { useNetwork } from '../api/services/transport';
 import { readFileSync } from 'node:fs';
 import type { Forge } from '../api/forge';
 import type { User } from '../api/identity';
@@ -60,17 +61,18 @@ const goodAttestations = async (digest: string) =>
 			? [statement(NEXT_BUNDLE, NEXT_COMMIT, 'next')]
 			: [];
 
-const realFetch = globalThis.fetch;
 const errors: string[] = [];
 const warnings: string[] = [];
 
 beforeAll(async () => {
 	process.env.MAIA_COMMIT = COMMIT;
 	process.env.MAIA_BUNDLE = BUNDLE;
-	globalThis.fetch = (async (url: string | URL, init?: RequestInit) =>
-		String(url).endsWith('/health')
-			? (nextHealth?.clone() ?? new Response('', { status: 503 }))
-			: realFetch(url, init)) as typeof fetch;
+	// No network in a gate: next's /health is answered here, anything else is refused.
+	useNetwork(async (url) => {
+		if (url.pathname.endsWith('/health'))
+			return nextHealth?.clone() ?? new Response('', { status: 503 });
+		throw new Error(`no network in this gate: ${url.href}`);
+	});
 	const { startLocal } = await import('../api/local');
 	const local = await startLocal({
 		dataDir: 'memory://',
@@ -92,7 +94,7 @@ afterEach(() => {
 	warnings.length = 0;
 });
 afterAll(async () => {
-	globalThis.fetch = realFetch;
+	useNetwork(null);
 	mock.restore();
 	await stop();
 });
