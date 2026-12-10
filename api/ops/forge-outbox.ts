@@ -4,13 +4,23 @@
 // schedule (/jobs/forge-outbox). The budget stays under GitHub's limits for content-creating
 // requests (about 80 a minute, 500 an hour per App), so no loop or burst in live can spend them;
 // a refused write (403, 429, a network error) waits with backoff and is sent again, never lost.
-import { canonical } from '../gates';
+// I-250: fires of the cloud worker's scheduled task go through here too, under the task's own
+// budget and pause; a write to one service never waits for the other.
+import { getFire } from '../cloud-worker';
+import { config } from '../config';
 import { type Check, getForge } from '../forge';
+import { canonical } from '../gates';
 import { log } from '../log';
 import type { OpContext } from './registry';
 
-/** Sends per window, below GitHub's secondary limits (80 a minute, 500 an hour). */
+/** GitHub's sends per window, below its secondary limits (80 a minute, 500 an hour). */
 export const BUDGET = { perMinute: 60, perHour: 400 };
+/** The services writes go to, each with the kinds it takes and its budget. */
+const SERVICE = {
+	github: { kinds: ['check', 'dispatch'], ...BUDGET },
+	task: { kinds: ['fire'], perMinute: 10, perHour: config.cloudWorker.firesPerHour }
+} as const;
+type Service = keyof typeof SERVICE;
 /** How long a row a drain took stays its own before another drain may take it. */
 const LEASE_S = 60;
 /** The longest wait before a refused write is tried again. */
@@ -24,22 +34,29 @@ export type Write =
 			payload: Record<string, unknown>;
 			/** What makes two dispatches the same; the payload when left out. */
 			subject?: string;
-	  };
+	  }
+	/** I-250: a fire of the cloud worker's task, naming the intent it starts. */
+	| { kind: 'fire'; intent: string; text: string };
 
-/** sent: GitHub has it; queued: it waits in the outbox; none: no forge here (tests, next). */
+/** sent: the service has it; queued: it waits in the outbox; none: no forge here (tests, next). */
 export type Sent = 'sent' | 'queued' | 'none';
 
 /** Two unsent writes with the same key are one: the newest body wins. */
 export function keyOf(w: Write): string {
 	if (w.kind === 'check') return `check:${w.check.sha}:${w.check.name}`;
+	if (w.kind === 'fire') return `fire:${w.intent}`;
 	return `dispatch:${w.event}:${w.subject ?? canonical(w.payload)}`;
 }
 
-type Row = { id: string; kind: Write['kind']; body: Write; attempts: number; at: number };
+type Row = { id: string; kind: Write['kind']; body: Write; attempts: number; seq: number };
+
+const serviceOf = (kind: Write['kind']): Service => (kind === 'fire' ? 'task' : 'github');
+/** Whether this environment can send to the service at all (live only, or a test's recorder). */
+const reachable = (s: Service) => (s === 'task' ? !!getFire() : !!getForge());
 
 /** Records the write and sends what the budget allows now. */
 export async function send(ctx: OpContext, w: Write): Promise<Sent> {
-	if (!getForge()) return 'none';
+	if (!reachable(serviceOf(w.kind))) return 'none';
 	const [row] = await ctx.db.query<{ id: string }>(
 		`INSERT INTO forge_outbox (key, kind, body) VALUES ($1, $2, $3::jsonb)
 		 ON CONFLICT (key) WHERE sent_at IS NULL DO UPDATE SET body = excluded.body
@@ -55,27 +72,35 @@ export async function send(ctx: OpContext, w: Write): Promise<Sent> {
 }
 
 /**
- * How many more sends the budget allows right now: none while GitHub's last refusal (403, 429)
- * still waits out its backoff, so a burst of new writes never asks a GitHub that said slow down.
+ * How many more sends a service's budget allows right now: none while its last refusal (403, 429)
+ * still waits out its backoff, so a burst of new writes never asks a service that said slow down.
  */
-async function room(ctx: OpContext): Promise<number> {
+async function room(ctx: OpContext, s: Service): Promise<number> {
 	const [n] = await ctx.db.query<{ minute: number; hour: number; throttled: boolean }>(
 		`SELECT count(*) FILTER (WHERE sent_at > now() - interval '1 minute')::int AS minute,
 		        count(*) FILTER (WHERE sent_at > now() - interval '1 hour')::int AS hour,
 		        bool_or(sent_at IS NULL AND not_before > now() AND error ~ ': (403|429)') AS throttled
-		 FROM forge_outbox WHERE sent_at IS NULL OR sent_at > now() - interval '1 hour'`
+		 FROM forge_outbox
+		 WHERE kind = ANY($1::text[]) AND (sent_at IS NULL OR sent_at > now() - interval '1 hour')`,
+		[SERVICE[s].kinds]
 	);
 	if (n?.throttled) return 0;
-	return Math.max(0, Math.min(BUDGET.perMinute - n!.minute, BUDGET.perHour - n!.hour));
+	const { perMinute, perHour } = SERVICE[s];
+	return Math.max(0, Math.min(perMinute - n!.minute, perHour - n!.hour));
 }
 
 /** A refused or failed send is tried again after 30 s, 60 s, 120 s ... up to 15 minutes. */
 const backoffS = (attempts: number) => Math.min(30 * 2 ** (attempts - 1), MAX_BACKOFF_S);
 
-/** GitHub said slow down: the rest of this drain waits too. */
+/** The service said slow down: the rest of this drain waits too. */
 const throttled = (e: Error) => /: (403|429)\b/.test(e.message);
 
 async function deliver(w: Write) {
+	if (w.kind === 'fire') {
+		const fire = getFire();
+		if (!fire) throw new Error('no_fire');
+		return fire(w.text);
+	}
 	const forge = getForge();
 	if (!forge) throw new Error('no_forge');
 	if (w.kind === 'check') return forge.check(w.check);
@@ -86,7 +111,7 @@ async function deliver(w: Write) {
 type Failed = { id: string; error: string; wait: number };
 
 /**
- * Sends the taken rows one by one. When GitHub says slow down (403, 429), the rest of the batch
+ * Sends the taken rows one by one. When the service says slow down (403, 429), the rest of the batch
  * waits too instead of asking again at once.
  */
 async function deliverAll(rows: Row[]) {
@@ -110,7 +135,11 @@ async function deliverAll(rows: Row[]) {
 		if (!throttled(failure)) continue;
 		const rest = rows.slice(i + 1);
 		failed.push(
-			...rest.map((r) => ({ id: r.id, error: 'waits: GitHub said slow down', wait: backoffS(1) }))
+			...rest.map((r) => ({
+				id: r.id,
+				error: 'waits: the service said slow down',
+				wait: backoffS(1)
+			}))
 		);
 		break;
 	}
@@ -142,34 +171,42 @@ async function record(ctx: OpContext, sent: Row[], failed: Failed[]) {
 		);
 }
 
-/**
- * Sends due writes, oldest first, as far as the budget allows; up to max. Each row is taken under a
- * short lease, so two drains never send the same row. Returns what it did and what still waits.
- */
-export async function drain(ctx: OpContext, max = 20) {
-	const done = { sent: 0, failed: 0, pending: 0 };
-	if (!getForge()) return done;
-	const n = Math.min(max, await room(ctx));
+/** Sends one service's due writes, oldest first, as far as its budget allows; up to max. */
+async function drainService(ctx: OpContext, s: Service, max: number) {
+	if (!reachable(s)) return { sent: 0, failed: 0 };
+	const n = Math.min(max, await room(ctx, s));
 	const rows = n
 		? await ctx.db.query<Row>(
 				`UPDATE forge_outbox SET not_before = now() + make_interval(secs => $2)
-				 WHERE id IN (SELECT id FROM forge_outbox WHERE sent_at IS NULL AND not_before <= now()
-				              ORDER BY created_at, id LIMIT $1 FOR UPDATE SKIP LOCKED)
-				 RETURNING id, kind, body, attempts, extract(epoch FROM created_at)::float8 AS at`,
-				[n, LEASE_S]
+				 WHERE id IN (SELECT id FROM forge_outbox
+				              WHERE sent_at IS NULL AND not_before <= now() AND kind = ANY($3::text[])
+				              ORDER BY seq LIMIT $1 FOR UPDATE SKIP LOCKED)
+				 RETURNING id, kind, body, attempts, seq::float8 AS seq`,
+				[n, LEASE_S, SERVICE[s].kinds]
 			)
 		: [];
 	// RETURNING keeps no order: oldest first, as they were taken.
-	rows.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+	rows.sort((a, b) => a.seq - b.seq);
 	const { sent, failed } = await deliverAll(rows);
 	await record(ctx, sent, failed);
-	done.sent = sent.length;
-	done.failed = failed.length;
+	return { sent: sent.length, failed: failed.length };
+}
+
+/**
+ * Sends due writes, GitHub's and the task's each under its own budget; up to max each. Each row is
+ * taken under a short lease, so two drains never send the same row. Says what it did and what waits.
+ */
+export async function drain(ctx: OpContext, max = 20) {
+	const github = await drainService(ctx, 'github', max);
+	const task = await drainService(ctx, 'task', max);
 	const [left] = await ctx.db.query<{ n: number }>(
 		'SELECT count(*)::int AS n FROM forge_outbox WHERE sent_at IS NULL'
 	);
-	done.pending = left!.n;
-	return done;
+	return {
+		sent: github.sent + task.sent,
+		failed: github.failed + task.failed,
+		pending: left!.n
+	};
 }
 
 /** The drain on Neon's schedule: sends what waits, and forgets sent rows older than a day. */
