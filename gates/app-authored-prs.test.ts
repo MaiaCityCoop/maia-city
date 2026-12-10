@@ -1,14 +1,13 @@
 // G (I-124) Agents' pull requests are authored by avenMAIA, the GitHub App, never by a person.
 // Samuel was mailed for every merge because agents opened PRs under his account. Now:
-//   - an agent runs scripts/pr.ts, which only dispatches the open-pr workflow and waits for it;
-//   - that workflow opens (or updates) the PR with the App's own short-lived token, minted in CI;
-//   - the only code that opens a PR is scripts/gh.ts's openPr, and every workflow step that runs
-//     a script calling it hands it the App's token, never a personal one;
-//   - the worker brief and the mod tell agents to use scripts/pr.ts, not `gh pr create`.
-// No App key ever leaves CI: nothing here reads one outside a create-github-app-token step.
+//   - an agent asks live with intent.pr (I-299), and live opens (or updates) the PR as the App
+//     through its outbox (api/forge-pr.ts); no workflow runner is taken for it;
+//   - the only code that opens a PR is that and scripts/gh.ts's openPr (promotions and reverts),
+//     and every workflow step that runs a script calling gh.ts's hands it the App's token;
+//   - the worker brief tells agents to use intent.pr, never `gh pr create`.
+// No App key ever leaves CI and live: nothing reads one outside a create-github-app-token step.
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { dispatchArgs } from '../scripts/pr';
 
 type Step = {
 	id?: string;
@@ -41,34 +40,17 @@ const appTokenSteps = (w: Workflow) =>
 		});
 	});
 
-test('the open-pr workflow opens the PR with the App token minted in CI', () => {
-	const w = workflow('.github/workflows/open-pr.yml');
-	expect(Object.keys(w.on)).toEqual(['workflow_dispatch']);
-	expect(Object.keys(w.on.workflow_dispatch.inputs ?? {}).sort()).toEqual([
-		'body',
-		'branch',
-		'title'
-	]);
-	const minted = Object.values(w.jobs).flatMap((j) =>
-		(j.steps ?? []).filter((s) => s.uses?.startsWith('actions/create-github-app-token@'))
-	);
-	expect(minted.length).toBe(1);
-	expect(minted[0].with?.['private-key']).toBe('${{ secrets.MAIA_BOT_PRIVATE_KEY }}');
-	const opens = appTokenSteps(w).filter((s) => s.run?.includes('scripts/open-pr.ts'));
-	expect(opens.length).toBe(1);
-});
-
-test('only gh.ts opens PRs, and every script that uses it runs with the App token', () => {
+test('only live and gh.ts open PRs, and every script that uses gh.ts runs with the App token', () => {
 	const files = tracked().filter((f) => /\.(ts|tsx|sh|yml|md)$/.test(f) && !isTest(f));
 	const creates = files.filter((f) =>
 		/gh\s+pr\s+create|'pr',\s*'create'|POST[^\n]*\/pulls\b/.test(readFileSync(f, 'utf8'))
 	);
-	expect(creates).toEqual(['scripts/gh.ts']);
-	// The scripts that hand gh.ts's openPr to the rest: promote-run, revert-pr, open-pr.
+	expect(creates).toEqual(['api/forge-pr.ts', 'scripts/gh.ts']);
+	// The scripts that hand gh.ts's openPr to the rest: promote-run and revert-pr.
 	const openers = files.filter(
 		(f) => f.startsWith('scripts/') && /\bgh\.openPr\b/.test(readFileSync(f, 'utf8'))
 	);
-	expect(openers).toContain('scripts/open-pr.ts');
+	expect(openers).toContain('scripts/promote-run.ts');
 	const workflows = files.filter((f) => f.startsWith('.github/workflows/'));
 	for (const script of openers) {
 		let runs = 0;
@@ -85,17 +67,14 @@ test('only gh.ts opens PRs, and every script that uses it runs with the App toke
 	}
 });
 
-test('agents dispatch the workflow; they never create the PR themselves', () => {
-	const args = dispatchArgs({ branch: 'aven/i-124-x', title: 'T (I-124)', body: 'B' });
-	expect(args.slice(0, 6)).toEqual(['gh', 'workflow', 'run', 'open-pr.yml', '--ref', 'main']);
-	expect(args).toContain('branch=aven/i-124-x');
-	expect(args).toContain('title=T (I-124)');
-	expect(args.join(' ')).not.toMatch(/pr create/);
-	expect(() => dispatchArgs({ branch: 'main', title: 'x', body: '' })).toThrow();
-	// I-217: the brief a worker follows is cloud/worker.md; it runs scripts/pr.ts, never gh pr create.
+test('agents ask live for their PR; they never create it themselves', () => {
+	// I-217, I-299: the brief a worker follows is cloud/worker.md; it runs intent.pr, never gh pr create.
 	const brief = readFileSync('cloud/worker.md', 'utf8');
-	expect(brief).toContain('bun scripts/pr.ts');
-	expect(brief).not.toMatch(/gh pr create/);
+	expect(brief).toContain('`intent.pr`');
+	expect(brief).not.toMatch(/gh pr create|workflow run/);
+	const op = readFileSync('api/ops/intent-pr.ts', 'utf8');
+	expect(op).toContain("kind: 'pr'");
+	expect(op).toContain('heldBranch');
 });
 
 test('no App key outside CI: nothing reads it but the token-minting step', () => {

@@ -1,26 +1,30 @@
-// I-101: scheduled jobs. Neon's schedule trigger (neon.ts) calls these every 4 hours. Each runs
-// only what is due, takes no input and returns counts only, so a call from anyone else can do no
-// more than the schedule itself would: it needs no secret.
+// I-101: scheduled jobs. Neon's schedule trigger (neon.ts) calls them. Each runs only what is due,
+// takes no input and returns counts only. I-308: Neon's schedule sends no secret, so a job is open
+// to anyone, but no oftener than its path's least interval (job-runs.ts MIN_INTERVAL_S): a call
+// sooner answers 429 with nothing done, so no caller can spend a third party's quota faster than
+// about twice the schedule would.
 import { Hono } from 'hono';
-import type { User } from '../identity';
+import { systemPrincipal } from '../principal';
 import { contextFor } from '../ops';
 import { run as runActors } from '../ops/actors';
 import { keepTicks } from '../ops/actor-ticks';
 import { refreshOpen } from '../ops/github-events';
-import { logRun } from '../ops/job-runs';
+import { logRun, MIN_INTERVAL_S, takeSlot } from '../ops/job-runs';
 import { backfillThumbnails } from '../ops/thumbnails';
 import { watch } from '../ops/watch';
 
 /** The schedule acts as no one: not an agent, not a person who could switch a paid job on. */
-const SCHEDULE: User = {
-	id: 'schedule',
-	name: 'schedule',
-	role: 'traveler',
-	liveRole: 'traveler',
-	agent: false
-};
+const SCHEDULE = systemPrincipal('schedule', 'schedule');
 
 export const jobs = new Hono();
+
+// I-308: the interval guard, before anything runs or is logged. An unknown path falls through to 404.
+jobs.use('*', async (c, next) => {
+	if (!(c.req.path in MIN_INTERVAL_S)) return next();
+	if (!(await takeSlot(contextFor(SCHEDULE), c.req.path)))
+		return c.json({ error: 'too_soon' }, 429);
+	await next();
+});
 
 // I-277: every scheduled run is logged (path, started, ended, ok), so missed runs can be counted.
 jobs.use('*', async (c, next) => {

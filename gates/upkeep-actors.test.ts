@@ -29,7 +29,11 @@ const isCitizen = async (user: string) =>
 	['active', 'trialing'].includes(
 		(await sql('SELECT status FROM billing_citizen WHERE user_id = $1', [user]))[0]?.status
 	);
-const pass = async () => (await app.request('/jobs/actors', { method: 'POST' })).json();
+// I-308: each pass stands for a schedule minute later; the job's interval guard is cleared first.
+const pass = async () => {
+	await sql('DELETE FROM job_slot');
+	return (await app.request('/jobs/actors', { method: 'POST' })).json();
+};
 let n = 0;
 async function post(event: object) {
 	const body = JSON.stringify(event);

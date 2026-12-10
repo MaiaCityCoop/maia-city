@@ -104,7 +104,6 @@
 		padding: 0.7rem 1rem;
 		border-radius: 999px;
 		border: 1px solid var(--muted);
-		font: inherit;
 	}
 	.go {
 		background: var(--amber);

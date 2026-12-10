@@ -2,20 +2,19 @@
 // keyed so that unsent duplicates merge (the newest wins: one 'maia judge' per commit, one dispatch
 // per event and subject). It is sent at once when the budget allows, else by the engine's drain, under
 // GitHub's limits (80 a minute, 500 an hour), so no loop in live can spend them; a refused write (403,
-// 429, a network error) waits with backoff and is sent again, never lost. I-266: so does a survey.
+// 429, a network error) waits with backoff and is sent again, never lost.
 // I-250: fires of the cloud worker's scheduled task go through here too, under the task's own
 // budget and pause; a write to one service never waits for the other.
 // I-261: a row names its adapter (github, claudeTasks), whose budget it spends, and an actor's
 // effect names the message its answer comes back as (reply); the actor engine drains it each minute.
 // I-262: mail goes through here too (the postmark adapter); a send's answer carries Postmark's id.
-// I-264: so do Zernio's writes (a post's publish, read, reschedule, cancel), whose answer is Zernio's
-// word on the post, and a post's link to its live URL, a write to our own store.
+// I-264: so do Zernio's writes (publish, read, reschedule, cancel) and a post's link to its live URL.
 // I-267: Polar's writes (billing's sync, reconcile, a customer's state, invoices) and the brain's
 // upkeep cycle go through here too, each adapter under its own budget, sent with the context.
 import { type Adapter, adapterOf } from '../actors';
 import { getFire } from '../cloud-worker';
 import { config } from '../config';
-import { type AutoMerge, type Check, getForge } from '../forge';
+import { type AutoMerge, type Check, getForge, noOpenPr, type PrWrite } from '../forge';
 import type { Action } from '../reconcile';
 import { canonical } from '../gates';
 import { log } from '../log';
@@ -59,8 +58,8 @@ export type Write =
 	| { kind: 'automerge'; pr: AutoMerge }
 	/** I-252: one action of the healing pass (re-run, cancel, start, reopen, land, drop). */
 	| { kind: 'heal'; action: Exclude<Action, { do: 'alarm' }> }
-	/** I-266: the pipeline actor's survey (what its healing pass plans with), its answer back to it. */
-	| { kind: 'survey' }
+	| ({ kind: 'pr' } & PrWrite) // I-299: an intent's PR, opened or updated; one per branch
+	| { kind: 'survey' } // I-266: the pipeline actor's survey; its answer goes back to it
 	/** I-250, I-285: a fire naming the intent it starts or wakes; I-287: did is its trace title. */
 	| { kind: 'fire'; intent: string; text: string; did?: string }
 	/** I-262: one mail of a flow, sent once (its id is its mail actor's key). */
@@ -105,6 +104,7 @@ export function keyOf(w: Write): string {
 	if (w.kind === 'upkeep') return 'upkeep:brain';
 	if (w.kind === 'survey') return 'survey:pipeline';
 	if (w.kind === 'automerge') return `automerge:${w.pr.number}`;
+	if (w.kind === 'pr') return `pr:${w.branch}`;
 	if (w.kind === 'heal') return `heal:${healSubject(w.action)}`;
 	return `dispatch:${w.event}:${w.subject ?? canonical(w.payload)}`;
 }
@@ -252,8 +252,7 @@ async function deliver(ctx: OpContext, w: Write, left: Map<string, number>): Pro
 	const forge = getForge();
 	if (!forge) throw new Error('no_forge');
 	if (w.kind === 'check') return forge.check(w.check);
-	// Loaded at call time like billing's (an import cycle otherwise).
-	if (w.kind === 'survey') return (await import('./pipeline-survey')).survey(ctx);
+	if (w.kind === 'survey') return (await import('./pipeline-survey')).survey(ctx); // as billing's
 	if (w.kind === 'automerge') {
 		if (!forge.autoMerge) throw new Error('no_auto_merge');
 		return forge.autoMerge(w.pr);
@@ -262,6 +261,7 @@ async function deliver(ctx: OpContext, w: Write, left: Map<string, number>): Pro
 		if (!forge.heal) throw new Error('no_heal');
 		return forge.heal(w.action);
 	}
+	if (w.kind === 'pr') return { number: await (forge.openPr ?? noOpenPr)(w) };
 	if (!forge.dispatch) throw new Error('no_dispatch');
 	return forge.dispatch(w.event, w.payload);
 }
