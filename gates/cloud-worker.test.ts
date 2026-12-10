@@ -17,45 +17,29 @@
 //     (needs-person) holds it; intent.pr marks a draft ready when the worker is done (I-299);
 //   - an intent handed back after a red main or next starts its worker again, so it is fixed forward;
 //   - the worker's instructions read a start and a wake, and no GitHub event or label.
-import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
+import { afterEach, beforeAll, expect, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import type { Fire } from '../api/cloud-worker';
 import type { Forge } from '../api/forge';
 import type { User } from '../api/identity';
 import { needs, QUIET_MS, type PrFacts } from '../api/stall';
+import { recordingForge } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
 const admin: User = { id: 'u-fire', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
-let run: (name: string, input: object) => Promise<any>;
-let sql: (q: string, p?: unknown[]) => Promise<unknown[]>;
-let stop = async () => {};
+const { run, sql, ctx } = useLocal('gate-cloud-worker', { as: admin });
 let setForge: (f: Forge | null) => void = () => {};
 let setFire: (f: Fire | null) => void = () => {};
 
 const fired: string[] = [];
-const dispatched: string[] = [];
 let refuse = false;
 const fire: Fire = async (text) => {
 	fired.push(text);
 	if (refuse) throw new Error('claude /fire: 429');
 };
-const forge: Forge = {
-	check: async () => {},
-	pulls: async () => ({}),
-	dispatch: async (event) => void dispatched.push(event)
-};
+const { forge, dispatched } = recordingForge();
 
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-cloud-worker-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input) => ops.runOp(name, input, admin);
-	const { getAdapters } = await import('../api/adapters');
-	sql = (q, p = []) => getAdapters().db.query(q, p);
 	({ setForge } = await import('../api/forge'));
 	({ setFire } = await import('../api/cloud-worker'));
 });
@@ -66,7 +50,6 @@ afterEach(() => {
 	setForge(null);
 	setFire(null);
 });
-afterAll(() => stop());
 
 /** A fresh idea and its name. */
 async function idea(title: string) {
@@ -118,8 +101,7 @@ test('without the task token no worker starts and the intent says so; a refused 
 	refuse = false;
 	await sql(`UPDATE forge_outbox SET not_before = now() WHERE sent_at IS NULL`);
 	const { drain } = await import('../api/ops/forge-outbox');
-	const { contextFor } = await import('../api/ops');
-	expect((await drain(contextFor(admin))).sent).toBe(1);
+	expect((await drain(ctx)).sent).toBe(1);
 	expect(fired).toHaveLength(1);
 	expect(fired[0]).toContain(i.id);
 	expect(dispatched).toEqual([]);
@@ -131,8 +113,6 @@ test('at most one start waits per intent, and none fires while a session holds t
 	const i = await idea('Waits once');
 	await run('intent.delegate', { intent: i.id, to: 'claude' });
 	const { startWorker } = await import('../api/ops/worker');
-	const { contextFor } = await import('../api/ops');
-	const ctx = contextFor(admin);
 	// A hand-back or a freed need starts it again while the first start still waits: nothing more.
 	await startWorker(ctx, { id: i.id, name: i.name, title: 'Waits once' });
 	// One start, asked of each worker task at most once (I-287: a refusing task hands it on).

@@ -6,6 +6,7 @@
 // newest trace titles. The rules arrive as the MCP instructions; intent.get still has everything.
 import { expect, test } from 'bun:test';
 import { useBrain } from '../test/helpers/brain';
+import { gateDef } from '../test/helpers/fixtures';
 
 const { run, sql } = useBrain('claim-brief-small');
 
@@ -60,15 +61,14 @@ test('a claim answers a brief that stays small however many gates and trace reco
 
 test("the brief carries the intent's own gates for the mod's first prompt", async () => {
 	const i = await run('intent.create', { title: 'With a gate' });
-	const g = await run('gate.define', {
-		intent: i.id,
-		title: 'Its own gate',
-		runner: 'test',
-		spec: { path: 'gates/own.test.ts' },
-		rule: '== 1',
-		strength: 'tested',
-		source: { base64: btoa('test') }
-	});
+	const g = await run(
+		'gate.define',
+		gateDef('gates/own.test.ts', {
+			intent: i.id,
+			title: 'Its own gate',
+			source: { base64: btoa('test') }
+		})
+	);
 	const { brief } = await run('intent.claim', { intent: i.id });
 	expect(brief.gates).toEqual([
 		expect.objectContaining({ id: g.id, title: 'Its own gate', required: true })
