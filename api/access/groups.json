@@ -9,8 +9,7 @@
 	"runners": {
 		"gates": ["ci-gates"],
 		"ci": ["ci-workflow"],
-		"billing": ["billing-runner"],
-		"cloud": ["cloud-runner"]
+		"billing": ["billing-runner"]
 	},
 	"groups": {
 		"traveler": {
@@ -144,6 +143,7 @@
 				"release.sign",
 				"rules.get",
 				"artifact.add",
+				"artifact.from_branch",
 				"artifact.author",
 				"artifact.get",
 				"artifact.ingest",
@@ -243,6 +243,7 @@
 				"intent.require",
 				"intent.update",
 				"artifact.add",
+				"artifact.from_branch",
 				"artifact.author",
 				"artifact.get",
 				"artifact.ingest",
@@ -289,10 +290,6 @@
 		"billing-runner": {
 			"description": "The billing sync workflow (I-133)",
 			"grants": ["billing.backfill", "billing.sync"]
-		},
-		"cloud-runner": {
-			"description": "The needs-fixing sweep (I-215, I-237): which delegated intents still have no draft PR, and which PRs belong to an intent nobody holds",
-			"grants": ["cloud.pending", "cloud.prs"]
 		}
 	}
 }

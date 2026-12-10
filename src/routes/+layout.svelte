@@ -47,6 +47,9 @@
 		--radius: 20px;
 		--radius-sm: 12px;
 		--shadow: 0 1px 2px rgb(22 41 74 / 4%), 0 8px 24px rgb(22 41 74 / 6%);
+		/* I-293: a shadow that reaches 11 px, for a box clipped close below (the board's columns on
+		   a phone, in 0.75rem of padding). */
+		--shadow-close: 0 1px 2px rgb(22 41 74 / 4%), 0 3px 8px rgb(22 41 74 / 6%);
 		/* I-184: the night palette of the landing, the sign-in and the account sheet. A shade of a
 		   token is color-mix(in srgb, var(--token) N%, transparent), never a literal (rule 34). */
 		--night: #0c1830;
@@ -59,6 +62,8 @@
 		--coral: #ff9a7a;
 		--mint: #e2eedb;
 		--white: #fff;
+		/* I-290: the logo's disc (singularity.svg's navy), the fill behind it in the nav pill's ring. */
+		--logo-disc: #1f2c4a;
 		/* Type beyond the body and headings: the landing's display face, its grotesque, its mono. */
 		--display: 'Unbounded Variable', sans-serif;
 		--grotesque: 'Bricolage Grotesque Variable', system-ui, sans-serif;

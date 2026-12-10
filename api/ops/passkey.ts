@@ -1,6 +1,7 @@
 // I-11, I-305: a person proves it is them, now, with their passkey: a release signature and a role
 // change (a step-up). One place reads the person's passkeys, builds the WebAuthn options for a
-// challenge and verifies the assertion. Passkeys live only in the account system (live).
+// challenge and verifies the assertion, from live's own page only (I-304). Passkeys live only in
+// the account system (live).
 import { verifyAuthenticationResponse } from '@simplewebauthn/server';
 import { config } from '../config';
 import { OpError, type OpContext } from './registry';
@@ -59,7 +60,7 @@ export async function verifyPasskey(
 	const v = await verifyAuthenticationResponse({
 		response: response as never,
 		expectedChallenge: challenge,
-		expectedOrigin: config.passkeyOrigins,
+		expectedOrigin: config.signOrigins,
 		expectedRPID: config.rpID,
 		credential: {
 			id: key.credentialID,

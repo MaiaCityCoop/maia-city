@@ -57,8 +57,6 @@ export type Forge = {
 	pipelineFacts?(): Promise<Pick<Facts, 'branches' | 'prs' | 'runs'>>;
 	/** I-252: carries out one healing action (an alarm is live's to raise, not GitHub's). */
 	heal?(a: Exclude<Action, { do: 'alarm' }>): Promise<void>;
-	/** I-259: puts a label on a PR anew (off, then on), so a workflow or task waiting on it fires. */
-	label?(pr: number, name: string): Promise<void>;
 	/** I-274: when each workflow run created since then started and ended (read-only). */
 	runTimes?(since: number): Promise<RunTime[]>;
 	/** I-255: the repository's rulesets on GitHub, each read whole. */
@@ -204,7 +202,7 @@ function appForge(appId: string, pem: string, repo: string): Forge {
 					authorization: `Bearer ${await installationToken()}`,
 					'x-github-api-version': '2022-11-28',
 					'content-type': 'application/json',
-					// A repeated dispatch is harmless (promote and cloud-draft find what is there), so
+					// A repeated dispatch is harmless (promote finds what is there), so
 					// egress may retry a busy GitHub (I-215).
 					'idempotency-key': crypto.randomUUID()
 				},
@@ -244,10 +242,14 @@ function appForge(appId: string, pem: string, repo: string): Forge {
 			return (c.files ?? []).map((f) => ({ path: f.filename, status: f.status }));
 		},
 		async raw(path, sha) {
-			const file = await gh<{ content?: string; encoding?: string }>(
+			const token = await installationToken();
+			let file = await gh<{ content?: string; encoding?: string; sha?: string; type?: string }>(
 				`/repos/${repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${sha}`,
-				await installationToken()
+				token
 			);
+			// I-281: over 1 MB the contents API answers encoding 'none'; the git blob holds the bytes.
+			if (file.type === 'file' && file.encoding === 'none' && file.sha)
+				file = await gh(`/repos/${repo}/git/blobs/${file.sha}`, token);
 			if (file.encoding !== 'base64' || file.content === undefined)
 				throw new Error(`github contents ${path}: not a file`);
 			return new Uint8Array(Buffer.from(file.content, 'base64'));
@@ -268,17 +270,6 @@ function appForge(appId: string, pem: string, repo: string): Forge {
 			return { tree: c.tree.sha, parents: c.parents.map((p) => p.sha) };
 		},
 		...pipelineMethods(repo, installationToken),
-		async label(pr, name) {
-			const token = await installationToken();
-			const path = `/repos/${repo}/issues/${pr}/labels`;
-			// Off first (absent is fine), so GitHub sends a fresh 'labeled' event.
-			await gh(`${path}/${encodeURIComponent(name)}`, token, { method: 'DELETE' }).catch(
-				(e: Error) => {
-					if (!/: 404\b/.test(e.message)) throw e;
-				}
-			);
-			await gh(path, token, { method: 'POST', body: JSON.stringify({ labels: [name] }) });
-		},
 		async autoMerge(pr) {
 			const token = await installationToken();
 			const res = await gh<{ errors?: { message: string }[] }>('/graphql', token, {
