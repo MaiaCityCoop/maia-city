@@ -2,52 +2,29 @@
 // the goal's First principles, its gate changes with their rules (a loosening flagged), the risky
 // areas its merge touched (from the paths main's runner reports with state.merged), whether the
 // change is quiet (tests and gates only), and its numbers: fix rounds, reverts, idea to proposal.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 
 import type { CiClaims } from '../api/ci';
 import type { User } from '../api/identity';
 import { closeWork } from '../test/helpers/close-work';
+import { b64, claims, gateDef } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let run: (name: string, input?: object) => Promise<any>;
-let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
-let ops: any;
-let stop = async () => {};
 const admin: User = { id: 'u-review', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
+const { run, ci, ctx } = useLocal('review', { as: admin });
 
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-review-${process.pid}`
+const main = (sha: string): CiClaims => claims.main(sha, { runId: `r-${sha.slice(0, 4)}` });
+
+const def = (source: string, more: object = {}) =>
+	gateDef(`gates/review-${source.length}.ts`, {
+		title: 'Holds',
+		runner: 'metric',
+		rule: '<= 10',
+		scope: 'global',
+		source: { base64: b64(source) },
+		...more
 	});
-	stop = local.stop;
-	ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, admin);
-	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
-});
-afterAll(() => stop());
-
-const main = (sha: string): CiClaims => ({
-	sha,
-	ref: 'refs/heads/main',
-	pr: null,
-	event: 'push',
-	branch: 'main',
-	runId: `r-${sha.slice(0, 4)}`
-});
-
-const def = (source: string, more: object = {}) => ({
-	title: 'Holds',
-	runner: 'metric',
-	spec: { path: `gates/review-${source.length}.ts` },
-	rule: '<= 10',
-	strength: 'measured',
-	scope: 'global',
-	source: { base64: Buffer.from(source).toString('base64') },
-	...more
-});
 
 const PRINCIPLES = 'Cuts the old path. Unifies the rule in one place.';
 
@@ -99,7 +76,7 @@ test('the Proposal shows each intent principles, gate changes with rules, risk a
 		await run('intent.move', { intent: x.i.id, state: 'proposal' });
 	}
 	const { openRelease } = await import('../api/ops/release');
-	await openRelease(ops.contextFor(admin), 'f'.repeat(40));
+	await openRelease(ctx, 'f'.repeat(40));
 	const pending = await run('release.pending');
 	const by = (id: string) => pending.intents.find((x: { id: string }) => x.id === id);
 

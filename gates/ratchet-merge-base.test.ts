@@ -2,67 +2,48 @@
 // main commit the PR was measured against (its merge base on main); a value no worse than main's
 // verdict there passes, even when main's baseline tightened meanwhile. Over the rule's own target
 // still fails, and on main the baseline stays the ratchet (G-2).
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { beforeAll, expect, test } from 'bun:test';
+import type { CiClaims } from '../api/ci';
 import { judgeChange } from '../api/gates';
+import { activeGate } from '../test/helpers/active-gate';
+import { b64, claims, gateDef, recordingForge } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let stop = async () => {};
-let ci: (name: string, input: object, claims: object) => Promise<any>;
 let gate: { id: string; def_hash: string };
 const parents = new Map<string, string[]>();
+const { forge } = recordingForge({
+	commit: async (sha) => ({ tree: `tree-${sha}`, parents: parents.get(sha) ?? [] })
+});
+const { ci, actors } = useLocal('merge-base', { forge });
 
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const filesDir = `/tmp/maia-merge-base-${process.pid}`;
-	stop = (await startLocal({ dataDir: 'memory://', apiUrl: 'http://localhost:0', filesDir })).stop;
-	const ops: any = await import('../api/ops');
-	const { setForge } = await import('../api/forge');
-	setForge({
-		check: async () => {},
-		pulls: async () => ({}),
-		commit: async (sha) => ({ tree: `tree-${sha}`, parents: parents.get(sha) ?? [] })
-	});
-	const { activeGate } = await import('../test/helpers/active-gate');
-	const admin = { id: 'u-mb', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
-	gate = await activeGate(admin, {
-		title: 'Long files',
-		runner: 'metric',
-		spec: { path: 'gates/x.ts' },
-		rule: '<= 100',
-		strength: 'measured',
-		scope: 'global',
-		source: { base64: Buffer.from('ratchet merge base').toString('base64') }
-	});
-	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
+	gate = await activeGate(
+		actors.agent,
+		gateDef('gates/x.ts', {
+			title: 'Long files',
+			runner: 'metric',
+			rule: '<= 100',
+			scope: 'global',
+			source: { base64: b64('ratchet merge base') }
+		})
+	);
 });
-afterAll(() => stop());
 
 const sha = (c: string) => c.repeat(40);
-const report = async (claims: object, value: number) => {
-	await ci('gate.plan', {}, claims);
+const report = async (c: CiClaims, value: number) => {
+	await ci('gate.plan', {}, c);
 	const { results } = await ci(
 		'gate.reports',
 		{ reports: [{ gate_id: gate.id, def_hash: gate.def_hash, value }] },
-		claims
+		c
 	);
 	if (results[0].error) throw new Error(results[0].error);
 	return results[0].verdict as { pass: boolean; limit: number };
 };
-const main = (c: string) => ({
-	sha: sha(c),
-	ref: 'refs/heads/main',
-	pr: null,
-	event: 'push',
-	runId: `main-${c}`
-});
+const main = (c: string) => claims.main(sha(c), { runId: `main-${c}` });
 const pr = (c: string, base: string, n = 7001) => {
 	parents.set(sha(c), [sha(base), sha('9')]);
-	return {
-		sha: sha(c),
-		ref: `refs/pull/${n}/merge`,
-		pr: n,
-		event: 'pull_request',
-		runId: `pr-${c}`
-	};
+	return claims.pr(n, sha(c), { runId: `pr-${c}` });
 };
 
 test('the rule: no worse than the merge base passes, never past the target', () => {
