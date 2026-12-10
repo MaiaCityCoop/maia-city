@@ -170,8 +170,9 @@ beforeAll(async () => {
 afterAll(() => stop());
 
 async function reset() {
-	for (const t of ['actor_step', 'actor_message', 'actor', 'forge_outbox'])
-		await sql(`DELETE FROM ${t}`);
+	// I-275: a step's record is a trace record (kind step) about its instance.
+	await sql("DELETE FROM trace WHERE kind = 'step'");
+	for (const t of ['actor_message', 'actor', 'forge_outbox']) await sql(`DELETE FROM ${t}`);
 	received.length = 0;
 	letGo.clear();
 	timers.clear();
@@ -196,8 +197,10 @@ const timers = new Set<number>();
 
 async function invariants(where: string) {
 	const steps = await sql(
-		`SELECT s.key, s.message, s.outcome, m.seq::float8 AS seq, m.type, m.payload, m.handled_at IS NOT NULL AS ended
-		 FROM actor_step s JOIN actor_message m ON m.id = s.message WHERE s.kind = $1 ORDER BY s.seq`,
+		`SELECT s.data->>'key' AS key, s.data->>'message' AS message, s.data->>'outcome' AS outcome,
+		   m.seq::float8 AS seq, m.type, m.payload, m.handled_at IS NOT NULL AS ended
+		 FROM trace s JOIN actor_message m ON m.id = (s.data->>'message')::uuid
+		 WHERE s.kind = 'step' AND s.data->>'kind' = $1 ORDER BY s.seq`,
 		[K]
 	);
 	const ends = steps.filter((s) => s.outcome !== 'failed');
