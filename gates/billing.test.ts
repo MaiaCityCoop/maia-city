@@ -3,9 +3,10 @@
 import { expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { ada, useBrain } from '../test/helpers/brain';
+import { claims } from '../test/helpers/fixtures';
 
 const app = useBrain('billing');
-const claims = { sha: 'a'.repeat(40), ref: 'refs/heads/main', pr: null, event: 'push', runId: '1' };
+const main = claims.main('a'.repeat(40), { runId: '1' });
 
 /** A Polar that keeps what it is told, and counts the writes. */
 function fake() {
@@ -52,7 +53,7 @@ test('a sync makes Polar match the products file; a second one changes nothing',
 		prices: []
 	});
 	setPolar(polar as any);
-	const sync = (runner?: string) => runCiOp('billing.sync', {}, { ...claims, runner } as any);
+	const sync = (runner?: string) => runCiOp('billing.sync', {}, { ...main, runner } as any);
 	await expect(sync()).rejects.toThrow('forbidden');
 	await expect(sync('ci')).rejects.toThrow('forbidden');
 	const first = await sync('billing');
