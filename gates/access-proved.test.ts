@@ -4,7 +4,7 @@
 // only for the named clients. Of the real files it proves the includes graph acyclic and, by the
 // kernel, that the model decides as the TypeScript authorize did for every principal kind and
 // capability. This gate holds the TypeScript half: lean/Ladder/AccessData.lean must be exactly
-// what scripts/lean-access.ts writes now from api/access/*.json and authorize, so a change to the
+// what scripts/lean-access.ts writes now from api/access's files and authorize, so a change to the
 // files or to authorize that the model does not follow breaks the proof CI's proofs job builds.
 // It also holds the proof runner's file mode, so a proof gate can hash-lock the theorems' file.
 // Hermetic: a stub `lake` stands in for Lean; CI's proofs job builds the real thing.
@@ -27,7 +27,7 @@ describe('the model reads the real files', () => {
 	});
 	test('it covers every declared capability and every principal kind', async () => {
 		const { accessData } = await import('../scripts/lean-access');
-		const caps = Object.keys((await import('../api/access/capabilities.json')).capabilities);
+		const caps = Object.keys((await import('../api/access')).declared());
 		const data = accessData();
 		expect(data).toContain(`def declared : Nat := ${caps.length}`);
 		for (const c of caps) expect(data).toContain(` ${c}\n`);

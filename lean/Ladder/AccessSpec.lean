@@ -19,8 +19,8 @@ structure Group where
   deriving DecidableEq, Repr
 
 /--
-The files: capabilities by index (a granted name nobody declared has an index past the end),
-groups by index, each role's groups, and each agent client's own groups (none: its person's).
+The files: capabilities by index, groups by index (each with the capabilities that name it),
+each role's groups, and each agent client's own groups (none: its person's).
 -/
 structure Spec where
   caps : List Cap

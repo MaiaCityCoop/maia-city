@@ -1,4 +1,4 @@
-// I-349: writes lean/Ladder/AccessData.lean from api/access/capabilities.json and groups.json, the
+// I-349: writes lean/Ladder/AccessData.lean from api/access (capabilities/*.json and groups.json), the
 // files the Lean model of authorize (lean/Ladder/Access.lean) is proved on. Names become indexes.
 // It also writes the TypeScript authorize's answer for every principal kind and capability, which
 // the Lean proof agrees_with_typescript holds the model to: the differential test, checked by the
@@ -7,18 +7,17 @@
 //   bun scripts/lean-access.ts     writes the file
 import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { accessFiles, effective, may } from '../api/access';
+import { accessGroups, declared, effective, grantsOf, may } from '../api/access';
 import type { User } from '../api/identity';
 
 type Cap = { humanOnly?: boolean; grantsAccess?: boolean; clients?: string[] };
-type Group = { agent?: boolean; includes?: string[]; grants: string[] };
-const FILES = accessFiles();
-const CAPS: Record<string, Cap> = FILES.capabilities;
+type Group = { agent?: boolean; includes?: string[] };
+const CAPS: Readonly<Record<string, Cap>> = declared();
 const SPEC: {
 	roles: Record<string, string[]>;
 	clients: Record<string, string[]>;
 	groups: Record<string, Group>;
-} = FILES.groups;
+} = accessGroups();
 
 export const DATA_FILE = resolve(import.meta.dir, '..', 'lean', 'Ladder', 'AccessData.lean');
 
@@ -47,8 +46,6 @@ const items = (rows: [string, string][]) =>
 /** Every name the files use, as indexes: capabilities, groups (includes first), roles, clients. */
 function indexes() {
 	const caps = Object.keys(CAPS);
-	const granted = Object.values(SPEC.groups).flatMap((g) => g.grants);
-	const names = [...caps, ...[...new Set(granted)].filter((c) => !CAPS[c]).sort()];
 	const groups = ordered(SPEC.groups);
 	const roles = Object.keys(SPEC.roles).sort();
 	const clientNames = [
@@ -62,7 +59,7 @@ function indexes() {
 		groups,
 		roles,
 		clientNames,
-		cap: (c: string) => names.indexOf(c),
+		cap: (c: string) => caps.indexOf(c),
 		group: (g: string) => groups.indexOf(g),
 		client: (n: string) => clientNames.indexOf(n)
 	};
@@ -80,7 +77,7 @@ function specLines({ caps, groups, roles, clientNames, cap, group, client }: Ix)
 		groups: groups.map((g, i): [string, string] => {
 			const s = SPEC.groups[g];
 			return [
-				`⟨${bool(s.agent)}, ${list((s.includes ?? []).map(group))}, ${list(s.grants.map(cap))}⟩`,
+				`⟨${bool(s.agent)}, ${list((s.includes ?? []).map(group))}, ${list(grantsOf(g).map(cap))}⟩`,
 				`${i} ${g}`
 			];
 		}),
@@ -133,7 +130,7 @@ export function accessData(): string {
 	const ix = indexes();
 	const lines = specLines(ix);
 	const decisions = decisionLines(ix);
-	return `-- Written by scripts/lean-access.ts from api/access/*.json (I-349). Do not edit by hand:
+	return `-- Written by scripts/lean-access.ts from api/access's files (I-349). Do not edit by hand:
 -- run \`bun scripts/lean-access.ts\`. gates/access-proved.test.ts holds it current.
 import Ladder.AccessSpec
 namespace Ladder.Access

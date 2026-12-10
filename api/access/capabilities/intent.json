@@ -1,0 +1,112 @@
+{
+	"intent.ask": {
+		"description": "Say an intent waits for a person's decision (for example loosening an approved gate)",
+		"groups": ["admin", "avenmaia"]
+	},
+	"intent.changes": {
+		"description": "What changed for an intent since a time: its state, its PR's checks, conflict and review as GitHub's webhook reported them, and unread messages (I-253)",
+		"groups": ["admin", "avenmaia"]
+	},
+	"intent.claim": {
+		"description": "Claim a defined or working intent for this session and get its brief (as intent.get) plus { token, expires_at }",
+		"groups": ["admin", "avenmaia"]
+	},
+	"intent.create": {
+		"description": "Add an intent at the end of its column (state \"idea\" unless given)",
+		"groups": ["admin", "avenmaia"]
+	},
+	"intent.decide": {
+		"description": "Answer the question an intent waits on (intent.ask)",
+		"groups": ["admin", "avenmaia"]
+	},
+	"intent.delegate": {
+		"description": "Delegate an intent (usually an idea) to an agent kind ('claude'), or null to take it back",
+		"groups": ["admin", "avenmaia"]
+	},
+	"intent.get": {
+		"description": "One intent with everything it references",
+		"groups": ["admin", "avenmaia"]
+	},
+	"intent.heartbeat": {
+		"description": "Extend this session's lease on an intent; refused with not_holder if the lease lapsed and someone else took it, or the token is stale",
+		"groups": ["admin", "avenmaia"]
+	},
+	"intent.inbox": {
+		"description": "Unread messages for the intent this session holds, oldest first; each is returned once",
+		"groups": ["admin", "avenmaia"]
+	},
+	"intent.list": {
+		"description": "All intents that are not archived, ordered by position, with how many gates each references, whether it is delegated (delegate_to, delegated_at), the…",
+		"groups": ["admin", "avenmaia"]
+	},
+	"intent.live": {
+		"description": "A live subscription to the intent board for the browser",
+		"offered": false,
+		"groups": ["admin", "avenmaia"]
+	},
+	"intent.live_claims": {
+		"description": "A live subscription to who holds which intent, for the board",
+		"offered": false,
+		"groups": ["admin", "avenmaia"]
+	},
+	"intent.live_gates": {
+		"description": "A live subscription to which gates each intent requires, for the board",
+		"offered": false,
+		"groups": ["admin", "avenmaia"]
+	},
+	"intent.live_prs": {
+		"description": "A live subscription to what each open PR waits on, kept current by GitHub's webhook",
+		"offered": false,
+		"groups": ["admin", "avenmaia"]
+	},
+	"intent.message": {
+		"description": "Leave a message for whoever works on an intent; the holding session reads it once with intent.inbox",
+		"groups": ["admin", "avenmaia"]
+	},
+	"intent.move": {
+		"description": "Move an intent to another state (idea, defined, working, merged, proposal, shipping, live, archived; merged",
+		"groups": ["admin", "avenmaia"]
+	},
+	"intent.needs": {
+		"description": "Set what an intent needs before its work may start: other intents, each at level merged or live (I-260)",
+		"groups": ["admin", "avenmaia"]
+	},
+	"intent.overlaps": {
+		"description": "The files an intent's goal says it will touch (## Touches) and the intents in defined or working whose lists overlap them, with the paths and whether the…",
+		"groups": ["admin", "avenmaia"]
+	},
+	"intent.pr": {
+		"description": "Open or update the PR of the intent you hold, as the GitHub App, through live's outbox (I-299)",
+		"groups": ["admin", "avenmaia"]
+	},
+	"intent.pr_status": {
+		"description": "What each intent's open PR waits on, by intent id",
+		"groups": ["admin", "avenmaia"]
+	},
+	"intent.progress": {
+		"description": "Each open intent's progress counts by id",
+		"offered": false,
+		"groups": ["admin", "avenmaia"]
+	},
+	"intent.queue": {
+		"description": "The work queue a worker reads (I-162)",
+		"groups": ["admin", "avenmaia"]
+	},
+	"intent.release": {
+		"description": "Free this session's claim on an intent; writes a trace record with why",
+		"groups": ["admin", "avenmaia"]
+	},
+	"intent.require": {
+		"description": "Make an intent require a gate (by gate id)",
+		"groups": ["admin", "avenmaia"]
+	},
+	"intent.update": {
+		"description": "Change an intent's fields (not its state",
+		"groups": ["admin", "avenmaia"]
+	},
+	"intent.waits": {
+		"description": "What each unlanded intent still waits for, by intent id (I-260)",
+		"offered": false,
+		"groups": ["admin", "avenmaia"]
+	}
+}

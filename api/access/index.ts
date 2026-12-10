@@ -1,18 +1,21 @@
-// I-173: who may do what has one source and one enforcement point. capabilities.json declares
-// every capability; groups.json grants them to groups and says which groups a principal is in,
-// from facts about it (its role, the agent client acting for it, the CI runner's token). Nothing is
-// granted by default: a capability no group grants is refused, and so is one nobody declared.
+// I-173: who may do what has one source and one enforcement point. capabilities/<area>.json declares
+// every capability and the groups that hold it (I-355: one file per area, so adding one touches
+// one file); groups.json says which groups a principal is in, from facts about it (its role, the
+// agent client acting for it, the CI runner's token), and what a group includes. Nothing is
+// granted by default: a capability no group holds is refused, and so is one nobody declared.
 // Every op needs one declared capability (its own name unless it names another); other checks
 // (MCP, voice, the board's live queries) name theirs. Nothing outside this folder decides access
 // (G-206 counts every role, agent or op-list check elsewhere, and must read 0).
 import type { CiClaims } from '../ci';
 import type { User } from '../identity';
 import { OpError, type Op } from '../ops/registry';
-import capabilitiesJson from './capabilities.json';
+import { AREAS } from './capabilities';
 import groupsJson from './groups.json';
 
 export type Capability = {
 	description: string;
+	/** I-355: the groups that hold it (their includers hold it too). */
+	groups: string[];
 	/** Never for an agent, whoever it acts for (a release signature, a post approval). */
 	humanOnly?: boolean;
 	/**
@@ -29,7 +32,7 @@ export type Capability = {
 	/** false: browser plumbing, left out of the agents' catalog; who may run it is unchanged. */
 	offered?: boolean;
 };
-type Group = { description: string; agent?: boolean; includes?: string[]; grants: string[] };
+type Group = { description: string; agent?: boolean; includes?: string[] };
 type Groups = {
 	roles: Record<string, string[]>;
 	clients: Record<string, string[]>;
@@ -37,8 +40,18 @@ type Groups = {
 	groups: Record<string, Group>;
 };
 
-const CAPS: Record<string, Capability> = capabilitiesJson.capabilities;
+const CAPS = Object.assign({}, ...Object.values(AREAS)) as Record<string, Capability>;
 const SPEC = groupsJson as Groups;
+
+/** Every declared capability, as its area file declares it. */
+export const declared = (): Readonly<Record<string, Capability>> => CAPS;
+
+/** What a group grants itself: the capabilities that name it. */
+const GRANTS = new Map<string, string[]>();
+for (const [name, spec] of Object.entries(CAPS))
+	for (const g of spec.groups) GRANTS.set(g, [...(GRANTS.get(g) ?? []), name]);
+/** The capabilities a group is named in, its includes' left out. */
+export const grantsOf = (group: string): readonly string[] => GRANTS.get(group) ?? [];
 
 /** Capabilities that no op needs, checked where the decision is made. */
 const FIELD = [
@@ -63,7 +76,7 @@ export function effective(group: string, seen: string[] = []): Set<string> {
 	const g = SPEC.groups[group];
 	if (!g) throw new Error(`unknown group: ${group}`);
 	if (seen.includes(group)) throw new Error(`group cycle: ${[...seen, group].join(' > ')}`);
-	const all = new Set(g.grants);
+	const all = new Set(grantsOf(group));
 	for (const i of g.includes ?? []) for (const c of effective(i, [...seen, group])) all.add(c);
 	cache.set(group, all);
 	return all;
@@ -162,10 +175,10 @@ export function checkOp<O extends Op>(op: O): O & { capability: string } {
 	return { ...op, capability };
 }
 
-/** I-349: the two files as they are, for the Lean model's generator (scripts/lean-access.ts). */
-export const accessFiles = () => ({ capabilities: CAPS, groups: SPEC });
+/** I-349: groups.json as it is, for the Lean model's generator (scripts/lean-access.ts). */
+export const accessGroups = (): Readonly<Groups> => SPEC;
 
-/** The effective grants, group by capability: test/golden/access/matrix.json. */
+/** The effective grants, group by capability: test/golden/access/<capability>.json, turned around. */
 export function matrix(): Record<string, string[]> {
 	return Object.fromEntries(
 		Object.keys(SPEC.groups)
