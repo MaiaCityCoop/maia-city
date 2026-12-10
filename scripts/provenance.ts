@@ -1,53 +1,11 @@
-// I-219: what serves is what the signed commit built. Each deploy attests its API bundle and its
-// site manifest (GitHub artifact attestations: Sigstore, through the workflow's OIDC identity)
-// before it ships them, and /health names the bundle's sha256 next to the commit. This check reads
-// an environment's /health, asks GitHub for the attestations of that digest and accepts only one
-// made by .github/workflows/deploy.yml on that environment's branch for that very commit; the
-// deploy itself refuses a live commit no passkey-signed release covers (I-11). Run by the
-// reconcile pass: a bundle that cannot be traced turns it red. Anyone can do the same by hand:
-// `gh attestation verify build-manifest.txt --repo MaiaCityCoop/maia.city` on the manifest the site
-// serves. No package imports: the reconcile job never runs `bun install`.
+// I-219: what serves is what the signed commit built (the rule: api/provenance.ts). This checks an
+// environment by hand: it reads /health, asks GitHub for the attestations of that digest and runs
+// verify. Live's healing pass does the same every 10 minutes and alarms (I-255). Anyone can also
+// run `gh attestation verify build-manifest.txt --repo MaiaCityCoop/maia.city` on the manifest the
+// site serves.
+import { API, REPO, verify, WORKFLOW, type Health, type Statement } from '../api/provenance';
 
-export const REPO = 'MaiaCityCoop/maia.city';
-export const WORKFLOW = '.github/workflows/deploy.yml';
-export const API: Record<'next' | 'live', string> = {
-	next: 'https://br-wild-fog-bhxug8xx-api.compute.c-10.eu-central-1.aws.neon.tech',
-	live: 'https://br-silent-hall-bh3dqkli-api.compute.c-10.eu-central-1.aws.neon.tech'
-};
-
-/** The in-toto statement inside an attestation (SLSA provenance v1), as far as it is read here. */
-export type Statement = {
-	subject: { name: string; digest: { sha256?: string } }[];
-	predicate: {
-		buildDefinition: {
-			externalParameters: { workflow: { ref: string; repository: string; path: string } };
-			resolvedDependencies: { uri?: string; digest: { gitCommit?: string } }[];
-		};
-	};
-};
-export type Health = { commit?: string | null; bundle?: string | null };
-
-/** Why the bundle an environment serves cannot be traced to its commit; empty when it can. */
-export function verify(health: Health, statements: Statement[], branch: 'next' | 'live'): string[] {
-	if (!health.commit) return [`${branch} does not name the commit it serves`];
-	if (!health.bundle) return [`${branch} does not name the bundle it serves`];
-	const mine = statements.filter((s) => s.subject.some((x) => x.digest.sha256 === health.bundle));
-	if (!mine.length) return [`no attestation for ${branch}'s bundle sha256:${health.bundle}`];
-	const why = (s: Statement) => {
-		const b = s.predicate.buildDefinition;
-		const w = b.externalParameters.workflow;
-		const built = b.resolvedDependencies.find((d) => d.digest.gitCommit)?.digest.gitCommit;
-		if (w.repository !== `https://github.com/${REPO}`) return `built in ${w.repository}`;
-		if (w.path !== WORKFLOW) return `built by ${w.path}, not ${WORKFLOW}`;
-		if (w.ref !== `refs/heads/${branch}`) return `built on ${w.ref}, not refs/heads/${branch}`;
-		if (built !== health.commit) return `built from ${built}, but ${branch} says ${health.commit}`;
-		return null;
-	};
-	const reasons = mine.map(why);
-	return reasons.includes(null)
-		? []
-		: [`${branch}'s bundle sha256:${health.bundle}: ${reasons.join('; ')}`];
-}
+export * from '../api/provenance';
 
 /** The statements GitHub holds for a digest, decoded from their DSSE envelopes. */
 function attestations(digest: string): Statement[] {

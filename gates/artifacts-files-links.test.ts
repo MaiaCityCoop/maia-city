@@ -107,7 +107,7 @@ test('the database holds only files and links', async () => {
 	).toEqual([]);
 });
 
-test('a PR verdict lands in the trace naming its commit, without an artifact row', async () => {
+test('a failing PR verdict lands in the trace naming its commit, without an artifact row', async () => {
 	const before = await count();
 	const intent = await run('intent.create', { title: 'Judged' });
 	await run('intent.update', { intent: intent.id, pr_number: 5050 });
@@ -122,7 +122,7 @@ test('a PR verdict lands in the trace naming its commit, without an artifact row
 	const sha = 'c'.repeat(40);
 	await ci(
 		'gate.report',
-		{ gate_id: g.id, def_hash: g.def_hash, value: 1 },
+		{ gate_id: g.id, def_hash: g.def_hash, value: 0 },
 		{ sha, ref: 'refs/pull/5050/merge', pr: 5050, event: 'pull_request', runId: 'r1' }
 	);
 	const measured = (await run('intent.get', { intent: intent.id })).trace.find(
