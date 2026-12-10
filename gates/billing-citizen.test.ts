@@ -15,14 +15,14 @@ import { createHmac } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { actions, nextStep } from '../src/lib/billing-view';
+import { claims } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
 const SECRET = 'polar_whs_matrix';
 const PRODUCT = 'prod_citizen';
 const ORIGIN = 'https://next.maia.city';
 let app: any;
 let ops: any;
-let sql: (q: string, p?: unknown[]) => Promise<any[]>;
-let stop = async () => {};
 const states: Record<string, any> = {};
 const checkouts: unknown[] = [];
 
@@ -35,7 +35,10 @@ const person = (id: string, email: string | null) => ({
 	email
 });
 const admin = { ...person('u-admin', 'admin@example.org'), role: 'admin', liveRole: 'admin' };
-const run = (name: string, input: object, user: object = admin) => ops.runOp(name, input, user);
+const local = useLocal('citizen', { as: admin as never });
+const { sql } = local;
+const run = (name: string, input: object, user: object = admin) =>
+	local.run(name, input, user as never);
 
 /** The onboarding ladder: each user stops at one rung. */
 const LADDER = {
@@ -106,16 +109,6 @@ async function expectMatrix(paying: boolean) {
 }
 
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	stop = (
-		await startLocal({
-			dataDir: 'memory://',
-			apiUrl: 'http://localhost:0',
-			filesDir: `/tmp/maia-citizen-${process.pid}`
-		})
-	).stop;
-	const { getAdapters } = await import('../api/adapters');
-	sql = (q, p = []) => getAdapters().db.query(q, p);
 	app = (await import('../api/index')).app;
 	ops = await import('../api/ops');
 	const { setPolar } = await import('../api/billing/polar');
@@ -156,7 +149,6 @@ beforeAll(async () => {
 }, 30_000);
 afterAll(async () => {
 	(await import('../api/billing/polar')).setPolar(null as never);
-	await stop();
 });
 
 test('the matrix: before anyone pays, nobody is a citizen on any read', async () => {
@@ -195,15 +187,11 @@ test('the reconcile and the backfill write under the same rule', async () => {
 	await run('billing.reconcile', {});
 	await expectMatrix(true);
 	await sql(`UPDATE billing_citizen SET status = 'canceled'`);
-	const ci = {
-		sha: 'a'.repeat(40),
-		ref: 'refs/heads/main',
-		pr: null,
-		event: 'push',
-		runId: 'b',
-		runner: 'billing'
-	};
-	await ops.runCiOp('billing.backfill', {}, ci);
+	await local.ci(
+		'billing.backfill',
+		{},
+		claims.main('a'.repeat(40), { runId: 'b', runner: 'billing' })
+	);
 	await expectMatrix(true);
 });
 
