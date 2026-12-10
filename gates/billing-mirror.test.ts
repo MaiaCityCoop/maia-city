@@ -7,7 +7,7 @@
 // webhooks it does not own and backfills the mirror; next's sandbox org is the one Samuel chose.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { ada } from '../test/helpers/brain';
 
 const SECRET = 'polar_whs_mirror';
@@ -540,15 +540,21 @@ test('billing.sync owns one webhook for every event and removes the rest; billin
 	setPolar(null);
 });
 
-test('each environment syncs its own Polar org: next the sandbox, live production', () => {
+test('each environment syncs its own Polar org: next the sandbox, live production', async () => {
 	const deploy = readFileSync('.github/workflows/deploy.yml', 'utf8');
 	expect(deploy).toContain(
 		`POLAR_ORGANIZATION_ID: \${{ github.ref_name == 'live' && '${LIVE_ORG}' || '${ORG}' }}`
 	);
-	const flow = readFileSync('.github/workflows/billing-sync.yml', 'utf8');
-	expect(flow).toContain('branches: [next, live]');
-	expect(flow).toMatch(/next\) api="\$NEXT_API_URL"/);
-	expect(flow).toMatch(/live\) api="\$LIVE_API_URL"/);
-	expect(flow).toContain('for op in billing.sync billing.backfill');
-	expect(flow).not.toContain('POLAR_API_KEY');
+	// I-267: each environment syncs itself with the key it holds: its billing actor's first tick
+	// after a deploy syncs products and the webhook and backfills the mirror, once per commit.
+	expect(existsSync('.github/workflows/billing-sync.yml')).toBe(false);
+	const { billingActor } = await import('../api/actors/billing');
+	const tick = (synced: string | null, commit: string) =>
+		(billingActor.handle(
+			{ kind: 'billing', key: 'main', state: 'running', data: { synced } },
+			{ type: 'tick', payload: { commit }, attempt: 1, seq: 1 }
+		) ?? {}) as any;
+	expect(tick(null, 'c1').effects.map((e: any) => e.write.op)).toEqual(['sync', 'reconcile']);
+	expect(tick(null, 'c1').data).toEqual({ synced: 'c1' });
+	expect(tick('c1', 'c1').effects.map((e: any) => e.write.op)).toEqual(['reconcile']);
 });

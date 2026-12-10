@@ -146,6 +146,12 @@ export async function webhookSecret(ctx: OpContext): Promise<string | null> {
 	return row?.secret ?? null;
 }
 
+/** Products and our one webhook, made to match the files; counts only (I-267: the billing actor's sync). */
+export async function sync(ctx: OpContext, polar: Polar) {
+	const products = await syncProducts(ctx, polar);
+	return { ...products, webhook: await syncWebhook(ctx, polar) };
+}
+
 export const billingOps = [
 	defineOp({
 		name: 'billing.sync',
@@ -156,8 +162,7 @@ export const billingOps = [
 		run: async (ctx) => {
 			const polar = getPolar();
 			if (!polar) throw new OpError(400, 'billing_unavailable');
-			const products = await syncProducts(ctx, polar);
-			return { ...products, webhook: await syncWebhook(ctx, polar) };
+			return sync(ctx, polar);
 		}
 	})
 ];

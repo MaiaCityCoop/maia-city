@@ -4,6 +4,9 @@
 // I-159: whether that payment is citizenship is decided by api/ops/citizen.ts (the onboarding).
 // I-150: every event is also kept raw in billing_event and mirrored (billing-mirror.ts), and the
 // reconcile re-reads Polar's lists so the mirror heals as citizenship does.
+// I-267: what needs Polar again after a webhook (a customer's state, an order's invoice) is a
+// message to the billing actor, whose effects go through the outbox's polar adapter; the reconcile
+// is that actor's hourly tick.
 import { getPolar } from '../billing/polar';
 import {
 	RELEVANT,
@@ -16,6 +19,7 @@ import { backfill, keepInvoices, mirrorEvent } from './billing-mirror';
 import { writeCitizen } from './citizen';
 import { tx, type Q } from './brain-store';
 import { defineOp, OpError, type OpContext } from './registry';
+import { run as runActors, send } from './actors';
 import * as z from 'zod';
 
 /** The fields citizenship needs, from Polar's customer state (SDK and webhook alike, snake_case). */
@@ -49,7 +53,7 @@ export const toState = (s: PolarState): CustomerState => ({
 });
 
 /** The customer's state now: Polar is asked, so a late or out-of-order event cannot mislead. */
-async function stateOf(externalId: string): Promise<CustomerState | null> {
+export async function stateOf(externalId: string): Promise<CustomerState | null> {
 	const polar = getPolar();
 	if (!polar) return null;
 	try {
@@ -79,8 +83,9 @@ const userOf = (e: Event) => {
 /**
  * One webhook: verified on the raw body first (401 otherwise, nothing read), then kept raw and
  * mirrored once per webhook-id (I-150). For citizenship, customer.state_changed carries the state
- * itself and a subscription event makes us ask Polar for the customer's state; every other event
- * leaves citizenship as it is.
+ * itself; a subscription event makes the billing actor ask Polar for the customer's state, and an
+ * order event makes it keep the order's invoice (I-267: messages, their Polar calls effects through
+ * the outbox, handled at once as far as Polar answers). Every other event leaves citizenship as it is.
  */
 export async function handleWebhook(
 	ctx: OpContext,
@@ -99,13 +104,7 @@ export async function handleWebhook(
 	const user = userOf(event);
 	// A state_changed event carries the state itself; one that does not parse is asked of Polar.
 	const carried = type === 'customer.state_changed' ? polarState.safeParse(event.data) : null;
-	const state = !relevant
-		? null
-		: carried?.success
-			? toState(carried.data)
-			: user
-				? await stateOf(user)
-				: null;
+	const state = relevant && carried?.success ? toState(carried.data) : null;
 	const body = await tx(ctx, async (q) => {
 		const [claimed] = await q(
 			`INSERT INTO billing_event (webhook_id, type, user_id, payload) VALUES ($1, $2, $3, $4)
@@ -118,13 +117,25 @@ export async function handleWebhook(
 		const citizen = state ? await writeCitizen(q, state, now) : null;
 		return { applied: state !== null, citizen };
 	});
-	// An order's invoice is generated or kept once the event is stored (I-150); a failure here is
-	// healed by the reconcile and never fails the delivery.
-	const polar = getPolar();
+	if ('duplicate' in body || !getPolar()) return { status: 200 as const, body };
 	const order = event.data?.id;
-	if (polar && !('duplicate' in body) && type.startsWith('order.') && typeof order === 'string')
-		await keepInvoices(ctx, polar, [order]);
+	const asks = [
+		...(relevant && !state && user ? [{ type: 'customer', payload: { user } }] : []),
+		...(type.startsWith('order.') && typeof order === 'string'
+			? [{ type: 'order', payload: { order } }]
+			: [])
+	];
+	for (const m of asks) await send(ctx, { kind: 'billing', key: 'main', ...m });
+	if (asks.length)
+		await runActors(ctx, { budgetMs: 10_000, only: { kind: 'billing', key: 'main' } });
 	return { status: 200 as const, body };
+}
+
+/** I-267: the billing actor's customer effect. A read that fails throws: the outbox tries again. */
+export async function writeCustomer(ctx: OpContext, user: string, now = new Date()) {
+	const state = await stateOf(user);
+	if (!state) throw new Error('no_polar');
+	return tx(ctx, (q) => writeCitizen(q, state, now));
 }
 
 /**
@@ -132,19 +143,9 @@ export async function handleWebhook(
  * Polar knows, and every user we hold a row for, is read again and written from Polar's state.
  * Without Polar (live, CI) it does nothing.
  */
-export async function reconcile(ctx: OpContext, now = new Date(), o: { hourly?: boolean } = {}) {
+export async function reconcile(ctx: OpContext, now = new Date()) {
 	const polar = getPolar();
 	if (!polar) return { checked: 0, citizens: 0, skipped: 'no_polar' };
-	// The public schedule route runs at most once an hour, whoever calls it (it reads every customer).
-	if (o.hourly) {
-		const hour = `reconcile:${now.toISOString().slice(0, 13)}`;
-		const [claimed] = await ctx.db.query(
-			`INSERT INTO billing_event (webhook_id, type) VALUES ($1, 'reconcile')
-			 ON CONFLICT DO NOTHING RETURNING webhook_id`,
-			[hour]
-		);
-		if (!claimed) return { checked: 0, citizens: 0, skipped: 'ran_this_hour' };
-	}
 	const q: Q = (sql, p) => ctx.db.query(sql, p) as never;
 	const mirrored = await backfill(q, polar);
 	const invoices = await keepInvoices(ctx, polar);

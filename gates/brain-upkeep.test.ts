@@ -36,22 +36,27 @@ async function faded(text: string, impact = '', more = '') {
 	return c.memory as string;
 }
 
-test('the schedule calls a route that runs only what is due', async () => {
+test("the brain actor's tick, every 4 hours, runs only what is due", async () => {
+	// I-267: the upkeep is the brain actor's tick, kept by the engine's one schedule.
 	const app = (await import('../api/index')).app;
-	const call = () => app.request('/jobs/brain-upkeep', { method: 'POST' });
-	const first = await (await call()).json();
-	expect(first.ran).toBe('deep');
-	const n = await cycles();
-	const again = await (await call()).json();
-	expect(again.ran).toBeNull();
-	expect(await cycles()).toBe(n);
+	const pass = () => app.request('/jobs/actors', { method: 'POST' });
+	await pass();
+	await pass();
+	const depths = async () =>
+		(await sql('SELECT depth FROM brain_cycle ORDER BY at')).map((r) => r.depth);
+	expect(await depths()).toEqual(['deep']);
+	// A cycle asked again at once runs nothing; the next tick waits its 4 hours.
+	expect((await run('brain.upkeep', {})).ran).toBeNull();
+	await pass();
+	expect(await cycles()).toBe(1);
 	// Four hours on, a shallow cycle is due; the deep one is not.
 	await sql(`UPDATE brain_cycle SET at = at - interval '5 hours'`);
-	expect((await (await call()).json()).ran).toBe('shallow');
-	const trigger = Object.values(neon.triggers ?? {}).find(
-		(t) => t.type === 'schedule' && t.functionPath === '/jobs/brain-upkeep'
-	);
-	expect(trigger).toMatchObject({ function: 'api', cron: '7 */4 * * *' });
+	expect((await run('brain.upkeep', {})).ran).toBe('shallow');
+	const { brainActor } = await import('../api/actors/brain');
+	expect(brainActor.tick).toEqual({ every_s: 4 * 3600 });
+	const paths = Object.values(neon.triggers ?? {}).map((t) => t.functionPath);
+	expect(paths).toContain('/jobs/actors');
+	expect(paths).not.toContain('/jobs/brain-upkeep');
 });
 
 test('linking needs two shared distinctive words, skips archived ones and never writes supports', async () => {

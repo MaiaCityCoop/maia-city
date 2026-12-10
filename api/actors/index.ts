@@ -9,7 +9,11 @@ import type { Write } from '../ops/forge-outbox';
 /** The ports an effect may go through: each sends one kind of outbox write under its own budget. */
 export const ADAPTERS = {
 	github: ['check', 'dispatch', 'automerge', 'heal'],
-	claudeTasks: ['fire']
+	claudeTasks: ['fire'],
+	/** I-267: Polar, billing's only way out (sync, reconcile, a customer's state, invoices). */
+	polar: ['polar'],
+	/** I-267: the brain's upkeep cycle, under its own budget. */
+	brain: ['upkeep']
 } as const satisfies Record<string, readonly Write['kind'][]>;
 export type Adapter = keyof typeof ADAPTERS;
 
@@ -54,6 +58,12 @@ export type Actor<D = unknown, M extends Messages = Messages> = {
 	transitions: [string, string][];
 	messages: M;
 	effects: Adapter[];
+	/**
+	 * I-267: periodic work. The engine's schedule keeps one pending `tick` message (key main) due
+	 * every_s after the last one was handled; it carries the deployed commit, and with deploy it
+	 * comes at once when that commit changes. The actor declares the `tick` message itself.
+	 */
+	tick?: { every_s: number; deploy?: boolean };
 	handle: (state: ActorState<D>, message: Message<M>) => Result<D> | void;
 };
 
@@ -74,6 +84,7 @@ export function registerActor<D, M extends Messages>(a: Actor<D, M>) {
 		if (!a.states.includes(from) || !a.states.includes(to))
 			throw new Error(`actor ${a.kind}: transition ${from} -> ${to} names an undeclared state`);
 	if (!a.states.includes(a.initial)) throw new Error(`actor ${a.kind}: undeclared initial state`);
+	if (a.tick && !a.messages.tick) throw new Error(`actor ${a.kind}: ticks without a tick message`);
 	registry.set(a.kind, {
 		...a,
 		handle: (st, m) => a.handle(st as ActorState<D>, m as Message<M>)
@@ -93,8 +104,18 @@ export const declarations = () =>
 		messages: Object.fromEntries(
 			Object.entries(a.messages).map(([t, s]) => [t, z.toJSONSchema(s, { io: 'input' })])
 		),
-		effects: [...a.effects]
+		effects: [...a.effects],
+		tick: a.tick ?? null
 	}));
+
+/** I-267: the kinds that tick, and how often. */
+export const ticking = () =>
+	[...registry.values()].flatMap((a) =>
+		a.tick ? [{ kind: a.kind, every_s: a.tick.every_s, deploy: !!a.tick.deploy }] : []
+	);
+
+/** A tick's payload: the commit deployed when it was kept (null outside a deploy). */
+export const tickPayload = z.object({ commit: z.string().nullable().default(null) });
 
 /** Why a message or a handler's answer is refused. */
 export class Refused extends Error {}

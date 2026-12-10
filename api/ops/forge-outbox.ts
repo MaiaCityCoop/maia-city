@@ -8,6 +8,8 @@
 // budget and pause; a write to one service never waits for the other.
 // I-261: a row names its adapter (github, claudeTasks), whose budget it spends, and an actor's
 // effect names the message its answer comes back as (reply); the actor engine drains it each minute.
+// I-267: Polar's writes (billing's sync, reconcile, a customer's state, invoices) and the brain's
+// upkeep cycle go through here too, each adapter under its own budget, sent with the context.
 import { type Adapter, adapterOf } from '../actors';
 import { getFire } from '../cloud-worker';
 import { config } from '../config';
@@ -16,13 +18,18 @@ import type { Action } from '../reconcile';
 import { canonical } from '../gates';
 import { log } from '../log';
 import type { OpContext } from './registry';
+import { polarWrite, type PolarWrite } from './billing-polar';
+import { getPolar } from '../billing/polar';
+import { upkeep } from './brain-upkeep';
 
 /** GitHub's sends per window, below its secondary limits (80 a minute, 500 an hour). */
 export const BUDGET = { perMinute: 60, perHour: 400 };
 /** Each adapter's budget; which kinds go through which adapter is declared in api/actors. */
 const SERVICE: Record<Adapter, { perMinute: number; perHour: number }> = {
 	github: BUDGET,
-	claudeTasks: { perMinute: 10, perHour: config.cloudWorker.firesPerHour }
+	claudeTasks: { perMinute: 10, perHour: config.cloudWorker.firesPerHour },
+	polar: { perMinute: 30, perHour: 600 },
+	brain: { perMinute: 2, perHour: 12 }
 };
 type Service = Adapter;
 /** How long a row a drain took stays its own before another drain may take it. */
@@ -44,7 +51,11 @@ export type Write =
 	/** I-252: one action of the healing pass (re-run, cancel, start, reopen, land, drop). */
 	| { kind: 'heal'; action: Exclude<Action, { do: 'alarm' }> }
 	/** I-250: a fire of the cloud worker's task, naming the intent it starts. */
-	| { kind: 'fire'; intent: string; text: string };
+	| { kind: 'fire'; intent: string; text: string }
+	/** I-267: one write to Polar, made by the billing actor. */
+	| PolarWrite
+	/** I-267: one cycle of the brain's upkeep (it runs only what is due). */
+	| { kind: 'upkeep' };
 
 /** sent: the service has it; queued: it waits in the outbox; none: no forge here (tests, next). */
 export type Sent = 'sent' | 'queued' | 'none';
@@ -61,6 +72,9 @@ const healSubject = (a: Exclude<Action, { do: 'alarm' }>) =>
 export function keyOf(w: Write): string {
 	if (w.kind === 'check') return `check:${w.check.sha}:${w.check.name}`;
 	if (w.kind === 'fire') return `fire:${w.intent}`;
+	if (w.kind === 'polar')
+		return `polar:${w.op}${w.op === 'customer' ? `:${w.user}` : w.op === 'invoices' ? `:${w.order}` : ''}`;
+	if (w.kind === 'upkeep') return 'upkeep:brain';
 	if (w.kind === 'automerge') return `automerge:${w.pr.number}`;
 	if (w.kind === 'heal') return `heal:${healSubject(w.action)}`;
 	return `dispatch:${w.event}:${w.subject ?? canonical(w.payload)}`;
@@ -70,7 +84,13 @@ type Row = { id: string; kind: Write['kind']; body: Write; attempts: number; seq
 
 const serviceOf = adapterOf;
 /** Whether this environment can send to the service at all (live only, or a test's recorder). */
-const reachable = (s: Service) => (s === 'claudeTasks' ? !!getFire() : !!getForge());
+const REACHABLE: Record<Service, () => boolean> = {
+	github: () => !!getForge(),
+	claudeTasks: () => !!getFire(),
+	polar: () => !!getPolar(),
+	brain: () => true
+};
+const reachable = (s: Service) => REACHABLE[s]();
 
 /**
  * Who an effect's answer goes to: an actor instance and the message type it comes back as. I-275:
@@ -167,7 +187,9 @@ const backoffS = (attempts: number) => Math.min(30 * 2 ** (attempts - 1), MAX_BA
 /** The service said slow down: the rest of this drain waits too. */
 const throttled = (e: Error) => /: (403|429)\b/.test(e.message);
 
-async function deliver(w: Write) {
+async function deliver(ctx: OpContext, w: Write) {
+	if (w.kind === 'polar') return polarWrite(ctx, w);
+	if (w.kind === 'upkeep') return upkeep(ctx);
 	if (w.kind === 'fire') {
 		const fire = getFire();
 		if (!fire) throw new Error('no_fire');
@@ -194,11 +216,11 @@ type Failed = { id: string; error: string; wait: number };
  * Sends the taken rows one by one. When the service says slow down (403, 429), the rest of the batch
  * waits too instead of asking again at once.
  */
-async function deliverAll(rows: Row[]) {
+async function deliverAll(ctx: OpContext, rows: Row[]) {
 	const sent: Row[] = [];
 	const failed: Failed[] = [];
 	for (const [i, row] of rows.entries()) {
-		const failure = await deliver(row.body).then(
+		const failure = await deliver(ctx, row.body).then(
 			() => null,
 			(e: Error) => e
 		);
@@ -275,26 +297,27 @@ async function drainService(ctx: OpContext, s: Service, max: number) {
 		: [];
 	// RETURNING keeps no order: oldest first, as they were taken.
 	rows.sort((a, b) => a.seq - b.seq);
-	const { sent, failed } = await deliverAll(rows);
+	const { sent, failed } = await deliverAll(ctx, rows);
 	await record(ctx, sent, failed);
 	return { sent: sent.length, failed: failed.length };
 }
 
 /**
- * Sends due writes, GitHub's and the task's each under its own budget; up to max each. Each row is
- * taken under a short lease, so two drains never send the same row. Says what it did and what waits.
+ * Sends due writes, each adapter's under its own budget; up to max each. Each row is taken under a
+ * short lease, so two drains never send the same row. Says what it did and what waits.
  */
 export async function drain(ctx: OpContext, max = 20) {
-	const github = await drainService(ctx, 'github', max);
-	const task = await drainService(ctx, 'claudeTasks', max);
+	let sent = 0;
+	let failed = 0;
+	for (const s of Object.keys(SERVICE) as Service[]) {
+		const d = await drainService(ctx, s, max);
+		sent += d.sent;
+		failed += d.failed;
+	}
 	const [left] = await ctx.db.query<{ n: number }>(
 		'SELECT count(*)::int AS n FROM forge_outbox WHERE sent_at IS NULL'
 	);
-	return {
-		sent: github.sent + task.sent,
-		failed: github.failed + task.failed,
-		pending: left!.n
-	};
+	return { sent, failed, pending: left!.n };
 }
 
 /** The drain of the engine's pass on Neon's schedule: sends what waits, forgets sent rows after a day. */

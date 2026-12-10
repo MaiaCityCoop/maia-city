@@ -4,10 +4,8 @@
 import { Hono } from 'hono';
 import type { User } from '../identity';
 import { contextFor } from '../ops';
-import { upkeep } from '../ops/brain-upkeep';
-import { reconcile as billingReconcile } from '../ops/billing-events';
 import { reconcile } from '../ops/content-publish';
-import { run as runActors } from '../ops/actors';
+import { keepTicks, run as runActors } from '../ops/actors';
 import { refreshOpen } from '../ops/github-events';
 import { reconcileLive } from '../ops/reconcile-live';
 
@@ -22,8 +20,6 @@ const SCHEDULE: User = {
 
 export const jobs = new Hono();
 
-jobs.on(['GET', 'POST'], '/brain-upkeep', async (c) => c.json(await upkeep(contextFor(SCHEDULE))));
-
 // I-128: posts Zernio holds are read back, in case a webhook was missed; counts out.
 jobs.on(['GET', 'POST'], '/content-reconcile', async (c) =>
 	c.json(await reconcile(contextFor(SCHEDULE)))
@@ -34,17 +30,15 @@ jobs.on(['GET', 'POST'], '/content-reconcile', async (c) =>
 jobs.on(['GET', 'POST'], '/pr-facts', async (c) => c.json(await refreshOpen(contextFor(SCHEDULE))));
 
 // I-261: the actor engine's pass, every minute: due messages are handled within a time budget, then
-// the one outbox (I-249) sends what waits; counts out.
-jobs.on(['GET', 'POST'], '/actors', async (c) =>
-	c.json(await runActors(contextFor(SCHEDULE), { budgetMs: 30_000 }))
-);
+// the one outbox (I-249) sends what waits; counts out. I-267: then every ticking actor's next tick is
+// kept (billing's hourly reconcile, the brain's upkeep), due on a later pass.
+jobs.on(['GET', 'POST'], '/actors', async (c) => {
+	const ctx = contextFor(SCHEDULE);
+	const pass = await runActors(ctx, { budgetMs: 30_000 });
+	return c.json({ ...pass, ticks: await keepTicks(ctx) });
+});
 
 // I-252: the healing pass, from live: re-runs, cancels and starts what the pipeline misses; counts out.
 jobs.on(['GET', 'POST'], '/reconcile', async (c) =>
 	c.json(await reconcileLive(contextFor(SCHEDULE)))
-);
-
-// I-134: citizenship read back from Polar, in case a webhook was missed (next only); counts out.
-jobs.on(['GET', 'POST'], '/billing-reconcile', async (c) =>
-	c.json(await billingReconcile(contextFor(SCHEDULE), new Date(), { hourly: true }))
 );
