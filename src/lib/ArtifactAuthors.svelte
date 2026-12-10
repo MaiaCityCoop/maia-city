@@ -2,7 +2,7 @@
 	import AsideSection from './shell/AsideSection.svelte';
 	// I-189: who made an artifact, in order: each account it came from and the identity behind it,
 	// which opens on the Identities page.
-	import { PLATFORM_LABEL, type Platform } from './accounts';
+	import { PLATFORM_LABEL, type Platform } from '../../api/shared';
 
 	export type Author = {
 		account_id: string;
@@ -20,7 +20,7 @@
 		<ul>
 			{#each authors as a (a.account_id)}
 				<li>
-					<button class="ref" onclick={() => onIdentity(a.identity_id)}>
+					<button type="button" class="ref" onclick={() => onIdentity(a.identity_id)}>
 						<span class="tag">{PLATFORM_LABEL[a.platform] ?? a.platform}</span>{a.name}
 						<span class="in">{a.handle}</span>
 					</button>

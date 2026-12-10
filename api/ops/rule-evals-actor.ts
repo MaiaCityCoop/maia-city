@@ -78,6 +78,54 @@ export const ruleEvalsActor = defineActor({
 	},
 	effects: ['evals', 'github'],
 	tick: { every_s: config.evals.every_s, deploy: true },
+	story: {
+		summary:
+			'Weekly, or when a new rule set or model is deployed, the model plays every eval task with and without its rule; Live scores the plays and proposes the scores as a PR for a person to merge.',
+		lanes: ['Live', 'Model', 'GitHub', 'You'],
+		steps: [
+			{
+				id: 'wake',
+				lane: 'Live',
+				title: 'A schedule starts the evals',
+				detail: 'weekly, or a new set',
+				when: { schedule: true },
+				states: ['idle']
+			},
+			{
+				id: 'play',
+				lane: 'Model',
+				title: 'The model plays a task',
+				detail: 'with and without its rule',
+				when: { event: 'tick' },
+				states: ['running'],
+				via: 'evals'
+			},
+			{
+				id: 'score',
+				lane: 'Live',
+				title: 'Live scores the play',
+				detail: 'within a token budget',
+				when: { event: 'played' },
+				states: ['running']
+			},
+			{
+				id: 'propose',
+				lane: 'GitHub',
+				title: 'A PR proposes the scores',
+				detail: 'the recording',
+				when: { event: 'all played' },
+				via: 'github'
+			},
+			{
+				id: 'merge',
+				lane: 'You',
+				title: 'You merge the recording',
+				detail: 'and the gate tightens',
+				when: { person: 'merge' }
+			}
+		],
+		loops: [{ from: 'score', to: 'play', label: 'next play' }]
+	},
 	handle: (s, m) => {
 		const d = s.data;
 		if (m.type === 'proposed')

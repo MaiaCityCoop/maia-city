@@ -2,55 +2,24 @@
 // 'gates / gates' from the PR's own gates.yml, which the PR can rewrite. Now the runner ends with
 // gate.finish and the judge posts the check 'maia judge' itself, through the GitHub App, on the
 // PR's head commit: success only when every planned gate was reported for this run and passed.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { CiClaims } from '../api/ci';
 import { activeGate } from '../test/helpers/active-gate';
 import type { User } from '../api/identity';
+import { claims as ciClaims, gateDef, recordingForge } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let run: (name: string, input?: object) => Promise<any>;
-let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
-let stop = async () => {};
-type Check = { sha: string; name: string; conclusion: string; summary: string };
-const posted: Check[] = [];
+const { forge, posted } = recordingForge();
 const person: User = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const { run, ci } = useLocal('gate-judgecheck', { as: person, forge });
 
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-judgecheck-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, person);
-	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
-	const { setForge } = await import('../api/forge');
-	setForge({ check: async (c: Check) => void posted.push(c), pulls: async () => ({}) });
-});
-afterAll(() => stop());
-
-const pr = (n: number, sha: string): CiClaims => ({
-	sha,
-	ref: `refs/pull/${n}/merge`,
-	pr: n,
-	event: 'pull_request',
-	runId: `r${n}`
-});
+const pr = (n: number, sha: string): CiClaims => ciClaims.pr(n, sha, { runId: `r${n}` });
 const head = (c: string) => c.repeat(40);
 
 /** A global gate, first versions only. */
 async function gate(title: string) {
-	const g = await activeGate(person, {
-		title,
-		runner: 'test',
-		spec: { path: `gates/${title}.test.ts` },
-		rule: '== 1',
-		strength: 'tested',
-		scope: 'global',
-		source: { base64: Buffer.from(`// ${title}`).toString('base64') }
-	});
+	const g = await activeGate(person, gateDef(`gates/${title}.test.ts`, { title, scope: 'global' }));
 	return g as { id: string; def_hash: string };
 }
 const report = (claims: CiClaims, g: { id: string; def_hash: string }, value: number) =>

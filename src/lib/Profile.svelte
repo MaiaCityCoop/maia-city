@@ -128,7 +128,9 @@
 </script>
 
 <section class="profile" aria-busy={loading}>
-	{#if error}<p class="error" role="alert">{error}</p>{/if}
+	{#if error}
+		<p class="error" role="alert">{error}</p>
+	{/if}
 	{#if loading && !account}
 		<p role="status">Loading your account…</p>
 	{:else if account}
@@ -144,7 +146,9 @@
 				/>
 			{:else}
 				<p class="value">{account.name}</p>
-				<button onclick={() => (editing = 'name')} disabled={busy}>Change name</button>
+				<button type="button" onclick={() => (editing = 'name')} disabled={busy}>
+					Change name
+				</button>
 			{/if}
 		</article>
 
@@ -168,9 +172,9 @@
 						load();
 					}}
 				/>
-				<button onclick={() => (addingEmail = false)}>Cancel</button>
+				<button type="button" onclick={() => (addingEmail = false)}>Cancel</button>
 			{:else}
-				<button onclick={() => (addingEmail = true)} disabled={busy}>
+				<button type="button" onclick={() => (addingEmail = true)} disabled={busy}>
 					{realEmail(account) ? 'Change email' : 'Add email'}
 				</button>
 			{/if}
@@ -178,7 +182,9 @@
 
 		<article class="card" aria-labelledby="profile-keys">
 			<h2 class="text-lg" id="profile-keys">Passkeys</h2>
-			{#if !keys.ok}<p class="error" role="alert">{keys.error}</p>{/if}
+			{#if !keys.ok}
+				<p class="error" role="alert">{keys.error}</p>
+			{/if}
 			<ul class="keys">
 				{#each keyList as key (key.id)}
 					<li>
@@ -196,9 +202,12 @@
 								<span class="hint text-sm">added {added(key.createdAt)}</span>
 							</span>
 							<span class="actions">
-								<button onclick={() => (editing = key.id)} disabled={busy}>Rename</button>
+								<button type="button" onclick={() => (editing = key.id)} disabled={busy}>
+									Rename
+								</button>
 								<!-- The last passkey stays: without it nobody could sign in to this account. -->
 								<button
+									type="button"
 									onclick={() => removeKey(key.id)}
 									disabled={busy || keyList.length < 2}
 									title={keyList.length < 2 ? 'Your only passkey: add another first' : undefined}
@@ -210,22 +219,22 @@
 					</li>
 				{/each}
 			</ul>
-			<button class="primary" onclick={addKey} disabled={busy}>Add a passkey</button>
+			<button type="button" class="primary" onclick={addKey} disabled={busy}>Add a passkey</button>
 		</article>
 
 		<article class="card" aria-labelledby="profile-sessions">
 			<h2 class="text-lg" id="profile-sessions">Sessions</h2>
 			{#if sessions.ok}
-				<p class="value">
-					Signed in on {plural(sessions.data, 'device')}.
-				</p>
+				<p class="value">Signed in on {plural(sessions.data, 'device')}.</p>
 			{:else if sessions.stepUp}
 				<p class="hint text-sm">{sessions.error}</p>
-				<button class="primary" onclick={confirmSessions} disabled={busy}>Confirm it's you</button>
+				<button type="button" class="primary" onclick={confirmSessions} disabled={busy}>
+					Confirm it's you
+				</button>
 			{:else}
 				<p class="error" role="alert">{sessions.error}</p>
 			{/if}
-			<button onclick={signOutEverywhere} disabled={busy}>Sign out everywhere</button>
+			<button type="button" onclick={signOutEverywhere} disabled={busy}>Sign out everywhere</button>
 		</article>
 
 		<article class="card danger" aria-labelledby="profile-delete">
@@ -237,16 +246,22 @@
 				</p>
 				{#if deleteStepUp}
 					<p class="hint text-sm">{STEP_UP_TEXT.delete}</p>
-					<button class="primary" onclick={() => confirmThen(remove)} disabled={busy}>
+					<button type="button" class="primary" onclick={() => confirmThen(remove)} disabled={busy}>
 						Confirm it's you
 					</button>
 				{/if}
 				<span class="actions">
-					<button class="delete" onclick={deleteAccount} disabled={busy}>Delete my account</button>
-					<button onclick={() => (confirmDelete = false)} disabled={busy}>Keep it</button>
+					<button type="button" class="delete" onclick={deleteAccount} disabled={busy}>
+						Delete my account
+					</button>
+					<button type="button" onclick={() => (confirmDelete = false)} disabled={busy}>
+						Keep it
+					</button>
 				</span>
 			{:else}
-				<button onclick={() => (confirmDelete = true)} disabled={busy}>Delete account</button>
+				<button type="button" onclick={() => (confirmDelete = true)} disabled={busy}>
+					Delete account
+				</button>
 			{/if}
 		</article>
 	{/if}

@@ -5,7 +5,7 @@
 // and refuses another, gate.skill refuses to move it out, and the migration moved the ones before.
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { SKILLS } from '../src/lib/skills';
+import { SKILLS } from '../api/shared';
 import { gateDef } from '../test/helpers/fixtures';
 import { useLocal } from '../test/helpers/local';
 

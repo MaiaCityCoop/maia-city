@@ -87,9 +87,13 @@
 >
 	<!-- I-283: an icon; while recording, the seconds beside it. -->
 	<Icon name={phase === 'recording' ? 'recording' : 'mic'} size={20} />
-	{#if phase === 'recording'}<span>{clock.seconds} s</span>{/if}
+	{#if phase === 'recording'}
+		<span>{clock.seconds} s</span>
+	{/if}
 </button>
-{#if error}<p class="voice-error text-sm" role="alert">{error}</p>{/if}
+{#if error}
+	<p class="voice-error text-sm" role="alert">{error}</p>
+{/if}
 
 <style>
 	/* I-283: round, a 44 px tap target; wider only while it counts the seconds. */

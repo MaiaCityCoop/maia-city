@@ -8,19 +8,13 @@
 // that cannot be reached leave the plan as it was.
 import { afterEach, expect, test } from 'bun:test';
 import type { CiClaims } from '../api/ci';
-import type { Forge } from '../api/forge';
 import { intentOfTitle } from '../api/ops/intents';
 import { useBrain } from '../test/helpers/brain';
+import { b64, claims as ciClaims, gateDef, recordingForge } from '../test/helpers/fixtures';
 
 const { run, sql } = useBrain('pr-first-plan');
 
-const claims = (pr: number, runId: string): CiClaims => ({
-	sha: 'c'.repeat(40),
-	ref: `refs/pull/${pr}/merge`,
-	pr,
-	event: 'pull_request',
-	runId
-});
+const claims = (pr: number, runId: string): CiClaims => ciClaims.pr(pr, 'c'.repeat(40), { runId });
 async function plan(pr: number, runId: string) {
 	const ops = await import('../api/ops');
 	return (await ops.runCiOp('gate.plan', {}, claims(pr, runId))) as {
@@ -31,15 +25,13 @@ async function plan(pr: number, runId: string) {
 /** A fake GitHub that knows each PR's title; null stands for GitHub out of reach. */
 async function titles(byPr: Record<number, string | null>) {
 	const { setForge } = await import('../api/forge');
-	const forge: Forge = {
-		check: async () => {},
-		pulls: async () => ({}),
+	const { forge } = recordingForge({
 		title: async (pr) => {
 			const t = byPr[pr];
 			if (t == null) throw new Error('github unreachable');
 			return t;
 		}
-	};
+	});
 	setForge(forge);
 }
 afterEach(async () => (await import('../api/forge')).setForge(null));
@@ -50,12 +42,10 @@ async function definedWithGate(title: string, state = 'defined') {
 	await sql(`UPDATE intent SET state = $2 WHERE id = $1`, [intent.id, state]);
 	const gate = await run('gate.define', {
 		intent: intent.id,
-		title: `${title} holds`,
-		runner: 'test',
-		spec: { path: `gates/${intent.id}.test.ts` },
-		rule: '== 1',
-		strength: 'tested',
-		source: { base64: Buffer.from(`// ${title}`).toString('base64') }
+		...gateDef(`gates/${intent.id}.test.ts`, {
+			title: `${title} holds`,
+			source: { base64: b64(`// ${title}`) }
+		})
 	});
 	const [{ seq }] = await sql(`SELECT seq FROM intent WHERE id = $1`, [intent.id]);
 	return { id: intent.id as string, seq: String(seq), gate: gate.id as string, def: gate.def_hash };

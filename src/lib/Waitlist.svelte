@@ -18,7 +18,7 @@
 		margin-top: 2rem;
 		text-align: center;
 	}
-	:global(.mark) {
+	.home :global(.mark) {
 		margin: 0 auto -1.6rem;
 	}
 </style>

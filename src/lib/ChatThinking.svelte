@@ -21,7 +21,8 @@
 			? 'asking the attested model'
 			: waited < 15
 				? 'working on the board and verifying the answer'
-				: 'still working, longer requests take up to a minute'} · {waited} s
+				: 'still working, longer requests take up to a minute'}
+		· {waited} s
 	</small>
 </span>
 
