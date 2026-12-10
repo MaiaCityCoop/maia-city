@@ -45,6 +45,14 @@ app.use(
 	})
 );
 
+// I-304: a browser session (relayed cookies) only ever comes from a page, which names its origin;
+// without one it is refused, not waved through. Bearer tokens carry their own audience.
+app.use('/api/*', async (c, next) => {
+	if (!c.req.header('origin') && c.req.header('x-auth-cookies'))
+		return c.json({ error: 'origin_required' }, 403);
+	await next();
+});
+
 /** Set when the account system fails to start: the API stays up, sign-in answers 503. */
 let accountSystemError: string | undefined;
 

@@ -26,7 +26,72 @@ export type Throughput = {
 	};
 	ceilings: Ceiling[];
 	nearest: string | null;
+	/** I-302: quality beside speed, and which of it rose since the window before. */
+	quality?: {
+		revert_rate: number;
+		red_mains: number;
+		main_gate_failures: number;
+		expired_claims: number;
+		unmeasured_on_main: string[];
+		rising: string[];
+	};
+	/** I-309: the throughput targets. */
+	targets?: Target[];
 };
+
+/** I-309: one throughput target, measured; met is null when nothing measures it. */
+export type Target = {
+	name: string;
+	value: number | null;
+	rule: string;
+	met: boolean | null;
+	source: string;
+};
+
+export const TARGET_LABEL: Record<string, string> = {
+	merged_per_day: 'merges a day',
+	actions_at_once: 'Actions runs at once',
+	runner_queue_seconds: 'runner queue s',
+	ci_minutes_per_merge: 'CI min per merge',
+	gate_verdicts_per_merge: 'verdicts per merge',
+	fix_rounds_per_merge: 'fix rounds per merge',
+	first_judge_green: 'first judge runs green',
+	revert_rate: 'revert rate',
+	unmeasured_on_main: 'gates unmeasured on main'
+};
+
+/** I-309: how many measured targets are met, and each one missed with its value and rule. */
+export function targetsLine(targets: Target[]): string {
+	const measured = targets.filter((t) => t.met !== null);
+	const missed = measured.filter((t) => !t.met);
+	const head = `Targets (I-309): ${measured.length - missed.length} of ${measured.length} measured met`;
+	return missed.length
+		? `${head}; missed: ${missed.map((t) => `${TARGET_LABEL[t.name] ?? t.name} ${t.value} (${t.rule})`).join(', ')}`
+		: head;
+}
+
+export const QUALITY_LABEL: Record<string, string> = {
+	revert_rate: 'reverts',
+	red_mains: 'red mains',
+	main_gate_failures: 'gate failures on main',
+	expired_claims: 'expired claims',
+	unmeasured_on_main: 'gates unmeasured on main'
+};
+
+/** I-302: the quality line that always stands beside merges per day; what rose is named. */
+export function qualityLine(q: NonNullable<Throughput['quality']>): string {
+	const parts = [
+		`${Math.round(q.revert_rate * 1000) / 10}% reverts`,
+		`${q.red_mains} red mains`,
+		`${q.main_gate_failures} gate failures on main`,
+		`${q.expired_claims} expired claims`,
+		...(q.unmeasured_on_main.length
+			? [`${q.unmeasured_on_main.length} gates unmeasured on main`]
+			: [])
+	];
+	const up = q.rising.map((k) => QUALITY_LABEL[k] ?? k);
+	return `Quality: ${parts.join(', ')}${up.length ? `; rising: ${up.join(', ')}` : ''}`;
+}
 
 export const CEILING_LABEL: Record<string, string> = {
 	worker_fires_per_hour: 'worker fires an hour',
@@ -66,11 +131,13 @@ export function throughputLines(t: Throughput): string[] {
 	const near = t.ceilings.find((x) => x.name === t.nearest);
 	return [
 		`${t.flow.merged_per_day} merged and ${t.flow.live_per_day} live a day`,
+		...(t.quality ? [qualityLine(t.quality)] : []),
 		slow
 			? `Slowest stage: ${STAGE_LABEL[slow[0]] ?? slow[0]}, median ${slow[1].median_hours} h`
 			: 'No stage finished yet',
 		`Workers at once: ${t.flow.workers.peak} at the peak, ${t.flow.workers.average} on average`,
 		`Per merge: ${or(c.gate_verdicts, 'verdicts')}, ${or(c.ci_minutes, 'CI min')}, ${or(c.worker_minutes, 'worker min')}, ${or(c.fix_rounds, 'fix rounds')}`,
+		...(t.targets ? [targetsLine(t.targets)] : []),
 		near
 			? `Nearest ceiling: ${CEILING_LABEL[near.name] ?? near.name}, ${near.used} of ${near.limit} (${Math.round(near.use! * 100)}%)`
 			: 'No ceiling measured'

@@ -252,6 +252,9 @@
 		"harness.metrics": {
 			"description": "How the harness itself performs in a window (default the last 7 days; from and to as ISO times)"
 		},
+		"pipeline.health": {
+			"description": "The pipeline watcher's last reading of every signal, its threshold and value (I-271)"
+		},
 		"identity.create": {
 			"description": "Add an identity with its account links (I-189)"
 		},
@@ -421,6 +424,9 @@
 		},
 		"artifact.add": {
 			"description": "Add an artifact and link it to an intent (or to any entity, as about)"
+		},
+		"artifact.from_branch": {
+			"description": "Put a session's files on the intent it holds, read from the intent's own branch (I-281)"
 		},
 		"artifact.author": {
 			"description": "Say who made an artifact, by its account link (I-189)"

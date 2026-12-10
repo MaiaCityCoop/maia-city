@@ -1,79 +1,229 @@
 // I-268: a PR's gates, measured and judged before the push. CI's plan needs its OIDC token, so the
 // plan comes from live through the session's MCP: save `gate.preview { intent }`'s answer as JSON,
-// then `bun run gates:changed <preview.json> [G-12,G-40]`. Each gate is measured in this workspace as
-// CI's runner measures it (scripts/gate-measure.ts) and judged as the judge judges a PR
-// (judgeChange: the looser of the baseline and main's value, never past the rule). Nothing is
+// then `bun run gates:changed <preview.json> [sources.json] [G-12,G-40]`. Each gate is measured in
+// this workspace as CI's runner measures it (scripts/gate-measure.ts) and judged as the judge judges
+// a PR (judgeChange: the looser of the baseline and main's value, never past the rule). Nothing is
 // reported: a local value is evidence, not a verdict. Exits 1 when any gate is red.
+// I-300: every gate runs with the source the PR will run, as CI writes it over the workspace copy:
+// the workspace copy when it is that source, else the planned source from a saved
+// `gate.preview { intent, sources }` answer, put in place for the run and the workspace put back
+// after. A gate whose source is not at hand is not measured (never a FAIL); the summary names the
+// one call that fetches them, and the exit code is 3 until it is run.
 import { blake3 } from '@noble/hashes/blake3.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { judgeChange } from '../api/gates';
 import { measure, type Measurable } from './gate-measure';
 import { inParallel } from './pool';
 
+type Row = (string | number | null)[];
+type Preview = { intent: string; columns: string[]; gates: Row[] };
+type Sources = { intent: string; sources: Record<string, { path: string; base64: string }> };
+
 export type Previewed = Measurable & {
-	gate_id: string;
 	name: string;
-	title: string;
-	def_hash: string;
 	rule: string;
 	tolerance: number;
 	baseline: number | null;
 	main: number | null;
-	source_hash: string;
+	source: string;
 };
 type Held = Pick<Previewed, 'rule' | 'tolerance' | 'baseline' | 'main'>;
+
+export type Checked = {
+	name: string;
+	path: string;
+	status: 'pass' | 'fail' | 'unsourced';
+	value: number;
+	limit: number | null;
+	rule: string;
+	planned: boolean;
+	log: string;
+};
 
 /** The judge's verdict for a PR's value (api/judge.ts judgeReport), from what the preview holds. */
 export function judgeLocal(g: Held, value: number) {
 	return judgeChange(g.rule, value, g.baseline, g.main, g.tolerance);
 }
 
-/** Whether the workspace file is the gate's locked source; CI writes the locked one over it. */
-export function isLocked(ws: string, g: Pick<Previewed, 'spec' | 'source_hash'>) {
-	const path = join(ws, g.spec.path);
-	return existsSync(path) && bytesToHex(blake3(readFileSync(path))) === g.source_hash;
+const hashOf = (bytes: Uint8Array) => bytesToHex(blake3(bytes));
+
+/** gate.preview's rows as gates, by its own column names. */
+function gatesOf(p: Preview): Previewed[] {
+	const at = (c: string) => p.columns.indexOf(c);
+	return p.gates.map((r) => {
+		const test = r[at('test')] as string | null;
+		return {
+			name: r[at('name')] as string,
+			runner: r[at('runner')] as Previewed['runner'],
+			spec: { path: r[at('path')] as string, ...(test ? { name: test } : {}) },
+			rule: r[at('rule')] as string,
+			tolerance: Number(r[at('tolerance')] ?? 0),
+			baseline: r[at('baseline')] as number | null,
+			main: r[at('main')] as number | null,
+			source: r[at('source')] as string
+		};
+	});
 }
 
-type Preview = { intent: string; gates: Previewed[] };
-/** The preview itself, or execute's whole answer as the MCP saved it ({ results: [{ result }] }). */
-export function previewOf(json: unknown): Preview {
-	const wrapped = (json as { results?: { op?: string; result?: Preview }[] }).results;
-	const found = wrapped ? wrapped.find((r) => r.op === 'gate.preview')?.result : (json as Preview);
-	if (!found || !Array.isArray(found.gates)) throw new Error('not a gate.preview answer');
-	return found;
+/** The answers in a saved file: gate.preview's own, or execute's whole answer as the MCP saved it. */
+function answersOf(json: unknown): unknown[] {
+	const wrapped = (json as { results?: { op?: string; result?: unknown }[] }).results;
+	if (!wrapped) return [json];
+	return wrapped.flatMap((r) => (Array.isArray(r.result) ? r.result : [r.result]));
 }
 
-async function main(file: string | undefined, only: string | undefined) {
-	if (!file) {
+type Older = {
+	intent: string;
+	gates: (Measurable & Held & { name: string; source_hash: string })[];
+};
+/** A live that does not serve I-300 yet answers one object per gate; read it as gates. */
+function fromObjects(p: Older): Previewed[] {
+	return p.gates.map((g) => ({ ...g, source: g.source_hash }));
+}
+
+/** One saved answer: a preview (rows, or live's older objects) or a sources answer. */
+type Answer = Partial<Sources> & {
+	intent: string;
+	columns?: string[];
+	gates?: Row[] | Older['gates'];
+};
+
+/** The preview and every planned source the saved answers hold. */
+export function readAnswers(jsons: unknown[]) {
+	let preview: { intent: string; gates: Previewed[] } | undefined;
+	const sources = new Map<string, Uint8Array>();
+	for (const a of jsons.flatMap(answersOf)) {
+		const x = a as Answer | null;
+		if (x?.gates && x.columns)
+			preview = {
+				intent: x.intent,
+				gates: gatesOf({ intent: x.intent, columns: x.columns, gates: x.gates as Row[] })
+			};
+		else if (x?.gates)
+			preview = {
+				intent: x.intent,
+				gates: fromObjects({ intent: x.intent, gates: x.gates as Older['gates'] })
+			};
+		else if (x && x.sources)
+			for (const [name, s] of Object.entries(x.sources))
+				sources.set(name, new Uint8Array(Buffer.from(s.base64, 'base64')));
+	}
+	if (!preview) throw new Error('no gate.preview { intent } answer among the files');
+	return { preview, sources };
+}
+
+/**
+ * Measures the preview's gates in `ws`, each with the source the PR will run, and puts every
+ * workspace file it replaced back as it was.
+ */
+export async function checkGates(ws: string, jsons: unknown[], only?: Set<string>) {
+	const { preview, sources } = readAnswers(jsons);
+	const gates = preview.gates.filter(
+		(g) => (g.runner === 'test' || g.runner === 'metric') && (!only || only.has(g.name))
+	);
+	const kept = new Map<string, Uint8Array | null>();
+	const placed = new Set<string>();
+	const sourced = new Set<string>();
+	const restore = () => {
+		for (const [path, bytes] of kept) {
+			if (bytes) writeFileSync(join(ws, path), bytes);
+			else rmSync(join(ws, path), { force: true });
+		}
+		kept.clear();
+	};
+	const onSignal = () => {
+		restore();
+		process.exit(130);
+	};
+	process.once('SIGINT', onSignal);
+	process.once('SIGTERM', onSignal);
+	try {
+		for (const g of gates) {
+			const file = join(ws, g.spec.path);
+			const here = existsSync(file) ? new Uint8Array(readFileSync(file)) : null;
+			if (here && hashOf(here).startsWith(g.source)) {
+				sourced.add(g.name);
+				continue;
+			}
+			const planned = sources.get(g.name);
+			if (!planned || !hashOf(planned).startsWith(g.source)) continue;
+			if (!kept.has(g.spec.path)) kept.set(g.spec.path, here);
+			mkdirSync(dirname(file), { recursive: true });
+			writeFileSync(file, planned);
+			placed.add(g.name);
+			sourced.add(g.name);
+		}
+		const measured = gates.filter((g) => sourced.has(g.name));
+		const values = new Map(
+			(
+				await inParallel(measured, Math.max(2, availableParallelism()), async (g) => {
+					const m = await measure(ws, g).catch(() => ({ value: Number.NaN, log: 'error' }));
+					return [g.name, m] as const;
+				})
+			).map(([n, m]) => [n, m])
+		);
+		return gates.map((g): Checked => {
+			const base = { name: g.name, path: g.spec.path, rule: g.rule, planned: placed.has(g.name) };
+			const m = values.get(g.name);
+			if (!m) return { ...base, status: 'unsourced', value: Number.NaN, limit: null, log: '' };
+			const v = judgeLocal(g, m.value);
+			return {
+				...base,
+				status: v.pass ? 'pass' : 'fail',
+				value: m.value,
+				limit: v.limit,
+				log: m.log
+			};
+		});
+	} finally {
+		restore();
+		process.off('SIGINT', onSignal);
+		process.off('SIGTERM', onSignal);
+	}
+}
+
+/** What the check prints: one line per real failure with its log's tail, then a summary. */
+export function summary(results: Checked[], intent: string) {
+	const red = results.filter((r) => r.status === 'fail');
+	const missing = results.filter((r) => r.status === 'unsourced').map((r) => r.name);
+	const lines = red.map(
+		(r) => `FAIL ${r.name} ${r.path}: ${r.value} (${r.rule.split(' ')[0]} ${r.limit})`
+	);
+	for (const r of red) lines.push(`\n--- ${r.name} ${r.path}\n${r.log.slice(-4_000)}`);
+	const planned = results.filter((r) => r.planned).length;
+	if (planned)
+		lines.push(`${planned} gates ran with their planned source (this workspace's copy differs).`);
+	if (missing.length)
+		lines.push(
+			`Not measured, their planned source is not at hand: ${missing.join(', ')}. Save the answer of gate.preview { intent: "${intent}", sources: ${JSON.stringify(missing)} } and run again with that file too.`
+		);
+	const passed = results.filter((r) => r.status === 'pass').length;
+	lines.push(
+		`${passed} passed, ${red.length} failed${red.length ? `: ${red.map((r) => r.name).join(', ')}` : ''}${missing.length ? `, ${missing.length} not measured` : ''}`
+	);
+	return lines;
+}
+
+async function main(args: string[]) {
+	const only = args.find((a) => /^G-\d+(,G-\d+)*$/i.test(a));
+	const files = args.filter((a) => a !== only);
+	if (!files.length) {
 		console.error(
-			'usage: bun run gates:changed <preview.json> [G-1,G-2]  (gate.preview { intent })'
+			'usage: bun run gates:changed <preview.json> [sources.json] [G-1,G-2]  (gate.preview { intent })'
 		);
 		process.exit(2);
 	}
-	const preview = previewOf(JSON.parse(readFileSync(file, 'utf8')));
-	const wanted = only ? new Set(only.split(',').map((n) => n.trim().toUpperCase())) : null;
-	const gates = preview.gates.filter(
-		(g) => (g.runner === 'test' || g.runner === 'metric') && (!wanted || wanted.has(g.name))
-	);
-	console.log(`Measuring ${gates.length} gates of ${preview.intent}'s PR in this workspace`);
-	const ws = process.cwd();
-	const results = await inParallel(gates, Math.max(2, availableParallelism()), async (g) => {
-		const m = await measure(ws, g).catch(() => ({ value: Number.NaN, ms: 0, log: 'error' }));
-		return { g, m, locked: isLocked(ws, g), verdict: judgeLocal(g, m.value) };
-	});
-	const red = results.filter((r) => !r.verdict.pass);
-	for (const { g, m, locked, verdict } of results)
-		console.log(
-			`${verdict.pass ? 'PASS ' : 'FAIL '} ${g.name} ${g.title}: ${m.value} (${g.rule.split(' ')[0]} ${verdict.limit})${locked ? '' : ' [workspace copy differs from the locked source: propose it on the intent, or merge main]'}`
-		);
-	for (const { g, m } of red) console.log(`\n--- ${g.name} ${g.spec.path}\n${m.log.slice(-4_000)}`);
-	console.log(
-		`\n${results.length - red.length} passed, ${red.length} failed${red.length ? `: ${red.map((r) => r.g.name).join(', ')}` : ''}`
-	);
-	process.exit(red.length ? 1 : 0);
+	const jsons = files.map((f) => JSON.parse(readFileSync(f, 'utf8')) as unknown);
+	const wanted = only ? new Set(only.split(',').map((n) => n.trim().toUpperCase())) : undefined;
+	const { preview } = readAnswers(jsons);
+	console.log(`Measuring ${preview.gates.length} planned gates of ${preview.intent}'s PR here`);
+	const results = await checkGates(process.cwd(), jsons, wanted);
+	for (const line of summary(results, preview.intent)) console.log(line);
+	const failed = results.some((r) => r.status === 'fail');
+	process.exit(failed ? 1 : results.some((r) => r.status === 'unsourced') ? 3 : 0);
 }
 
-if (import.meta.main) await main(process.argv[2], process.argv[3]);
+if (import.meta.main) await main(process.argv.slice(2));

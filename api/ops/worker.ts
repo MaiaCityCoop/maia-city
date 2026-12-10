@@ -2,85 +2,98 @@
 // live is the only one that starts it: it fires the Maia cloud worker task through the outbox (the
 // claudeTasks adapter and its budget), for a new delegation, a hand-back after a red main or next
 // (ci.ts), a delegation whose draft never opened, and every wake of a PR that needs its worker
-// (stall-sweep.ts). Each fire is a trace record on the intent with its cause. Without the task's
-// token (next, tests, a laptop) no worker starts, and the intent says so; nothing asks GitHub.
-import { fireText, getFire, wakeText } from '../cloud-worker';
-import { send } from './forge-outbox';
-import { appendTrace, HOLDABLE } from './intents';
+// (stall-sweep.ts). I-265: the intent actor (api/ops/intent-actor.ts) decides and fires; this module
+// reads the facts a pure handler cannot (what the intent waits for, the token, a held claim, a fire
+// already waiting, who is free or due) and sends it the message. Its steps are the intent's trace,
+// with their causes. Without the task's token (next, tests, a laptop) no worker starts, and the
+// intent says so; nothing asks GitHub.
+import { getFire } from '../cloud-worker';
+import { run, sendMany } from './actors';
+import { HOLDABLE } from './intents';
+import './intent-actor';
 import { NEED_LEVELS, waitsOf, waitText } from './needs';
 import type { OpContext } from './registry';
 
 type Delegated = { id: string; name: string; title: string };
+/** A message to an intent's actor (api/ops/intent-actor.ts). */
+type IntentMessage = { key: string; type: string; payload?: unknown };
 
 /** How long a delegation may go without its PR before the schedule fires its worker again. */
 export const PENDING_MIN = 20;
 
 /**
- * Fires the task with this text through the outbox (I-249) and traces it on the intent: started,
- * or waiting in the outbox. Without the task's token nothing is fired and the intent says so. At
- * most one start per intent waits at a time, and none is fired while a session holds its claim:
- * that session is at work, and a second one would only find the claim taken.
+ * I-265: sends intent actors their messages and handles them now, as far as their inboxes allow:
+ * one pass, then a second for the answers the outbox sent back (an effect's reply), so an op's
+ * caller sees its fire's outcome before the op returns, as before the flow ran on actors.
  */
-async function fire(
-	ctx: OpContext,
-	intent: { id: string; name: string },
-	text: string,
-	did: string
-) {
-	const [busy] = await ctx.db.query<{ held: boolean; waiting: boolean }>(
-		`SELECT EXISTS (SELECT 1 FROM claim c WHERE c.intent_id = $1::uuid AND c.holder IS NOT NULL
-		                AND c.expires_at > now()) AS held,
-		        EXISTS (SELECT 1 FROM forge_outbox o
-		                WHERE o.key = 'fire:' || $2::text AND o.sent_at IS NULL) AS waiting`,
-		[intent.id, intent.id]
+export async function tellIntents(ctx: OpContext, ms: IntentMessage[]) {
+	if (!ms.length) return;
+	await sendMany(
+		ctx,
+		ms.map((m) => ({ kind: 'intent', ...m }))
 	);
-	if (busy?.held || busy?.waiting) return;
-	if (!getFire()) {
-		await appendTrace(ctx, {
-			about: [intent.id],
-			kind: 'note',
-			title: `No cloud worker can start for ${intent.name}`,
-			description: 'Live holds no token for the Maia cloud worker task here, so nothing starts it.',
-			outcome: 'open'
-		});
-		return;
-	}
-	const sent = await send(ctx, { kind: 'fire', intent: intent.id, text });
-	await appendTrace(ctx, {
-		about: [intent.id],
-		kind: 'note',
-		...(sent === 'sent'
-			? { title: did, outcome: 'ok' }
-			: {
-					title: `Cloud worker for ${intent.name} waits in the outbox`,
-					description: 'The task refused it for now; live sends it again by itself.',
-					outcome: 'open'
-				})
-	});
+	const only = ms.length === 1 ? { kind: 'intent', key: ms[0]!.key } : undefined;
+	for (let pass = 0; pass < 2; pass++) await run(ctx, { budgetMs: 10_000, only });
 }
 
-/** Starts the intent's cloud worker: a fire naming the intent and its branch. */
-const launch = (ctx: OpContext, intent: Delegated) =>
-	fire(
-		ctx,
-		intent,
-		fireText(intent),
-		`Cloud worker started for ${intent.name}: live fired its task`
+/**
+ * What the actor cannot read itself: whether the task's token is here, and per intent whether a
+ * session holds its claim (it is at work) or a fire for it already waits in the outbox (at most one
+ * start waits at a time), in one read.
+ */
+async function worldOf(ctx: OpContext, ids: string[]) {
+	const busy = await ctx.db.query<{ id: string }>(
+		`SELECT d.id FROM unnest($1::text[]) AS d(id)
+		 WHERE EXISTS (SELECT 1 FROM claim c WHERE c.intent_id = d.id::uuid AND c.holder IS NOT NULL
+		               AND c.expires_at > now())
+		    OR EXISTS (SELECT 1 FROM forge_outbox o WHERE o.key = 'fire:' || d.id AND o.sent_at IS NULL)`,
+		[ids]
 	);
+	const held = new Set(busy.map((b) => b.id));
+	const fire = !!getFire();
+	return (id: string) => ({ fire, busy: held.has(id) });
+}
 
-/** I-285: wakes the worker of an intent whose PR needs it, saying which PR and why. */
-export const wake = (
+/** Starts the workers of these intents: a message of this type to each one's actor. */
+async function launchAll(
 	ctx: OpContext,
-	intent: { id: string; name: string },
-	pr: number,
-	why: string
-) =>
-	fire(
+	type: string,
+	intents: (Delegated & { waits?: string })[]
+) {
+	if (!intents.length) return;
+	const w = await worldOf(
 		ctx,
-		intent,
-		wakeText(intent, pr, why),
-		`Cloud worker woken for ${intent.name}: PR #${pr}, ${why}`
+		intents.map((i) => i.id)
 	);
+	await tellIntents(
+		ctx,
+		intents.map((i) => ({
+			key: i.id,
+			type,
+			payload: { name: i.name, title: i.title, waits: i.waits ?? '', ...w(i.id) }
+		}))
+	);
+}
+
+/** I-285: wakes the workers of intents whose PR needs them, saying which PR and why. */
+export async function wakeAll(
+	ctx: OpContext,
+	due: { id: string; name: string; pr: number; why: string }[]
+) {
+	if (!due.length) return;
+	const w = await worldOf(
+		ctx,
+		due.map((d) => d.id)
+	);
+	await tellIntents(
+		ctx,
+		due.map((d) => ({
+			key: d.id,
+			type: 'stalled',
+			payload: { name: d.name, pr: d.pr, why: d.why.slice(0, 200), ...w(d.id) }
+		}))
+	);
+}
 
 /** Each of the given intents with what it still waits for (I-260), in one read. */
 async function withWaits<T extends Delegated>(ctx: OpContext, rows: T[]) {
@@ -93,19 +106,16 @@ async function withWaits<T extends Delegated>(ctx: OpContext, rows: T[]) {
 
 /**
  * Starts the intent's cloud worker once every intent it needs has reached the need's level (I-260):
- * a delegation and a hand-back call it. Until then the intent says what it waits for, and
- * startFreed starts it when the last one lands.
+ * a delegation (delegate) and a hand-back (hand_back) call it. Until then its actor waits and says
+ * for what, and startFreed frees it when the last one lands.
  */
-export async function startWorker(ctx: OpContext, intent: Delegated) {
+export async function startWorker(
+	ctx: OpContext,
+	intent: Delegated,
+	type: 'delegate' | 'hand_back' = 'delegate'
+) {
 	const [{ waits }] = await withWaits(ctx, [intent]);
-	if (!waits.length) return launch(ctx, intent);
-	await appendTrace(ctx, {
-		about: [intent.id],
-		kind: 'note',
-		title: `Waits for ${waitText(waits)}: its worker starts when they land`,
-		description: 'It needs them (intent.needs); live starts its worker when the last one lands.',
-		outcome: 'open'
-	});
+	await launchAll(ctx, type, [{ ...intent, waits: waitText(waits) }]);
 }
 
 /** The delegations nobody works on yet: delegated to Claude, no PR, no live claim (I-260). */
@@ -120,11 +130,17 @@ const meets = (level: string, state: string) =>
 	state === 'live' || (level === 'merged' && ['merged', 'proposal', 'shipping'].includes(state));
 
 /**
- * I-260: an intent moved from one state to another; start the worker of every free delegation whose
+ * I-260: an intent moved from one state to another (moved: its id); start the worker of every free delegation whose
  * need on it this move met, and that now waits for nothing else. moveIntent calls it on every move
  * to merged or further, so a 'live' need starts its worker when the intent reaches live.
  */
 export async function startFreed(ctx: OpContext, moved: string, from: string, to: string) {
+	// I-265: its own actor hears that it landed, if it has one that has not ended.
+	const [own] = await ctx.db.query(
+		`SELECT 1 FROM actor WHERE kind = 'intent' AND key = $1 AND state <> 'done'`,
+		[moved]
+	);
+	if (own) await tellIntents(ctx, [{ key: moved, type: 'landed', payload: {} }]);
 	const levels = NEED_LEVELS.filter((l) => meets(l, to) && !meets(l, from));
 	if (!levels.length) return;
 	const needing = await ctx.db.query<Delegated>(
@@ -135,7 +151,11 @@ export async function startFreed(ctx: OpContext, moved: string, from: string, to
 		[HOLDABLE, moved, levels, DELEGATIONS_MAX]
 	);
 	const free = (await withWaits(ctx, needing)).filter((r) => !r.waits.length);
-	for (const r of free) await launch(ctx, r);
+	await launchAll(
+		ctx,
+		'freed',
+		free.map(({ id, name, title }) => ({ id, name, title }))
+	);
 }
 
 /**
@@ -172,6 +192,6 @@ export async function relaunchPending(ctx: OpContext) {
 	);
 	const skip = new Set(asked.map((a) => a.id));
 	const again = due.filter((d) => !skip.has(d.id));
-	for (const d of again) await launch(ctx, d);
+	await launchAll(ctx, 'relaunch', again);
 	return again.map((d) => d.name);
 }

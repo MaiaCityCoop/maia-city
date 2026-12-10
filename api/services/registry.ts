@@ -100,6 +100,20 @@ export const SECRETS = {
 		description:
 			"Fires the cloud worker's scheduled task (its API trigger token, I-250): live only; without it a delegation is dispatched to GitHub instead."
 	},
+	cloudWorkerFire2: {
+		env: 'MAIA_CLOUD_WORKER_FIRE_TOKEN_2',
+		owners: ['api/cloud-worker.ts'],
+		hosts: ['api.anthropic.com'],
+		description:
+			"Fires the cloud worker's second scheduled task (I-287): live only; without it that task is skipped."
+	},
+	cloudWorkerFire3: {
+		env: 'MAIA_CLOUD_WORKER_FIRE_TOKEN_3',
+		owners: ['api/cloud-worker.ts'],
+		hosts: ['api.anthropic.com'],
+		description:
+			"Fires the cloud worker's third scheduled task (I-287): live only; without it that task is skipped."
+	},
 	zernioWebhook: {
 		env: 'ZERNIO_WEBHOOK_SECRET',
 		owners: ['api/inbound.ts', 'scripts/zernio-webhook.ts'],
