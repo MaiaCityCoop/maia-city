@@ -1,12 +1,10 @@
 <script lang="ts">
 	// Read-only: everything here is written by agents through the MCP.
-	import { errorText, op } from './data.svelte';
-	import { ago } from './format';
-	import { onMount } from 'svelte';
+	import { op, query } from './data.svelte';
+	import { ago, short } from './format';
 	import Icon from './Icon.svelte';
+	import IntentRefs from './IntentRefs.svelte';
 	import Markdown from './Markdown.svelte';
-	import { seededFetch, seedKey } from './live/seed';
-	import { SCHEMA, seedStore, userKey } from './session';
 	import ArtifactChip from './ArtifactChip.svelte';
 	import GateRow from './GateRow.svelte';
 	import ProgressBar from './ProgressBar.svelte';
@@ -30,8 +28,14 @@
 		onIntent?: (name: string) => void;
 	} = $props();
 
-	let intent = $state<IntentDetail | null>(null);
-	let error = $state<string | null>(null);
+	// Paint the last version of this intent while the fresh one loads (I-18), and never wait on
+	// the browser's cache before asking the API (I-234): query()'s seed does both.
+	// The page is keyed by its intent (+page.svelte), so name never changes under it.
+	// svelte-ignore state_referenced_locally
+	const q = query(() => op<IntentDetail>('intent.get', { intent: name }), {
+		seed: `intent.get:${name}`
+	});
+	const intent = $derived(q.value ?? null);
 	let researchOpen = $state(false);
 	let traceFilter = $state<string>('all');
 
@@ -74,24 +78,6 @@
 	const total = $derived(counts.gates + counts.todos);
 	const stage = $derived(intent ? STATES.indexOf(intent.state as (typeof STATES)[number]) : -1);
 
-	onMount(async () => {
-		// Paint the last version of this intent while the fresh one loads (I-18), and never wait on
-		// the browser's cache before asking the API: a stalled IndexedDB hung this page (I-234).
-		const key = seedKey(userKey(), `intent.get:${name}`, SCHEMA);
-		try {
-			intent = await seededFetch(
-				seedStore,
-				key,
-				() => op<IntentDetail>('intent.get', { intent: name }),
-				(stored) => {
-					if (!intent) intent = stored;
-				}
-			);
-		} catch (e) {
-			error = errorText(e);
-		}
-	});
-
 	// I-196: the intent's name and title are the top bar; its facts, todos, gates and artifacts the
 	// right aside.
 	useShell(() => ({
@@ -101,8 +87,8 @@
 	}));
 </script>
 
-{#if error}
-	<p class="error" role="alert">{error}</p>
+{#if q.error}
+	<p class="error" role="alert">{q.error}</p>
 {/if}
 
 {#if intent}
@@ -181,8 +167,8 @@
 			</ol>
 		</section>
 	</div>
-{:else if !error}
-	<p class="empty" role="status">Loading...</p>
+{:else if !q.error}
+	<p class="empty" role="status">Loading…</p>
 {/if}
 
 {#snippet prLink()}
@@ -196,7 +182,7 @@
 {#snippet mergeLink()}
 	{#if intent?.merge_sha}
 		<a href={`${REPO}/commit/${intent.merge_sha}`} target="_blank" rel="noopener noreferrer">
-			{intent.merge_sha.slice(0, 7)}
+			{short(intent.merge_sha)}
 		</a>
 	{/if}
 {/snippet}
@@ -301,30 +287,13 @@
 			<!-- I-88: the other side of a reference: intents that name this one. -->
 			{#if intent.referenced_by?.length}
 				<h4 class="eyebrow refby">Referenced by</h4>
-				<ul class="artifacts">
-					{#each intent.referenced_by as other (other.id)}
-						<li>
-							<button type="button" class="gate" onclick={() => onIntent(other.name)}>
-								{other.name}
-								{other.title}
-							</button>
-						</li>
-					{/each}
-				</ul>
+				<IntentRefs refs={intent.referenced_by} {onIntent} />
 			{/if}
 		</AsideSection>
 	{/if}
 {/snippet}
 
 <style>
-	.error {
-		color: var(--red);
-	}
-	.empty {
-		color: var(--muted);
-		margin: 0;
-	}
-
 	.hero {
 		display: flex;
 		flex-wrap: wrap;
@@ -360,10 +329,10 @@
 		align-items: center;
 		gap: 0.4rem;
 		padding: 0.15rem 0.55rem 0.15rem 0.15rem;
-		border-radius: 999px;
+		border-radius: var(--radius-pill);
 		border: 1px solid color-mix(in srgb, var(--bg) 18%, transparent);
 		color: color-mix(in srgb, var(--bg) 55%, transparent);
-		font-size: 0.7rem;
+		font-size: var(--text-xs);
 	}
 	.stepper .dot {
 		width: 1.25rem;
@@ -394,14 +363,14 @@
 	}
 	.progress-line p {
 		margin: 0.4rem 0 0;
-		font-size: 0.6rem;
-		letter-spacing: 0.14em;
+		font-size: var(--text-xs);
+		letter-spacing: var(--tracking-label);
 		text-transform: uppercase;
 		color: color-mix(in srgb, var(--bg) 70%, transparent);
 	}
 	.big {
 		font-family: var(--serif);
-		font-size: 1.5rem;
+		font-size: var(--text-xl);
 		letter-spacing: 0;
 		text-transform: none;
 		color: var(--navy-ink);
@@ -428,21 +397,21 @@
 		margin: 0;
 	}
 	.count {
-		font-size: 0.8rem;
+		font-size: var(--text-sm);
 		color: var(--muted);
 	}
 	.numeral {
 		font-family: var(--serif);
-		font-size: 1.6rem;
+		font-size: var(--text-xl);
 		line-height: 1;
 		color: var(--green);
 	}
 	.numeral small {
-		font-size: 0.9rem;
+		font-size: var(--text-md);
 		color: var(--muted);
 	}
 	.chip {
-		font-size: 0.75rem;
+		font-size: var(--text-xs);
 		padding: 0.25rem 0.75rem;
 	}
 	.chip.on {
@@ -473,7 +442,7 @@
 		grid-template-columns: 1.2rem 1fr;
 		gap: 0.5rem;
 		padding: 0.45rem 0;
-		font-size: 0.9rem;
+		font-size: var(--text-md);
 		border-bottom: 1px solid var(--line);
 	}
 	.trace li:last-child {
@@ -485,7 +454,7 @@
 		gap: 0.6rem;
 		align-items: flex-start;
 		padding: 0.25rem 0;
-		font-size: 0.88rem;
+		font-size: var(--text-md);
 		color: var(--ink);
 	}
 	.box {
@@ -505,7 +474,7 @@
 	/* inline-block: the done line-through does not cross the reason. */
 	.todos .dropped {
 		display: inline-block;
-		font-size: 0.8rem;
+		font-size: var(--text-sm);
 	}
 	.todos li.done .box {
 		background: var(--green);
@@ -527,14 +496,14 @@
 	}
 	.own-count {
 		margin-left: auto;
-		font-size: 0.8rem;
+		font-size: var(--text-sm);
 		color: var(--muted);
 	}
 	.refby {
 		margin: 0.9rem 0 0.4rem;
 	}
 	.gates li {
-		font-size: 0.88rem;
+		font-size: var(--text-md);
 	}
 	.gates li + li {
 		border-top: 1px solid var(--line);
@@ -560,14 +529,6 @@
 		background: var(--red);
 		border-color: var(--red);
 	}
-	.gate {
-		all: unset;
-		cursor: pointer;
-		color: var(--ink);
-	}
-	.gate:hover {
-		text-decoration: underline;
-	}
 	.artifacts li {
 		display: grid;
 		gap: 0.2rem;
@@ -577,7 +538,7 @@
 		border-bottom: none;
 	}
 	.artifacts .note {
-		font-size: 0.82rem;
+		font-size: var(--text-sm);
 		color: var(--muted);
 		margin-top: 0.2rem;
 	}

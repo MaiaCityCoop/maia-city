@@ -52,5 +52,10 @@ test('admins only', async () => {
 test('the board shows what waits for a person and opens the intent', () => {
 	const board = readFileSync('src/lib/IntentBoard.svelte', 'utf8');
 	expect(board).toContain("'decision.list'");
-	expect(board).toMatch(/decisions\.intents as d[\s\S]{0,200}onOpen\(d\.name\)/);
+	// v2 (I-327): the list is an IntentRefs of the waiting intents, each opening its intent.
+	expect(board).toMatch(/decisions\.value\?\.intents[\s\S]{0,120}title: d\.question/);
+	expect(board).toMatch(/<IntentRefs refs=\{waiting\} onIntent=\{onOpen\}/);
+	expect(readFileSync('src/lib/IntentRefs.svelte', 'utf8')).toMatch(
+		/onclick=\{\(\) => onIntent\(r\.name\)\}/
+	);
 });

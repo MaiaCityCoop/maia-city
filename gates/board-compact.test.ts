@@ -2,16 +2,20 @@
 // description line at all), and the Live column collapses to a narrow strip with its name and
 // count set vertically. Live starts collapsed; a click on its strip opens it, a click on its header closes it, and the
 // choice is kept in the browser. Read from the sources, like I-48 (G-67) and I-57 (G-77).
+// v2 (I-327): the grid, the cards and their titles are KanbanBoard's; the board names its eight
+// columns and folds Live with strip.
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import { COLUMNS } from '../src/lib/stages';
 
 const board = readFileSync(new URL('../src/lib/IntentBoard.svelte', import.meta.url), 'utf8');
+const kanban = readFileSync(new URL('../src/lib/KanbanBoard.svelte', import.meta.url), 'utf8');
 const script = board.slice(0, board.indexOf('</script>'));
 const markup = board.slice(board.indexOf('</script>'), board.indexOf('<style>'));
 
 /** The declarations of the first top-level rule whose selector is exactly `sel`. */
-function rule(sel: string) {
-	const style = board.slice(board.indexOf('<style>'));
+function rule(sel: string, src = board) {
+	const style = src.slice(src.indexOf('<style>'));
 	const esc = sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 	return style.match(new RegExp(`\\n\\t${esc} \\{([^}]*)\\}`))?.[1] ?? '';
 }
@@ -20,14 +24,14 @@ const decl = (body: string, prop: string) =>
 const rem = (v: string | undefined) => Number(/^([\d.]+)rem$/.exec(v ?? '')?.[1] ?? NaN);
 
 test('a title takes at most two lines', () => {
-	const title = rule('.title');
+	const title = rule('.column :global(.title)', kanban);
 	expect(decl(title, '-webkit-line-clamp')).toBe('2');
 	expect(decl(title, 'line-clamp')).toBe('2');
 	expect(decl(title, 'overflow')).toBe('hidden');
 });
 
 test('cards are compact: little padding and space between them', () => {
-	const card = rule('.card');
+	const card = rule('.column :global(.card)', kanban);
 	const [vertical] = (decl(card, 'padding') ?? '').split(/\s+/);
 	expect(rem(vertical)).toBeLessThanOrEqual(0.35);
 	expect(rem(decl(card, 'margin-bottom'))).toBeLessThanOrEqual(0.25);
@@ -35,11 +39,16 @@ test('cards are compact: little padding and space between them', () => {
 
 test('the Live column collapses to a narrow vertical strip, collapsed by default and remembered', () => {
 	// A collapsed Live column takes a narrow strip of the grid; open, it is as wide as the rest.
-	expect(decl(rule('.board'), 'grid-template-columns')).toBe('repeat(8, minmax(150px, 1fr))');
-	expect(decl(rule('.board:has(> .collapsed)'), 'grid-template-columns')).toBe(
-		'repeat(7, minmax(150px, 1fr)) 2.4rem'
+	expect(decl(rule('.board', kanban), 'grid-template-columns')).toBe(
+		'repeat(var(--cols), minmax(150px, 1fr))'
 	);
-	expect(markup).toMatch(/class:collapsed=\{s === 'live' && !liveOpen\}/);
+	expect(decl(rule('.board:has(> .collapsed)', kanban), 'grid-template-columns')).toBe(
+		'repeat(var(--open), minmax(150px, 1fr)) 2.4rem'
+	);
+	expect(kanban).toMatch(/style:--cols=\{columns\.length\}/);
+	expect(kanban).toMatch(/class:collapsed=\{c === strip\}/);
+	expect(markup).toMatch(/strip=\{liveOpen \? null : 'live'\}/);
+	expect(COLUMNS.length).toBe(8);
 	// Collapsed: a strip button with name and count set vertically, and no cards.
 	expect(markup).toMatch(/<button[^>]*class="strip"[^>]*aria-expanded=\{false\}/);
 	expect(decl(rule('.strip'), 'writing-mode')).toBe('vertical-rl');

@@ -5,7 +5,8 @@
 // lists its posts with a preview, platform and type, state, planned time, link and failure. The
 // only thing a person does there is approve: one post, or all posts waiting for approval, with
 // buttons and no input fields. It reads stories.stories and stories.story (I-126's contract),
-// loads as its own chunk when opened, and fits a phone like the intent board.
+// loads as its own chunk when opened, and fits a phone like the intent board. v2 (I-327): both
+// boards draw one KanbanBoard, so the story board fits a phone by the same rules.
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -101,10 +102,13 @@ test('the view is fetched only when opened and fits a phone like the intent boar
 	const page = read('src/routes/+page.svelte');
 	expect(page).toMatch(/import\('#lib\/StoriesView\.svelte'\)/);
 	expect(page).not.toMatch(/import \w+ from '#lib\/StoriesView\.svelte'/);
-	const board = style(read('src/lib/StoriesView.svelte'));
+	expect(markup(read('src/lib/StoriesView.svelte'))).toMatch(/<KanbanBoard columns=\{COLUMNS\}/);
+	expect(COLUMNS.length).toBe(6);
+	const board = style(read('src/lib/KanbanBoard.svelte'));
 	expect(board).toMatch(
-		/@media \(max-width: 760px\)[\s\S]*grid-template-columns: repeat\(6, 85vw\)/
+		/@media \(max-width: 760px\)[\s\S]*grid-template-columns: repeat\(var\(--cols\), 85vw\)/
 	);
 	expect(board).toMatch(/scroll-snap-type: x mandatory/);
+	expect(read('src/lib/KanbanBoard.svelte')).toMatch(/style:--cols=\{columns\.length\}/);
 	expect(read('e2e/board.spec.ts')).toContain("await noSideways('Stories');");
 });

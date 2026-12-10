@@ -86,8 +86,13 @@ test('a failed fetch is thrown to the page, which shows its error', async () => 
 	expect(writes).toEqual([]);
 });
 
+// v2 (I-327): the page reads intent.get through query() with a seed, and query() is the one
+// place that calls seededFetch.
 test('the intent page loads through seededFetch and awaits no seed load of its own', () => {
 	const page = readFileSync('src/lib/IntentDetail.svelte', 'utf8');
-	expect(page).toContain('seededFetch(');
+	expect(page).toMatch(/query\(\(\) => op<IntentDetail>\('intent\.get'[\s\S]{0,80}seed: /);
 	expect(page).not.toMatch(/await\s+seedStore\.load/);
+	const data = readFileSync('src/lib/data.svelte.ts', 'utf8');
+	expect(data).toContain('seededFetch(seedStore');
+	expect(data).not.toMatch(/await\s+seedStore\.load/);
 });

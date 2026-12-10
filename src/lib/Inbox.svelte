@@ -80,10 +80,10 @@
 			</p>
 		</div>
 		{#if list.error}
-			<p class="error" role="alert">{list.error}</p>
+			<p class="error notice" role="alert">{list.error}</p>
 		{/if}
 		{#if open.error}
-			<p class="error" role="alert">{open.error}</p>
+			<p class="error notice" role="alert">{open.error}</p>
 		{/if}
 		{#if !list.value && list.loading}
 			<p class="quiet" role="status" aria-busy="true">Loading…</p>
@@ -295,7 +295,8 @@
 		color: var(--muted);
 		text-align: center;
 	}
-	.error {
+	/* Places the global .error primitive; its look stays the layout's (G-353). */
+	.notice {
 		margin: var(--space-3);
 	}
 	/* A phone: one pane at a time; an open mail takes the screen, the shell's back returns. */

@@ -4,7 +4,8 @@
 // - .error and .empty rules in component styles (one global rule each in +layout.svelte);
 // - refetch loops written by hand (setInterval in components);
 // - dates, durations, hashes and plurals formatted in place (outside src/lib/format.ts);
-// - font-size, letter-spacing and border-radius values written as literals instead of tokens.
+// - font-size, letter-spacing and border-radius values written as literals instead of tokens (I-327:
+//   the lookahead skips the spaces first, so a var() token is not counted as a literal).
 // Prints the sum. Target 0.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -24,7 +25,7 @@ const styles = (t: string) =>
 const FORMAT =
 	/toLocale(?:Date|Time)?String\(|\.slice\((?:0, 16|11, 16|0, 10|0, 7|0, 12)\)|=== 1 \? '[a-z]+' : '[a-z]+s'|\/ (?:60|3600|86400)\)/g;
 const LITERAL =
-	/\b(?:font-size|letter-spacing|border-radius)\s*:\s*(?!var\(|0\s*[;}]|inherit|50%)[^;}\n]+/g;
+	/\b(?:font-size|letter-spacing|border-radius)\s*:\s*(?!\s|var\(|0\s*[;}]|inherit|50%)[^;}\n]+/g;
 let total = 0;
 const counts = { errorText: 0, stateRules: 0, loops: 0, format: 0, literals: 0 };
 for (const f of files) {
