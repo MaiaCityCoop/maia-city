@@ -1,14 +1,17 @@
-# The pipeline follows the Scion pattern: live is never broken, main heals itself, nothing waits
+# One pipeline: everything is a function of content, and nothing is synced
 
-Decided by Samuel on 2026-12-10 (I-405), after a day in which collisions, not capacity, cut throughput from 29 merges an hour to under 2. It is how this pipeline reaches very high throughput without trading safety (G-346).
+Decided by Samuel on 2026-12-10 (I-405). That day live and GitHub each held their own copy of the same facts (gate versions, results, labels, which commits are known). Every step that synced them drifted, and every drift got one more mechanism: gate code grew from 184 to 35,383 lines in three days while throughput fell from 29 merges an hour to 10. This follows Anthropic's Scion: no merge queue, tests after merge and before deploy, automatic bisect and revert, conflicts fixed by Claude, a small protected core, and people who say no.
 
-1. **Before merge, only what the change touches.** A PR runs the gates whose inputs it changed (its exact plan, I-323) and every Security gate on the files it touches. Verdicts are keyed by exact inputs (gate version and input hashes, I-322), so a verdict never goes stale because unrelated files changed, and no PR is re-run only because main moved.
-2. **Merges never wait on each other.** No merge queue, no "branch must be up to date", no global lock: a PR whose own checks pass merges (gates/merge-never-waits.test.ts).
-3. **Main heals itself.** Main measures every active gate after each merge (G-346). A red main is bisected and its culprit reverted automatically, code and its gate versions in one step, then handed back to its worker (I-379). A red main blocks nobody else: it is a signal, not a stop.
-4. **Live is never broken.** Next takes only main snapshots green on every active gate, measures them all again, and a person signs (I-11, I-272). Nothing reaches live any other way.
-5. **State is immutable and content-addressed.** A change, its gate versions and its verdicts are keyed by content (I-402). No mutable pointer exists that two changes can race on, and a gate's next version has one owner at a time.
-6. **Failures are isolated.** A refused or failing write, test or worker affects only its own item, and the merge path never waits behind maintenance (I-402).
-7. **Conflicts heal at their author.** The worker that owns an intent resolves its conflicts and red checks until its PR merges. Formatting and repo-wide mechanical rewrites happen at integration, never as slices racing other changes (I-402).
-8. **Capacity only rises** (I-368) **and checks are deterministic** (I-387).
+1. **Identity.** Everything is named by its content and never changes: a change is a tree, a result belongs to a test and its inputs, a build has a digest, a release is a signed digest.
+2. **Derive, never sync.** State is computed from content and one append-only log of decisions (an intent decided, a change landed, a release signed). No fact is kept in two places: no label, check status or "active version" pointer repeats what live or the tree already says. The gates of a commit are the gate files it carries (I-408).
+3. **No stage waits on the stage after it.**
+   - **Build:** the author builds the change and tests it locally.
+   - **Land:** a ready change lands on main at once. Landing only orders changes: it runs no tests, and there is no merge queue, no required up-to-date branch and no lock (gates/merge-never-waits.test.ts). A conflict goes back to its author, who resolves it.
+   - **Prove:** one trusted run follows main's newest tree; changes that land meanwhile are covered by the next run. A red run is bisected and its culprit reverted automatically (I-379). A red main blocks nobody.
+   - **Deploy:** next and live take a proven tree unchanged, so nothing is tested twice. Live needs a person's signature (I-11).
+4. **Cost follows what a change touches.** A test declares its inputs, and a result is reused while its inputs are unchanged: every check runs once per content, on the trusted runner. The trusted run's time and the size of gates and tooling only fall; a change that raises either removes more than it adds. An incident is answered by removing what failed, not by a new gate.
+5. **Trust has two sources:** the trusted runner's result for a tree and a person's signature on a release. A small protected core defines both: auth, access, secrets, deploy, signing, the trusted run's own definition and the Security gates. A change to the core needs a person's signature before it lands; everything else lands freely. Speed never trades against safety (G-346).
 
-A change that brings back a merge queue, a required up-to-date branch, a mutable active pointer, a shared queue where one failure stops others, or a path to live around next and the signature contradicts this gate. Only a person decides that, at signing.
+Parts of today's pipeline that differ (checks on pull requests, check statuses, gate versions held on live) are being removed. No change may extend them.
+
+A change contradicts this gate when it brings back a merge queue, a required up-to-date branch or a lock; keeps a fact in a second place; tests a tree that already has a result; makes a stage wait for a later one; adds to the pipeline without removing more; or opens a path to live around the proven tree and the signature. Only a person decides that, at signing.
