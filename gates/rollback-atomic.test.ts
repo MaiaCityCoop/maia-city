@@ -88,7 +88,7 @@ test("a hand-back keeps the culprit's gate versions until its revert lands on ma
 
 	// gate.revert is main's alone, and a commit no merge applied restores nothing.
 	await expect(ci('gate.revert', { shas: [merge] }, push('next', '3'.repeat(40)))).rejects.toThrow(
-		'main_only'
+		'forbidden'
 	);
 	expect(
 		(await ci('gate.revert', { shas: ['9'.repeat(40)] }, push('main', '3'.repeat(40)))).restored
@@ -158,7 +158,7 @@ test('main judges the divergent gates it reports; the runner reports them before
 	});
 	const name = (await run('gate.get', { id: g.id })).name;
 	await expect(ci('gate.divergence', { gates: [] }, push('next', '7'.repeat(40)))).rejects.toThrow(
-		'main_only'
+		'forbidden'
 	);
 	const red = await ci('gate.divergence', { gates: ['G-98'] }, push('main', '7'.repeat(40)));
 	const v = red.verdicts.find((x: { gate: string }) => x.gate === name);

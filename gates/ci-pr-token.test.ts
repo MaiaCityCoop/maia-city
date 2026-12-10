@@ -77,6 +77,8 @@ test('a merge-queue token adds only state.queue; each branch holds only its own 
 		(await heldBy(push(b))).filter((c) => !PR_RUN.includes(c));
 	expect(await state('main')).toEqual([
 		'gate.apply',
+		'gate.divergence',
+		'gate.revert',
 		'stage.report',
 		'state.last_green',
 		'state.merged',

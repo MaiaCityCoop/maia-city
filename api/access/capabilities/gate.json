@@ -13,7 +13,7 @@
 	},
 	"gate.divergence": {
 		"description": "I-379: the planned gates whose locked source is not main's committed file",
-		"groups": ["ci-gates"]
+		"groups": ["ci-main"]
 	},
 	"gate.finish": {
 		"description": "End the token's run (I-53)",
@@ -57,7 +57,7 @@
 	},
 	"gate.revert": {
 		"description": "I-379: the revert of these main commits landed; their merges' gate versions go back",
-		"groups": ["ci-gates"]
+		"groups": ["ci-main"]
 	},
 	"gate.reuse": {
 		"description": "I-66",

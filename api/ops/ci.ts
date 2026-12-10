@@ -380,7 +380,6 @@ export const ciOps = [
 				.max(50)
 		}),
 		run: async (ctx, { shas }) => {
-			if (pushedBranch(ctx.ci) !== 'main') throw new OpError(400, 'main_only');
 			return { restored: await restoreReverted(ctx, shas) };
 		}
 	}),
@@ -589,7 +588,6 @@ export const stateOps = [
 			"The planned gates whose locked source differs from main's committed file at their spec.path, as main's push job reads them from git (a gate with no file there is not counted). Each active divergence gate (spec.path divergence/gate-sources) judges how many there are; the log names them.",
 		input: z.object({ gates: z.array(z.string().regex(/^G-\d+$/)).max(1000) }),
 		run: async (ctx, { gates }) => {
-			if (pushedBranch(ctx.ci) !== 'main') throw new OpError(400, 'main_only');
 			const unit = gates.length ? `not main's file (${gates.join(', ')})` : "not main's file";
 			const verdicts = await judgeReported(
 				ctx,
