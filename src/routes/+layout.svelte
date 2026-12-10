@@ -57,6 +57,10 @@
 		--text-md: 0.9rem;
 		--text-lg: 1.1rem;
 		--text-xl: 1.5rem;
+		/* I-328: below the scale, a badge's or a tiny tag's letters; above it, a view's one big
+		   number or title. */
+		--text-2xs: 0.6rem;
+		--text-display: clamp(2.2rem, 5vw, 3.3rem);
 		--space-1: 0.25rem;
 		--space-2: 0.5rem;
 		--space-3: 0.75rem;

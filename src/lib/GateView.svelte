@@ -1,9 +1,8 @@
 <script lang="ts">
 	// One gate: what it demands, its source, the ratchet, its verdicts and who requires it (I-17).
 	// Measured gates lead with latest, limit and baseline as large numbers over their trend (I-52).
-	import { errorText, op } from './data.svelte';
-	import { ago } from './format';
-	import { onMount } from 'svelte';
+	import { op, query } from './data.svelte';
+	import { ago, short } from './format';
 	import { chart, formatValue } from './gate-numbers';
 	import Icon from './Icon.svelte';
 	import Markdown from './Markdown.svelte';
@@ -57,8 +56,19 @@
 		required_by: { id: string; name: string; title: string; state: string }[];
 	};
 
-	let g = $state<Gate | null>(null);
-	let source = $state<string | null>(null);
+	const gate = query(() => op<Gate>('gate.get', { id: name }));
+	const g = $derived(gate.value ?? null);
+	/** The text of the gate's active source, once the gate is in. */
+	const sourceText = query(async () => {
+		const gt = gate.value;
+		if (!gt) return null;
+		const hash =
+			gt.defs.find((d) => d.def_hash === gt.def_hash)?.source_hash ?? gt.defs[0]?.source_hash;
+		if (!hash) return null;
+		// an unreadable source is shown as none
+		return (await op<{ text: string }>('blob.text', { hash }).catch(() => null))?.text ?? null;
+	});
+	const source = $derived(sourceText.value ?? null);
 	/** The failed verdict whose run log is open, and that log. */
 	let log = $state<{ id: string; text: string } | null>(null);
 
@@ -68,7 +78,6 @@
 		const text = (await op<{ text: string }>('blob.text', { hash }).catch(() => null))?.text;
 		log = { id, text: text ?? 'The log could not be read.' };
 	}
-	let error = $state<string | null>(null);
 	const active = $derived(g?.defs.find((d) => d.def_hash === g?.def_hash) ?? g?.defs[0]);
 	const isGuide = $derived(g?.runner === 'review' || g?.runner === 'manual');
 
@@ -104,7 +113,6 @@
 		return { w, h, pts: pts.join(' ') };
 	});
 
-	onMount(() => load());
 	// I-196: the gate's name and title are the top bar; its facts, ratchet, intents and versions
 	// the right aside.
 	useShell(() => ({
@@ -112,23 +120,9 @@
 		back: { to: 'skills', onclick: onClose },
 		right: g ? details : undefined
 	}));
-
-	async function load() {
-		try {
-			g = await op<Gate>('gate.get', { id: name });
-			const hash =
-				g.defs.find((d) => d.def_hash === g!.def_hash)?.source_hash ?? g.defs[0]?.source_hash;
-			if (hash)
-				source =
-					// an unreadable source is shown as none
-					(await op<{ text: string }>('blob.text', { hash }).catch(() => null))?.text ?? null;
-		} catch (e) {
-			error = errorText(e);
-		}
-	}
 </script>
 
-{#if error}<p class="error" role="alert">{error}</p>{/if}
+{#if gate.error}<p class="error" role="alert">{gate.error}</p>{/if}
 
 {#if g}
 	{#if g.description}<p class="desc">{g.description}</p>{/if}
@@ -140,10 +134,7 @@
 					<span class="label">Latest</span>
 					<span class="big">{formatValue(latest?.value)}</span>
 					{#if latest}<small>
-							{latest.pr_number ? `PR #${latest.pr_number}` : 'main'} · {latest.commit_sha.slice(
-								0,
-								7
-							)}
+							{latest.pr_number ? `PR #${latest.pr_number}` : 'main'} · {short(latest.commit_sha)}
 							· {ago(latest.at)}
 						</small>{/if}
 				</div>
@@ -175,7 +166,7 @@
 					runs on main
 				</p>
 			{:else}
-				<p class="empty">The trend appears after two runs on main.</p>
+				<p class="empty note">The trend appears after two runs on main.</p>
 			{/if}
 		</section>
 	{/if}
@@ -184,7 +175,7 @@
 		<section class="card">
 			<h3 class="eyebrow">{isGuide ? 'Guideline' : 'Source'}</h3>
 			{#if source == null}
-				<p class="empty">Source not available.</p>
+				<p class="empty note">Source not available.</p>
 			{:else if isGuide}
 				<Markdown text={source} />
 			{:else}
@@ -201,7 +192,7 @@
 							<span class="dot"></span>
 							<span class="v">{v.value} <small>limit {v.limit_value}</small></span>
 							<a href={`${REPO}/commit/${v.commit_sha}`} target="_blank" rel="noopener noreferrer">
-								{v.commit_sha.slice(0, 7)}
+								{short(v.commit_sha)}
 							</a>
 							<span class="where">{v.pr_number ? `PR #${v.pr_number}` : 'main'}</span>
 							<span class="when">
@@ -215,14 +206,14 @@
 							{#if log?.id === v.id}<pre class="runlog">{log.text}</pre>{/if}
 						</li>
 					{:else}
-						<li class="empty">Not measured yet.</li>
+						<li class="empty note">Not measured yet.</li>
 					{/each}
 				</ul>
 			</section>
 		{/if}
 	</div>
-{:else if !error}
-	<p class="empty">Loading...</p>
+{:else if !gate.error}
+	<p class="empty note">Loading...</p>
 {/if}
 
 {#snippet details()}
@@ -241,7 +232,7 @@
 				},
 				{ label: 'Baseline', value: isGuide ? '' : (g.baseline ?? 'none yet') },
 				{ label: 'Source', value: active?.spec.path ?? '' },
-				{ label: 'Version', value: g.def_hash ? `b3:${g.def_hash.slice(0, 12)}` : '' }
+				{ label: 'Version', value: g.def_hash ? `b3:${short(g.def_hash, 12)}` : '' }
 			]}
 		/>
 		{#if !isGuide}
@@ -257,9 +248,9 @@
 				{/if}
 				<ul class="baselines">
 					{#each g.baselines as b (b.at)}
-						<li>{b.value} <small>{b.commit_sha.slice(0, 7)} · {ago(b.at)}</small></li>
+						<li>{b.value} <small>{short(b.commit_sha)} · {ago(b.at)}</small></li>
 					{:else}
-						<li class="empty">No baseline yet: it is set by the first passing run on main.</li>
+						<li class="empty note">No baseline yet: it is set by the first passing run on main.</li>
 					{/each}
 				</ul>
 			</AsideSection>
@@ -274,7 +265,7 @@
 						</button>
 					</li>
 				{:else}
-					<li class="empty">
+					<li class="empty note">
 						{g.scope === 'global' ? 'Every intent (global).' : 'No intent yet.'}
 					</li>
 				{/each}
@@ -285,21 +276,17 @@
 			<ul class="defs">
 				{#each g.defs as d (d.def_hash)}
 					<li class:on={d.def_hash === g.def_hash}>
-						b3:{d.def_hash.slice(0, 10)} <small>{d.rule} · {ago(d.created_at)}</small>
+						b3:{short(d.def_hash, 10)} <small>{d.rule} · {ago(d.created_at)}</small>
 					</li>
 				{/each}
 			</ul>
-			<p class="empty">A new version takes effect when its intent's PR merges.</p>
+			<p class="empty note">A new version takes effect when its intent's PR merges.</p>
 		</AsideSection>
 	{/if}
 {/snippet}
 
 <style>
-	.error {
-		color: var(--red);
-	}
-	.empty {
-		color: var(--muted);
+	.note {
 		margin: 0;
 	}
 	.desc {
@@ -325,13 +312,13 @@
 		gap: 0.2rem;
 	}
 	.label {
-		font-size: 0.62rem;
-		letter-spacing: 0.14em;
+		font-size: var(--text-2xs);
+		letter-spacing: var(--tracking-label);
 		text-transform: uppercase;
 		color: var(--muted);
 	}
 	.big {
-		font-size: clamp(2.4rem, 5vw, 3.6rem);
+		font-size: var(--text-display);
 		font-weight: 600;
 		line-height: 1;
 		color: var(--ink);
@@ -365,7 +352,7 @@
 		align-items: center;
 		gap: 0.35rem;
 		margin: 0.3rem 0 0;
-		font-size: 0.75rem;
+		font-size: var(--text-xs);
 		color: var(--muted);
 	}
 	.key {
@@ -394,7 +381,7 @@
 		padding: 0.8rem;
 		border-radius: var(--radius-sm);
 		background: var(--card-2);
-		font-size: 0.78rem;
+		font-size: var(--text-sm);
 	}
 	ul {
 		list-style: none;
@@ -407,7 +394,7 @@
 		gap: 0.6rem;
 		align-items: center;
 		padding: 0.35rem 0;
-		font-size: 0.85rem;
+		font-size: var(--text-sm);
 		border-bottom: 1px solid var(--line);
 	}
 	.log {
@@ -418,7 +405,7 @@
 		background: none;
 		color: var(--red);
 		font: inherit;
-		font-size: 0.78rem;
+		font-size: var(--text-sm);
 		cursor: pointer;
 	}
 	.runlog {
@@ -444,16 +431,16 @@
 	}
 	small {
 		color: var(--muted);
-		font-size: 0.72rem;
+		font-size: var(--text-xs);
 	}
 	.where,
 	.when {
-		font-size: 0.75rem;
+		font-size: var(--text-xs);
 		color: var(--muted);
 	}
 	a {
 		font-family: ui-monospace, monospace;
-		font-size: 0.78rem;
+		font-size: var(--text-sm);
 	}
 	.ratchet {
 		width: 100%;
@@ -468,12 +455,12 @@
 	.baselines li,
 	.defs li {
 		padding: 0.25rem 0;
-		font-size: 0.85rem;
+		font-size: var(--text-sm);
 		color: var(--ink);
 	}
 	.defs li {
 		font-family: ui-monospace, monospace;
-		font-size: 0.78rem;
+		font-size: var(--text-sm);
 		color: var(--muted);
 	}
 	.defs li.on {
@@ -484,15 +471,15 @@
 		cursor: pointer;
 		display: block;
 		padding: 0.3rem 0;
-		font-size: 0.88rem;
+		font-size: var(--text-md);
 		color: var(--ink);
 	}
 	.link:hover {
 		text-decoration: underline;
 	}
 	.tag {
-		font-size: 0.62rem;
-		letter-spacing: 0.12em;
+		font-size: var(--text-2xs);
+		letter-spacing: var(--tracking-label);
 		color: var(--muted);
 		margin-right: 0.45rem;
 	}

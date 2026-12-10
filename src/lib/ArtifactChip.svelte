@@ -31,11 +31,11 @@
 		max-width: 100%;
 		padding: 0.15rem 0.55rem;
 		border: 1px solid var(--line);
-		border-radius: 999px;
+		border-radius: var(--radius-pill);
 		background: var(--card-2);
 		color: var(--ink);
 		font: inherit;
-		font-size: 0.74rem;
+		font-size: var(--text-xs);
 		text-decoration: none;
 		cursor: pointer;
 	}

@@ -2,9 +2,9 @@
 	// I-11: the one human step before live. The release waiting in Proposal is signed with the
 	// person's passkey; it then goes live by itself. A deliberate write control: a button, no
 	// input field (G-5). Admins only; the API refuses agents.
-	import { errorText, op } from './data.svelte';
+	import { action, op, query } from './data.svelte';
+	import { short } from './format';
 	import { startAuthentication } from '@simplewebauthn/browser';
-	import { onMount } from 'svelte';
 	import { REPO } from './intents.svelte';
 	import {
 		cardOrder,
@@ -23,52 +23,35 @@
 	let { carried = $bindable([]), onOpen }: { carried?: string[]; onOpen?: (name: string) => void } =
 		$props();
 
-	let release = $state<Release | null>(null);
-	let busy = $state(false);
+	const pending = query(() => op<Release | null>('release.pending'));
+	const release = $derived(pending.value ?? null);
+	$effect(() => {
+		carried = release?.intents.map((i) => i.id) ?? [];
+	});
 	let note = $state<string | null>(null);
-	let failed = $state<string | null>(null);
 	let more = $state<Record<string, boolean>>({});
 
-	async function load() {
-		release = await op<Release | null>('release.pending').catch((e) => {
-			failed = errorText(e);
-			return null;
-		});
-		carried = release?.intents.map((i) => i.id) ?? [];
-	}
-
-	async function signIt() {
-		if (!release) return;
-		busy = true;
+	const sign = action(async (r: Release) => {
 		note = null;
-		failed = null;
-		try {
-			const options = await op<Parameters<typeof startAuthentication>[0]['optionsJSON']>(
-				'release.challenge',
-				{ release: release.id }
-			);
-			const response = await startAuthentication({ optionsJSON: options });
-			const done = await op<{ signed_by: string }>('release.sign', {
-				release: release.id,
-				response
-			});
-			note = `Signed by ${done.signed_by}. It goes live by itself.`;
-			await load();
-		} catch (e) {
-			failed = errorText(e);
-		} finally {
-			busy = false;
-		}
-	}
-
-	onMount(load);
+		const options = await op<Parameters<typeof startAuthentication>[0]['optionsJSON']>(
+			'release.challenge',
+			{ release: r.id }
+		);
+		const response = await startAuthentication({ optionsJSON: options });
+		const done = await op<{ signed_by: string }>('release.sign', { release: r.id, response });
+		note = `Signed by ${done.signed_by}. It goes live by itself.`;
+		await pending.reload();
+	});
+	const signIt = () => release && sign.run(release);
+	const busy = $derived(sign.busy);
+	const failed = $derived(sign.error ?? pending.error);
 </script>
 
 {#if release}
 	<button
 		class="sign"
 		disabled={busy}
-		title={`${release.name}: next ${release.next_sha.slice(0, 7)}, ${release.intents.map((i) => i.name).join(', ')}`}
+		title={`${release.name}: next ${short(release.next_sha)}, ${release.intents.map((i) => i.name).join(', ')}`}
 		onclick={signIt}
 	>
 		{busy ? 'Signing...' : signLabel(release.intents)}
@@ -133,12 +116,12 @@
 		list-style: none;
 		margin: 0.35rem 0 0;
 		padding: 0;
-		font-size: 0.75rem;
+		font-size: var(--text-xs);
 	}
 	.rcard {
 		margin-top: 0.35rem;
 		padding: 0.45rem 0.6rem;
-		border-radius: 10px;
+		border-radius: var(--radius-xs);
 		background: var(--card);
 		box-shadow: var(--shadow);
 		min-width: 0;
@@ -170,10 +153,10 @@
 	}
 	.chip {
 		padding: 0 0.4rem;
-		border-radius: 999px;
+		border-radius: var(--radius-pill);
 		background: var(--line);
 		color: var(--muted);
-		font-size: 0.68rem;
+		font-size: var(--text-xs);
 		white-space: nowrap;
 	}
 	.chip.loud {
@@ -183,7 +166,7 @@
 	}
 	.meta {
 		color: var(--muted);
-		font-size: 0.68rem;
+		font-size: var(--text-xs);
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -196,7 +179,7 @@
 	}
 	dt {
 		font-weight: 700;
-		font-size: 0.68rem;
+		font-size: var(--text-xs);
 		color: var(--muted);
 	}
 	dd {
@@ -215,7 +198,7 @@
 		background: none;
 		padding: 0;
 		font: inherit;
-		font-size: 0.68rem;
+		font-size: var(--text-xs);
 		color: var(--muted);
 		text-decoration: underline;
 		cursor: pointer;
@@ -224,14 +207,14 @@
 		list-style: none;
 		margin: 0.4rem 0 0;
 		padding: 0;
-		font-size: 0.7rem;
+		font-size: var(--text-xs);
 		color: var(--muted);
 	}
 	.links {
 		display: flex;
 		gap: 0.6rem;
 		margin: 0.35rem 0 0;
-		font-size: 0.7rem;
+		font-size: var(--text-xs);
 	}
 	.loud {
 		color: var(--red);
@@ -243,10 +226,10 @@
 		width: 100%;
 		box-sizing: border-box;
 		font: inherit;
-		font-size: 0.85rem;
+		font-size: var(--text-sm);
 		font-weight: 700;
 		padding: 0.55rem 0.8rem;
-		border-radius: 10px;
+		border-radius: var(--radius-xs);
 		border: 0;
 		background: var(--amber);
 		color: var(--amber-ink);
@@ -270,9 +253,9 @@
 		box-sizing: border-box;
 		margin: 0.35rem 0 0;
 		padding: 0.45rem 0.8rem;
-		border-radius: 10px;
+		border-radius: var(--radius-xs);
 		background: color-mix(in srgb, var(--amber) 22%, var(--card));
 		color: var(--ink);
-		font-size: 0.8rem;
+		font-size: var(--text-sm);
 	}
 </style>

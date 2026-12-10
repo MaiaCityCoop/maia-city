@@ -1,8 +1,7 @@
 <script lang="ts">
 	// One artifact, blob or link, with a preview in place and what references it.
-	import { errorText, op } from './data.svelte';
+	import { op, query } from './data.svelte';
 	import { ago } from './format';
-	import { onMount } from 'svelte';
 	import { blobUrl as urlOf, openBlob } from './blobs';
 	import BlobImage from './BlobImage.svelte';
 	import Icon from './Icon.svelte';
@@ -41,11 +40,23 @@
 			trace: { id: string; kind: string; title: string; at: string; intent: string | null }[];
 		};
 	};
-	let r = $state<Full | null>(null);
-	let error = $state<string | null>(null);
+	const q = query(() => op<Full>('artifact.get', { id }));
+	const r = $derived(q.value ?? null);
 	/** What the preview shows: a signed URL for PDFs, text for text blobs (images: BlobImage). */
-	let blobUrl = $state<string | null>(null);
-	let text = $state<string | null>(null);
+	const preview = query(async () => {
+		const a = q.value;
+		if (!a?.blob_hash) return { blobUrl: null, text: null };
+		if (a.blob_type === 'application/pdf') return { blobUrl: await urlOf(a.blob_hash), text: null };
+		if (a.blob_type?.startsWith('image/')) return { blobUrl: null, text: null };
+		const text = await op<{ text: string }>('blob.text', { hash: a.blob_hash })
+			.then((t) => t.text)
+			// a text that cannot be read shows the artifact without it
+			.catch(() => null);
+		return { blobUrl: null, text };
+	});
+	const blobUrl = $derived(preview.value?.blobUrl ?? null);
+	const text = $derived(preview.value?.text ?? null);
+	const error = $derived(q.error ?? preview.error);
 
 	const group = $derived(r ? artifactGroup(r) : null);
 	const type = $derived(r?.blob_type ?? '');
@@ -62,22 +73,6 @@
 	});
 
 	const open = () => openBlob(r!.blob_hash!);
-
-	onMount(async () => {
-		try {
-			r = await op<Full>('artifact.get', { id });
-			if (r.blob_hash) {
-				if (r.blob_type === 'application/pdf') blobUrl = await urlOf(r.blob_hash);
-				else if (!r.blob_type?.startsWith('image/'))
-					text = await op<{ text: string }>('blob.text', { hash: r.blob_hash })
-						.then((t) => t.text)
-						// a text that cannot be read shows the artifact without it
-						.catch(() => null);
-			}
-		} catch (e) {
-			error = errorText(e);
-		}
-	});
 
 	// I-196: the artifact's title is the top bar; its facts and who references it the right aside.
 	useShell(() => ({
@@ -123,17 +118,17 @@
 					<span class="hint">Links open on their own site.</span>
 				</div>
 			{:else}
-				<p class="empty">No preview for {type || 'this file'}.</p>
+				<p class="empty flush">No preview for {type || 'this file'}.</p>
 			{/if}
 		</section>
 		<ArtifactAbout {r} />
 	</div>
 {:else if !error}
-	<p class="empty">Loading...</p>
+	<p class="empty flush">Loading...</p>
 {/if}
 
 {#snippet noImage()}
-	<p class="empty">The image is loading or could not be shown.</p>
+	<p class="empty flush">The image is loading or could not be shown.</p>
 {/snippet}
 
 {#snippet details()}
@@ -184,11 +179,7 @@
 {/snippet}
 
 <style>
-	.error {
-		color: var(--red);
-	}
-	.empty {
-		color: var(--muted);
+	.flush {
 		margin: 0;
 	}
 	.head {
@@ -204,7 +195,7 @@
 	}
 	.source {
 		margin: 0;
-		font-size: 0.85rem;
+		font-size: var(--text-sm);
 		color: var(--muted);
 		overflow-wrap: anywhere;
 	}
@@ -218,7 +209,7 @@
 		align-items: center;
 		gap: 0.4rem;
 		padding: 0.5rem 1rem;
-		border-radius: 999px;
+		border-radius: var(--radius-pill);
 		border: none;
 		background: var(--amber);
 		color: var(--amber-ink);
@@ -263,7 +254,7 @@
 		padding: 0.8rem;
 		border-radius: var(--radius-sm);
 		background: var(--card-2);
-		font-size: 0.8rem;
+		font-size: var(--text-sm);
 		white-space: pre-wrap;
 	}
 	.linkcard {
@@ -279,16 +270,16 @@
 		align-items: center;
 		gap: 0.4rem;
 		font-family: var(--serif);
-		font-size: 1.5rem;
+		font-size: var(--text-xl);
 		color: var(--ink);
 	}
 	.url {
-		font-size: 0.85rem;
+		font-size: var(--text-sm);
 		color: var(--text);
 		overflow-wrap: anywhere;
 	}
 	.hint {
-		font-size: 0.75rem;
+		font-size: var(--text-xs);
 		color: var(--muted);
 	}
 	/* The reference lists of the right aside and of its author list (ArtifactAuthors). */
@@ -302,7 +293,7 @@
 		cursor: pointer;
 		display: block;
 		padding: 0.35rem 0;
-		font-size: 0.88rem;
+		font-size: var(--text-md);
 		color: var(--ink);
 		overflow-wrap: anywhere;
 	}
@@ -313,15 +304,15 @@
 		text-decoration: underline;
 	}
 	.facts :global(.tag) {
-		font-size: 0.62rem;
-		letter-spacing: 0.12em;
+		font-size: var(--text-2xs);
+		letter-spacing: var(--tracking-label);
 		text-transform: uppercase;
 		color: var(--muted);
 		margin-right: 0.45rem;
 	}
 	.facts :global(.in) {
 		color: var(--muted);
-		font-size: 0.78rem;
+		font-size: var(--text-sm);
 		margin-left: 0.35rem;
 	}
 	@media (max-width: 900px) {
