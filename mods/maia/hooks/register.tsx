@@ -1,5 +1,5 @@
-// Maia City inside Claude Code (I-31), for what nothing else carries yet (I-217): live's rules and
-// the brain's wake as context (I-214, I-100), a cue on each prompt (I-109), the held claim kept
+// Maia City inside Claude Code (I-31), for what nothing else carries yet (I-217): the brain's wake
+// as context (I-100; live's rules reach a session through CLAUDE.md and rules.get, I-278), a cue on each prompt (I-109), the held claim kept
 // alive with board messages delivered mid-turn (I-26), and the session's images, sent files and
 // published artifacts put on the held intent (I-54). Cloud workers (cloud/worker.md) take, build and
 // own delegated intents; the board is on the web; live links PRs by branch; a cloud task dreams.
@@ -12,7 +12,6 @@ import type { HeldClaim, MediaState } from '../types';
 import { compacted, cue, newBrainSession, projectOf, wake } from './brain';
 import { deliverInbox, type InboxStep } from './inbox';
 import { executeTool, findLive, NO_LIVE } from './live';
-import { rules, RULES_BLOCK } from './rules';
 import {
 	MAX_MEDIA,
 	artifactLinks,
@@ -24,13 +23,13 @@ import {
 
 /** I-200: the live Maia City MCP as this session connects it (live.ts); null until found. */
 let SERVER: string | null = null;
-/** I-214: the context went out before the live server was found; it is read again once it is. */
+/** I-214: the wake went out before the live server was found; the context is read again once it is. */
 let OWED = false;
 /** The session's folder, from session.start. */
 let CWD = '';
 const PANE = 'maia-board';
 const HEARTBEAT_MS = 4 * 60_000;
-/** I-214: while the rules and the wake are owed, how often to look for a connector that joined late. */
+/** I-214: while the wake is owed, how often to look for a connector that joined late. */
 const FIND_MS = 60_000;
 
 const claim = atom({ plugin: 'maia', key: 'claim' } as const, null as HeldClaim | null, {
@@ -63,7 +62,7 @@ async function live($: Api): Promise<string | null> {
 	if (SERVER) return SERVER;
 	SERVER = await findLive($);
 	// I-214: the engine asks for the context once per conversation; when the connector joined after
-	// that, the rules and the wake were owed, and the engine reads the context again now.
+	// that, the wake was owed, and the engine reads the context again now.
 	if (SERVER && OWED) {
 		OWED = false;
 		$.ui.invalidate('prompt.context');
@@ -272,10 +271,10 @@ export const register: Register = (on) => {
 		return next(e);
 	});
 
-	// I-100, I-214: live's rules and the wake packet ride as context blocks on the first request and
-	// again after each compaction (the engine asks again then), so a client that drops the MCP's
-	// instructions still has the rules. Each is silent while missing. With no live server yet both
-	// are owed, and live() has the engine read the context again once the server is found.
+	// I-100, I-214: the wake packet rides as a context block on the first request and again after
+	// each compaction (the engine asks again then). It is silent while missing. With no live server
+	// yet it is owed, and live() has the engine read the context again once the server is found.
+	// Live's rules are not carried here: CLAUDE.md has the session read them with rules.get (I-278).
 	on('prompt.context', async ($, e, next) => {
 		const r = await next(e);
 		if (!(await live($))) {
@@ -283,17 +282,9 @@ export const register: Register = (on) => {
 			return r;
 		}
 		const exec = (calls: Call[]) => execute($, calls);
-		const project = await brainProject($);
-		const [law, text] = await Promise.all([
-			rules(exec),
-			// no wake: the session starts without the brain, never blocked by it
-			wake(exec, brain, project).catch(() => null)
-		]);
-		const blocks = [
-			...(law ? [{ name: RULES_BLOCK, text: law }] : []),
-			...(text ? [{ name: 'maiaBrain', text }] : [])
-		];
-		return blocks.length ? { ...r, blocks: [...r.blocks, ...blocks] } : r;
+		// no wake: the session starts without the brain, never blocked by it
+		const text = await wake(exec, brain, await brainProject($)).catch(() => null);
+		return text ? { ...r, blocks: [...r.blocks, { name: 'maiaBrain', text }] } : r;
 	});
 
 	// I-100: after a compaction the model no longer holds what it was cued.

@@ -3,7 +3,8 @@
 // scripts/pr.ts, which live links by branch (I-204); the board on the web shows the queue; the
 // 'Maia dreaming' cloud task dreams through the connector (brain.dream_claim, claude_only). So the
 // mod's local worker loop, the board in its pane (Take, the queue), its PR recording, its per-turn trace notes
-// and its dreaming are gone. What stays: live's rules and the wake as context (I-214, I-100), the
+// and its dreaming are gone. What stays: the wake as context (I-100; live's rules moved to CLAUDE.md
+// and rules.get, I-278), the
 // cue (I-109), the held claim's heartbeat and inbox (I-26) and session files with their switch
 // in the /maia pane (I-54).
 import { expect, mock, test } from 'bun:test';
@@ -42,9 +43,9 @@ test('only the cloud task dreams: nothing in the mod asks for a dream', () => {
 		expect(readFileSync(`${MOD}/hooks/${f}`, 'utf8'), f).not.toMatch(/dream_claim|dreamTick/);
 });
 
-test('what nothing else carries yet stays: rules, wake, cue, heartbeat, inbox, session files', () => {
+test('what nothing else carries yet stays: wake, cue, heartbeat, inbox, session files', () => {
 	const s = src();
-	expect(s).toMatch(/on\('prompt\.context'[\s\S]*RULES_BLOCK[\s\S]*maiaBrain/);
+	expect(s).toMatch(/on\('prompt\.context'[\s\S]*maiaBrain/);
 	expect(s).toMatch(/on\('prompt\.submit'[\s\S]*cue\(/);
 	expect(s).toMatch(/'intent\.heartbeat'/);
 	expect(s).toMatch(/deliverInbox\(/);
