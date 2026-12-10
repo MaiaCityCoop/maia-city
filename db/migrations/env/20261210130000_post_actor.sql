@@ -4,10 +4,10 @@
 -- its data. Zernio's writes and a post's link go through the one outbox.
 ALTER TABLE forge_outbox DROP CONSTRAINT forge_outbox_kind_check;
 ALTER TABLE forge_outbox ADD CONSTRAINT forge_outbox_kind_check CHECK (kind IN
-	('check', 'dispatch', 'fire', 'automerge', 'heal', 'label', 'publish', 'read', 'reschedule', 'cancel', 'link'));
+	('check', 'dispatch', 'fire', 'automerge', 'heal', 'label', 'mail', 'publish', 'read', 'reschedule', 'cancel', 'link'));
 ALTER TABLE forge_outbox DROP CONSTRAINT forge_outbox_adapter_check;
 ALTER TABLE forge_outbox ADD CONSTRAINT forge_outbox_adapter_check
-	CHECK (adapter IN ('github', 'claudeTasks', 'zernio', 'stories'));
+	CHECK (adapter IN ('github', 'claudeTasks', 'postmark', 'zernio', 'stories'));
 
 -- Once: every post Zernio has becomes its actor, and an unsettled one gets its tick now.
 INSERT INTO actor (kind, key, state, data)

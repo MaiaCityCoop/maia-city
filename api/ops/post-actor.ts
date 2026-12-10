@@ -42,8 +42,8 @@ const input = z.object({
 	timezone: z.string()
 });
 type Answer = z.output<typeof publication>;
-/** An outbox reply: Zernio's answer in result (none for a cancel). */
-const answer = z.object({ ok: z.boolean(), effect: z.string(), result: publication.optional() });
+/** An outbox reply (I-262's shape): Zernio's answer merged in beside ok and effect; none for a cancel. */
+const answer = publication.partial().extend({ ok: z.boolean(), effect: z.string() });
 
 const TRANSITIONS: [State, State][] = [
 	['approved', 'scheduled'],
@@ -137,9 +137,11 @@ export const postActor = defineActor({
 						zernio({ kind: 'publish', post: s.key, input: { ...m.payload, key: s.key } }, 'answer')
 					]
 				};
-			case 'answer':
-				if (!m.payload.result) return;
-				return learn(s.key, s.state, d, m.payload.result, d.sending);
+			case 'answer': {
+				const p = publication.safeParse(m.payload);
+				if (!p.success) return;
+				return learn(s.key, s.state, d, p.data, d.sending);
+			}
 			case 'event':
 				return learn(s.key, s.state, d, m.payload.publication, false);
 			case 'tick':

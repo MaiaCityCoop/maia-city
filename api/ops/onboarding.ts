@@ -5,7 +5,7 @@
 // buttons only.
 import * as z from 'zod';
 import { config } from '../config';
-import { sendMail } from '../mail';
+import { startMail } from '../mail';
 import { inviteValid, levelOf } from '../onboarding/levels';
 import { CITIZEN_SQL } from './citizen';
 import { audit, emailOf } from './members';
@@ -67,7 +67,13 @@ async function remember(ctx: OpContext) {
 		[ctx.user.id]
 	);
 	if (first.length)
-		await sendMail(ctx.user.email, 'level-2', { name: ctx.user.name }, { userId: ctx.user.id });
+		await startMail(
+			ctx,
+			'level-2',
+			ctx.user.email,
+			{ name: ctx.user.name },
+			{ userId: ctx.user.id }
+		);
 }
 
 async function status(ctx: OpContext) {
@@ -142,9 +148,10 @@ export const onboardingOps = [
 				[ctx.user.id, i.user ?? null, to]
 			);
 			const expiresAt = iso(row.expires_at);
-			await sendMail(
-				to!,
+			await startMail(
+				ctx,
 				'invite',
+				to!,
 				{
 					inviter: ctx.user.name,
 					expiresAt: `${expiresAt.slice(0, 16).replace('T', ' ')} UTC`,
