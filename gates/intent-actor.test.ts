@@ -40,7 +40,7 @@ const openPrs = () =>
 		at: Date.now(),
 		facts: facts as never
 	}));
-const forge: Forge = {
+const forge: Partial<Forge> = {
 	check: async () => {},
 	pulls: async (ns) =>
 		Object.fromEntries(ns.filter((n) => github.has(n)).map((n) => [n, github.get(n)!])) as never,

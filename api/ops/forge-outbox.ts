@@ -58,7 +58,8 @@ type Row = { id: string; kind: Write['kind']; body: Write; attempts: number; seq
 
 const serviceOf = adapterOf;
 /** Whether this environment can send to the service at all. */
-const reachable = async (s: Service) => (await outboxAdapter(s).reachable?.()) ?? true;
+const reachable = async (ctx: Pick<OpContext, 'forge'>, s: Service) =>
+	(await outboxAdapter(s).reachable?.(ctx)) ?? true;
 
 /** I-399: a write live cannot send, refused instead of dropped. */
 export class Unreachable extends Error {
@@ -72,10 +73,13 @@ export class Unreachable extends Error {
  * I-399: the adapters of these writes this environment cannot reach, with what each needs; on live
  * any is an error (Unreachable), off live they are only left out.
  */
-async function unreachable(writes: Write[]): Promise<Map<Service, string>> {
+async function unreachable(
+	ctx: Pick<OpContext, 'forge'>,
+	writes: Write[]
+): Promise<Map<Service, string>> {
 	const out = new Map<Service, string>();
 	for (const s of new Set(writes.map((w) => serviceOf(w.kind))))
-		if (!(await reachable(s))) out.set(s, outboxAdapter(s).needs ?? 'its credentials');
+		if (!(await reachable(ctx, s))) out.set(s, outboxAdapter(s).needs ?? 'its credentials');
 	return out;
 }
 
@@ -84,16 +88,17 @@ async function unreachable(writes: Write[]): Promise<Map<Service, string>> {
  * its step record says why), so no adapter drops them; off live it stands.
  */
 export async function failClosed<R extends { outcome: string; effects?: { write: Write }[] }>(
+	ctx: Pick<OpContext, 'forge'>,
 	r: R
 ): Promise<R | { outcome: 'failed'; error: string }> {
 	if (r.outcome !== 'ok' || !config.isLive) return r;
-	const out = await unreachable(r.effects!.map((e) => e.write));
+	const out = await unreachable(ctx, r.effects!.map((e) => e.write));
 	return out.size ? { outcome: 'failed', error: new Unreachable(out).message } : r;
 }
 
 /** Whether these writes may be recorded: false off live where one cannot be reached; on live a trace and an error. */
 async function mayRecord(ctx: OpContext, writes: Write[]): Promise<boolean> {
-	const out = await unreachable(writes);
+	const out = await unreachable(ctx, writes);
 	if (!out.size) return true;
 	if (!config.isLive) return false;
 	const err = new Unreachable(out);
@@ -136,8 +141,12 @@ export type Exec = (sql: string, params?: unknown[]) => Promise<unknown>;
  * reply is kept). Writes to a service this environment cannot reach are left out off live and an
  * error on live (I-399); says which were kept.
  */
-export async function enqueue(q: Exec, writes: { write: Write; reply?: Reply }[]) {
-	const out = await unreachable(writes.map((w) => w.write));
+export async function enqueue(
+	ctx: Pick<OpContext, 'forge'>,
+	q: Exec,
+	writes: { write: Write; reply?: Reply }[]
+) {
+	const out = await unreachable(ctx, writes.map((w) => w.write));
 	if (out.size && config.isLive) throw new Unreachable(out);
 	const ws = writes.filter((w) => !out.has(serviceOf(w.write.kind)));
 	if (!ws.length) return ws;
@@ -183,6 +192,7 @@ export async function send(ctx: OpContext, w: Write): Promise<Sent> {
 export async function sendAll(ctx: OpContext, writes: Write[]): Promise<number> {
 	await mayRecord(ctx, writes); // off live, enqueue leaves out what cannot be reached
 	const ws = await enqueue(
+		ctx,
 		(sql, params) => ctx.db.query(sql, params),
 		writes.map((write) => ({ write }))
 	);
@@ -355,7 +365,7 @@ async function drainService(ctx: OpContext, s: Service, max: number) {
 export async function drain(ctx: OpContext, max = 20) {
 	const done = { sent: 0, failed: 0 };
 	for (const s of Object.keys(OUTBOX) as Service[]) {
-		if (!(await reachable(s))) continue;
+		if (!(await reachable(ctx, s))) continue;
 		const a = outboxAdapter(s);
 		const go = (c: OpContext) => drainService(c, s, max);
 		// I-350: an adapter drained alone is skipped while another drain holds it.

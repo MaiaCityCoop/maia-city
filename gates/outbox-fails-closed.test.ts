@@ -56,18 +56,18 @@ test('sendAll and enqueue on live refuse too', async () => {
 	const { sendAll, enqueue } = await engine();
 	await expect(onLive(() => sendAll(ctx, [check as never]))).rejects.toThrow(/adapter_unreachable/);
 	await expect(
-		onLive(() => enqueue((q, p) => ctx.db.query(q, p), [{ write: check as never }]))
+		onLive(() => enqueue(ctx, (q, p) => ctx.db.query(q, p), [{ write: check as never }]))
 	).rejects.toThrow(/adapter_unreachable: github/);
 });
 
 test('on live, an actor step whose effect cannot be sent fails and says why', async () => {
 	const { failClosed } = await engine();
 	const ok = { outcome: 'ok' as const, effects: [{ write: check as never }] };
-	expect(await onLive(() => failClosed(ok))).toEqual({
+	expect(await onLive(() => failClosed(ctx, ok))).toEqual({
 		outcome: 'failed',
 		error: "adapter_unreachable: github needs the GitHub App's id and key"
 	});
-	expect(await failClosed(ok)).toBe(ok);
+	expect(await failClosed(ctx, ok)).toBe(ok);
 });
 
 test('Zernio without its key cannot be reached on live; off live the fake can', async () => {
