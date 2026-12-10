@@ -6,31 +6,28 @@
 // not_for_avenmaia. Now she may do full intent, todo, trace and artifact management through her
 // chat; outside her group (gate.define, members.list) and beyond her person she is refused with
 // authorize's own code, and a refusal still ends her turn instead of being retried (I-42).
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { beforeAll, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
+import type { User } from '../api/identity';
+import { useLocal } from '../test/helpers/local';
 
-let runOp: (name: string, input: unknown, user: any) => Promise<any>;
 let setAiGateway: (g: any) => void;
 let authorize: (user: any, capability: string) => void;
 let matrix: () => Record<string, string[]>;
-let stop = async () => {};
-const admin = { id: 'u-maia-acc', name: 'Sam', role: 'admin', liveRole: 'admin', agent: false };
+const admin: User = {
+	id: 'u-maia-acc',
+	name: 'Sam',
+	role: 'admin',
+	liveRole: 'admin',
+	agent: false
+};
+const { run } = useLocal('gate-acc', { env: { REDPILL_API_KEY: 'rp-test' } });
 const her = (role: string) => ({ ...admin, role, liveRole: role, agent: true, client: 'avenMAIA' });
 
 beforeAll(async () => {
-	process.env.REDPILL_API_KEY = 'rp-test';
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-acc-${process.pid}`
-	});
-	stop = local.stop;
-	({ runOp } = await import('../api/ops'));
 	({ setAiGateway } = await import('../api/ai'));
 	({ authorize, matrix } = await import('../api/access'));
 });
-afterAll(() => stop());
 
 const execute = (calls: unknown[], id = 'c1') => ({
 	role: 'assistant',
@@ -44,7 +41,7 @@ const execute = (calls: unknown[], id = 'c1') => ({
 async function chat(message: string, turns: unknown[]) {
 	let i = 0;
 	setAiGateway({ chat: async () => ({ message: turns[i++], verified: true }) });
-	const out = await runOp('maia.chat', { message }, admin);
+	const out = await run('maia.chat', { message }, admin);
 	return { out, asked: i };
 }
 
@@ -84,7 +81,7 @@ test('authorize decides: refused outside her group and beyond her person, with i
 
 test('through her chat she defines, edits, moves and archives an intent and manages its todos', async () => {
 	const goal = '## First principles\n\nCuts the old path.\n\n## Touches\n\n- api/x.ts';
-	const created = await runOp('intent.create', { title: 'Seed for avenMAIA' }, admin);
+	const created = await run('intent.create', { title: 'Seed for avenMAIA' }, admin);
 	const id = created.id;
 	const { out } = await chat('Define it, add a todo, then archive it.', [
 		execute([
@@ -102,7 +99,7 @@ test('through her chat she defines, edits, moves and archives an intent and mana
 		`trace.append ${id}`,
 		`intent.move ${id}`
 	]);
-	const got = await runOp('intent.get', { intent: id }, admin);
+	const got = await run('intent.get', { intent: id }, admin);
 	expect(got.state).toBe('archived');
 	expect(got.goal).toContain('## First principles');
 	expect(got.todos.length).toBe(1);
