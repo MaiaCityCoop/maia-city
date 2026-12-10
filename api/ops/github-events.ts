@@ -10,6 +10,7 @@ import { config } from '../config';
 import { getForge } from '../forge';
 import { log } from '../log';
 import { send } from './forge-outbox';
+import { linkPrByTitle } from './intents';
 import { defineOp, type OpContext } from './registry';
 
 /** GitHub's X-Hub-Signature-256: "sha256=" and the hex HMAC of the raw body. */
@@ -24,6 +25,8 @@ type Payload = {
 	action?: string;
 	pull_request?: {
 		number: number;
+		/** I-256: names the intent at its end, "... (I-123)". */
+		title?: string;
 		head: { sha: string; ref: string; repo?: { full_name: string } | null };
 		/** I-251: what live needs to switch auto-merge on. */
 		base?: { ref: string };
@@ -90,11 +93,28 @@ export async function applyDelivery(ctx: OpContext, id: string, event: string, p
 		[id, event]
 	);
 	if (!fresh) return { duplicate: true };
+	const linked = await linkOnOpen(ctx, event, p);
 	const prs = await touched(ctx, event, p);
 	const closed = p.pull_request && p.action === 'closed' ? [p.pull_request.number] : [];
 	const refreshed = await refresh(ctx, prs, closed);
 	const merging = await switchAutoMerge(ctx, event, p);
-	return { refreshed, closed: closed.length, merging };
+	return { refreshed, closed: closed.length, merging, linked };
+}
+
+/** The pull_request actions after which the PR's title may name its intent anew. */
+const LINK_ON = ['opened', 'reopened', 'edited'];
+
+/**
+ * I-256: live hears of a PR first, so it links the PR to the intent its title names right here,
+ * seconds before a cloud worker boots and looks for it (cloud/worker.md); the first gate run's link
+ * (api/ops/ci.ts) stays as the fallback for a lost delivery.
+ */
+async function linkOnOpen(ctx: OpContext, event: string, p: Payload) {
+	const pr = p.pull_request;
+	if (event !== 'pull_request' || !pr?.title || !LINK_ON.includes(p.action ?? '')) return null;
+	const [linked] = await ctx.db.query('SELECT 1 FROM intent WHERE pr_number = $1', [pr.number]);
+	if (linked) return null;
+	return linkPrByTitle(ctx, pr.number, pr.title, pr.head.ref, "GitHub's pull_request delivery");
 }
 
 /** The pull_request actions after which a ready PR's auto-merge is switched on (again). */

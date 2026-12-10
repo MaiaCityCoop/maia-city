@@ -87,7 +87,8 @@ test("each aside's button is a dark control, and its drawer's close tab while op
 });
 
 test("an open drawer's toggle slides with the drawer's edge", () => {
-	expect(layout).toContain('--drawer-width: min(var(--aside-width), 85vw);');
+	// I-257 made it a little wider (gates/drawer-phone.test.ts holds its size).
+	expect(layout).toMatch(/--drawer-width: min\([\d.]+rem, \d+vw\);/);
 	expect(decl(rule(shell, '.side'), 'width') ?? shell).toContain('var(--drawer-width)');
 	const open = rule(bar, '.toggle.close-tab');
 	expect(decl(open, 'transition')).toMatch(/transform/);
