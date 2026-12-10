@@ -3,7 +3,6 @@
 // a verified email on the same user. The token then carries it, so every environment (next) knows
 // the person is at level 2 without accounts of its own. The code mail goes out through live's
 // Postmark server; the level 2 mail is next's own (api/ops/onboarding.ts).
-import { runSystem } from '../ops';
 
 const PLACEHOLDER = /@passkey\.invalid$/;
 
@@ -18,5 +17,7 @@ export function emailClaims(user: { email?: string | null; emailVerified?: boole
  * mail.code run as the account system's declared principal (I-335): no person, no role to act with.
  */
 export async function sendCode(data: { email: string; otp: string; type: string }) {
+	// Loaded at call time: the ops import this module's index (levels), so a static import is a cycle.
+	const { runSystem } = await import('../ops');
 	await runSystem('accounts', 'mail.code', { email: data.email, otp: data.otp });
 }

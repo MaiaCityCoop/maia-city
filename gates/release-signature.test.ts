@@ -5,38 +5,25 @@
 // against that person's registered passkey. Promotion to live then runs by itself (I-56's
 // promote.yml, triggered by the signed release), and the live deploy refuses a commit no signed
 // release covers.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { beforeAll, expect, test } from 'bun:test';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 import type { CiClaims } from '../api/ci';
 import type { User } from '../api/identity';
+import { claims } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let run: (name: string, input: object, user: User) => Promise<any>;
-let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
-let sql: (q: string, p?: unknown[]) => Promise<any[]>;
 let app: { request: (path: string) => Promise<Response> };
 let origin = '';
 let rpID = '';
-let stop = async () => {};
 
 const person: User = { id: 'u-sam', name: 'Sam', role: 'admin', liveRole: 'admin', agent: false };
 const agent: User = { ...person, agent: true };
 const other: User = { id: 'u-eve', name: 'Eve', role: 'admin', liveRole: 'admin', agent: false };
+const { run, ci, sql } = useLocal('release', { as: person });
 
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-release-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input, user) => ops.runOp(name, input, user);
-	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
-	const { getAdapters } = await import('../api/adapters');
-	sql = (q, p = []) => getAdapters().db.query(q, p);
 	app = (await import('../api/index')).app as never;
 	const { config } = await import('../api/config');
 	origin = config.passkeyOrigins[0]!;
@@ -47,7 +34,6 @@ beforeAll(async () => {
 		"credentialID" text NOT NULL, counter integer NOT NULL, "deviceType" text, "backedUp" boolean,
 		transports text, "createdAt" timestamptz, aaguid text)`);
 });
-afterAll(() => stop());
 
 const b64u = (b: Buffer | Uint8Array) => Buffer.from(b).toString('base64url');
 
@@ -94,14 +80,7 @@ async function passkeyFor(user: User, credential: string) {
 	};
 }
 
-const next = (sha: string): CiClaims => ({
-	sha,
-	ref: 'refs/heads/next',
-	pr: null,
-	event: 'push',
-	branch: 'next',
-	runId: 'r-next'
-});
+const next = (sha: string): CiClaims => claims.main(sha, { branch: 'next', runId: 'r-next' });
 
 /** A merged intent being checked on next, as the pipeline leaves it (I-78). */
 async function tested(title: string, mergeSha: string) {

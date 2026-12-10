@@ -129,7 +129,7 @@
 {#snippet index()}
 	<nav class="index" aria-label="Profile sections">
 		{#each SECTIONS as [id, label] (id)}
-			<button class="plain" onclick={() => jump(id)}>{label}</button>
+			<button type="button" class="plain" onclick={() => jump(id)}>{label}</button>
 		{/each}
 	</nav>
 {/snippet}
@@ -190,7 +190,7 @@
 								</span>
 							</span>
 							{#if !d.current}
-								<button
+								<button type="button"
 									aria-label={`Sign out ${d.browser} on ${d.system}`}
 									onclick={() => signOutDevice(d.token)}
 									disabled={busy}
@@ -201,14 +201,14 @@
 						</li>
 					{/each}
 					<li class="row end">
-						<button onclick={signOutAllOthers} disabled={busy || others.length === 0}>
+						<button type="button" onclick={signOutAllOthers} disabled={busy || others.length === 0}>
 							Sign out of all other devices
 						</button>
 					</li>
 				{:else if sessions.stepUp}
 					<li class="row">
 						<span class="hint text-sm">{sessions.error}</span>
-						<button class="primary" onclick={confirmSessions} disabled={busy}>
+						<button type="button" class="primary" onclick={confirmSessions} disabled={busy}>
 							Confirm it's you
 						</button>
 					</li>
@@ -231,18 +231,18 @@
 					{#if confirmDelete}
 						{#if deleteStepUp}
 							<p class="hint text-sm">{STEP_UP_TEXT.delete}</p>
-							<button class="primary" onclick={() => confirmThen(remove)} disabled={busy}>
+							<button type="button" class="primary" onclick={() => confirmThen(remove)} disabled={busy}>
 								Confirm it's you
 							</button>
 						{/if}
 						<span class="actions">
-							<button class="delete" onclick={deleteAccount} disabled={busy}>
+							<button type="button" class="delete" onclick={deleteAccount} disabled={busy}>
 								Delete my account
 							</button>
-							<button onclick={() => (confirmDelete = false)} disabled={busy}>Keep it</button>
+							<button type="button" onclick={() => (confirmDelete = false)} disabled={busy}>Keep it</button>
 						</span>
 					{:else}
-						<button class="delete" onclick={() => (confirmDelete = true)} disabled={busy}>
+						<button type="button" class="delete" onclick={() => (confirmDelete = true)} disabled={busy}>
 							Delete account
 						</button>
 					{/if}

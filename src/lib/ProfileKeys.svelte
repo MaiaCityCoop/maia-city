@@ -55,8 +55,8 @@
 					{/if}
 				</span>
 				<span class="actions">
-					<button onclick={() => (editing = key.id)} disabled={busy}>Rename</button>
-					<button onclick={() => removeKey(key.id)} disabled={busy || keyList.length < 2}>
+					<button type="button" onclick={() => (editing = key.id)} disabled={busy}>Rename</button>
+					<button type="button" onclick={() => removeKey(key.id)} disabled={busy || keyList.length < 2}>
 						Remove
 					</button>
 				</span>
@@ -64,6 +64,6 @@
 		</li>
 	{/each}
 	<li class="row end">
-		<button class="primary" onclick={addKey} disabled={busy}>Add a passkey</button>
+		<button type="button" class="primary" onclick={addKey} disabled={busy}>Add a passkey</button>
 	</li>
 </ul>

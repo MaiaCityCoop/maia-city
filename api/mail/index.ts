@@ -14,10 +14,13 @@ import type { OpContext } from '../ops/registry';
 import { kindOf } from './actors';
 
 export { kindOf };
+/** I-374: the flows and templates, for the mail.flows op. */
+export { FLOWS, type FlowName, type FlowValues } from './flows';
+export { templates, type TemplateName, type Templates } from './templates';
 import { FLOWS, type FlowName, type FlowValues } from './flows';
 import { templates, type TemplateName, type Templates } from './templates';
 import { credential, SECRETS } from '../services';
-import { postmarkWebhookAuth } from './webhook';
+import { postmarkWebhookAuth } from '../postmark-webhook';
 
 export type Sent = {
 	to: string;

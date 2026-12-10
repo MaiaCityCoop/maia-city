@@ -8,19 +8,13 @@
 // not hold, so the re-run measures it. Within one attempt the plan never moves.
 import { afterEach, expect, test } from 'bun:test';
 import type { CiClaims } from '../api/ci';
-import type { Forge } from '../api/forge';
 import { useBrain } from '../test/helpers/brain';
+import { b64, claims as ciClaims, gateDef, recordingForge } from '../test/helpers/fixtures';
 
 const { run, sql } = useBrain('replan-on-rerun');
 
-const claims = (pr: number, attempt: number): CiClaims => ({
-	sha: 'd'.repeat(40),
-	ref: `refs/pull/${pr}/merge`,
-	pr,
-	event: 'pull_request',
-	runId: `run-${pr}`,
-	attempt
-});
+const claims = (pr: number, attempt: number): CiClaims =>
+	ciClaims.pr(pr, 'd'.repeat(40), { runId: `run-${pr}`, attempt });
 type Planned = { gate_id: string; def_hash: string; name: string };
 type Plan = { intent: string | null; gates: Planned[] };
 const ci = async (name: string, input: object, c: CiClaims) =>
@@ -30,35 +24,29 @@ const plan = (pr: number, attempt: number) =>
 
 async function forge(titles: Record<number, string>) {
 	const { setForge } = await import('../api/forge');
-	const f: Forge = {
-		check: async () => {},
-		pulls: async () => ({}),
+	const { forge: f } = recordingForge({
 		title: async (pr) => {
 			const t = titles[pr];
 			if (t == null) throw new Error('github unreachable');
 			return t;
 		},
 		branch: async (pr) => `avenMAIA/pr-${pr}`
-	};
+	});
 	setForge(f);
 }
 afterEach(async () => (await import('../api/forge')).setForge(null));
 
-const source = (s: string) => ({ base64: Buffer.from(`// ${s}`).toString('base64') });
+const source = (s: string) => ({ base64: b64(`// ${s}`) });
 
 /** A defined intent proposing a new gate. */
 async function intentWithGate(title: string, scope = 'referenced') {
 	const intent = await run('intent.create', { title });
 	await sql(`UPDATE intent SET state = 'defined' WHERE id = $1`, [intent.id]);
-	const def = {
+	const def = gateDef(`gates/${intent.id}.test.ts`, {
 		intent: intent.id,
 		title: `${title} holds`,
-		runner: 'test',
-		spec: { path: `gates/${intent.id}.test.ts` },
-		rule: '== 1',
-		strength: 'tested',
 		scope
-	};
+	});
 	const gate = await run('gate.define', { ...def, source: source(`${title} v1`) });
 	const [{ seq }] = await sql(`SELECT seq FROM intent WHERE id = $1`, [intent.id]);
 	const redefine = async (v: string) =>

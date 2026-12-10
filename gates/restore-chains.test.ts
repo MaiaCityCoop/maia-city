@@ -1,3 +1,4 @@
+// v2 (I-379): the revert's landing on main (gate.revert) puts gates back, not the hand-back.
 // I-296: a hand-back puts a gate back only where the blamed intent's version is still the gate's.
 // Found by I-288's pipeline model: a and b both version one gate, both merge, bisect blames a, and
 // the old restore set the gate to what a replaced while b was merged and required its own version.
@@ -50,20 +51,25 @@ test("blaming an earlier merge keeps a later intent's version and re-links its u
 		const g = await run('gate.get', { id });
 		return { def_hash: g.def_hash, state: g.state };
 	};
+	// I-379: each merge lands on its own main commit, and the revert of that commit undoes it.
+	const merged = { 7: '7'.repeat(40), 8: '8'.repeat(40) } as Record<number, string>;
+	const at = (s: string) => ({ ...main, sha: s });
 	for (const pr of [7, 8]) {
-		await ci('gate.apply', { pr });
-		await ci('state.merged', { pr });
+		await ops.runCiOp('gate.apply', { pr }, at(merged[pr]!));
+		await ops.runCiOp('state.merged', { pr }, at(merged[pr]!));
 	}
 	expect(await gate(versioned.id)).toEqual({ def_hash: vb.def_hash, state: 'active' });
 	expect((await gate(retired.id)).state).toBe('retired');
 
-	// Bisect blames a while b stays merged: b's versions stay.
-	await ci('state.red', { pr: 7, sha, gates: ['G-1'] });
+	// Bisect blames a while b stays merged, and a's revert lands: b's versions stay.
+	await ci('state.red', { pr: 7, sha: merged[7]!, gates: ['G-1'] });
+	await ci('gate.revert', { shas: [merged[7]!] });
 	expect(await gate(versioned.id)).toEqual({ def_hash: vb.def_hash, state: 'active' });
 	expect((await gate(retired.id)).state).toBe('retired');
 
 	// b's undo now leads to what a replaced, not to a's version that never stayed.
-	await ci('state.red', { pr: 8, sha, gates: ['G-1'] });
+	await ci('state.red', { pr: 8, sha: merged[8]!, gates: ['G-1'] });
+	await ci('gate.revert', { shas: [merged[8]!] });
 	expect(await gate(versioned.id)).toEqual({ def_hash: versioned.def_hash, state: 'active' });
 	expect(await gate(retired.id)).toEqual({ def_hash: retired.def_hash, state: 'active' });
 });

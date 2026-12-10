@@ -6,7 +6,7 @@ import { SCHEMA, seedStore, takeHandle, userKey } from './session';
 
 export { STATE_HINT, STATE_LABEL, STATES, type State } from './stages';
 import type { State } from './stages';
-import type { PrFacts } from './waiting';
+import type { PrFacts } from '../../api/shared';
 
 export type IntentCard = {
 	id: string;
@@ -192,7 +192,7 @@ function firstFromBoot(name: string) {
 /** An artifact as the library lists it. */
 export type LibraryArtifact = Artifact & { created_at: string; refs: number };
 
-export { artifactGroup, type ArtifactGroup } from './artifact-group';
+export { artifactGroup, type ArtifactGroup } from '../../api/shared';
 
 /** One line saying where an artifact comes from: its site, or its hash and size. */
 export function artifactSource(r: Artifact): string {

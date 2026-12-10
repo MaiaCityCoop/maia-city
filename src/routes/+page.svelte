@@ -5,7 +5,6 @@
 	import { authClient, clearSession, completeHandoff, redeemHandoff, type Me } from '#lib/api.ts';
 	import Auth from '#lib/Auth.svelte';
 	import { boot, forget, rememberedMe } from '#lib/session.ts';
-	import Icon from '#lib/Icon.svelte';
 	import Dashboard from '#lib/Dashboard.svelte';
 	import GateLibrary from '#lib/GateLibrary.svelte';
 	import GateView from '#lib/GateView.svelte';
@@ -213,6 +212,7 @@
 		class="account radius-lg"
 		aria-label={authMode === 'join' ? 'Join the waitlist' : 'Sign in'}
 		onclick={(e) => e.target === dialog && dialog?.close()}
+		onkeydown={(e) => e.key === 'Escape' && dialog?.close()}
 	>
 		<button type="button" class="close text-lg" aria-label="Close" onclick={() => dialog?.close()}>
 			&#215;
@@ -222,14 +222,16 @@
 {:else}
 	<main class:fit={me && isAdmin && !handoffTo && view === 'intents' && !route.i}>
 		<Shell title={routeTitle(view)} {center}>
-			{#if handoff.error}<p class="error" role="alert">{handoff.error}</p>{/if}
+			{#if handoff.error}
+				<p class="error" role="alert">{handoff.error}</p>
+			{/if}
 
 			{#if loading}
 				<p>Loading…</p>
 			{:else if me && handoffTo}
 				<section class="handoff card">
 					<p>Sign <strong>{handoffTo}</strong> in as <strong>{me.name}</strong>?</p>
-					<button onclick={continueHandoff}>Continue to {handoffTo}</button>
+					<button type="button" onclick={continueHandoff}>Continue to {handoffTo}</button>
 				</section>
 			{:else if me && view === 'journey'}
 				<!-- I-146: the onboarding, for everyone signed in; its own chunk. -->
@@ -356,7 +358,10 @@
 		{#if isAdmin && chatOpen}
 			<MaiaChat
 				onClose={() => (chatOpen = false)}
-				onIntent={(i) => ((chatOpen = false), go({ v: 'intents', i }))}
+				onIntent={(i) => {
+					chatOpen = false;
+					go({ v: 'intents', i });
+				}}
 			/>
 		{/if}
 	</main>

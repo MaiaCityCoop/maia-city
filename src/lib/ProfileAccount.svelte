@@ -39,7 +39,7 @@
 			/>
 		{:else}
 			<span class="what"><span class="label">Name</span><strong>{account.name}</strong></span>
-			<button aria-label="Change name" onclick={() => (editing = true)} disabled={busy}>
+			<button type="button" aria-label="Change name" onclick={() => (editing = true)} disabled={busy}>
 				Change
 			</button>
 		{/if}
@@ -61,7 +61,7 @@
 			{/if}
 		</span>
 		{#if !addingEmail}
-			<button
+			<button type="button"
 				aria-label={realEmail(account) ? 'Change email' : 'Add email'}
 				onclick={() => (addingEmail = true)}
 				disabled={busy}
@@ -79,7 +79,7 @@
 					reload();
 				}}
 			/>
-			<button onclick={() => (addingEmail = false)}>Cancel</button>
+			<button type="button" onclick={() => (addingEmail = false)}>Cancel</button>
 		</li>
 	{/if}
 </ul>
