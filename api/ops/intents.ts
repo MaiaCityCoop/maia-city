@@ -10,10 +10,10 @@ import { waitsOf } from './needs';
 import { DELIVERED, openWork } from './open-work';
 import { defineOp, OpError, type OpContext } from './registry';
 import { offsetOf, paged, PAGING } from './page';
-import { thumbnailFor } from '../thumbs/store';
+import { thumbnailFor } from './thumbnails';
 import { storeBlob } from './blob-store';
 
-// I-284: the blob store moved to its own module (api/thumbs needs it too); its old importers keep
+// I-284: the blob store moved to its own module (thumbnails needs it too); its old importers keep
 // reading it here.
 export { blobHash, storeBlob } from './blob-store';
 

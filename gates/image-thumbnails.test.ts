@@ -4,8 +4,7 @@
 // tile and is not tried again. In the browser, a link that expired is asked for once more, fresh.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import jpeg from 'jpeg-js';
-import { PNG } from 'pngjs';
+import { PhotonImage } from '@cf-wasm/photon/node';
 import type { User } from '../api/identity';
 import { nextSrc } from '../src/lib/blob-src';
 
@@ -25,7 +24,7 @@ beforeAll(async () => {
 	stop = local.stop;
 	sql = (q, p = []) => local.adapters.db.query(q, p);
 	const ops = await import('../api/ops');
-	const { backfillThumbnails } = await import('../api/thumbs/store');
+	const { backfillThumbnails } = await import('../api/ops/thumbnails');
 	run = (name, input = {}) => ops.runOp(name, input, admin);
 	backfill = () => backfillThumbnails(ops.contextFor(admin));
 });
@@ -41,20 +40,22 @@ function pixels(width: number, height: number) {
 	}
 	return { width, height, data };
 }
-const jpegOf = (w: number, h: number) => new Uint8Array(jpeg.encode(pixels(w, h), 90).data);
-const pngOf = (w: number, h: number) =>
-	new Uint8Array(
-		PNG.sync.write(
-			Object.assign(new PNG({ width: w, height: h }), { data: Buffer.from(pixels(w, h).data) })
-		)
-	);
-/** 480 x 320, lossy: smaller than a thumbnail would be. */
-const WEBP = Uint8Array.from(
-	Buffer.from(
-		'UklGRs4DAABXRUJQVlA4IMIDAABQOwCdASrgAUABPpFIoU0lpCMiIAgAsBIJZ27hd9MAvP/r+H/sS6wFH/+n9q/jclBJgHBv6f5/oAFOt/PwxyjT0lFmG3XwQpJZyKay7Lfz5H3tH6I6ybbAVZNtgKsm2wCToppeJNZdlv5+GOUaekosw26+CFJKlPr4IUks5FNZdlv5+GOUaekosw26+BUvBSUWYbdfBCklnIprLst/PwxyjT0dA6Lcp7IFSNaE/4hXwXH2M0Z3UpFZuCJDT0lFmG3XwQpJZyKay7Lfz8Mco09G+jIrKQqzdHmbo8zdHmbo8zdHmaf+hAL0IBehAL0IBehAL0IBehAIdLIWW/n4Y5Rp6SizDbr4IUks5FNZbpyzkU1l2W/n4Y5Rp6SizDbr4IUks5C8fNeoqfvPUVP3nqKn7z1FTO1PghSSzkU1l2W/n4Y5Rp6SizDbr4FS8FJRZht18EKSWcimsuy38/DHKNPRwgUlFmG3XwQpJZyKay7Lfz8Mco09JPTRijT0lFmG3XwQpJZyKay7Lfz8McoyfvPwxyjT0lFmG3XwQpJZyKay7Lfz8JjLst/PwxyjT0lFmG3XwQpJZyKay7LcRK1kuG9lrIVlQL866a1CYfpwIoLfhjlGnpKLMNuvghSSzkU1l2W/nmAA/v+hyiIv/9ae/zT3+Uy+Gj//jttD2IGPonvDu5zIXqKT6Ya3h3c5kL1FJ9MNbw72zTrEiNUNN/xQa+8KYqP5LM+Xv+KDX3hTFR/JZpqiF8cBTweJbYl2IDqpa8nFliyxZYssWWLLFliyxZZPn/46bAAAAAGTDmIXFSH1yTwSwmwIpMAA/BLCv6tRkIHgAAAAAAAArsU3UZR1BMU/gqBYKsq3YEemsbrb53+/BEhNInFNywKPIGpkWNjUozixsalGcWNjUozixsalGcWNjUozixsalGcWmNC/6pJUDHhFklG5FNfOrxp+Izrxp+Izrxp+Izrxp+Izrxp+I2jRnv5JuSzgAAAAAfvjOdiAAAAUkLp0oxHR7yR2J5SgE8pQCeUoBPKUAnlKATylAJ5SgE8pQCeUoBPKUAnlKATylAJ5S1MQhA4rnAAAAAAAMS7Ygxfbzkm0t50fVRikun+S+W86PqoxSXT/JfL0f8g1WUNUAAAAyLU7kW6ghj23485aEMe2/HnLQhj23485aEMfQ1ajH4AAAAAAh9a20m4AABdJjHPZJUaxD+Mo1kbdJJmAPz/yZCXTRVEWcsD3J97ua9hjnbhv5sszWO7IRySTMAkqfQvqOSzTXAAAAAAAAAAAAA==',
-		'base64'
-	)
-);
+const encode = (w: number, h: number, as: (i: PhotonImage) => Uint8Array) => {
+	const img = new PhotonImage(pixels(w, h).data, w, h);
+	const bytes = as(img);
+	img.free();
+	return bytes;
+};
+const jpegOf = (w: number, h: number) => encode(w, h, (i) => i.get_bytes_jpeg(90));
+const pngOf = (w: number, h: number) => encode(w, h, (i) => i.get_bytes());
+const webpOf = (w: number, h: number) => encode(w, h, (i) => i.get_bytes_webp());
+/** One flat colour, 64 x 48: smaller than a thumbnail of it would be. */
+const SMALL = (() => {
+	const img = new PhotonImage(new Uint8Array(64 * 48 * 4).fill(200), 64, 48);
+	const bytes = img.get_bytes();
+	img.free();
+	return bytes;
+})();
 
 /** A JPEG with an EXIF orientation (6: the camera was turned; shown turned 90 degrees). */
 function withOrientation(bytes: Uint8Array, o: number) {
@@ -93,14 +94,15 @@ function withOrientation(bytes: Uint8Array, o: number) {
 	return new Uint8Array([...bytes.subarray(0, 2), ...app1, ...bytes.subarray(2)]);
 }
 
-/** A large WebP: the small one, its frame repeated in a padding chunk no decoder reads. */
-const webpOf = () => {
-	const pad = new Uint8Array(60_000);
-	const riff = new Uint8Array([...WEBP, ...Buffer.from('JUNK'), 0x60, 0xea, 0, 0, ...pad]);
-	new DataView(riff.buffer).setUint32(4, riff.length - 8, true);
-	return riff;
+/** The width and height of a stored thumbnail. */
+const sizeOf = (hash: string) => {
+	const img = PhotonImage.new_from_byteslice(
+		readFileSync(`/tmp/maia-thumbs-${process.pid}/blobs/${hash}`)
+	);
+	const size = [img.get_width(), img.get_height()];
+	img.free();
+	return size;
 };
-const read = (hash: string) => readFileSync(`/tmp/maia-thumbs-${process.pid}/blobs/${hash}`);
 
 const put = async (bytes: Uint8Array, contentType: string) =>
 	(await run('blob.put', { base64: Buffer.from(bytes).toString('base64'), contentType }))
@@ -121,7 +123,7 @@ test('a stored jpeg, png and webp each get a JPEG thumbnail of at most 256 px, s
 	for (const [bytes, type, w, h] of [
 		[jpegOf(1600, 1200), 'image/jpeg', 256, 192],
 		[pngOf(900, 600), 'image/png', 256, 171],
-		[webpOf(), 'image/webp', 256, 171]
+		[webpOf(1200, 800), 'image/webp', 256, 171]
 	] as const) {
 		const row = await addImage(bytes, type, `Picture ${type}`);
 		expect(row.thumbnail_hash, type).toMatch(/^[0-9a-f]{64}$/);
@@ -130,20 +132,18 @@ test('a stored jpeg, png and webp each get a JPEG thumbnail of at most 256 px, s
 		expect(thumb.content_type).toBe('image/jpeg');
 		expect(thumb.size).toBeLessThan(bytes.length);
 		expect(thumb.size).toBeLessThan(40_000);
-		const decoded = jpeg.decode(read(row.thumbnail_hash));
-		expect([decoded.width, decoded.height], type).toEqual([w, h]);
+		expect(sizeOf(row.thumbnail_hash), type).toEqual([w, h]);
 	}
 });
 
 test('an image already smaller than a thumbnail is its own', async () => {
-	const row = await addImage(WEBP, 'image/webp', 'Small');
+	const row = await addImage(SMALL, 'image/png', 'Small');
 	expect(row.thumbnail_hash).toBe(row.blob_hash);
 });
 
 test('a phone photo stored turned (EXIF orientation 6) gets an upright thumbnail', async () => {
 	const row = await addImage(withOrientation(jpegOf(1600, 1200), 6), 'image/jpeg', 'Turned');
-	const decoded = jpeg.decode(read(row.thumbnail_hash));
-	expect([decoded.width, decoded.height]).toEqual([192, 256]);
+	expect(sizeOf(row.thumbnail_hash)).toEqual([192, 256]);
 });
 
 test('images stored before get theirs from the backfill; an unreadable one is tried once', async () => {

@@ -10,7 +10,7 @@ import { reconcile } from '../ops/content-publish';
 import { run as runActors } from '../ops/actors';
 import { refreshOpen } from '../ops/github-events';
 import { reconcileLive } from '../ops/reconcile-live';
-import { backfillThumbnails } from '../thumbs/store';
+import { backfillThumbnails } from '../ops/thumbnails';
 
 /** The schedule acts as no one: not an agent, not a person who could switch a paid job on. */
 const SCHEDULE: User = {

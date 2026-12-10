@@ -16,8 +16,6 @@ for (const [entry, out] of [['api/fn.ts', 'dist/fn/index.mjs']]) {
 		platform: 'node',
 		target: 'node24',
 		external: ['pg-native'],
-		// I-284: WebP's decoder (api/thumbs) ships inside the bundle as bytes.
-		loader: { '.wasm': 'binary' },
 		banner: { js: banner },
 		logLevel: 'error'
 	});
