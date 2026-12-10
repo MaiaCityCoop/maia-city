@@ -5,20 +5,11 @@
 // without rules and brief. I-278: the rules reach a local session through CLAUDE.md and rules.get
 // (gates/rules-carrier). I-279: rules.get answers what the MCP sends on connect, the rules and then
 // the shared brain's wake, so a session that reads it has its brief too, whenever its connector
-// joined; the mod needs no context block and no late-join look of its own.
-import { afterAll, beforeAll, expect, mock, test } from 'bun:test';
+// joined. I-282: the maia mod is deleted; nothing waits on it.
+import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { User } from '../api/identity';
 import { activeGate } from '../test/helpers/active-gate';
 
-mock.module('claude-code', () => ({
-	atom: (_key: unknown, value: unknown) => ({ value }),
-	read: async (_$: unknown, a: { value: unknown }) => a.value,
-	update: async () => {}
-}));
-mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: () => null, Fragment: 'fragment' }));
-
-type Hook = (...a: any[]) => Promise<any>;
-const hooks: Record<string, Hook> = {};
 const agent: User = {
 	id: 'u-rules',
 	name: 'Ada',
@@ -30,49 +21,6 @@ const agent: User = {
 let run: (name: string, input: object) => Promise<any>;
 let build: () => Promise<string>;
 let stop = async () => {};
-
-/** The desktop app lists the account's connector under its id, and only once it has joined. */
-const LIVE = '444f583e-631d-49ea-85fe-5d4d4fef0339';
-let tools: { name: string; mcp: boolean }[] = [{ name: 'Read', mcp: false }];
-const invalidated: string[] = [];
-const every: Record<number, () => unknown> = {};
-const text = (body: object) => ({ content: [{ type: 'text', text: JSON.stringify(body) }] });
-
-/** What Claude Code hands the mod: the session's tools and MCP, its folder, a clock and the UI. */
-const $ = new Proxy(
-	{
-		tool: { list: async () => tools },
-		mcp: {
-			call: async (
-				_server: string,
-				tool: string,
-				a: { calls?: { op: string; input?: object }[] }
-			) => {
-				if (tool === 'search') return text({ env: 'live', operations: [] });
-				const results = [];
-				for (const c of a.calls ?? []) {
-					try {
-						results.push({ op: c.op, ok: true, result: await run(c.op, c.input ?? {}) });
-					} catch (e) {
-						results.push({ op: c.op, ok: false, error: (e as Error).message });
-						break;
-					}
-				}
-				return { ...text({ results }), isError: false };
-			}
-		},
-		session: { cwd: async () => '/Users/ada/dev/maia.city' },
-		clock: { every: (ms: number, f: () => unknown) => void (every[ms] = f) },
-		ui: {
-			status: () => {},
-			toast: () => {},
-			invalidate: (event: string) => void invalidated.push(event)
-		}
-	} as Record<string, unknown>,
-	{ get: (t, k: string) => t[k] ?? new Proxy({}, { get: () => async () => {} }) }
-);
-
-const settle = () => new Promise((r) => setTimeout(r, 50));
 
 beforeAll(async () => {
 	const { startLocal } = await import('../api/local');
@@ -87,12 +35,6 @@ beforeAll(async () => {
 	const { getAdapters } = await import('../api/adapters');
 	const { connectText } = await import('../api/mcp-brief');
 	build = () => connectText(getAdapters(), agent, 'maia.city');
-	// A fresh copy of the mod: its live server and what it owes are its own module's state.
-	const mod = '../mods/maia/hooks/register?rules';
-	(await import(mod)).register((event: string, a: object | Hook, b?: Hook) => {
-		hooks[b ? `${event} ${JSON.stringify(a)}` : event] = b ?? (a as Hook);
-		return { catch: () => {} };
-	});
 });
 afterAll(() => stop());
 
@@ -115,7 +57,7 @@ test('rules.get answers the text the MCP sends on connect, guidelines in full', 
 	expect(rules).toContain('- Ask before merging.');
 });
 
-test('a session whose connector joins late gets its brief from rules.get; the mod owes nothing', async () => {
+test('a session whose connector joins late gets its brief from rules.get', async () => {
 	await run('brain.handoff', {
 		project: 'maia.city',
 		text: 'Seeded handoff: next, the rules gate.'
@@ -125,18 +67,4 @@ test('a session whose connector joins late gets its brief from rules.get; the mo
 		brief.indexOf('# Maia City (')
 	);
 	expect(brief).toContain('> Seeded handoff: next, the rules gate.');
-
-	// The mod adds no context and looks for no late connector: nothing waits on it.
-	await hooks['session.start']($, { cwd: '/Users/ada/dev/maia.city' }, async (e: object) => e);
-	await settle();
-	expect(hooks['prompt.context']).toBeUndefined();
-	expect(Object.keys(every).map(Number)).not.toContain(60_000);
-	tools = [
-		...tools,
-		{ name: `mcp__${LIVE}__search`, mcp: true },
-		{ name: `mcp__${LIVE}__execute`, mcp: true }
-	];
-	for (const f of Object.values(every)) await f();
-	await settle();
-	expect(invalidated).toEqual([]);
 });
