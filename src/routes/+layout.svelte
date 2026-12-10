@@ -213,8 +213,8 @@
 		color: var(--white);
 		border-color: var(--navy);
 	}
-	/* I-235: the one close tab: a half circle on the edge of what it closes, moving with it. Named
-	   by the way it bulges: down under the chat, right of the left drawer, left of the right one. */
+	/* I-235: the close tab: a half circle on the edge of what it closes, bulging down under the
+	   chat. I-292: a drawer's close button is its own round toggle, in the drawer's corner. */
 	:global(button.close-tab) {
 		padding: 0;
 		border: 0;
@@ -225,16 +225,6 @@
 		width: var(--pill-height);
 		height: calc(var(--pill-height) / 2);
 		border-radius: 0 0 999px 999px;
-	}
-	:global(.close-tab.right) {
-		width: calc(var(--pill-height) / 2);
-		height: var(--pill-height);
-		border-radius: 0 999px 999px 0;
-	}
-	:global(.close-tab.left) {
-		width: calc(var(--pill-height) / 2);
-		height: var(--pill-height);
-		border-radius: 999px 0 0 999px;
 	}
 	:global(button:disabled) {
 		opacity: 0.4;
