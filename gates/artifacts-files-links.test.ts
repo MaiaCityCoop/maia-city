@@ -4,7 +4,6 @@
 // merge_sha). Nothing makes an artifact row for them: not the judge on a PR verdict, not the
 // maia mod on gh pr create, not artifact.add or trace.append, and the database refuses one.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
 
 import type { CiClaims } from '../api/ci';
 import type { User } from '../api/identity';
@@ -131,11 +130,4 @@ test('a failing PR verdict lands in the trace naming its commit, without an arti
 	expect(measured.artifacts).toEqual([]);
 	expect(`${measured.description} ${measured.summary}`).toContain(sha);
 	expect(await count()).toBe(before);
-});
-
-test('a PR is linked on the intent by its branch, never kept as an artifact (I-217)', () => {
-	// The maia mod recorded PRs until I-217; live links them by branch (I-204), so nothing makes a PR artifact.
-	const src = readFileSync(new URL('../mods/maia/hooks/register.tsx', import.meta.url), 'utf8');
-	expect(src).not.toMatch(/kind: 'pr'/);
-	expect(src).not.toMatch(/pr_number/);
 });

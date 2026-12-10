@@ -4,6 +4,7 @@
 	import { errorText, op } from './data.svelte';
 	import { onMount } from 'svelte';
 	import type { Me, Role } from './api';
+	import { startAuthentication } from '@simplewebauthn/browser';
 
 	let { me }: { me: Me } = $props();
 
@@ -52,8 +53,18 @@
 		}
 	}
 
+	/** I-305: on live a role change is signed with your passkey, bound to this id and role. */
+	async function signedRole(id: string, role: string | null) {
+		if (!data?.isAccountSystem) return op('members.set_role', { id, role });
+		const options = await op<Parameters<typeof startAuthentication>[0]['optionsJSON']>(
+			'members.role_challenge',
+			{ id, role }
+		);
+		const response = await startAuthentication({ optionsJSON: options });
+		return op('members.set_role', { id, role, response });
+	}
 	const setRole = (id: string, value: string) =>
-		act(id, () => op('members.set_role', { id, role: value === 'inherit' ? null : value }));
+		act(id, () => signedRole(id, value === 'inherit' ? null : value));
 	const invite = (id: string) => act(id, () => op('onboarding.invite', { user: id }));
 
 	/** The stage as the onboarding names it, an open invite with the time it has left. */

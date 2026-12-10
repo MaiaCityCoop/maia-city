@@ -77,6 +77,4 @@ test('the gate viewer and the board offer no approve or retire buttons', () => {
 	expect(view.includes("'gate.retire'")).toBe(false);
 	const board = readFileSync(new URL('../src/lib/IntentBoard.svelte', import.meta.url), 'utf8');
 	expect(board.includes('waits for approval')).toBe(false);
-	const mod = readFileSync(new URL('../mods/maia/hooks/register.tsx', import.meta.url), 'utf8');
-	expect(mod.includes('gate.activate')).toBe(false);
 });

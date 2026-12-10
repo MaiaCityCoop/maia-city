@@ -366,7 +366,6 @@
 		max-height: 10rem;
 		overflow-y: auto;
 		resize: none;
-		font: inherit;
 		line-height: 1.4;
 		padding: 0.65rem 0.4rem;
 		border: 0;

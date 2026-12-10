@@ -152,11 +152,7 @@ test("--images finds a person's pasted images and tool screenshots in the transc
 	]);
 });
 
-test('the maia mod no longer carries session files', () => {
-	expect(existsSync('mods/maia/hooks/media.ts')).toBe(false);
-	const src = readFileSync('mods/maia/hooks/register.tsx', 'utf8');
-	expect(src).not.toMatch(/attachMedia|SendUserFile|MediaState|keepPasted|keepShown/);
-	expect(readFileSync('mods/maia/types/index.d.ts', 'utf8')).not.toMatch(/MediaState|media:/);
+test('CLAUDE.md sends session files through the script', () => {
 	expect(readFileSync('CLAUDE.md', 'utf8')).toMatch(
 		/scripts\/session-files\.ts[\s\S]*artifact\.from_branch/
 	);

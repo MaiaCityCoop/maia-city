@@ -79,7 +79,7 @@ test('no GitHub delivery makes live dispatch a workflow', async () => {
 		}
 	});
 	expect(dispatched).toEqual([]);
-	expect(await sql(`SELECT id FROM github_delivery WHERE id LIKE 'reconcile-now:%'`)).toEqual([]);
+	expect(await sql(`SELECT id FROM inbound_delivery WHERE id LIKE 'reconcile-now:%'`)).toEqual([]);
 });
 
 test("live's own pass is what heals: the Neon schedule calls /jobs/reconcile", () => {

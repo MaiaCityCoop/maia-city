@@ -1,5 +1,5 @@
-// G (I-132) CI registers Zernio's webhook: no dashboard step. After a live deploy (and on dispatch)
-// a workflow makes sure exactly one Zernio webhook points at the live API's /webhooks/zernio, for
+// G (I-132) CI registers Zernio's webhook: no dashboard step. The live deploy (I-299: a step of its
+// own job, not a workflow on every Deploy run) makes sure exactly one Zernio webhook points at the live API's /webhooks/zernio, for
 // the post events, signed with the GitHub secret ZERNIO_WEBHOOK_SECRET. It uses Zernio's v1
 // webhook settings, the variant where we supply the secret (v2 generates its own). It is
 // idempotent: it lists first, creates only when none is ours, updates when the URL, events, secret
@@ -223,18 +223,19 @@ test('the secret is never printed, not even on failure', async () => {
 	expect(lines.join('\n')).not.toContain('old-secret-zz9');
 });
 
-test('a workflow runs it after a live deploy and on dispatch, with the secrets as env only', () => {
-	const wf = readFileSync(
-		new URL('../.github/workflows/zernio-webhook.yml', import.meta.url),
-		'utf8'
+test('the live deploy runs it once the API is deployed, with the secrets as env only', () => {
+	// I-299: a step of the live deploy, not a workflow of its own on every Deploy run.
+	const wf = readFileSync(new URL('../.github/workflows/deploy.yml', import.meta.url), 'utf8');
+	const step = /- name: Zernio webhook\n\s*if: (.*)\n\s*run: (.*)\n/.exec(wf);
+	expect(step?.[1]).toBe("github.ref_name == 'live'");
+	expect(step?.[2]).toBe('bun scripts/zernio-webhook.ts');
+	expect(wf.indexOf('- name: Zernio webhook')).toBeGreaterThan(wf.indexOf('deploy-env'));
+	expect(wf).toContain(
+		"ZERNIO_API_KEY: ${{ github.ref_name == 'live' && secrets.ZERNIO_API_KEY || '' }}"
 	);
-	expect(wf).toContain('workflow_dispatch:');
-	expect(wf).toMatch(/workflow_run:\s*\n\s*workflows: \[Deploy\]/);
-	expect(wf).toMatch(/branches: \[live\]/);
-	expect(wf).toContain("github.event.workflow_run.conclusion == 'success'");
-	expect(wf).toContain('ZERNIO_API_KEY: ${{ secrets.ZERNIO_API_KEY }}');
-	expect(wf).toContain('ZERNIO_WEBHOOK_SECRET: ${{ secrets.ZERNIO_WEBHOOK_SECRET }}');
-	expect(wf).toContain('bun scripts/zernio-webhook.ts');
+	expect(wf).toContain(
+		"ZERNIO_WEBHOOK_SECRET: ${{ github.ref_name == 'live' && secrets.ZERNIO_WEBHOOK_SECRET || '' }}"
+	);
 	expect(wf).toContain('timeout-minutes:');
 	// The secret goes in by env, never on a command line or into a log.
 	expect(wf).not.toMatch(/run:.*secrets\./);
