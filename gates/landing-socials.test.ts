@@ -47,8 +47,8 @@ test('the box holds every tile, one and a half rows high, as wide as the button'
 
 test('the socials come before the waitlist button in the markup (above it on a phone, tabbed first)', () => {
 	const actions = src.slice(src.indexOf('<div class="actions">'));
-	const nav = actions.indexOf('class="socials"');
-	const cta = actions.indexOf('class="cta"');
+	const nav = actions.indexOf('class="socials');
+	const cta = actions.indexOf('class="cta');
 	expect(nav).toBeGreaterThan(-1);
 	expect(cta).toBeGreaterThan(nav);
 });
