@@ -63,7 +63,9 @@ test('the close-tab shape: a half circle under the chat', () => {
 	expect(decl(rule(layout, ':global(.close-tab.down)'), 'border-radius')).toMatch(/999px/);
 	// I-283: the chat's tab is the card's own (its colour), so it is not a dark control; its look
 	// and place are held by gates/chat-phone.test.ts.
-	expect(chat).toMatch(/<button class="close-tab down" aria-label="Close" onclick=\{onClose\}>/);
+	expect(chat).toMatch(
+		/<button type="button" class="close-tab down" aria-label="Close" onclick=\{onClose\}>/
+	);
 });
 
 test("each aside's button is a dark control, open or closed", () => {

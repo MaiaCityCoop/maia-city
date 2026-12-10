@@ -153,34 +153,58 @@ const MAIL_ACTOR = `LEFT JOIN actor a ON m.direction = 'out' AND a.kind = 'mail.
 /** An inbound mail's status is its own (received); an outbound mail's its actor's state. */
 const MAIL_STATUS = `coalesce(m.status, a.state)`;
 
-const iso = (t: string | Date | null) => (t instanceof Date ? t.toISOString() : t);
+/** The first characters of a mail's text on one line: what the list shows under the subject. */
+const PREVIEW = `left(btrim(regexp_replace(m.text_body, '\\s+', ' ', 'g')), 120)`;
 
-type Row = Record<string, unknown> & { created_at: string | Date; updated_at?: string | Date };
-const dated = <R extends Row>(r: R) => ({
-	...r,
-	created_at: iso(r.created_at),
-	...(r.updated_at !== undefined && { updated_at: iso(r.updated_at) })
-});
+/** mail.list's filter: $1 the direction, $2 the flow, $3 an ILIKE pattern over the addresses and subject. */
+const MAIL_FILTER = `($1::text IS NULL OR direction = $1) AND ($2::text IS NULL OR flow = $2)
+	AND ($3::text IS NULL OR from_address ILIKE $3 OR to_address ILIKE $3 OR subject ILIKE $3)`;
+
+/** The aside's counts: the whole mailbox per direction and per flow, whatever the search. */
+function countsOf(groups: { direction: 'in' | 'out'; flow: string | null; n: number }[]) {
+	const counts = { all: 0, out: 0, in: 0, flows: {} as Record<string, number> };
+	for (const g of groups) {
+		counts.all += g.n;
+		counts[g.direction] += g.n;
+		if (g.flow) counts.flows[g.flow] = (counts.flows[g.flow] ?? 0) + g.n;
+	}
+	return counts;
+}
+
+type Row = Record<string, unknown> & { created_at: string; updated_at?: string };
 
 export const mailOps = [
 	defineOp({
 		name: 'mail.list',
 		kind: 'query',
 		description:
-			'Every mail this environment sent or received, newest first: direction, from, to, subject, flow and status (admins only, never agents).',
+			'Every mail this environment sent or received, newest first: direction, from, to, subject, flow, status and a one-line preview of its text. q searches the addresses and the subject, flow keeps one flow; total counts what matches, counts the whole mailbox per direction and flow (I-370; admins only, never agents).',
 		input: z.object({
 			direction: z.enum(['in', 'out']).optional(),
+			q: z.string().trim().max(200).optional(),
+			flow: z.string().max(100).optional(),
 			limit: z.number().int().min(1).max(200).default(100)
 		}),
 		run: async (ctx, i) => {
-			const rows = await ctx.db.query<Row>(
-				`SELECT m.id, direction, stream, from_address AS "from", to_address AS "to", subject, flow,
-				   ${MAIL_STATUS} AS status, m.created_at
-				 FROM mail_message m ${MAIL_ACTOR} WHERE ($1::text IS NULL OR direction = $1)
-				 ORDER BY m.created_at DESC, m.id LIMIT $2`,
-				[i.direction ?? null, i.limit]
-			);
-			return { mails: rows.map(dated) };
+			const q = i.q ? `%${i.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
+			const args = [i.direction ?? null, i.flow ?? null, q];
+			const [rows, [{ total }], groups] = await Promise.all([
+				ctx.db.query<Row>(
+					`SELECT m.id, direction, stream, from_address AS "from", to_address AS "to", subject, flow,
+					   ${MAIL_STATUS} AS status, ${PREVIEW} AS preview, m.created_at
+					 FROM mail_message m ${MAIL_ACTOR} WHERE ${MAIL_FILTER}
+					 ORDER BY m.created_at DESC, m.id LIMIT $4`,
+					[...args, i.limit]
+				),
+				ctx.db.query<{ total: number }>(
+					`SELECT count(*)::int AS total FROM mail_message WHERE ${MAIL_FILTER}`,
+					args
+				),
+				ctx.db.query<{ direction: 'in' | 'out'; flow: string | null; n: number }>(
+					`SELECT direction, flow, count(*)::int AS n FROM mail_message GROUP BY direction, flow`
+				)
+			]);
+			return { mails: rows, total, counts: countsOf(groups) };
 		}
 	}),
 	defineOp({
@@ -200,13 +224,13 @@ export const mailOps = [
 				)
 			);
 			const events = m.postmark_id
-				? await ctx.db.query<{ type: string; at: string | Date | null; detail: unknown }>(
+				? await ctx.db.query<{ type: string; at: string | null; detail: unknown }>(
 						`SELECT type, at, detail FROM mail_event WHERE postmark_id = $1
 						 ORDER BY at NULLS LAST, received_at`,
 						[m.postmark_id]
 					)
 				: [];
-			return { ...dated(m), events: events.map((e) => ({ ...e, at: iso(e.at) })) };
+			return { ...m, events };
 		}
 	})
 ];

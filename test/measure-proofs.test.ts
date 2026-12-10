@@ -150,17 +150,18 @@ describe('access (I-172)', () => {
 });
 
 describe('what git tracks and tsc reads', () => {
-	test('source-only-gates counts a tracked gate test that only reads source, not one that runs the app', () => {
+	test('source-only-gates counts a tracked gate test that only reads source, not one that runs the app or the one fixture', () => {
 		const r = on(
 			{
 				'gates/reads.test.ts': "import { readFileSync } from 'node:fs';\nreadFileSync('api/x.ts');",
 				'gates/runs.test.ts': "import { runOp } from '../api/ops';",
+				'gates/fixture.test.ts': "const { run } = useLocal('x');",
 				'gates/untracked.test.ts': "import { readFileSync } from 'node:fs';"
 			},
 			'source-only-gates',
 			(dir) => {
 				git(dir, 'init', '-q');
-				git(dir, 'add', 'gates/reads.test.ts', 'gates/runs.test.ts');
+				git(dir, 'add', 'gates/reads.test.ts', 'gates/runs.test.ts', 'gates/fixture.test.ts');
 			}
 		);
 		expect(r.count).toBe(1);
@@ -208,21 +209,32 @@ describe('what git tracks and tsc reads', () => {
 		);
 		expect(r.count).toBe(2);
 	});
-	test('type-errors-tests counts tsc errors in tracked test files only', () => {
+	test('typescript-only counts tracked JavaScript anywhere and tsc errors in tracked test files only', () => {
 		const r = on(
 			{
 				'api/tsconfig.json': strict,
 				'test/bad.test.ts': "export const n: number = 'one';\n",
-				'test/untracked.test.ts': 'export const s: string = 2;\n'
+				'test/untracked.test.ts': 'export const s: string = 2;\n',
+				'scripts/build.mjs': 'export const a = 1;\n',
+				'prettier.config.js': 'export default {};\n',
+				'scripts/untracked.cjs': 'module.exports = 1;\n',
+				'scripts/fine.ts': 'export const b = 1;\n'
 			},
-			'type-errors-tests',
+			'typescript-only',
 			(dir) => {
 				linked(dir);
 				git(dir, 'init', '-q');
-				git(dir, 'add', 'test/bad.test.ts');
+				git(
+					dir,
+					'add',
+					'test/bad.test.ts',
+					'scripts/build.mjs',
+					'prettier.config.js',
+					'scripts/fine.ts'
+				);
 			}
 		);
-		expect(r.count).toBe(1);
+		expect(r.count).toBe(3);
 	});
 });
 

@@ -5,7 +5,6 @@
 	import { authClient, clearSession, completeHandoff, redeemHandoff, type Me } from '#lib/api.ts';
 	import Auth from '#lib/Auth.svelte';
 	import { boot, forget, rememberedMe } from '#lib/session.ts';
-	import Icon from '#lib/Icon.svelte';
 	import Dashboard from '#lib/Dashboard.svelte';
 	import GateLibrary from '#lib/GateLibrary.svelte';
 	import GateView from '#lib/GateView.svelte';
@@ -33,7 +32,7 @@
 	 *  ?v=membership (anyone signed in, I-135),
 	 *  ?v=game (the citizens' screen, where a paid checkout returns, I-136),
 	 *  ?v=journey (levels, invite, village: the onboarding, I-146),
-	 *  ?v=inbox (every mail in and out, admins only, I-148),
+	 *  ?v=inbox&m=<uuid> (every mail in and out and an open one, admins only, I-148, I-370),
 	 *  ?v=flows (every flow, admins only, I-263; ?v=automations before it lands there too),
 	 *  ?v=identities&p=<uuid> (every author and its accounts, admins only, I-189),
 	 *  ?v=profile (your own account, anyone signed in; /profile/ leads here, I-236). */
@@ -213,6 +212,7 @@
 		class="account radius-lg"
 		aria-label={authMode === 'join' ? 'Join the waitlist' : 'Sign in'}
 		onclick={(e) => e.target === dialog && dialog?.close()}
+		onkeydown={(e) => e.key === 'Escape' && dialog?.close()}
 	>
 		<button type="button" class="close text-lg" aria-label="Close" onclick={() => dialog?.close()}>
 			&#215;
@@ -222,14 +222,16 @@
 {:else}
 	<main class:fit={me && isAdmin && !handoffTo && view === 'intents' && !route.i}>
 		<Shell title={routeTitle(view)} {center}>
-			{#if handoff.error}<p class="error" role="alert">{handoff.error}</p>{/if}
+			{#if handoff.error}
+				<p class="error" role="alert">{handoff.error}</p>
+			{/if}
 
 			{#if loading}
 				<p>Loading…</p>
 			{:else if me && handoffTo}
 				<section class="handoff card">
 					<p>Sign <strong>{handoffTo}</strong> in as <strong>{me.name}</strong>?</p>
-					<button onclick={continueHandoff}>Continue to {handoffTo}</button>
+					<button type="button" onclick={continueHandoff}>Continue to {handoffTo}</button>
 				</section>
 			{:else if me && view === 'journey'}
 				<!-- I-146: the onboarding, for everyone signed in; its own chunk. -->
@@ -304,7 +306,7 @@
 				{:else if view === 'inbox'}
 					<!-- I-148: every mail, admins only; its own chunk, fetched when opened. -->
 					{#await import('#lib/Inbox.svelte') then { default: Inbox }}
-						<Inbox />
+						<Inbox mail={route.m} onMail={(m) => go({ v: 'inbox', m })} />
 					{/await}
 				{:else if view === 'stories'}
 					<!-- I-127: the Stories view is its own chunk, fetched when opened. -->
@@ -356,7 +358,10 @@
 		{#if isAdmin && chatOpen}
 			<MaiaChat
 				onClose={() => (chatOpen = false)}
-				onIntent={(i) => ((chatOpen = false), go({ v: 'intents', i }))}
+				onIntent={(i) => {
+					chatOpen = false;
+					go({ v: 'intents', i });
+				}}
 			/>
 		{/if}
 	</main>

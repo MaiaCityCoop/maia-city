@@ -1,9 +1,9 @@
 // I-252: the pipeline heals itself from live. Neon's schedule calls /jobs/reconcile; live reads the
 // facts through the forge (branch heads, open PRs, recent workflow runs) and each environment's
-// served commit, plans with the same reconcile() the script used (api/reconcile.ts), and sends each
+// served commit, plans with reconcile() (api/reconcile.ts), and sends each
 // action through the outbox (I-249): merged by action, budgeted, retried, never a workflow woken to
 // do it. An alarm (a promotion that cannot merge) is logged where it is seen. Then every open PR's
-// facts are read again, in case a webhook delivery was lost (I-220), and swept for stalled work
+// snapshot it read is stored in pr_facts, in case a webhook delivery was lost (I-220, I-319), and swept for stalled work
 // (I-259): a PR that needs its worker is labeled, a delegation whose draft never opened fired again.
 // I-255: the pass also checks what reconcile.yml checked after each run: GitHub's rulesets against
 // the repository's (api/rulesets.ts), and that live's bundle and next's were attested by deploy.yml
@@ -76,8 +76,9 @@ export async function reconcileLive(ctx: OpContext) {
 	if (!forge) return { planned: 0, sent: 0, alarms: 0, refreshed: 0 };
 	const next = await nextHealth();
 	const live: Health = { commit: config.commit, bundle: config.bundle };
+	const read = await forge.pipelineFacts();
 	const facts = {
-		...(await forge.pipelineFacts()),
+		...read,
 		now: Date.now(),
 		served: [
 			// Unreachable: next's commit is unknown (null), and the pass redeploys it, as the script did.
@@ -94,7 +95,8 @@ export async function reconcileLive(ctx: OpContext) {
 		ctx,
 		heals.map((action) => ({ kind: 'heal' as const, action }))
 	);
-	const refreshed = await refreshOpen(ctx);
+	// I-319: the open PRs the pass just read are pr_facts' fallback refresh: no second GitHub call.
+	const refreshed = await refreshOpen(ctx, read.prs);
 	const swept = await sweepAll(ctx);
 	const drifted = await checkRulesets(forge);
 	const unproven = await checkProvenance(forge, { next, live });

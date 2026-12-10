@@ -3,43 +3,23 @@
 // rewrite an active gate's scope at once (global to referenced takes it out of every plan), and
 // ref.remove could unlink a delivered intent's requires, which takes that gate out of every run.
 // A delivered intent's gates are what main measures; they change only through a merged proposal.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
+import type { User } from '../api/identity';
 import { activeGate } from '../test/helpers/active-gate';
 import { closeWork } from '../test/helpers/close-work';
+import { claims, gateDef } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let ops: any;
-let stop = async () => {};
-const agent = { id: 'u-a', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
-const person = { ...agent, agent: false };
-const run = (name: string, input: object = {}, user: object = agent): Promise<any> =>
-	ops.runOp(name, input, user);
-const main = { sha: 'd'.repeat(40), ref: 'refs/heads/main', pr: null, event: 'push', runId: 'm' };
-const def = (title: string, more: object = {}) => ({
-	title,
-	runner: 'test',
-	spec: { path: `gates/${title}.test.ts` },
-	rule: '== 1',
-	strength: 'tested',
-	source: { base64: Buffer.from(`// ${title}`).toString('base64') },
-	...more
-});
+const agent: User = { id: 'u-a', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
+const person: User = { ...agent, agent: false };
+const { run, ci } = useLocal('no-drop', { as: agent });
+const main = claims.main('d'.repeat(40), { runId: 'm' });
+const def = (title: string, more: object = {}) =>
+	gateDef(`gates/${title}.test.ts`, { title, ...more });
 const planned = async () =>
-	(await ops.runCiOp('gate.plan', {}, { ...main, runId: crypto.randomUUID() })).gates.map(
+	(await ci('gate.plan', {}, { ...main, runId: crypto.randomUUID() })).gates.map(
 		(g: { gate_id: string }) => g.gate_id
 	);
-
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	stop = (
-		await startLocal({
-			dataDir: 'memory://',
-			apiUrl: 'http://localhost:0',
-			filesDir: `/tmp/maia-no-drop-${process.pid}`
-		})
-	).stop;
-	ops = await import('../api/ops');
-});
-afterAll(() => stop());
 
 /** A merged intent that requires one active gate: main measures it. */
 async function delivered(title: string) {

@@ -12,11 +12,13 @@
 //   - a lease is held by one session; claim, heartbeat, release and edits are accepted exactly when
 //     the model says, and a takeover always raises the fencing token.
 // A seed that ever fails is kept in REGRESSIONS and runs first.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { beforeAll, expect, test } from 'bun:test';
 import * as z from 'zod';
-import type { Check, Forge } from '../api/forge';
+import type { Forge } from '../api/forge';
 import type { User } from '../api/identity';
 import type { OpContext } from '../api/ops/registry';
+import { recordingForge } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
 /** Seeds that once found a bug; they run before the generated ones. */
 const REGRESSIONS: number[] = [];
@@ -24,12 +26,9 @@ const SEEDS = [...REGRESSIONS, ...Array.from({ length: 24 }, (_, i) => 1000 + i)
 const ACTIONS = 60;
 
 const admin: User = { id: 'u-sim', name: 'Sim', role: 'admin', liveRole: 'admin', agent: false };
-let ctx: OpContext;
-let sql: (q: string, p?: unknown[]) => Promise<any[]>;
-let stop = async () => {};
-let setForge: (f: Partial<Forge> | null) => void = () => {};
+const { run, sql, ctx } = useLocal('gate-actor-sim', { as: admin });
+let setForge: (f: Forge | null) => void = () => {};
 let engine: typeof import('../api/ops/actors');
-let runOp: typeof import('../api/ops').runOp;
 
 /** mulberry32: the one source of randomness, so a seed replays exactly. */
 function rng(seed: number) {
@@ -103,31 +102,13 @@ function faulty(base: OpContext): OpContext {
 
 // ---- the forge: records every write it receives, refuses when told. ----------------------------
 
-const received: Check[] = [];
-let refuse = false;
-const forge: Partial<Forge> = {
-	check: async (c) => {
-		if (refuse) throw new Error('github /repos/o/r/check-runs: 403');
-		received.push(c);
-	},
-	pulls: async () => ({})
-};
+const REFUSED = 'github /repos/o/r/check-runs: 403';
+const { forge, posted: received, refuse } = recordingForge();
 
 type Data = { seen: number[]; acks: string[] };
 const K = 'sim-ledger';
 
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-actor-sim-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	ctx = ops.contextFor(admin);
-	runOp = ops.runOp;
-	sql = (q, p = []) => ctx.db.query(q, p);
 	({ setForge } = await import('../api/forge'));
 	engine = await import('../api/ops/actors');
 	const { defineActor, registerActor } = await import('../api/actors');
@@ -167,7 +148,6 @@ beforeAll(async () => {
 		})
 	);
 });
-afterAll(() => stop());
 
 async function reset() {
 	// I-275: a step's record is a trace record (kind step) about its instance.
@@ -176,7 +156,7 @@ async function reset() {
 	received.length = 0;
 	letGo.clear();
 	timers.clear();
-	refuse = false;
+	refuse(null);
 	crashTx = 0;
 	crashRecord = false;
 	setForge(forge);
@@ -291,7 +271,7 @@ async function simulate(seed: number) {
 			]),
 		() => {
 			crashRecord = r.int(2) === 0;
-			refuse = r.int(4) === 0;
+			refuse(r.int(4) === 0 ? REFUSED : null);
 			return engine.run(chaos, { budgetMs: 5_000 }).catch(() => null);
 		},
 		later
@@ -300,7 +280,7 @@ async function simulate(seed: number) {
 		await r.pick(actions)();
 		crashTx = 0;
 		crashRecord = false;
-		refuse = false;
+		refuse(null);
 		await invariants(`seed ${seed}, action ${i}`);
 	}
 	// The chaos stops: everything sent is handled and every effect sent and answered.
@@ -330,7 +310,7 @@ const session = (s: string): User =>
 test('claims and leases: one holder, fenced tokens, accepted exactly when the model says', async () => {
 	for (const seed of SEEDS) {
 		const r = rng(seed);
-		const i = (await runOp('intent.create', { title: `Claimed by seed ${seed}` }, admin)) as {
+		const i = (await run('intent.create', { title: `Claimed by seed ${seed}` })) as {
 			id: string;
 		};
 		// The model (models/Claims.tla): who holds, with which token, and whether the lease runs.
@@ -353,7 +333,7 @@ test('claims and leases: one holder, fenced tokens, accepted exactly when the mo
 				return;
 			}
 			if (what === 'claim') {
-				const got = await ok(runOp('intent.claim', { intent: i.id }, session(s)));
+				const got = await ok(run('intent.claim', { intent: i.id }, session(s)));
 				const want = m.holder === null || !m.live || m.holder === s;
 				expect({ ...where, ok: got.ok }).toEqual({ ...where, ok: want });
 				if (!got.ok) return;
@@ -367,7 +347,7 @@ test('claims and leases: one holder, fenced tokens, accepted exactly when the mo
 				return;
 			}
 			if (what === 'edit') {
-				const edit = runOp('intent.update', { intent: i.id, goal: `edit by ${s}` }, session(s));
+				const edit = run('intent.update', { intent: i.id, goal: `edit by ${s}` }, session(s));
 				const got = await ok(edit);
 				const want = !(m.holder !== null && m.live && m.holder !== s);
 				expect({ ...where, ok: got.ok }).toEqual({ ...where, ok: want });
@@ -375,14 +355,14 @@ test('claims and leases: one holder, fenced tokens, accepted exactly when the mo
 			}
 			const token = mine.get(s) ?? 1;
 			if (what === 'heartbeat') {
-				const got = await ok(runOp('intent.heartbeat', { intent: i.id, token }, session(s)));
+				const got = await ok(run('intent.heartbeat', { intent: i.id, token }, session(s)));
 				// A lapsed lease nobody took over may be renewed: the token proves nothing happened.
 				const want = m.holder === s && m.token === token;
 				expect({ ...where, ok: got.ok }).toEqual({ ...where, ok: want });
 				if (got.ok) m.live = true;
 				return;
 			}
-			const got = await ok(runOp('intent.release', { intent: i.id, token }, session(s)));
+			const got = await ok(run('intent.release', { intent: i.id, token }, session(s)));
 			const want = m.holder === s && m.token === token && m.live;
 			expect({ ...where, ok: got.ok }).toEqual({ ...where, ok: want });
 			if (got.ok) Object.assign(m, { holder: null, live: false });

@@ -10,9 +10,9 @@ import { afterEach, expect, test } from 'bun:test';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Forge } from '../api/forge';
 import { blobHash } from '../api/ops/intents';
 import { ada, bob, useBrain } from '../test/helpers/brain';
+import { recordingForge } from '../test/helpers/fixtures';
 import { commitSessionFiles, gitIn, transcriptImages } from '../scripts/session-files';
 
 const { run } = useBrain('session-files');
@@ -29,15 +29,13 @@ const AT_PUSHED: Record<string, Uint8Array> = {
 };
 
 async function fakeGithub() {
-	const forge: Partial<Forge> = {
-		check: async () => {},
-		pulls: async () => ({}),
+	const { forge } = recordingForge({
 		history: async (ref) => (ref === BRANCH ? [PUSHED] : [ELSEWHERE]),
 		raw: async (path, sha) => {
 			if (sha !== PUSHED || !(path in AT_PUSHED)) throw new Error(`no ${path} at ${sha}`);
 			return AT_PUSHED[path];
 		}
-	};
+	});
 	(await import('../api/forge')).setForge(forge);
 }
 afterEach(async () => (await import('../api/forge')).setForge(null));

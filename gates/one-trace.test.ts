@@ -10,44 +10,19 @@
 //     by kind;
 //   - a gate run is one record with its counts on the intent; only a failing verdict is a record of
 //     its own, so intent.get stays small with a 270-gate run.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { beforeAll, expect, test } from 'bun:test';
 import * as z from 'zod';
-import type { CiClaims } from '../api/ci';
-import type { Check, Forge } from '../api/forge';
 import type { User } from '../api/identity';
-import type { OpContext } from '../api/ops/registry';
+import { claims as ciClaims, gateDef, recordingForge } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
 const admin: User = { id: 'u-trace', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
-let ctx: OpContext;
-let sql: (q: string, p?: unknown[]) => Promise<any[]>;
-let run: (name: string, input?: object) => Promise<any>;
-let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
-let stop = async () => {};
 let engine: typeof import('../api/ops/actors');
 
-const posted: Check[] = [];
-const recorder: Partial<Forge> = {
-	check: async (c) => {
-		posted.push(c);
-	},
-	pulls: async () => ({})
-};
+const { forge, posted } = recordingForge();
+const { run, ci, sql, ctx } = useLocal('gate-trace', { as: admin, forge });
 
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-trace-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	ctx = ops.contextFor(admin);
-	sql = (q, p = []) => ctx.db.query(q, p);
-	run = (name, input = {}) => ops.runOp(name, input, admin);
-	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
-	const { setForge } = await import('../api/forge');
-	setForge(recorder);
 	engine = await import('../api/ops/actors');
 	const { defineActor, registerActor } = await import('../api/actors');
 	// A relay: "start" moves to busy and asks the next instance to "pass" it on; "pass" posts a
@@ -103,7 +78,6 @@ beforeAll(async () => {
 		})
 	);
 });
-afterAll(() => stop());
 
 const K = 'trace-relay';
 
@@ -178,24 +152,13 @@ test('a gate run is one record on its intent; only failing verdicts are records 
 	const gates = [];
 	for (let n = 0; n < 30; n++)
 		gates.push(
-			await activeGate(admin, {
-				title: `Holds ${n}`,
-				runner: 'test',
-				spec: { path: `gates/holds-${n}.test.ts` },
-				scope: 'global',
-				rule: '== 1',
-				strength: 'tested',
-				source: { base64: Buffer.from(`// holds ${n}`).toString('base64') }
-			})
+			await activeGate(
+				admin,
+				gateDef(`gates/holds-${n}.test.ts`, { title: `Holds ${n}`, scope: 'global' })
+			)
 		);
 	const sha = 'a'.repeat(40);
-	const claims: CiClaims = {
-		sha,
-		ref: 'refs/pull/7275/merge',
-		pr: 7275,
-		event: 'pull_request',
-		runId: 'trace-run'
-	};
+	const claims = ciClaims.pr(7275, sha, { runId: 'trace-run' });
 	const before = (await run('intent.get', { intent: intent.id })).trace.length;
 	await ci('gate.plan', {}, claims);
 	await ci(

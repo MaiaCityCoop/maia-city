@@ -8,50 +8,31 @@
 //     three tasks together (I-287), and a 429 from every task holds fires only, never GitHub's
 //     writes: a refused fire waits in the outbox;
 //   - the fire is one POST to the task's run API with its token, never retried by the transport.
-import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
+import { afterEach, beforeAll, expect, test } from 'bun:test';
 import type { Fire } from '../api/cloud-worker';
-import type { Check, Forge } from '../api/forge';
+import type { Forge } from '../api/forge';
 import type { User } from '../api/identity';
-import type { OpContext } from '../api/ops/registry';
+import { recordingForge } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
 const admin: User = { id: 'u-fire2', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
-let run: (name: string, input: object) => Promise<any>;
-let sql: (q: string, p?: unknown[]) => Promise<any[]>;
-let ctx: OpContext;
-let stop = async () => {};
-let setForge: (f: Partial<Forge> | null) => void = () => {};
+// One database for the whole file, even if another file's local live replaces the global one.
+const { run, sql, ctx } = useLocal('gate-fire', { as: admin });
+let setForge: (f: Forge | null) => void = () => {};
 let setFire: (f: Fire | null) => void = () => {};
 let outbox: typeof import('../api/ops/forge-outbox');
 let cfg: typeof import('../api/config').config;
 const worker = () => cfg.cloudWorker;
 
 const fired: string[] = [];
-const dispatched: string[] = [];
-const posted: Check[] = [];
 let taskSays = 200;
 const fire: Fire = async (text) => {
 	fired.push(text);
 	if (taskSays !== 200) throw new Error(`claude /fire: ${taskSays}`);
 };
-const forge: Partial<Forge> = {
-	check: async (c) => void posted.push(c),
-	pulls: async () => ({}),
-	dispatch: async (event) => void dispatched.push(event)
-};
+const { forge, posted, dispatched } = recordingForge();
 
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-fire-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input) => ops.runOp(name, input, admin);
-	ctx = ops.contextFor(admin);
-	// One database for the whole file, even if another file's local live replaces the global one.
-	sql = (q, p = []) => ctx.db.query(q, p);
 	({ setForge } = await import('../api/forge'));
 	({ setFire } = await import('../api/cloud-worker'));
 	outbox = await import('../api/ops/forge-outbox');
@@ -66,7 +47,6 @@ afterEach(async () => {
 	setFire(null);
 	await sql('DELETE FROM forge_outbox');
 });
-afterAll(() => stop());
 
 async function idea(title: string) {
 	const { id } = (await run('intent.create', { title })) as { id: string };

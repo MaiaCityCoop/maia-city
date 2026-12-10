@@ -5,14 +5,11 @@
 import { fireTasks, getFire, type Task } from '../cloud-worker';
 import { config } from '../config';
 import { log } from '../log';
-import type { FireWrite } from '../outbox';
+import { type FireWrite, failureOf } from '../outbox';
 import { appendTrace } from './intents';
 import type { OpContext } from './registry';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** The service said slow down: the rest of this drain waits too. */
-export const throttled = (e: Error) => /: (403|429)\b/.test(e.message);
 
 /**
  * I-287: each reachable worker task's own starts left this hour. A fire sent before tasks were
@@ -30,39 +27,37 @@ export async function taskRoom(ctx: OpContext): Promise<Map<string, number>> {
 }
 
 /**
- * I-362: workers at work, each one's push a few GitHub workflow runs: intents with a held lease
- * (any session's: each pushes and runs CI) and intents whose start went out in the last five
- * minutes and has not claimed yet.
+ * I-366: PR check runs waiting for a runner, as the webhook and the reconcile pass last read them
+ * (pr_facts). This is GitHub's real queue; workers at work are not, they code most of the time.
  */
-export async function workersAtWork(ctx: OpContext): Promise<number> {
+export async function checksQueued(ctx: OpContext): Promise<number> {
 	const [n] = await ctx.db.query<{ n: number }>(
-		`SELECT count(*)::int AS n FROM (
-		   SELECT intent_id::text AS id FROM claim WHERE holder IS NOT NULL AND expires_at > now()
-		   UNION
-		   SELECT body->>'intent' FROM forge_outbox
-		   WHERE adapter = 'claudeTasks' AND sent_at > now() - interval '5 minutes'
-		     AND body->>'intent' ~* $1) w`,
-		[UUID.source]
+		`SELECT count(*)::int AS n FROM pr_facts, jsonb_array_elements(facts->'checks') c
+		 WHERE c->>'waiting' = 'true'`
 	);
 	return n!.n;
 }
 
-/** I-362: the workers a drain may still start, by the drain's task room (one map per drain). */
-const workerRoom = new WeakMap<Map<string, number>, number>();
+/** I-366: whether a drain holds intent starts, read once per drain (keyed by its task room). */
+const held = new WeakMap<Map<string, number>, number | null>();
 
 /**
  * I-287: fires a start at the task with the most budget left; a task that says slow down is passed
- * over for the rest of the drain and the next one is asked. Says which task took it. I-362: an
- * intent's start waits while atOnce workers are at work; the watcher's (it pushes nothing) never.
+ * over for the rest of the drain and the next one is asked. Says which task took it. I-366: an
+ * intent's start waits while more than queuedChecks checks wait for a runner; the watcher's (it
+ * pushes nothing) never.
  */
 export async function deliverFire(ctx: OpContext, w: FireWrite, left: Map<string, number>) {
 	const fire = getFire();
 	if (!fire) throw new Error('no_fire');
-	const paced = UUID.test(w.intent);
-	if (paced && !workerRoom.has(left))
-		workerRoom.set(left, config.cloudWorker.atOnce - (await workersAtWork(ctx)));
-	if (paced && workerRoom.get(left)! <= 0)
-		throw new Error(`waits: ${config.cloudWorker.atOnce} workers at work, GitHub's runs at once`);
+	if (UUID.test(w.intent)) {
+		if (!held.has(left)) {
+			const queued = await checksQueued(ctx);
+			held.set(left, queued > config.cloudWorker.queuedChecks ? queued : null);
+		}
+		const queued = held.get(left);
+		if (queued != null) throw new Error(`waits: ${queued} checks wait for a GitHub runner`);
+	}
 	const tasks = new Map(fireTasks().map((t) => [t.id, t] as [string, Task]));
 	let refusal: Error | null = null;
 	for (;;) {
@@ -75,10 +70,9 @@ export async function deliverFire(ctx: OpContext, w: FireWrite, left: Map<string
 		);
 		if (!failure) {
 			left.set(task.id, left.get(task.id)! - 1);
-			if (paced) workerRoom.set(left, workerRoom.get(left)! - 1);
 			return task.id;
 		}
-		if (!throttled(failure)) throw failure;
+		if (failureOf(failure, 1) !== 'throttled') throw failure;
 		log('warn', 'forge.task_refused', { task: task.id, error: failure });
 		left.set(task.id, 0);
 		refusal = failure;

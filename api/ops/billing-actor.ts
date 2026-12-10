@@ -19,6 +19,46 @@ export const billingActor = defineActor({
 	},
 	effects: ['polar'],
 	tick: { every_s: 3600, deploy: true },
+	story: {
+		summary:
+			'Polar tells Live when a person pays, and a schedule checks too; Live asks Polar for the state and citizenship follows it.',
+		lanes: ['Polar', 'Live'],
+		steps: [
+			{
+				id: 'event',
+				lane: 'Polar',
+				title: 'Polar sends a webhook',
+				detail: 'a subscription or an order',
+				when: { event: 'a person pays' },
+				states: ['running']
+			},
+			{
+				id: 'tick',
+				lane: 'Live',
+				title: 'A schedule checks billing',
+				detail: 'hourly and on deploy',
+				after: [],
+				when: { schedule: true },
+				states: ['running']
+			},
+			{
+				id: 'ask',
+				lane: 'Live',
+				title: 'Live asks Polar for the state',
+				detail: 'customer, products, webhook',
+				after: ['event', 'tick'],
+				when: { event: 'event or tick' },
+				via: 'polar'
+			},
+			{
+				id: 'keep',
+				lane: 'Live',
+				title: 'Citizenship follows Polar',
+				detail: 'and invoices are kept',
+				when: { event: 'Polar answered' }
+			}
+		]
+	},
 	handle: (s, m) => {
 		if (m.type === 'customer')
 			return {

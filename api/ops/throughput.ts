@@ -188,7 +188,7 @@ async function runTimes(ctx: OpContext, since: number): Promise<RunTime[] | null
 /** What throughput reads: the marks, PR verdicts, fix rounds, the outbox and GitHub's run timing. */
 async function read(ctx: OpContext, w: Win, window: string[]) {
 	const [events, verdicts, fixes, outbox, runs, missed] = await Promise.all([
-		ctx.db.query<{ intent: string; mark: Mark; at: Date }>(MARK_SQL, window),
+		ctx.db.query<{ intent: string; mark: Mark; at: string }>(MARK_SQL, window),
 		ctx.db.query<{ n: number }>(
 			`SELECT count(*)::int AS n FROM verdict WHERE pr_number IS NOT NULL AND at >= $1 AND at < $2`,
 			window
@@ -197,7 +197,12 @@ async function read(ctx: OpContext, w: Win, window: string[]) {
 			`SELECT count(*)::int AS n FROM trace WHERE title LIKE 'Fix round%' AND at >= $1 AND at < $2`,
 			window
 		),
-		ctx.db.query<{ adapter: string; sent_at: Date | null; attempts: number; task: string | null }>(
+		ctx.db.query<{
+			adapter: string;
+			sent_at: string | null;
+			attempts: number;
+			task: string | null;
+		}>(
 			`SELECT adapter, sent_at, attempts, task FROM forge_outbox
 			 WHERE (sent_at >= $1 AND sent_at < $2) OR (attempts > 0 AND created_at >= $1 AND created_at < $2)`,
 			window
@@ -365,7 +370,25 @@ export async function throughput(ctx: OpContext, w: Win, window: string[]) {
 	return {
 		flow,
 		cost_per_merge: costOf(r, w, flow.merged, spans),
+		runner_queue: queueOf(r.runs, w),
 		ceilings,
 		nearest: nearest?.name ?? null
+	};
+}
+
+/** I-273: each sampled job's wait for a runner, in seconds: count, median and p80. */
+function queueOf(runs: RunTime[] | null, w: Win) {
+	const ms = (runs ?? [])
+		.filter((x) => x.started >= w.start && x.started < w.end)
+		.flatMap((x) => x.queued ?? [])
+		.sort((a, b) => a - b);
+	const s = (q: number) => (ms.length ? round(rank(ms, q)! / 1000, 1) : null);
+	return {
+		jobs: ms.length,
+		median_seconds: s(0.5),
+		p80_seconds: s(0.8),
+		source: runs
+			? "GitHub's jobs through the forge: created to started, for the newest completed runs"
+			: 'unknown: no forge here'
 	};
 }
