@@ -1,7 +1,7 @@
 // G (I-318) Pipeline facts are declared once. The repository's name is written out in one place,
 // api/urls.ts REPOSITORY, and api and scripts import it (a GITHUB_REPOSITORY fallback included).
-// Scripts call api code; they do not re-export it as a second copy. scripts/gh.ts and
-// scripts/reconcile.ts are the last two re-exporters (I-310 slice 2): the list only shrinks.
+// Scripts call api code; they do not re-export it as a second copy (I-319 removed the last two,
+// scripts/gh.ts's MERGEABLE_NOW and scripts/reconcile.ts).
 import { expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -27,10 +27,10 @@ test('every GITHUB_REPOSITORY fallback falls back to the one declaration', () =>
 	expect(fallbacks.filter((f) => !f.endsWith(': REPOSITORY'))).toEqual([]);
 });
 
-test('scripts re-export no api code beyond the two slice 2 removes', () => {
+test('scripts re-export no api code', () => {
 	const shims = code.filter(
 		(f) =>
 			f.startsWith('scripts/') && /export\s+(\*|\{[^}]*\})\s+from\s+['"]\.\.\/api\//.test(read(f))
 	);
-	expect(shims.filter((f) => !['scripts/gh.ts', 'scripts/reconcile.ts'].includes(f))).toEqual([]);
+	expect(shims).toEqual([]);
 });

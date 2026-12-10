@@ -71,12 +71,18 @@ const measure = (g: Gate, record = false, lane = 0) => measureIn(WS, g, record, 
 /**
  * I-306: before the commit under test runs at all, the sandbox is set up and proven to hold, and
  * the workspace's generated files are made inside it. `results` is where this job writes.
+ * I-380: it fails closed: without the sandbox it asked for, the job measures nothing and exits 1.
  */
 function enterSandbox(results: string) {
-	if (enter(WS, results))
-		console.log(
-			'Measuring in the sandbox: a user per lane, no network, a private view of the checkout'
-		);
+	try {
+		if (enter(WS, results))
+			console.log(
+				'Measuring in the sandbox: a user per lane, no network, a private view of the checkout'
+			);
+	} catch (e) {
+		console.log(`::error::${e instanceof Error ? e.message : e}`);
+		process.exit(1);
+	}
 	syncWorkspace(WS);
 }
 
@@ -234,6 +240,7 @@ async function measured(g: Gate, lane: number): Promise<Result> {
 		value: Number.isFinite(m.value) ? m.value : 0,
 		ms: m.ms,
 		log: Number.isFinite(m.value) ? m.log : `no number printed\n${m.log}`,
+		sandboxed: sandboxOn(),
 		...(m.inputs && Number.isFinite(m.value) ? { inputs: m.inputs } : {})
 	};
 }
@@ -258,8 +265,20 @@ async function measureAll(gates: Gate[]): Promise<Result[]> {
 	if (sandboxOn() && gates.some((g) => g.runner === 'proof')) sandboxPath(await toolchain());
 	return inParallel(gates, PARALLEL, (g, lane) =>
 		placed.has(g.gate_id)
-			? measured(g, lane).catch(() => ({ ...g, value: 0, ms: 0, log: 'error' }))
-			: Promise.resolve({ ...g, value: 0, ms: 0, log: 'source could not be placed' })
+			? measured(g, lane).catch(() => ({
+					...g,
+					value: 0,
+					ms: 0,
+					log: 'error',
+					sandboxed: sandboxOn()
+				}))
+			: Promise.resolve({
+					...g,
+					value: 0,
+					ms: 0,
+					log: 'source could not be placed',
+					sandboxed: sandboxOn()
+				})
 	);
 }
 
@@ -310,12 +329,14 @@ function afterReuse(gates: Gate[], r: Reuse | null): Gate[] {
 
 type Reported = { gate_id: string; verdict?: Verdict; error?: string };
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const wire = ({ gate_id, def_hash, value, ms, log, inputs }: Result) => ({
+const wire = ({ gate_id, def_hash, value, ms, log, inputs, sandboxed }: Result) => ({
 	gate_id,
 	def_hash,
 	value,
 	ms,
 	log: log.slice(-100_000),
+	// I-380: whether main's runner ran it in the sandbox; the judge is told with every report.
+	sandboxed,
 	...(inputs ? { inputs } : {})
 });
 

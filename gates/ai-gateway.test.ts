@@ -2,36 +2,23 @@
 // structured answer is checked by its schema; a loop's steps and tokens are bounded before each
 // call; avenMAIA cannot reach her own chat, so she cannot call herself; every prompt is a
 // versioned entry whose text is locked by hash; each call is kept with its tokens, cost and time.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { beforeAll, expect, test } from 'bun:test';
 import { blake3 } from '@noble/hashes/blake3.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { readFileSync } from 'node:fs';
 import * as z from 'zod';
+import { useLocal } from '../test/helpers/local';
 
 type Any = any;
 let ai: typeof import('../api/ai');
 let prompts: typeof import('../api/prompts');
-let runOp: (name: string, input: unknown, user: Any) => Promise<Any>;
-let sql: (q: string, p?: unknown[]) => Promise<Any[]>;
-let stop = async () => {};
-const admin = { id: 'u-gateway', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const { run, sql, actors } = useLocal('gate-ai-gateway', { env: { REDPILL_API_KEY: 'rp-test' } });
+const admin = actors.admin;
 
 beforeAll(async () => {
-	process.env.REDPILL_API_KEY = 'rp-test';
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-ai-gateway-${process.pid}`
-	});
-	stop = local.stop;
-	({ runOp } = await import('../api/ops'));
 	ai = await import('../api/ai');
 	prompts = await import('../api/prompts');
-	const { getAdapters } = await import('../api/adapters');
-	sql = (q, p = []) => getAdapters().db.query(q, p);
 });
-afterAll(() => stop());
 
 /** A gateway that answers `content` and counts its calls. */
 const scripted = (answer: (n: number) => Any) => {
@@ -100,14 +87,14 @@ test("rules 54, 55: avenMAIA's turn stops at its budget, whatever the model asks
 	}));
 	setAiGateway(g);
 	const { STOPPED } = await import('../api/ops/maia');
-	const r = await runOp('maia.chat', { message: 'search forever' }, admin);
+	const r = await run('maia.chat', { message: 'search forever' });
 	setAiGateway(null);
 	const { config } = await import('../api/config');
 	expect(g.calls).toBe(config.ai.budgets.maiaTurn.steps);
 	expect(r.reply).toBe(STOPPED);
 	// She cannot call herself: her chat is not hers to run (capabilities, I-172).
 	const asMaia = { ...admin, agent: true, client: 'avenMAIA', session: 'avenmaia-test' };
-	await expect(runOp('maia.chat', { message: 'hi' }, asMaia)).rejects.toThrow();
+	await expect(run('maia.chat', { message: 'hi' }, asMaia)).rejects.toThrow();
 });
 
 test('rule 59: every call is kept with its prompt version, model, tokens, cost and time', async () => {

@@ -49,6 +49,11 @@ beforeAll(async () => {
 			asked.push(numbers);
 			return Object.fromEntries(numbers.map((n) => [n, reported]));
 		},
+		// I-319: the fallback reads every open PR's snapshot in one call.
+		openPulls: async () => {
+			asked.push([804]);
+			return [{ number: 804, sha: 'c'.repeat(40), at: 0, facts: reported }];
+		},
 		dispatch: async (event) => void dispatched.push(event)
 	});
 });
@@ -142,7 +147,7 @@ test("no event wakes a workflow, a promotion's neither: live's own pass acts on 
 	expect(await row(803)).toBeTruthy();
 });
 
-test("the fallback refresh keeps only open intents' PRs and reads them in one call", async () => {
+test('the fallback refresh keeps every open PR and reads them in one call', async () => {
 	const { id } = await run('intent.create', { title: 'Still open' });
 	await run('intent.update', { intent: id, pr_number: 804 });
 	await sql(`INSERT INTO pr_facts (pr_number, facts) VALUES (999, '{}')`);
@@ -152,7 +157,7 @@ test("the fallback refresh keeps only open intents' PRs and reads them in one ca
 	expect(asked).toHaveLength(1);
 	expect(await row(999)).toBeUndefined();
 	expect(await row(804)).toBeTruthy();
-	expect(read('scripts/reconcile.ts')).toContain('/jobs/pr-facts');
+	expect(read('api/ops/reconcile-live.ts')).toMatch(/refreshOpen\(ctx, read\.prs\)/);
 });
 
 test('the board follows the rows live and no longer polls GitHub', async () => {
