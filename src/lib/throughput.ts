@@ -35,7 +35,40 @@ export type Throughput = {
 		unmeasured_on_main: string[];
 		rising: string[];
 	};
+	/** I-309: the throughput targets. */
+	targets?: Target[];
 };
+
+/** I-309: one throughput target, measured; met is null when nothing measures it. */
+export type Target = {
+	name: string;
+	value: number | null;
+	rule: string;
+	met: boolean | null;
+	source: string;
+};
+
+export const TARGET_LABEL: Record<string, string> = {
+	merged_per_day: 'merges a day',
+	actions_at_once: 'Actions runs at once',
+	runner_queue_seconds: 'runner queue s',
+	ci_minutes_per_merge: 'CI min per merge',
+	gate_verdicts_per_merge: 'verdicts per merge',
+	fix_rounds_per_merge: 'fix rounds per merge',
+	first_judge_green: 'first judge runs green',
+	revert_rate: 'revert rate',
+	unmeasured_on_main: 'gates unmeasured on main'
+};
+
+/** I-309: how many measured targets are met, and each one missed with its value and rule. */
+export function targetsLine(targets: Target[]): string {
+	const measured = targets.filter((t) => t.met !== null);
+	const missed = measured.filter((t) => !t.met);
+	const head = `Targets (I-309): ${measured.length - missed.length} of ${measured.length} measured met`;
+	return missed.length
+		? `${head}; missed: ${missed.map((t) => `${TARGET_LABEL[t.name] ?? t.name} ${t.value} (${t.rule})`).join(', ')}`
+		: head;
+}
 
 export const QUALITY_LABEL: Record<string, string> = {
 	revert_rate: 'reverts',
@@ -104,6 +137,7 @@ export function throughputLines(t: Throughput): string[] {
 			: 'No stage finished yet',
 		`Workers at once: ${t.flow.workers.peak} at the peak, ${t.flow.workers.average} on average`,
 		`Per merge: ${or(c.gate_verdicts, 'verdicts')}, ${or(c.ci_minutes, 'CI min')}, ${or(c.worker_minutes, 'worker min')}, ${or(c.fix_rounds, 'fix rounds')}`,
+		...(t.targets ? [targetsLine(t.targets)] : []),
 		near
 			? `Nearest ceiling: ${CEILING_LABEL[near.name] ?? near.name}, ${near.used} of ${near.limit} (${Math.round(near.use! * 100)}%)`
 			: 'No ceiling measured'

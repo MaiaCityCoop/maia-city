@@ -155,6 +155,8 @@ type StepRecord = {
 	/** The message that caused the handled one; null for a root. */
 	caused_by: string | null;
 	correlation: string;
+	/** I-265: what the handler said happened; the record's title. */
+	say: string | null;
 };
 
 /**
@@ -163,7 +165,7 @@ type StepRecord = {
  */
 async function recordStep(q: Exec, s: StepRecord) {
 	const id = crypto.randomUUID();
-	const { correlation, ...data } = s;
+	const { correlation, say, ...data } = s;
 	await q(
 		`WITH t AS (
 		   INSERT INTO trace (id, kind, title, description, outcome, actor, subject, cause, correlation, data)
@@ -171,7 +173,7 @@ async function recordStep(q: Exec, s: StepRecord) {
 		 ) INSERT INTO ref (from_id, rel, to_id) SELECT id, 'about', $9::uuid FROM t WHERE $9::uuid IS NOT NULL`,
 		[
 			id,
-			`${s.type}: ${s.from} -> ${s.to}`.slice(0, 200),
+			(say ?? `${s.type}: ${s.from} -> ${s.to}`).slice(0, 200),
 			(s.error ?? '').slice(0, 280),
 			s.outcome === 'ok' ? 'ok' : 'fail',
 			`${s.kind}:${s.key}`.slice(0, 320),
@@ -257,7 +259,8 @@ export async function step(ctx: OpContext, kind: string, key: string): Promise<O
 			error: r.error ?? null,
 			ms: Math.round(performance.now() - t0),
 			caused_by: head.cause,
-			correlation: trip.correlation
+			correlation: trip.correlation,
+			say: r.outcome === 'ok' ? r.say! : null
 		});
 		if (r.outcome !== 'ok')
 			log('warn', 'actor.step', { kind, key, type: head.type, outcome: r.outcome, error: r.error });

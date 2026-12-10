@@ -51,8 +51,17 @@ export type Message<M extends Messages> = {
 	[T in keyof M & string]: { type: T; payload: z.output<M[T]>; attempt: number; seq: number };
 }[keyof M & string];
 
-/** What a handler answers: every field optional (no change, nothing out). */
-export type Result<D> = { state?: string; data?: D; effects?: Effect[]; send?: Outgoing[] };
+/**
+ * What a handler answers: every field optional (no change, nothing out). I-265: say is what happened,
+ * in words: the title of the step's trace record instead of "type: from -> to".
+ */
+export type Result<D> = {
+	state?: string;
+	data?: D;
+	effects?: Effect[];
+	send?: Outgoing[];
+	say?: string;
+};
 
 export type Actor<D = unknown, M extends Messages = Messages> = {
 	kind: string;
@@ -168,5 +177,6 @@ export function decide(actor: AnyActor, s: ActorState, m: AnyMessage) {
 		const payload = parseMessage(kind, o.type, o.payload);
 		return { kind, key: o.key ?? s.key, type: o.type, payload, delay_s: o.delay_s ?? 0 };
 	});
-	return { state: to, data: r.data === undefined ? s.data : r.data, effects, send };
+	const data = r.data === undefined ? s.data : r.data;
+	return { state: to, data, effects, send, say: r.say ?? null };
 }
