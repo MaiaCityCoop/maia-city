@@ -1,0 +1,71 @@
+{
+	"$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+	// I-357 (slice 1 of I-315): Biome lints everything but Svelte and formats everything but
+	// TypeScript and Svelte; Prettier keeps those two until their slices. Every rule switched off
+	// carries its reason on its own line (gates/biome.test.ts holds that).
+	"vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+	"files": {
+		"includes": [
+			"**",
+			"!**/*.svelte",
+			"!static",
+			"!**/bun.lock",
+			"!**/package-lock.json",
+			"!**/pnpm-lock.yaml",
+			"!**/yarn.lock",
+			"!lean/lake-manifest.json",
+			"!.claude/approvals.yml"
+		]
+	},
+	"formatter": {
+		"enabled": true,
+		"indentStyle": "tab",
+		"lineWidth": 100
+	},
+	"javascript": {
+		"formatter": { "quoteStyle": "single", "trailingCommas": "none" }
+	},
+	"css": {
+		"formatter": { "quoteStyle": "single" }
+	},
+	"yaml": {
+		"formatter": { "quoteStyle": "single" }
+	},
+	"assist": {
+		// organizeImports would reorder imports in 161 files: its own slice, not this one.
+		"actions": { "source": { "organizeImports": "off" } }
+	},
+	"linter": {
+		"enabled": true,
+		"rules": {
+			"preset": "recommended",
+			"suspicious": {
+				// `while ((m = re.exec(s)))` and `for (...; (i = s.indexOf(x)) >= 0; ...)` are the house loops (20 sites).
+				"noAssignInExpressions": "off",
+				// The house style accepts `any` at untyped edges (358 sites); typecheck holds the rest.
+				"noExplicitAny": "off",
+				// An expression-bodied `forEach((x) => set.add(x))` returns a value forEach drops: harmless, and the house style.
+				"useIterableCallbackReturn": "off"
+			},
+			"correctness": {
+				// `[^]` is the house any-character-including-newline class in measures (gates/arch/dead-code.ts), not an empty class.
+				"noEmptyCharacterClassInRegex": "off"
+			},
+			"style": {
+				// The house style accepts `x!` where the code just proved x is there (312 sites).
+				"noNonNullAssertion": "off"
+			},
+			"a11y": {
+				// Our .svg files load through <img> and as the favicon, where alt names them, not <title>.
+				"noSvgWithoutTitle": "off"
+			}
+		}
+	},
+	"overrides": [
+		{
+			// Prettier formats TypeScript until slice 2 of I-315.
+			"includes": ["**/*.ts"],
+			"formatter": { "enabled": false }
+		}
+	]
+}

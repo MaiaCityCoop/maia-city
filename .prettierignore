@@ -1,3 +1,10 @@
+# I-357 (slice 1 of I-315): Biome formats everything but TypeScript and Svelte (biome.jsonc);
+# Prettier keeps only those two until their slices.
+*
+!*/
+!*.ts
+!*.svelte
+
 # Package Managers
 package-lock.json
 pnpm-lock.yaml
