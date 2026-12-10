@@ -21,11 +21,14 @@
 	/** I-87: each card's progress (gates and todos together). I-61, I-220: what each open PR
 	 * waits on comes live from the board (board.prs), pushed as GitHub's webhook reports it. */
 	let counts = $state<Record<string, Counts>>({});
+	/** I-260: what each unlanded intent still waits for (its needs), by id. */
+	let waits = $state<Record<string, string>>({});
 	/** Asks an op and keeps its answer; a failed ask keeps the last one. Both share the tick. */
 	const into = <T,>(name: string, keep: (v: T) => void) => op<T>(name).then(keep, () => {});
 	const loadAll = () => {
 		into<Decisions>('decision.list', (d) => (decisions = d));
 		into<Record<string, Counts>>('intent.progress', (c) => (counts = c));
+		into<Record<string, string>>('intent.waits', (w) => (waits = w));
 	};
 	const NONE: Counts = { gates: 0, green: 0, todos: 0, done: 0 };
 
@@ -155,6 +158,11 @@
 										i.pr_number ? board.prs[i.pr_number] : undefined,
 										i.needs_decision
 									)}
+								</span>
+							{/if}
+							{#if waits[i.id]}
+								<span class="claim" title="Its work starts when these land (I-260)">
+									waits for {waits[i.id]}
 								</span>
 							{/if}
 							{#if i.delegate_to && !c}

@@ -13,6 +13,7 @@ import {
 	moveIntent
 } from './intents';
 import { defineOp, OpError, type OpContext } from './registry';
+import { NEED_LEVELS, waitsOf, waitText } from './needs';
 import { startWorker } from './worker';
 
 const token = z.number().int().positive();
@@ -184,7 +185,7 @@ export const claimOps = [
 		name: 'intent.delegate',
 		kind: 'mutation',
 		description:
-			"Delegate an intent (usually an idea) to an agent kind ('claude'), or null to take it back. On live a new delegation to Claude starts its own cloud session (I-215): a draft PR opens for it on GitHub and the Maia cloud worker, fired by that draft, claims it and builds it there.",
+			"Delegate an intent (usually an idea) to an agent kind ('claude'), or null to take it back. On live a new delegation to Claude starts its own cloud session (I-215): live fires the Maia cloud worker, which claims it and builds it. One that needs intents not yet at their level (intent.needs) waits, says so on its trace, and starts when the last of them lands (I-260).",
 		input: z.object({
 			intent: intentKey,
 			to: z.enum(['claude']).nullable(),
@@ -215,6 +216,97 @@ export const claimOps = [
 			if (i.to === 'claude' && row.delegate_to !== 'claude')
 				await startWorker(ctx, { id, name: row.name, title: row.title });
 			return done;
+		}
+	}),
+	// I-260: the order of work is links between intents, not a phrase in a description.
+	defineOp({
+		name: 'intent.needs',
+		kind: 'mutation',
+		description:
+			"Set what an intent needs before its work may start, replacing its list: other intents, each at level 'merged' (default: its code is on main, to build on) or 'live' (its behaviour runs on live). Only while the intent is idea, defined or working. Refused for an unknown intent (not_found), the intent itself (self) and a cycle (cycle). A delegation to Claude waits until every need has reached its level, and its worker starts when the last one does; an archived need never lands, so its card says so and a person decides.",
+		input: z.object({
+			intent: intentKey,
+			needs: z
+				.array(z.object({ intent: intentKey, level: z.enum(NEED_LEVELS).default('merged') }))
+				.max(20)
+		}),
+		run: async (ctx, i) => {
+			const id = await intentId(ctx, i.intent);
+			const [row] = await ctx.db.query<{
+				state: string;
+				name: string;
+				title: string;
+				free: boolean;
+			}>(
+				`SELECT i.state, 'I-' || i.seq AS name, i.title,
+				        (i.delegate_to = 'claude' AND i.pr_number IS NULL) AS free
+				 FROM intent i WHERE i.id = $1`,
+				[id]
+			);
+			if (!row) throw new OpError(404, 'not_found');
+			if (!HOLDABLE.includes(row.state)) throw new OpError(400, `landed: ${row.state}`);
+			const keys = i.needs.map((n) => String(n.intent));
+			const named = await ctx.db.query<{ id: string; key: string }>(
+				`SELECT x.id, k.key FROM unnest($1::text[]) AS k (key)
+				 JOIN intent x ON x.id::text = k.key OR 'I-' || x.seq = upper(k.key) OR x.seq::text = k.key`,
+				[keys]
+			);
+			const idOf = new Map(named.map((n) => [n.key, n.id]));
+			const missing = keys.filter((k) => !idOf.has(k));
+			if (missing.length) throw new OpError(404, `not_found: ${missing.join(', ')}`);
+			const needs = i.needs.map((n) => ({ id: idOf.get(String(n.intent))!, level: n.level }));
+			if (needs.some((n) => n.id === id))
+				throw new OpError(400, 'self: an intent cannot need itself');
+			const [loop] = await ctx.db.query<{ name: string }>(
+				`WITH RECURSIVE up (id) AS (
+				   SELECT unnest($1::uuid[])
+				   UNION SELECT n.need_id FROM intent_need n JOIN up ON n.intent_id = up.id
+				 ) SELECT 'I-' || x.seq AS name FROM up JOIN intent x ON x.id = up.id WHERE up.id = $2 LIMIT 1`,
+				[needs.map((n) => n.id), id]
+			);
+			if (loop)
+				throw new OpError(400, `cycle: ${row.name} is already needed by what it would need`);
+			const before = (await waitsOf(ctx, [id])).get(id) ?? [];
+			await ctx.db.query(
+				`WITH gone AS (DELETE FROM intent_need WHERE intent_id = $1 AND NOT (need_id = ANY($2::uuid[])))
+				 INSERT INTO intent_need (intent_id, need_id, level)
+				 SELECT $1, n, l FROM unnest($2::uuid[], $3::text[]) AS t (n, l)
+				 ON CONFLICT (intent_id, need_id) DO UPDATE SET level = EXCLUDED.level`,
+				[id, needs.map((n) => n.id), needs.map((n) => n.level)]
+			);
+			const after = (await waitsOf(ctx, [id])).get(id) ?? [];
+			const done = await appendTrace(ctx, {
+				about: [id, ...needs.map((n) => n.id)],
+				kind: 'decided',
+				title: after.length ? `Needs ${waitText(after)}` : 'Waits for nothing',
+				description: `Its needs: ${needs.length ? needs.map((n) => `${named.find((x) => x.id === n.id)?.key} (${n.level})`).join(', ') : 'none'}.`
+			});
+			// A delegation that waited and now waits for nothing starts, as a landing would start it.
+			if (row.free && before.length && !after.length)
+				await startWorker(ctx, { id, name: row.name, title: row.title });
+			return done;
+		}
+	}),
+	// I-260: the board's cards say what they wait for.
+	defineOp({
+		name: 'intent.waits',
+		kind: 'query',
+		description:
+			'What each unlanded intent still waits for, by intent id: its needs (intent.needs) not yet at their level, as text such as "I-1, I-2 (live), I-3 (archived)". Intents that wait for nothing are left out.',
+		input: z.object({}),
+		run: async (ctx) => {
+			const ids = await ctx.db.query<{ id: string }>(
+				`SELECT DISTINCT n.intent_id AS id FROM intent_need n JOIN intent i ON i.id = n.intent_id
+				 WHERE i.state = ANY($1::text[]) ORDER BY n.intent_id LIMIT 500`,
+				[HOLDABLE]
+			);
+			const waits = await waitsOf(
+				ctx,
+				ids.map((r) => r.id)
+			);
+			return Object.fromEntries(
+				[...waits].filter(([, w]) => w.length).map(([id, w]) => [id, waitText(w)])
+			);
 		}
 	}),
 	// I-49: work that waits for a person says so on its card, and workers leave it alone.

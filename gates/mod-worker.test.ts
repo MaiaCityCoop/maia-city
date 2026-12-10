@@ -1,5 +1,6 @@
 // I-152: Claude Code refuses a mod with two hooks for one event and matcher, so none of it ran.
-// An idle worker claims the next free delegated intent once and skips blocked ones.
+// An idle worker claims the next free delegated intent once and skips blocked ones, among them
+// one that still waits for an intent it needs (I-260: needs come from intent.queue, not a phrase).
 import { expect, mock, test } from 'bun:test';
 
 type F = (...a: any[]) => any;
@@ -10,7 +11,8 @@ const list = ids.map((id, n) => ({
 	state: n ? 'idea' : 'working',
 	claim_agent: n ? null : 'x',
 	delegate_to: 'claude',
-	description: id === 'waits' ? 'Needs I-1 first.' : ''
+	// I-260: what it still waits for, as intent.queue answers it from its intent.needs links.
+	needs: id === 'waits' ? ['I-1'] : []
 }));
 
 test('one hook per event and matcher; one poll, one claim of free work', async () => {

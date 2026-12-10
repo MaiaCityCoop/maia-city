@@ -13,6 +13,8 @@ permissions:
   # I-219: the deploy attests what it builds (Sigstore through GitHub's OIDC).
   id-token: write
   attestations: write
+  # I-242: marks neon deploy done on the commit (neon/deployed), for the next stage's runner.
+  statuses: write
 
 env:
   NEON_PROJECT_ID: summer-wind-84184820

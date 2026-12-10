@@ -23,7 +23,19 @@ type Plan = {
 	pr: number | null;
 	intent: string | null;
 	gates: Planned[];
+	/** I-240: on a PR, the main commit its merge commit sits on (first parent), or null. */
+	base?: string | null;
 };
+
+/** I-240: the main commit a PR's merge commit was made on, asked of GitHub once per run. */
+async function mergeBase(ci: CiClaims): Promise<string | null> {
+	if (ci.event !== 'pull_request') return null;
+	const c = await getForge()
+		?.commit?.(ci.sha)
+		// Unreadable: no base, so the baseline judges the PR as before.
+		.catch(() => null);
+	return c?.parents[0] ?? null;
+}
 
 /**
  * The PR's intent. I-161: a PR's first run may start before anyone set pr_number on its intent; then
@@ -65,7 +77,8 @@ async function freshPlan(ctx: OpContext, ci: CiClaims): Promise<Plan> {
 		ref: ci.ref,
 		pr: ci.pr,
 		intent: intent ? `I-${intent.seq}` : null,
-		gates
+		gates,
+		base: await mergeBase(ci)
 	};
 }
 
@@ -357,23 +370,33 @@ async function judgeReported(
 
 // I-9, I-78: merged, proposal and live follow git. Only the pinned runner reports, per push.
 export const stateOps = [
-	// I-67: a stage's wall time, judged against the stage's duration gates.
+	// I-67: a stage's wall time, judged against the stage's duration gates. I-242: on next, the
+	// runner also says how long Neon kept the old version answering; next is judged without it.
 	defineOp({
 		name: 'stage.report',
 		kind: 'mutation',
 		description:
-			"How long this push's stage took, in seconds (main: measure and report; next: deploy, smoke check and gates; live: deploy and advance). The stage comes from the token. Each active duration gate of the stage judges the median of its last five times.",
+			"How long this push's stage took, in seconds (main: measure and report; next: deploy, smoke check and gates; live: deploy and advance). The stage comes from the token. On next, switch is how long of it Neon kept the old version answering after the deploy completed (I-242): next is judged on seconds - switch (at least 1), and the answer names stage_seconds and switch beside it; switch is refused elsewhere. Each active duration gate of the stage judges the median of its last five times.",
 		input: z.object({
 			seconds: z
 				.number()
 				.positive()
+				.max(24 * 3600),
+			switch: z
+				.number()
+				.min(0)
 				.max(24 * 3600)
+				.optional()
 		}),
-		run: async (ctx, { seconds }) => {
+		run: async (ctx, input) => {
 			const stage = pushedBranch(ctx.ci);
 			if (!stage) throw new OpError(400, 'push_only');
-			const verdicts = await judgeReported(ctx, 'duration', `stage/${stage}`, seconds, 's');
-			return { stage, verdicts };
+			if (input.switch != null && stage !== 'next') throw new OpError(400, 'switch_next_only');
+			const wait = input.switch ?? 0;
+			const seconds = wait ? Math.max(1, input.seconds - wait) : input.seconds;
+			const unit = stage === 'next' ? `s (stage ${input.seconds} s, Neon's switch ${wait} s)` : 's';
+			const verdicts = await judgeReported(ctx, 'duration', `stage/${stage}`, seconds, unit);
+			return { stage, seconds, stage_seconds: input.seconds, switch: wait, verdicts };
 		}
 	}),
 	// I-222: the runtime invariant count on next, read from /health after the smoke run.

@@ -4,11 +4,11 @@
 import { blake3 } from '@noble/hashes/blake3.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import * as z from 'zod';
-import { prerequisites } from '../../mods/maia/hooks/board';
 import { names, overlapping, touchesOf } from '../overlaps';
 import { tx } from './brain-store';
 import { intentTwins } from './duplicates';
 import { recheckTodo } from './judge-check';
+import { waitsOf } from './needs';
 import { DELIVERED, openWork } from './open-work';
 import { defineOp, OpError, type OpContext } from './registry';
 import { offsetOf, paged, PAGING } from './page';
@@ -356,12 +356,19 @@ export async function moveIntent(
 		[id, to]
 	);
 	await endClaim(ctx, id, from, to);
-	return appendTrace(ctx, {
+	const done = await appendTrace(ctx, {
 		about: [id],
 		kind: 'state',
 		title: `${from} -> ${to}`,
 		description: why
 	});
+	if (from !== to && (DELIVERED as readonly string[]).includes(to)) {
+		// I-260: it landed (or reached live); the delegations that waited for it may start.
+		// worker.ts imports this module, so it is loaded when an intent moves that far.
+		const { startFreed } = await import('./worker');
+		await startFreed(ctx, id, from, to);
+	}
+	return done;
 }
 
 /** Appends one trace record about the given entities, with its artifacts. */
@@ -391,15 +398,17 @@ async function prOpened(
 export const intentOfTitle = (title: string) => /\(I-(\d+)\)\s*$/.exec(title)?.[1] ?? null;
 
 /**
- * I-161: links a PR to the intent its title names, when that intent is defined or working and has
- * no PR yet, so the PR's first gate run plans with the intent's own gate versions. Returns the
- * intent's id, or null when the title names none that may take it.
+ * I-161, I-256: links a PR to the intent its title names, when that intent is defined or working,
+ * or an idea delegated to Claude (its worker defines it on the draft), and has no PR yet. GitHub's
+ * pull_request delivery calls it first; the PR's first gate run is the fallback for a lost one.
+ * Returns the intent's id, or null when the title names none that may take it.
  */
 export async function linkPrByTitle(
 	ctx: OpContext,
 	pr: number,
 	title: string,
-	branch: string | null
+	branch: string | null,
+	by = 'The first gate run'
 ) {
 	const seq = intentOfTitle(title);
 	if (!seq) return null;
@@ -407,7 +416,8 @@ export async function linkPrByTitle(
 	const [w] = await ctx.db.query<{ id: string; state: string; was_delegated: string | null }>(
 		`WITH before AS (SELECT id, delegate_to FROM intent WHERE seq = $1)
 		 UPDATE intent SET pr_number = $2, delegate_to = NULL, delegated_at = NULL, updated_at = now()
-		 WHERE seq = $1 AND pr_number IS NULL AND state IN ('defined', 'working')
+		 WHERE seq = $1 AND pr_number IS NULL
+		   AND (state IN ('defined', 'working') OR (state = 'idea' AND delegate_to = 'claude'))
 		 RETURNING id, state, (SELECT delegate_to FROM before) AS was_delegated`,
 		[seq, pr]
 	);
@@ -416,7 +426,7 @@ export async function linkPrByTitle(
 		about: [w.id],
 		kind: 'note',
 		title: `PR #${pr} linked by its title`,
-		description: 'The first gate run found no intent with this PR and took the one its title names.'
+		description: `${by} found no intent with this PR and took the one its title names.`
 	});
 	await prOpened(ctx, w.id, pr, w.state, w.was_delegated);
 	return w.id;
@@ -552,12 +562,12 @@ export const intentOps = [
 		name: 'intent.queue',
 		kind: 'query',
 		description:
-			"The work queue a worker reads (I-162): the free intents, unlanded, unclaimed, with no PR and no open question, at most 20 delegated to Claude and 20 others, each with only id, name, title, state, delegate_to and the intents its description says come first (needs); pending, which of those still wait unlanded; and with intent, that one intent's state and pr_number (held). Small whatever the board's size: the maia mod's $.mcp.call refuses a result over the engine's tool-result limit, which intent.list passed at 149 intents.",
+			"The work queue a worker reads (I-162): the free intents, unlanded, unclaimed, with no PR and no open question, at most 20 delegated to Claude and 20 others, each with only id, name, title, state, delegate_to and the intents it still waits for (needs: its intent.needs not yet at their level, I-260); pending, all of those together; and with intent, that one intent's state and pr_number (held). Small whatever the board's size: the maia mod's $.mcp.call refuses a result over the engine's tool-result limit, which intent.list passed at 149 intents.",
 		input: z.object({ intent: uuid.optional() }),
 		run: async (ctx, { intent }) => {
-			const rows = await ctx.db.query<QueueRow & { description: string; rank: number }>(
+			const rows = await ctx.db.query<QueueRow & { rank: number }>(
 				`SELECT * FROM (
-				   SELECT i.id, 'I-' || i.seq AS name, i.title, i.state, i.delegate_to, i.description,
+				   SELECT i.id, 'I-' || i.seq AS name, i.title, i.state, i.delegate_to,
 				          row_number() OVER (PARTITION BY i.delegate_to IS NOT DISTINCT FROM 'claude'
 				                             ORDER BY i.position, i.seq) AS rank
 				   FROM intent i
@@ -568,20 +578,16 @@ export const intentOps = [
 				 ) q WHERE q.rank <= $1 ORDER BY q.rank, q.name`,
 				[QUEUE_EACH]
 			);
-			const intents = rows.map(({ description, rank: _rank, ...r }) => ({
+			// I-260: each with what it still waits for, from its needs (intent.needs).
+			const waits = await waitsOf(
+				ctx,
+				rows.map((r) => r.id)
+			);
+			const intents = rows.map(({ rank: _rank, ...r }) => ({
 				...r,
-				needs: prerequisites(description ?? '')
+				needs: (waits.get(r.id) ?? []).map((w) => w.name)
 			}));
-			const named = [...new Set(intents.flatMap((i) => i.needs))];
-			const pending = named.length
-				? (
-						await ctx.db.query<{ name: string }>(
-							`SELECT 'I-' || seq AS name FROM intent
-							 WHERE state IN ('idea', 'defined', 'working') AND 'I-' || seq = ANY($1::text[])`,
-							[named]
-						)
-					).map((r) => r.name)
-				: [];
+			const pending = [...new Set(intents.flatMap((i) => i.needs))];
 			const [held] = intent
 				? await ctx.db.query<{ id: string; name: string; state: string; pr_number: number | null }>(
 						`SELECT id, 'I-' || seq AS name, state, pr_number::int AS pr_number FROM intent WHERE id = $1`,
