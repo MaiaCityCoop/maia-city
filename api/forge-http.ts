@@ -8,15 +8,12 @@ export const API = 'https://api.github.com';
 /**
  * I-402: the error of a GitHub call that failed, saying what kind of failure it is. GitHub answers
  * 403 both to 'slow down' (a rate limit: retry-after, x-ratelimit-remaining 0, or a message about a
- * rate limit) and to 'never' (a refusal, such as 'Resource not accessible by integration' when the
- * App lacks a permission); the outbox pauses the lane for the first and parks the write for the
- * second (api/outbox/failure.ts).
+ * rate limit) and to 'never' (a refusal, such as 'not accessible by integration' when the App lacks
+ * a permission); the outbox pauses the lane for the first and parks the write for the second
+ * (api/outbox/failure.ts).
  */
 export async function githubError(path: string, res: Response): Promise<Error> {
-	const message = await res
-		.json()
-		.then((b) => String((b as { message?: unknown })?.message ?? ''))
-		.catch(() => '');
+	const message = /"message"\s*:\s*"([^"]*)"/.exec(await res.text())?.[1] ?? '';
 	if (res.status !== 403)
 		return new Error(`github ${path}: ${res.status}${message ? ` ${message}` : ''}`);
 	const limited =
@@ -26,7 +23,6 @@ export async function githubError(path: string, res: Response): Promise<Error> {
 	return new Error(`github ${path}: 403 ${limited ? 'rate limited' : `refused: ${message}`}`);
 }
 
-/** A GitHub write that answers with no body (204, 201, 202): only its status is checked. */
 export async function ghWrite(path: string, token: string, method: string, body?: unknown) {
 	const res = await egress('github', `${API}${path}`, {
 		method,
