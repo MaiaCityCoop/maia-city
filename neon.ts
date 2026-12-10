@@ -50,6 +50,15 @@ export default defineConfig({
 					value: process.env.MAIA_CLOUD_WORKER_FIRE_TOKEN,
 					required: false
 				},
+				// I-287: the second and third worker tasks; unset, that task is skipped.
+				MAIA_CLOUD_WORKER_FIRE_TOKEN_2: {
+					value: process.env.MAIA_CLOUD_WORKER_FIRE_TOKEN_2,
+					required: false
+				},
+				MAIA_CLOUD_WORKER_FIRE_TOKEN_3: {
+					value: process.env.MAIA_CLOUD_WORKER_FIRE_TOKEN_3,
+					required: false
+				},
 				// I-169: Supadata transcripts for videos not on our channel; unset, they are kept partial.
 				SUPADATA_API_KEY: { value: process.env.SUPADATA_API_KEY, required: false },
 				// I-147: the environment's Postmark server token (next sandbox, live production).
@@ -78,6 +87,14 @@ export default defineConfig({
 			function: 'api',
 			cron: '*/10 * * * *',
 			functionPath: '/jobs/reconcile'
+		},
+		// I-271: the pipeline watch, between the healing passes: every signal measured, a crossed one
+		// traced and the watcher fired.
+		watch: {
+			type: 'schedule',
+			function: 'api',
+			cron: '5-59/10 * * * *',
+			functionPath: '/jobs/watch'
 		},
 		// I-284: image artifacts stored before thumbnails existed get theirs, a few each pass.
 		thumbnails: {

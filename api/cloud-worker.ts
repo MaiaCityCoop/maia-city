@@ -3,31 +3,40 @@
 // it: a start names the intent and its branch avenMAIA/i-<n>; a wake names the intent, its PR and
 // why it needs its worker. The task's token is a registry secret; without it (every environment
 // but live, tests) no worker starts, and the intent says so.
+// I-287: there are several identical tasks, each with its own token and limit; the outbox picks
+// one per fire.
 import { config } from './config';
 import { credential, egress } from './services';
 
-/** Fires the task once with this text; tests install a recorder. */
-export type Fire = (text: string) => Promise<void>;
+export type Task = (typeof config.cloudWorker.tasks)[number];
+
+/** Fires one task once with this text; tests install a recorder. */
+export type Fire = (text: string, task: Task) => Promise<void>;
 
 let installed: Fire | null = null;
 
-/** Tests (and only tests) install a fire. */
+/** Tests (and only tests) install a fire; it reaches every task. */
 export function setFire(f: Fire | null) {
 	installed = f;
 }
 
-/** The fire, or null where the task's token is not set. */
+/** The tasks this environment can fire: those whose token is set (every one under a test's fire). */
+export function fireTasks(): Task[] {
+	const all: Task[] = [...config.cloudWorker.tasks];
+	return installed ? all : all.filter((t) => credential(t.credential));
+}
+
+/** The fire, or null where no task's token is set. */
 export function getFire(): Fire | null {
 	if (installed) return installed;
-	return credential('cloudWorkerFire') ? fireTask : null;
+	return fireTasks().length ? fireTask : null;
 }
 
 /** One POST to the task's run API. Never retried here: a fire has no idempotency key. */
-async function fireTask(text: string) {
-	const token = credential('cloudWorkerFire');
+async function fireTask(text: string, task: Task) {
+	const token = credential(task.credential);
 	if (!token) throw new Error('no_fire_token');
-	const { task, fireUrl } = config.cloudWorker;
-	const res = await egress('claudeTasks', `${fireUrl}/${task}/fire`, {
+	const res = await egress('claudeTasks', `${config.cloudWorker.fireUrl}/${task.id}/fire`, {
 		method: 'POST',
 		headers: {
 			authorization: `Bearer ${token}`,

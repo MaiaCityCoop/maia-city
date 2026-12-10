@@ -1,8 +1,8 @@
 // I-259, I-285: live wakes stalled work itself; nothing waits on a GitHub schedule or a label. The
 // rule is needs() (api/stall.ts); the facts are live's own: pr_facts, which GitHub's webhook and the
 // healing pass keep current, the intent's claim, and the outbox, which remembers when live last fired
-// the intent's worker. A PR that needs its worker wakes it: a fire of the Maia cloud worker task
-// through the outbox (the claudeTasks adapter and its budget) naming the intent, its PR and why, and
+// the intent's worker. A PR that needs its worker wakes it: its intent actor (I-265) fires the Maia
+// cloud worker task through the outbox (the claudeTasks adapter and its budget) naming the intent, its PR and why, and
 // a trace record on the intent. By event: a delivery about a PR sweeps that PR; one that says main
 // moved sweeps every open intent PR (a merge can make any of them conflict). By schedule: the
 // healing pass (/jobs/reconcile) sweeps them all, and fires the worker again for a delegation whose
@@ -13,7 +13,7 @@ import { needs, type PrFacts } from '../stall';
 import type { Forge } from '../forge';
 import { HOLDABLE } from './intents';
 import type { OpContext } from './registry';
-import { relaunchPending, wake } from './worker';
+import { relaunchPending, wakeAll } from './worker';
 
 /** What pr_facts stores of a PR: what the forge read (api stays below src, G-249). */
 type Stored = Awaited<ReturnType<Forge['pulls']>>[number];
@@ -48,13 +48,9 @@ export function factsOf(r: Row, now: number): PrFacts {
 	};
 }
 
-/**
- * Wakes the worker of every open intent PR (or only these) that needs it; says which and why. A fire
- * for the intent still in the outbox, or sent within the hour, counts as woken: no second fire.
- */
-export async function sweepStalled(ctx: OpContext, only?: number[], now = Date.now()) {
-	if ((only && !only.length) || !getFire()) return [];
-	const rows = await ctx.db.query<Row>(
+/** Every open intent PR live has facts for (or only these), with its intent, claim and last wake. */
+export async function openPrs(ctx: OpContext, only?: number[]) {
+	return ctx.db.query<Row>(
 		`SELECT i.id, i.pr_number::int AS pr_number, 'I-' || i.seq AS name, f.facts,
 		        EXISTS (SELECT 1 FROM claim c WHERE c.intent_id = i.id AND c.holder IS NOT NULL
 		                AND c.expires_at > now()) AS held,
@@ -65,10 +61,22 @@ export async function sweepStalled(ctx: OpContext, only?: number[], now = Date.n
 		 ORDER BY i.pr_number`,
 		[HOLDABLE, only ?? null]
 	);
+}
+
+/**
+ * Wakes the worker of every open intent PR (or only these) that needs it; says which and why. A fire
+ * for the intent still in the outbox, or sent within the hour, counts as woken: no second fire.
+ */
+export async function sweepStalled(ctx: OpContext, only?: number[], now = Date.now()) {
+	if ((only && !only.length) || !getFire()) return [];
+	const rows = await openPrs(ctx, only);
 	const due = rows
 		.map((r) => ({ r, why: needs(factsOf(r, now), now) }))
 		.filter((d): d is { r: Row; why: string } => !!d.why);
-	for (const { r, why } of due) await wake(ctx, r, r.pr_number, why);
+	await wakeAll(
+		ctx,
+		due.map(({ r, why }) => ({ id: r.id, name: r.name, pr: r.pr_number, why }))
+	);
 	const woken = due.map(({ r, why }) => `#${r.pr_number} (${r.name}): ${why}`);
 	if (woken.length) log('info', 'stall.woken', { woken });
 	return woken;

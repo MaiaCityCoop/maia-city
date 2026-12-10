@@ -343,7 +343,7 @@ export const ciOps = [
 		name: 'gate.reuse',
 		kind: 'mutation',
 		description:
-			"I-66: a tree is measured once. The judge looks, in its own verdicts, for a commit with the same git tree as the token's (asked of GitHub) where every planned gate at its active version passed and still passes against today's baseline; if so it judges those values again for this run and nothing needs measuring. I-239: a gate this commit and tree never judged is reused when a push run on main, next or live passed the same version on the same inputs: the files its run read, hashed by the judge from this commit's git tree (asked of GitHub). Takes no input: the run cannot claim a pass.",
+			"I-66: a tree is measured once. The judge looks, in its own verdicts, for a commit with the same git tree as the token's (asked of GitHub) where every planned gate at its active version passed and still passes against today's baseline; if so it judges those values again for this run and nothing needs measuring. I-239: a gate this commit and tree never judged is reused when a push run on main, next or live passed the same version on the same inputs: the files its run read, hashed by the judge from this commit's git tree (asked of GitHub). I-302: never a Security gate: only the same tree stands in for its run. Takes no input: the run cannot claim a pass.",
 		input: z.object({}).strict(),
 		run: async (ctx) => {
 			const ci = ctx.ci!;
@@ -406,7 +406,7 @@ async function handBack(ctx: OpContext, i: { id: string; state: string }, pr: nu
 		`SELECT 'I-' || seq AS name, title FROM intent WHERE id = $1`,
 		[i.id]
 	);
-	if (it) await startWorker(ctx, { id: i.id, ...it });
+	if (it) await startWorker(ctx, { id: i.id, ...it }, 'hand_back');
 	// The state record stays the newest, as before (G-21).
 	await moveIntent(ctx, i.id, i.state, 'working', why);
 }
