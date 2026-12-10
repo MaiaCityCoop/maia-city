@@ -29,28 +29,27 @@ export function install(ws: string) {
 	return r.status === 0;
 }
 
-let on = process.env.MAIA_GATE_SANDBOX === '1';
+const on = process.env.MAIA_GATE_SANDBOX === '1';
 /** On CI the runner measures only in the sandbox; locally (gates:changed) it runs in place. */
 export const sandboxOn = () => on;
 
 /**
  * Sets the sandbox up and proves it holds, before any code of the commit runs (nothing of the
- * commit takes part in either). A runner that cannot give it measures as before and says so loudly:
- * a broken image must not turn every run red, the revert of this change included.
+ * commit takes part in either). I-380: it fails closed. A runner that asked for the sandbox and
+ * cannot have it throws: no gate runs, and the job fails, never measuring as the runner's own user
+ * with network. A broken image turns every run red until a person repairs the runner.
  */
 export function enterSandbox(ws: string, results: string) {
 	if (!on) return false;
 	try {
 		prepareSandbox();
 		checkSandbox(ws, results);
-		return true;
 	} catch (e) {
-		on = false;
-		console.log(
-			`::error::I-306 the gate sandbox is unavailable on this runner, measuring without it: ${e instanceof Error ? e.message : e}`
+		throw new Error(
+			`I-380 the gate sandbox is unavailable on this runner, so nothing is measured: ${e instanceof Error ? e.message : e}`
 		);
-		return false;
 	}
+	return true;
 }
 
 /** Where the sandbox finds bun and the system's tools: never the runner's home. */
