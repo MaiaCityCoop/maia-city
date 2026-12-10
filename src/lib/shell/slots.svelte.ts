@@ -4,7 +4,7 @@
 // the same way on every view: columns on a wide screen, slide-in drawers on a phone or tablet,
 // opened from the bottom bar. No view draws its own header, aside or back button.
 import type { Snippet } from 'svelte';
-import type { BACK } from '../back';
+import { BACK } from '../back';
 
 export type Slots = {
 	/** The top bar's title; omitted, the route's title from apps.ts. */
