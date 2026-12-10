@@ -8,6 +8,7 @@
 //   - drafts, other bases and forks are left alone;
 //   - a PR GitHub calls already clean (or unstable, I-96) is merged at the head live saw, as a squash.
 import { afterEach, beforeAll, expect, test } from 'bun:test';
+import { useNetwork } from '../api/services/transport';
 import { generateKeyPairSync } from 'node:crypto';
 import type { AutoMerge, Forge } from '../api/forge';
 import type { User } from '../api/identity';
@@ -115,8 +116,7 @@ test('a PR GitHub calls already clean is merged at the head live saw, as a squas
 	process.env.MAIA_BOT_APP_ID = '1';
 	process.env.MAIA_BOT_PRIVATE_KEY = privateKey;
 	const calls: { url: string; method: string; body: string }[] = [];
-	const real = globalThis.fetch;
-	globalThis.fetch = (async (url: string | URL, init: RequestInit = {}) => {
+	useNetwork(async (url: string | URL, init: RequestInit = {}) => {
 		const u = String(url);
 		calls.push({ url: u, method: init.method ?? 'GET', body: String(init.body ?? '') });
 		const body = u.endsWith('/installation')
@@ -127,7 +127,7 @@ test('a PR GitHub calls already clean is merged at the head live saw, as a squas
 					? { errors: [{ message: 'Pull request Pull request is in clean status' }] }
 					: { merged: true };
 		return new Response(JSON.stringify(body), { status: 200 });
-	}) as typeof fetch;
+	});
 	try {
 		setForge(null);
 		const { getForge } = await import('../api/forge');
@@ -141,7 +141,7 @@ test('a PR GitHub calls already clean is merged at the head live saw, as a squas
 		expect(graphql!.body).toContain('enablePullRequestAutoMerge');
 		expect(graphql!.body).toContain('SQUASH');
 	} finally {
-		globalThis.fetch = real;
+		useNetwork(null);
 		setForge(null);
 		if (env.id === undefined) delete process.env.MAIA_BOT_APP_ID;
 		else process.env.MAIA_BOT_APP_ID = env.id;
