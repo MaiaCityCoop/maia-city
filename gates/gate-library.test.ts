@@ -1,50 +1,32 @@
 // G-8 (I-17) The gate library for the viewer: every gate with its latest verdict and usage.
 // v2 (I-73): fixture gates become active through a merged intent (test/helpers/active-gate.ts).
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { activeGate } from '../test/helpers/active-gate';
+import { b64, claims, gateDef } from '../test/helpers/fixtures';
+import { actors, useLocal } from '../test/helpers/local';
 
-let runOp: (name: string, input: unknown, user: any) => Promise<any>;
-let runCiOp: (name: string, input: unknown, ci: any) => Promise<any>;
-let stop = async () => {};
-const admin = { id: 'u-admin', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
-const traveler = { id: 'u-t', name: 'Tom', role: 'traveler', liveRole: 'traveler', agent: false };
-
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-lib-${process.pid}`
-	});
-	stop = local.stop;
-	({ runOp, runCiOp } = await import('../api/ops'));
-});
-afterAll(() => stop());
+const { admin, traveler } = actors;
+const { run, ci } = useLocal('gate-lib');
 
 const define = (title: string, scope: string) =>
-	activeGate(admin, {
-		title,
-		runner: 'test',
-		spec: { path: `gates/${title}.test.ts` },
-		rule: '== 1',
-		strength: 'tested',
-		scope,
-		source: { base64: Buffer.from(title).toString('base64') }
-	});
+	activeGate(
+		admin,
+		gateDef(`gates/${title}.test.ts`, { title, scope, source: { base64: b64(title) } })
+	);
 
 test('gate.library lists every gate, global first, with its latest verdict and usage', async () => {
 	const g = await define('global-one', 'global');
 	const r = await define('referenced-one', 'referenced');
-	const intent = await runOp('intent.create', { title: 'Uses it' }, admin);
-	await runOp('intent.require', { intent: intent.id, gate: r.id }, admin);
+	const intent = await run('intent.create', { title: 'Uses it' });
+	await run('intent.require', { intent: intent.id, gate: r.id });
 	const sha = 'c'.repeat(40);
-	await runCiOp(
+	await ci(
 		'gate.report',
 		{ gate_id: g.id, def_hash: g.def_hash, value: 1 },
-		{ sha, ref: 'refs/heads/main', pr: null, event: 'push', runId: '1' }
+		claims.main(sha, { runId: '1' })
 	);
 
-	const lib = await runOp('gate.library', {}, admin);
+	const lib = await run('gate.library');
 	expect(lib[0]).toMatchObject({
 		name: expect.stringMatching(/^G-\d+$/),
 		scope: 'global',
@@ -60,5 +42,5 @@ test('gate.library lists every gate, global first, with its latest verdict and u
 });
 
 test('only admins read the library', async () => {
-	await expect(runOp('gate.library', {}, traveler)).rejects.toThrow('forbidden');
+	await expect(run('gate.library', {}, traveler)).rejects.toThrow('forbidden');
 });

@@ -2,33 +2,21 @@
 // when it is added: a JPEG of at most 256 px, smaller than the original, turned upright by EXIF.
 // Images stored before get theirs from the backfill pass; one that cannot be read keeps the file
 // tile and is not tried again. In the browser, a link that expired is asked for once more, fresh.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { beforeAll, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { PhotonImage } from '@cf-wasm/photon/node';
 import type { User } from '../api/identity';
 import { nextSrc } from '../src/lib/blob-src';
+import { useLocal } from '../test/helpers/local';
 
-let run: (name: string, input?: object) => Promise<any>;
-let sql: (q: string, p?: unknown[]) => Promise<any[]>;
-let backfill: () => Promise<{ made: number; none: number; left: number }>;
-let stop = async () => {};
 const admin: User = { id: 'u-img', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
+const { run, sql, ctx } = useLocal('thumbs', { as: admin });
+let backfill: () => Promise<{ made: number; none: number; left: number }>;
 
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-thumbs-${process.pid}`
-	});
-	stop = local.stop;
-	sql = (q, p = []) => local.adapters.db.query(q, p);
-	const ops = await import('../api/ops');
 	const { backfillThumbnails } = await import('../api/ops/thumbnails');
-	run = (name, input = {}) => ops.runOp(name, input, admin);
-	backfill = () => backfillThumbnails(ops.contextFor(admin));
+	backfill = () => backfillThumbnails(ctx);
 });
-afterAll(() => stop());
 
 /** A noisy picture, so its original is large, as a photo's is. */
 function pixels(width: number, height: number) {

@@ -1,31 +1,20 @@
 // I-28: agent instructions hold only what earns its context. The ablation showed the measured
 // gate lines add nothing (CI enforces them and names a failing gate), so the instructions
 // point to them instead of restating each one; guidelines stay in full.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
-import type { User } from '../api/identity';
+import { beforeAll, expect, test } from 'bun:test';
 import { activeGate } from '../test/helpers/active-gate';
+import { b64 } from '../test/helpers/fixtures';
+import { actors, useLocal } from '../test/helpers/local';
 
-let runOp: (name: string, input: unknown, user: User) => Promise<any>;
 let build: () => Promise<string>;
-let stop = async () => {};
-const admin: User = { id: 'u-lean', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
+const admin = actors.agent;
+useLocal('instructions', { as: admin });
 
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-instructions-${process.pid}`
-	});
-	stop = local.stop;
-	({ runOp } = await import('../api/ops'));
 	const { getAdapters } = await import('../api/adapters');
 	const { buildInstructions } = await import('../api/instructions');
 	build = () => buildInstructions(getAdapters(), admin);
 });
-afterAll(() => stop());
-
-const b64 = (s: string) => Buffer.from(s).toString('base64');
 async function globalGate(title: string, runner: 'metric' | 'review', source: string) {
 	await activeGate(admin, {
 		title,

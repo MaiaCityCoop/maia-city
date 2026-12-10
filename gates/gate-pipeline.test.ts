@@ -1,40 +1,30 @@
 // I-14: a gate change travels with its intent's PR and takes effect when that PR merges.
 // v2 (I-379): a red main's hand-back keeps them; the landing of the revert undoes them.
-import { afterAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
+import type { CiClaims } from '../api/ci';
+import type { User } from '../api/identity';
+import { activeGate } from '../test/helpers/active-gate';
 import { closeWork } from '../test/helpers/close-work';
+import { b64, claims, gateDef } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let stop = async () => {};
-afterAll(() => stop());
+const admin: User = { id: 'u-a', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
+const local = useLocal('pipeline', { as: admin });
 
 test('a proposed change is measured on its PR only, applied at merge, undone when red', async () => {
-	const { startLocal } = await import('../api/local');
-	const filesDir = `/tmp/maia-pipeline-${process.pid}`;
-	stop = (await startLocal({ dataDir: 'memory://', apiUrl: 'http://localhost:0', filesDir })).stop;
-	const ops: any = await import('../api/ops');
-	const admin = { id: 'u-a', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
-	const run = (name: string, input: object = {}): any => ops.runOp(name, input, admin);
+	const { run, ctx } = local;
 	const sha = 'b'.repeat(40);
-	const main = { sha, ref: 'refs/heads/main', pr: null, event: 'push', runId: '1' };
-	const pr = (n: number) => ({
-		...main,
-		ref: `refs/pull/${n}/merge`,
-		pr: n,
-		event: 'pull_request'
-	});
-	const ci = (name: string, input: object, claims: object = main): any =>
-		ops.runCiOp(name, input, claims);
-	const def = (source: string, more: object = {}) => ({
-		title: 'Holds',
-		runner: 'test',
-		spec: { path: 'gates/x.test.ts' },
-		rule: '== 1',
-		strength: 'tested',
-		scope: 'global',
-		source: { base64: Buffer.from(source).toString('base64') },
-		...more
-	});
+	const main = claims.main(sha, { runId: '1' });
+	const pr = (n: number) => claims.pr(n, sha, { runId: '1' });
+	const ci = (name: string, input: object, with_: CiClaims = main) => local.ci(name, input, with_);
+	const def = (source: string, more: object = {}) =>
+		gateDef('gates/x.test.ts', {
+			title: 'Holds',
+			scope: 'global',
+			source: { base64: b64(source) },
+			...more
+		});
 	// v2 (I-73): fixtures become active the one way there is, through a merged intent.
-	const { activeGate } = await import('../test/helpers/active-gate');
 	const global = (source: string) => activeGate(admin, def(source));
 	const changed = await global('// v1');
 	const dropped = await global('// old');
@@ -51,9 +41,9 @@ test('a proposed change is measured on its PR only, applied at merge, undone whe
 		run('gate.define', def('// v2', { id: changed.id, intent: i.id, rule: '>= 0' }))
 	).rejects.toThrow('looser_rule');
 
-	const plan = async (claims: object) =>
+	const plan = async (with_: CiClaims) =>
 		Object.fromEntries(
-			(await ci('gate.plan', {}, claims)).gates.map((g: any) => [g.gate_id, g.def_hash])
+			(await ci('gate.plan', {}, with_)).gates.map((g: any) => [g.gate_id, g.def_hash])
 		);
 	const before = { [changed.id]: changed.def_hash, [dropped.id]: dropped.def_hash };
 	const after = { [changed.id]: v2.def_hash, [added.id]: added.def_hash };
@@ -74,7 +64,7 @@ test('a proposed change is measured on its PR only, applied at merge, undone whe
 	const { openRelease } = await import('../api/ops/release');
 	await closeWork(i.id);
 	await run('intent.move', { intent: i.id, state: 'proposal' });
-	await openRelease(ops.contextFor(admin), sha);
+	await openRelease(ctx, sha);
 	const shown = (await run('release.pending')).intents[0].gates.map((g: any) => g.change);
 	expect(shown.sort()).toEqual(['changed', 'new', 'retired']);
 

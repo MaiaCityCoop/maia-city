@@ -2,31 +2,15 @@
 // reach live, how often merged work is handed back, how often gates fail, and how many claims ran
 // out while held were nowhere to be read. harness.metrics computes all four for a window from the
 // trace, the verdicts and the claims, nothing else.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import type { CiClaims } from '../api/ci';
 import { activeGate } from '../test/helpers/active-gate';
 import type { User } from '../api/identity';
+import { b64, claims, gateDef } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let run: (name: string, input?: object) => Promise<any>;
-let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
-let sql: (q: string, p?: unknown[]) => Promise<unknown>;
-let stop = async () => {};
 const person: User = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
-
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-harness-${process.pid}`
-	});
-	stop = local.stop;
-	sql = (q, p = []) => local.adapters.db.pool.query(q, p);
-	const ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, person);
-	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
-});
-afterAll(() => stop());
+const { run, ci, sql } = useLocal('gate-harness', { as: person });
 
 /** A trace record about an intent, at a given time (the history the board already keeps). */
 async function record(intent: string, kind: string, title: string, at: string) {
@@ -66,32 +50,18 @@ test('idea to live and the revert rate, from the trace, within the window', asyn
 });
 
 test('gate failure rate on PRs and on main, from the judge verdicts', async () => {
-	const g = await activeGate(person, {
-		title: 'probe',
-		runner: 'test',
-		spec: { path: 'gates/probe.test.ts' },
-		rule: '== 1',
-		strength: 'tested',
-		scope: 'global',
-		source: { base64: Buffer.from('// probe').toString('base64') }
-	});
-	const pr: CiClaims = {
-		sha: 'a'.repeat(40),
-		ref: 'refs/pull/5/merge',
-		pr: 5,
-		event: 'pull_request',
-		runId: 'r1'
-	};
-	const main: CiClaims = {
-		sha: 'b'.repeat(40),
-		ref: 'refs/heads/main',
-		pr: null,
-		event: 'push',
-		branch: 'main',
-		runId: 'r2'
-	};
-	const report = (claims: CiClaims, value: number) =>
-		ci('gate.report', { gate_id: g.id, def_hash: g.def_hash, value }, claims);
+	const g = await activeGate(
+		person,
+		gateDef('gates/probe.test.ts', {
+			title: 'probe',
+			scope: 'global',
+			source: { base64: b64('// probe') }
+		})
+	);
+	const pr = claims.pr(5, 'a'.repeat(40), { runId: 'r1' });
+	const main = claims.main('b'.repeat(40), { runId: 'r2' });
+	const report = (with_: CiClaims, value: number) =>
+		ci('gate.report', { gate_id: g.id, def_hash: g.def_hash, value }, with_);
 	await report(pr, 1);
 	await report(pr, 0);
 	await report(main, 0);

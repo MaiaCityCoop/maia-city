@@ -1,20 +1,13 @@
 // I-51: gate.audit says what really measures each gate, from the same query as gate.plan.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
+import type { User } from '../api/identity';
 import { activeGate, retiredGate } from '../test/helpers/active-gate';
 import { closeWork } from '../test/helpers/close-work';
+import { b64, claims, gateDef } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let ops: any;
-let stop = async () => {};
-const admin = { id: 'u-a', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
-const run = (name: string, input: object = {}): any => ops.runOp(name, input, admin);
-
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const filesDir = `/tmp/maia-audit-${process.pid}`;
-	stop = (await startLocal({ dataDir: 'memory://', apiUrl: 'http://localhost:0', filesDir })).stop;
-	ops = await import('../api/ops');
-});
-afterAll(() => stop());
+const admin: User = { id: 'u-a', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
+const { run, ci } = useLocal('audit', { as: admin });
 
 async function gate(
 	title: string,
@@ -23,14 +16,10 @@ async function gate(
 	path = 'gates/x.test.ts',
 	rule = '== 1'
 ) {
-	const g = await activeGate(admin, {
-		title,
-		runner,
-		spec: { path },
-		rule,
-		strength: 'tested',
-		source: { base64: Buffer.from(`// ${title}`).toString('base64') }
-	});
+	const g = await activeGate(
+		admin,
+		gateDef(path, { title, runner, rule, source: { base64: b64(`// ${title}`) } })
+	);
 	if (!intentState) return g;
 	const i = await run('intent.create', { title });
 	await run('intent.require', { intent: i.id, gate: g.id });
@@ -69,14 +58,8 @@ test('every gate is told apart by what really measures it', async () => {
 	for (const [id, status] of Object.entries(want)) expect(got[id]).toBe(status);
 
 	// "measured" is exactly main's plan: one query, no second copy of the rule.
-	const claims = {
-		sha: 'b'.repeat(40),
-		ref: 'refs/heads/main',
-		pr: null,
-		event: 'push',
-		runId: '1'
-	};
-	const plan = await ops.runCiOp('gate.plan', {}, claims);
+	const push = claims.main('b'.repeat(40), { runId: '1' });
+	const plan = await ci('gate.plan', {}, push);
 	const measured = audit.gates.filter((g: any) => g.status === 'measured').map((g: any) => g.id);
 	expect(measured.sort()).toEqual(plan.gates.map((g: any) => g.gate_id).sort());
 	expect(audit.counts.measured).toBe(measured.length);
@@ -87,14 +70,14 @@ test('every gate is told apart by what really measures it', async () => {
 	// Numbers come from main only, never from a PR run.
 	const target = plan.gates[0];
 	const report = { gate_id: target.gate_id, def_hash: target.def_hash };
-	await ops.runCiOp('gate.report', { ...report, value: 1, ms: 40 }, claims);
-	const onPr = { ...claims, ref: 'refs/pull/9/merge', pr: 9, event: 'pull_request' };
-	await ops.runCiOp('gate.report', { ...report, value: 0, ms: 90 }, onPr);
+	await ci('gate.report', { ...report, value: 1, ms: 40 }, push);
+	const onPr = claims.pr(9, push.sha, { runId: '1' });
+	await ci('gate.report', { ...report, value: 0, ms: 90 }, onPr);
 	const after = (await run('gate.audit')).gates.find((g: any) => g.id === target.gate_id);
 	expect(after.last_main).toMatchObject({ pass: true, value: 1, ms: 40 });
 });
 
 test('the audit is for admins and changes nothing', async () => {
-	const traveler = { ...admin, role: 'traveler', liveRole: 'traveler' };
-	await expect(ops.runOp('gate.audit', {}, traveler)).rejects.toThrow();
+	const traveler: User = { ...admin, role: 'traveler', liveRole: 'traveler' };
+	await expect(run('gate.audit', {}, traveler)).rejects.toThrow();
 });

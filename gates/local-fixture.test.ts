@@ -2,7 +2,8 @@
 // test files started the local database themselves and 91 wrote gate definitions, CI identities or
 // recording forges by hand, each a copy that drifted. test/helpers/local.ts useLocal is the one
 // fixture and test/helpers/fixtures.ts holds gateDef, claims and recordingForge. This gate holds
-// the files of part 1 (actor-engine .. delegate-waits) to them, and proves the fixtures work.
+// the files of part 1 (actor-engine .. delegate-waits) and part 2 (I-343, delivered-gates-applied
+// .. instructions-lean) to them, and proves the fixtures work.
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { claims, gateDef, recordingForge } from '../test/helpers/fixtures';
@@ -33,6 +34,31 @@ const PART_1 = [
 	'gates/delegate-waits.test.ts'
 ];
 
+// Part 2 (I-343): delivered-gates-applied .. instructions-lean.
+const PART_2 = [
+	'gates/delivered-gates-applied.test.ts',
+	'gates/derived-states.test.ts',
+	'gates/dry-duplicates.test.ts',
+	'gates/fast-checks.test.ts',
+	'gates/first-principles.test.ts',
+	'gates/flow-view.test.ts',
+	'gates/forge-outbox.test.ts',
+	'gates/gate-approval.test.ts',
+	'gates/gate-audit.test.ts',
+	'gates/gate-from-branch.test.ts',
+	'gates/gate-library.test.ts',
+	'gates/gate-numbers.test.ts',
+	'gates/gate-pipeline.test.ts',
+	'gates/gate-version-title.test.ts',
+	'gates/gate-withdraw.test.ts',
+	'gates/gates-changed.test.ts',
+	'gates/github-webhook.test.ts',
+	'gates/harness-metrics.test.ts',
+	'gates/identities.test.ts',
+	'gates/image-thumbnails.test.ts',
+	'gates/instructions-lean.test.ts'
+];
+
 // The same patterns gates/arch/test-setup-copies.ts counts.
 const COPIES: [RegExp, string][] = [
 	[/\bstartLocal\(/, 'starts the local database: use useLocal'],
@@ -41,12 +67,18 @@ const COPIES: [RegExp, string][] = [
 	[/\bcheck:\s*async\b/, 'writes a recording forge: use recordingForge']
 ];
 
-test('part 1 starts no database and writes no fixture by hand', () => {
-	const found = PART_1.flatMap((f) => {
+const copies = (files: string[]) =>
+	files.flatMap((f) => {
 		const text = readFileSync(f, 'utf8');
 		return COPIES.filter(([re]) => re.test(text)).map(([, why]) => `${f} ${why}`);
 	});
-	expect(found).toEqual([]);
+
+test('part 1 starts no database and writes no fixture by hand', () => {
+	expect(copies(PART_1)).toEqual([]);
+});
+
+test('part 2 starts no database and writes no fixture by hand', () => {
+	expect(copies(PART_2)).toEqual([]);
 });
 
 const { run, ci, sql, ctx, actors } = useLocal('local-fixture');

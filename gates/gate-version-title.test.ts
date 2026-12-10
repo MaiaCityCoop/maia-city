@@ -3,35 +3,20 @@
 // does not define"), because activation copied runner, spec and rule from the version but never
 // its title or description, and no op could rename a gate. Now gate.define keeps the words on the
 // version and the judge's activation copies them; a proposal changes nothing until its PR merges.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
+import type { User } from '../api/identity';
 import { activeGate } from '../test/helpers/active-gate';
+import { b64, gateDef } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let runOp: (name: string, input: unknown, user: any) => Promise<any>;
-let stop = async () => {};
-const admin = { id: 'u-gtitle', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
-const b64 = (s: string) => Buffer.from(s).toString('base64');
-const base = {
-	runner: 'test',
-	scope: 'referenced',
-	spec: { path: 'gates/title-probe.test.ts' },
-	rule: '== 1',
-	strength: 'tested'
-};
+const admin: User = { id: 'u-gtitle', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+// Every use below names its own title and source.
+const base = gateDef('gates/title-probe.test.ts', { scope: 'referenced' });
 
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-title-${process.pid}`
-	});
-	stop = local.stop;
-	({ runOp } = await import('../api/ops'));
-});
-afterAll(() => stop());
+const { run } = useLocal('gate-title', { as: admin });
 
 const read = async (id: string) => {
-	const g = await runOp('gate.get', { id }, admin);
+	const g = await run('gate.get', { id });
 	return [g.title, g.description];
 };
 
@@ -45,12 +30,14 @@ test('a new version renames its gate when it activates, not before', async () =>
 	expect(await read(g.id)).toEqual(['She does not define', 'Old rule.']);
 
 	// Proposed on an intent whose PR has not merged: the gate keeps its words.
-	const { id: intent } = await runOp('intent.create', { title: 'Pending rename' }, admin);
-	await runOp(
-		'gate.define',
-		{ ...base, id: g.id, intent, title: 'Not yet', source: { base64: b64('v1b') } },
-		admin
-	);
+	const { id: intent } = await run('intent.create', { title: 'Pending rename' });
+	await run('gate.define', {
+		...base,
+		id: g.id,
+		intent,
+		title: 'Not yet',
+		source: { base64: b64('v1b') }
+	});
 	expect(await read(g.id)).toEqual(['She does not define', 'Old rule.']);
 
 	await activeGate(admin, {

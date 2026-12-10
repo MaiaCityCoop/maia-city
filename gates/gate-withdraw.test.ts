@@ -3,46 +3,26 @@
 // longer measures it and its merge no longer activates it; other intents' changes to the same
 // gate stay; the version itself stays, so the right intent can propose it. An applied change is
 // refused (retire or define a new version instead), as is one that does not exist. Admins only.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
+import type { User } from '../api/identity';
+import { activeGate } from '../test/helpers/active-gate';
+import { b64, claims, gateDef } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let run: (name: string, input?: object) => Promise<any>;
-let ci: (name: string, input: object, claims: object) => Promise<any>;
-let runAs: (name: string, input: object, user: object) => Promise<any>;
-let activeGate: typeof import('../test/helpers/active-gate').activeGate;
-let stop = async () => {};
-const admin = { id: 'u-a', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
-const traveler = { ...admin, id: 'u-t', name: 'Tim', role: 'traveler', liveRole: 'traveler' };
+const admin: User = { id: 'u-a', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const traveler: User = { ...admin, id: 'u-t', name: 'Tim', role: 'traveler', liveRole: 'traveler' };
 // Each call is a new run: a run's plan is pinned when it is first asked for (I-76).
 let runs = 0;
-const pr = (n: number) => ({
-	sha: 'c'.repeat(40),
-	ref: `refs/pull/${n}/merge`,
-	pr: n,
-	event: 'pull_request',
-	runId: String(++runs)
-});
-const def = (source: string, more: object = {}) => ({
-	title: 'Holds',
-	runner: 'test',
-	spec: { path: 'gates/x.test.ts' },
-	rule: '== 1',
-	strength: 'tested',
-	scope: 'global',
-	source: { base64: Buffer.from(source).toString('base64') },
-	...more
-});
+const pr = (n: number) => claims.pr(n, 'c'.repeat(40), { runId: String(++runs) });
+const def = (source: string, more: object = {}) =>
+	gateDef('gates/x.test.ts', {
+		title: 'Holds',
+		scope: 'global',
+		source: { base64: b64(source) },
+		...more
+	});
 
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const filesDir = `/tmp/maia-gate-withdraw-${process.pid}`;
-	stop = (await startLocal({ dataDir: 'memory://', apiUrl: 'http://localhost:0', filesDir })).stop;
-	const ops: any = await import('../api/ops');
-	runAs = (name, input, user) => ops.runOp(name, input, user);
-	run = (name, input = {}) => ops.runOp(name, input, admin);
-	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
-	({ activeGate } = await import('../test/helpers/active-gate'));
-}, 30_000);
-afterAll(() => stop());
+const { run, ci } = useLocal('gate-withdraw', { as: admin });
 
 const plan = async (n: number) =>
 	Object.fromEntries(
@@ -89,18 +69,14 @@ test('a change proposed on the wrong intent is withdrawn; the right intent propo
 		'not_found'
 	);
 	// Applied at merge: refused, the history is the judge's.
-	await ci(
-		'gate.apply',
-		{ pr: 12 },
-		{ ...pr(12), ref: 'refs/heads/main', pr: null, event: 'push' }
-	);
+	await ci('gate.apply', { pr: 12 }, claims.main('c'.repeat(40), { runId: String(++runs) }));
 	await expect(run('gate.withdraw', { id: kept.id, intent: other.id })).rejects.toThrow(/applied/);
 });
 
 test('admins only', async () => {
 	const i = await intentOn('Someone else', 21);
 	const g = await run('gate.define', def('// t', { intent: i.id }));
-	await expect(runAs('gate.withdraw', { id: g.id, intent: i.id }, traveler)).rejects.toThrow(
+	await expect(run('gate.withdraw', { id: g.id, intent: i.id }, traveler)).rejects.toThrow(
 		'forbidden'
 	);
 	const { matrix } = await import('../api/access');
