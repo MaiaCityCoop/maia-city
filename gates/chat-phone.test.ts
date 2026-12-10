@@ -198,12 +198,16 @@ test('the conversation scrolls above the composer, which never shrinks under it'
 });
 
 test("the close tab is the card's own: its colour, a navy cross, a bulge of its outline", () => {
-	expect(markup).toMatch(/<button class="close-tab down" aria-label="Close" onclick=\{onClose\}>/);
+	expect(markup).toMatch(
+		/<button type="button" class="close-tab down" aria-label="Close" onclick=\{onClose\}>/
+	);
 	// Drawn: right after the composer, the last thing in the card, not a dark control.
 	const tab = drawn.lastIndexOf('<button');
 	expect(classAt(drawn, tab)).toBe('close-tab down');
 	expect(drawn.slice(drawn.lastIndexOf('</form>'), tab)).toMatch(/^<\/form>\s*$/);
-	expect(drawn).toMatch(/<button class="close-tab down svelte-\w+" aria-label="Close">/);
+	expect(drawn).toMatch(
+		/<button type="button" class="close-tab down svelte-\w+" aria-label="Close">/
+	);
 	expect(drawn).not.toMatch(/class="[^"]*control[^"]*close-tab/);
 	const look = rule(chat, '.close-tab');
 	expect(decl(look, 'background')).toBe('var(--card)');
@@ -233,6 +237,9 @@ test('return sends on a wide screen, is a new line on a phone; Escape and the ba
 	expect(sendsOnEnter(enter, true)).toBe(false);
 	expect(sendsOnEnter({ key: 'a', shiftKey: false }, false)).toBe(false);
 	expect(chat).toContain("if (sendsOnEnter(e, matchMedia('(pointer: coarse)').matches)) {");
-	expect(markup).toContain('<div class="backdrop" role="presentation" onclick={onClose}></div>');
+	// I-360: the backdrop is a button out of the tab order (Biome's a11y rules), still closing on a click.
+	expect(markup).toMatch(
+		/<button\s+type="button"\s+class="backdrop"\s+aria-label="[^"]+"\s+tabindex="-1"\s+onclick=\{onClose\}\s*><\/button>/
+	);
 	expect(chat).toMatch(/if \(e\.key === 'Escape'\) onClose\(\);/);
 });

@@ -17,21 +17,25 @@ function attestations(digest: string): Statement[] {
 	);
 }
 
+function fail(why: string): never {
+	console.log(`::error::provenance: ${why}`);
+	process.exit(1);
+}
+
 if (import.meta.main) {
-	const branch = (process.argv[2] ?? 'live') as 'next' | 'live';
-	const health = (await fetch(`${API[branch]}/health`, { signal: AbortSignal.timeout(10_000) })
-		.then((r) => r.json())
-		// An unreachable or garbled /health is a warning below, not a verdict on provenance.
+	// I-400: fails closed. Whatever evidence is missing (/health, its bundle, an attestation) is
+	// exit 1 with the missing piece named; there is no bootstrap pass and no warning-only exit.
+	const arg = process.argv[2] ?? 'live';
+	if (arg !== 'next' && arg !== 'live') fail(`unknown environment '${arg}': next or live`);
+	const branch = arg as 'next' | 'live';
+	const base = process.env.PROVENANCE_API_URL ?? API[branch];
+	const health = (await fetch(`${base}/health`, { signal: AbortSignal.timeout(10_000) })
+		.then((r) => (r.ok ? r.json() : null))
+		// An unreachable or garbled /health is evidence missing: it fails just below, named.
 		.catch(() => null)) as Health | null;
-	if (!health) {
-		console.log(`::warning::${branch} did not answer /health; provenance not checked`);
-		process.exit(0);
-	}
-	// Bootstrap: an API from before I-219 has no bundle field at all; it is checked once it does.
-	if (!('bundle' in health)) {
-		console.log(`::warning::${branch} serves an API from before I-219: no bundle to check yet`);
-		process.exit(0);
-	}
+	if (!health || typeof health !== 'object')
+		fail(`${branch} did not answer /health at ${base}: nothing to check`);
+	if (!('bundle' in health)) fail(`${branch}'s /health names no bundle`);
 	const problems = verify(health, health.bundle ? attestations(health.bundle) : [], branch);
 	for (const p of problems) console.log(`::error::provenance: ${p}`);
 	if (problems.length) process.exit(1);

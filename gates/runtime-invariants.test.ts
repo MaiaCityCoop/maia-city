@@ -8,56 +8,33 @@
 //     count; only a push to next may report, and a count over the rule fails the gate.
 //   - the next push job reads the count after the smoke run and reports it before it proposes.
 //   - a gate measured only after merge (duration, runtime) is not open work on its own PR.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 
 import type { CiClaims } from '../api/ci';
 import type { User } from '../api/identity';
 import { activeGate } from '../test/helpers/active-gate';
+import { b64, claims, gateDef } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let run: (name: string, input?: object) => Promise<any>;
-let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
-let stop = async () => {};
 const admin: User = { id: 'u-rt', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
-
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-runtime-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, admin);
-	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
-});
-afterAll(() => stop());
+const { run, ci } = useLocal('runtime', { as: admin });
 
 let n = 0;
-const push = (branch: 'main' | 'next' | 'live'): CiClaims => ({
-	sha: (0xa000 + ++n).toString(16).padStart(40, '0'),
-	ref: `refs/heads/${branch}`,
-	pr: null,
-	event: 'push',
-	branch,
-	runId: `rt${n}`
-});
+const push = (branch: 'main' | 'next' | 'live'): CiClaims =>
+	claims.main((0xa000 + ++n).toString(16).padStart(40, '0'), { branch, runId: `rt${n}` });
 
 const runtimeGate = (path = 'runtime/invariants', rule = '== 0') =>
-	activeGate(admin, {
-		title: 'No runtime invariant breaks on next',
-		runner: 'runtime',
-		strength: 'measured',
-		scope: 'global',
-		spec: { path },
-		rule,
-		source: {
-			base64: Buffer.from('Runtime invariants broken on next, read from /health.').toString(
-				'base64'
-			)
-		}
-	});
+	activeGate(
+		admin,
+		gateDef(path, {
+			title: 'No runtime invariant breaks on next',
+			runner: 'runtime',
+			scope: 'global',
+			rule,
+			source: { base64: b64('Runtime invariants broken on next, read from /health.') }
+		})
+	);
 
 test('/health answers the count of broken runtime invariants, a number only', async () => {
 	const { app } = await import('../api/index');
@@ -92,11 +69,7 @@ test('runtime.report on next judges every active runtime gate; a broken invarian
 	await expect(ci('runtime.report', { invariants: 0 }, push('main'))).rejects.toThrow('next_only');
 	await expect(ci('runtime.report', { invariants: 0 }, push('live'))).rejects.toThrow('next_only');
 	await expect(
-		ci(
-			'runtime.report',
-			{ invariants: 0 },
-			{ sha: 'e'.repeat(40), ref: 'refs/pull/9/merge', pr: 9, event: 'pull_request', runId: 'p' }
-		)
+		ci('runtime.report', { invariants: 0 }, claims.pr(9, 'e'.repeat(40), { runId: 'p' }))
 	).rejects.toThrow(/(next|push)_only/);
 	await expect(ci('runtime.report', { invariants: -1 }, push('next'))).rejects.toThrow();
 });
@@ -111,19 +84,20 @@ test('a runtime gate is reported, never measured, and only bounds the count from
 test('a gate measured only after merge is not open work on its own PR', async () => {
 	const { RUNNABLE, POST_MERGE } = await import('../api/ops/open-work');
 	expect(RUNNABLE).toEqual(['test', 'metric', 'proof']);
-	expect(POST_MERGE).toEqual(['duration', 'runtime']);
+	expect(POST_MERGE).toEqual(['duration', 'runtime', 'divergence']);
 	const intent = (await run('intent.create', { title: 'Defines a runtime gate' })) as {
 		id: string;
 	};
-	await run('gate.define', {
-		intent: intent.id,
-		title: 'No runtime invariant breaks on next (proposed)',
-		runner: 'runtime',
-		strength: 'measured',
-		spec: { path: 'runtime/invariants' },
-		rule: '== 0',
-		source: { base64: Buffer.from('proposed').toString('base64') }
-	});
+	await run(
+		'gate.define',
+		gateDef('runtime/invariants', {
+			intent: intent.id,
+			title: 'No runtime invariant breaks on next (proposed)',
+			runner: 'runtime',
+			rule: '== 0',
+			source: { base64: b64('proposed') }
+		})
+	);
 	const { openWork } = await import('../api/ops/open-work');
 	const { getAdapters } = await import('../api/adapters');
 	const ctx = { db: getAdapters().db } as Parameters<typeof openWork>[0];

@@ -20,11 +20,13 @@
 				class:running={s.ok === undefined}
 				title={c.detail}
 			>
-				{c.op}{#if s.ok === undefined && c.detail}<small>{c.detail}</small>{/if}
+				{c.op}{#if s.ok === undefined && c.detail}
+					<small>{c.detail}</small>
+				{/if}
 			</span>
 		{/each}
 		{#each intentsIn(s) as name (name)}
-			<button class="chip link text-xs" onclick={() => onIntent(name)}>{name}</button>
+			<button type="button" class="chip link text-xs" onclick={() => onIntent(name)}>{name}</button>
 		{/each}
 	{/each}
 </div>

@@ -42,13 +42,16 @@
 	{#if loading}
 		<p>Loading…</p>
 	{:else if name}
-		<button onclick={() => step.run(continueAs)} disabled={busy}>Continue as {name}</button>
+		<button type="button" onclick={() => step.run(continueAs)} disabled={busy}>
+			Continue as {name}
+		</button>
 		<p>
-			Not you? <button class="plain link" onclick={signIn} disabled={busy}>
+			Not you?
+			<button type="button" class="plain link" onclick={signIn} disabled={busy}>
 				Use another passkey
 			</button>
 		</p>
 	{:else}
-		<button onclick={signIn} disabled={busy}>Sign in with passkey</button>
+		<button type="button" onclick={signIn} disabled={busy}>Sign in with passkey</button>
 	{/if}
 </AuthCard>
