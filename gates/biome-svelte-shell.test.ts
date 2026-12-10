@@ -1,5 +1,5 @@
 // G (I-361) Biome formats the shell, +layout and the Svelte files no view slice owns: slice 5 of
-// I-315. Biome includes these 16 files, lints and formats them (`biome ci` passes on them), and
+// I-315. Biome includes these 15 files, lints and formats them (`biome ci` passes on them), and
 // Prettier no longer checks them (.prettierignore names each one).
 import { expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
@@ -12,7 +12,6 @@ const FILES = [
 	'src/lib/BlobImage.svelte',
 	'src/lib/Icon.svelte',
 	'src/lib/Logo.svelte',
-	'src/lib/MailLane.svelte',
 	'src/lib/Waitlist.svelte',
 	'src/lib/shell/AsideMeta.svelte',
 	'src/lib/shell/AsideNav.svelte',

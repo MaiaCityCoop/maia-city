@@ -7,7 +7,7 @@
 // no attestation at all, is named.
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { verify, type Statement } from '../scripts/provenance';
+import { verify, type Statement } from '../api/provenance';
 
 const read = (f: string) => readFileSync(f, 'utf8');
 const COMMIT = 'c'.repeat(40);

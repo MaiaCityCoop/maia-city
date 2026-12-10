@@ -14,7 +14,6 @@
 			"src/lib/BlobImage.svelte",
 			"src/lib/Icon.svelte",
 			"src/lib/Logo.svelte",
-			"src/lib/MailLane.svelte",
 			"src/lib/Waitlist.svelte",
 			"src/lib/shell/AsideMeta.svelte",
 			"src/lib/shell/AsideNav.svelte",

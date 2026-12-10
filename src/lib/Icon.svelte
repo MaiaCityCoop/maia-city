@@ -42,7 +42,13 @@
 		| 'instagram'
 		| 'linkedin'
 		| 'panel-left'
-		| 'panel-right';
+		| 'panel-right'
+		| 'bolt'
+		| 'frame'
+		| 'node'
+		| 'diamond'
+		| 'tray'
+		| 'plug';
 </script>
 
 <script lang="ts">
@@ -186,5 +192,17 @@
 		<path d="M8 10.5V16M8 7.6v.1M11.5 16v-5.5M11.5 13c0-1.6 1-2.6 2.4-2.6s2.1 1 2.1 2.6V16" />
 	{:else if name === 'check'}
 		<path d="M5 12.5l4.5 4.5L19 7.5" />
+	{:else if name === 'bolt'}
+		<path d="M13 2 4 14h7l-1 8 9-12h-7z" />
+	{:else if name === 'frame'}
+		<path d="M4 4h16v16H4zM4 9h16" />
+	{:else if name === 'node'}
+		<circle cx="12" cy="12" r="8" />
+	{:else if name === 'diamond'}
+		<path d="M12 3 21 12 12 21 3 12z" />
+	{:else if name === 'tray'}
+		<path d="M3 13h5l2 3h4l2-3h5M5 5h14l2 8v6H3v-6z" />
+	{:else if name === 'plug'}
+		<path d="M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v3" />
 	{/if}
 </svg>
