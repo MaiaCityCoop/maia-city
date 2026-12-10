@@ -13,13 +13,13 @@
 // stay under the total budget. The start's trace names the task.
 // I-262: mail goes through here too (the postmark adapter); a send's answer carries Postmark's id.
 import { type Adapter, adapterOf } from '../actors';
-import { fireTasks, getFire, type Task } from '../cloud-worker';
+import { getFire } from '../cloud-worker';
 import { config } from '../config';
 import { type AutoMerge, type Check, getForge } from '../forge';
 import type { Action } from '../reconcile';
 import { canonical } from '../gates';
 import { log } from '../log';
-import { appendTrace } from './intents';
+import { deliverFire, taskRoom, throttled, traceStarts } from './fire-tasks';
 import { deliverMail, type MailWrite } from '../mail';
 import type { OpContext } from './registry';
 
@@ -184,54 +184,8 @@ async function room(ctx: OpContext, s: Service): Promise<number> {
 	return Math.max(0, Math.min(total, left));
 }
 
-/**
- * I-287: each reachable worker task's own starts left this hour. A fire sent before tasks were
- * named counts against the first task, the only one there was.
- */
-async function taskRoom(ctx: OpContext): Promise<Map<string, number>> {
-	const { tasks, taskPerHour } = config.cloudWorker;
-	const used = await ctx.db.query<{ task: string; n: number }>(
-		`SELECT coalesce(task, $1) AS task, count(*)::int AS n FROM forge_outbox
-		 WHERE adapter = 'claudeTasks' AND sent_at > now() - interval '1 hour' GROUP BY 1`,
-		[tasks[0].id]
-	);
-	const by = new Map(used.map((u) => [u.task, u.n]));
-	return new Map(fireTasks().map((t) => [t.id, Math.max(0, taskPerHour - (by.get(t.id) ?? 0))]));
-}
-
 /** A refused or failed send is tried again after 30 s, 60 s, 120 s ... up to 15 minutes. */
 const backoffS = (attempts: number) => Math.min(30 * 2 ** (attempts - 1), MAX_BACKOFF_S);
-
-/** The service said slow down: the rest of this drain waits too. */
-const throttled = (e: Error) => /: (403|429)\b/.test(e.message);
-
-/**
- * I-287: fires a start at the task with the most budget left; a task that says slow down is passed
- * over for the rest of the drain and the next one is asked. Says which task took it.
- */
-async function deliverFire(w: Extract<Write, { kind: 'fire' }>, left: Map<string, number>) {
-	const fire = getFire();
-	if (!fire) throw new Error('no_fire');
-	const tasks = new Map(fireTasks().map((t) => [t.id, t] as [string, Task]));
-	let refusal: Error | null = null;
-	for (;;) {
-		const [id] = [...left].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1])[0] ?? [];
-		const task = id ? tasks.get(id) : undefined;
-		if (!task) throw refusal ?? new Error('waits: no worker task has room this hour');
-		const failure = await fire(w.text, task).then(
-			() => null,
-			(e: Error) => e
-		);
-		if (!failure) {
-			left.set(task.id, left.get(task.id)! - 1);
-			return task.id;
-		}
-		if (!throttled(failure)) throw failure;
-		log('warn', 'forge.task_refused', { task: task.id, error: failure });
-		left.set(task.id, 0);
-		refusal = failure;
-	}
-}
 
 /**
  * Sends one write: a fire says which worker task took it (I-287); an object another service
@@ -368,24 +322,6 @@ async function drainService(ctx: OpContext, s: Service, max: number) {
 	await record(ctx, sent, failed);
 	await traceStarts(ctx, sent);
 	return { sent: sent.length, failed: failed.length };
-}
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** I-287: each start's trace names the task it went to, and the tasks this live cannot reach. */
-async function traceStarts(ctx: OpContext, sent: Delivered[]) {
-	const fires = sent.filter((r) => r.body.kind === 'fire' && r.task && UUID.test(r.body.intent));
-	if (!fires.length) return;
-	const reached = new Set(fireTasks().map((t) => t.id));
-	const skipped = config.cloudWorker.tasks.filter((t) => !reached.has(t.id)).map((t) => t.id);
-	for (const r of fires)
-		await appendTrace(ctx, {
-			about: [(r.body as Extract<Write, { kind: 'fire' }>).intent],
-			kind: 'note',
-			title: `Cloud worker started for ${(r.body as { name?: string }).name ?? 'it'}: live fired its task`,
-			description: `Task ${r.task} took it.${skipped.length ? ` Skipped ${skipped.join(', ')}: their tokens are not set on this live.` : ''}`,
-			outcome: 'ok'
-		});
 }
 
 /**
