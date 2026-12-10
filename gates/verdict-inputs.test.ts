@@ -5,43 +5,26 @@
 // commit's git tree, asked of GitHub, never of the run. A gate whose read files are unchanged on
 // another commit reuses the verdict; changing one file it read reruns exactly the gates that read
 // it; a manifest a PR's own run reports is never kept; a closure that cannot be known runs.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import type { CiClaims } from '../api/ci';
-import { activeGate, asUser } from '../test/helpers/active-gate';
+import { activeGate } from '../test/helpers/active-gate';
+import { b64, claims, gateDef, recordingForge } from '../test/helpers/fixtures';
+import { useLocal } from '../test/helpers/local';
 
-let run: (name: string, input?: object) => Promise<any>;
-let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
-let stop = async () => {};
-const person = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
 type Tree = { path: string; type: 'blob' | 'tree' | 'commit'; mode: string; sha: string }[];
 /** What GitHub knows: each commit's tree id, parents and files. */
 const commits = new Map<string, { tree: string; parents: string[]; files: Tree }>();
-
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-inputs-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, asUser(person));
-	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
-	const { setForge } = await import('../api/forge');
-	const known = (sha: string) => {
-		const c = commits.get(sha);
-		if (!c) throw new Error('unknown commit');
-		return c;
-	};
-	setForge({
-		check: async () => {},
-		pulls: async () => ({}),
-		commit: async (sha: string) => known(sha),
-		tree: async (sha: string) => known(sha).files
-	} as never);
-});
-afterAll(() => stop());
+const known = (sha: string) => {
+	const c = commits.get(sha);
+	if (!c) throw new Error('unknown commit');
+	return c;
+};
+const { forge } = recordingForge({
+	commit: async (sha: string) => known(sha),
+	tree: async (sha: string) => known(sha).files
+} as never);
+const { run, ci, actors } = useLocal('gate-inputs', { forge });
+const person = actors.admin;
 
 let n = 0;
 /** A commit with these files (path -> content id); directories follow from the paths. */
@@ -64,32 +47,18 @@ function commit(files: Record<string, string>) {
 	commits.set(sha, { tree: `tree${n}`.padEnd(40, '0'), parents: [], files: tree });
 	return sha;
 }
-const push = (sha: string): CiClaims => ({
-	sha,
-	ref: 'refs/heads/main',
-	pr: null,
-	event: 'push',
-	branch: 'main',
-	runId: `p${sha}`
-});
-const pr = (sha: string, number = 41): CiClaims => ({
-	sha,
-	ref: `refs/pull/${number}/merge`,
-	pr: number,
-	event: 'pull_request',
-	runId: `r${sha}`
-});
+const push = (sha: string): CiClaims => claims.main(sha, { runId: `p${sha}` });
+const pr = (sha: string, number = 41): CiClaims => claims.pr(number, sha, { runId: `r${sha}` });
 
 async function gate(title: string) {
-	return (await activeGate(person, {
-		title,
-		runner: 'test',
-		spec: { path: `gates/${title}.test.ts` },
-		rule: '== 1',
-		strength: 'tested',
-		scope: 'global',
-		source: { base64: Buffer.from(`// ${title}`).toString('base64') }
-	})) as { id: string; def_hash: string };
+	return (await activeGate(
+		person,
+		gateDef(`gates/${title}.test.ts`, {
+			title,
+			scope: 'global',
+			source: { base64: b64(`// ${title}`) }
+		})
+	)) as { id: string; def_hash: string };
 }
 
 const BASE = {

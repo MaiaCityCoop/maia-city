@@ -1,21 +1,17 @@
 // I-94: a run is measured with the gate versions its commit's code goes with, and the judge takes
 // the version it pinned to the run even when a merge replaced it meanwhile.
-import { afterAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { activeGate } from '../test/helpers/active-gate';
+import { b64, claims, gateDef, recordingForge } from '../test/helpers/fixtures';
+import { actors, useLocal } from '../test/helpers/local';
 
-let stop = async () => {};
-afterAll(() => stop());
+const admin = actors.agent;
+const { run, ci: runCi } = useLocal('where', { as: admin });
 
 const sha = (c: string) => c.repeat(40);
 
 test('older commits keep the older version, and a pinned report is never stale', async () => {
-	const { startLocal } = await import('../api/local');
-	const filesDir = `/tmp/maia-where-${process.pid}`;
-	stop = (await startLocal({ dataDir: 'memory://', apiUrl: 'http://localhost:0', filesDir })).stop;
-	const ops: any = await import('../api/ops');
 	const { setForge } = await import('../api/forge');
-	const admin = { id: 'u-w', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
-	const run = (name: string, input: object): any => ops.runOp(name, input, admin);
 
 	// main holds a, b, c in that order; "old" branched before b.
 	const held: Record<string, string[]> = {
@@ -24,29 +20,12 @@ test('older commits keep the older version, and a pinned report is never stale',
 		[sha('b')]: [sha('b'), sha('a')],
 		[sha('0')]: [sha('0'), sha('a')]
 	};
-	setForge({
-		check: async () => {},
-		pulls: async () => ({}),
-		history: async (ref) => held[ref] ?? []
-	});
+	setForge(recordingForge({ history: async (ref) => held[ref] ?? [] }).forge);
 
-	const def = (source: string) => ({
-		title: source,
-		runner: 'test',
-		spec: { path: 'gates/x.test.ts' },
-		rule: '== 1',
-		strength: 'tested',
-		scope: 'global',
-		source: { base64: Buffer.from(source).toString('base64') }
-	});
+	const def = (source: string) =>
+		gateDef('gates/x.test.ts', { title: source, scope: 'global', source: { base64: b64(source) } });
 	const ci = (name: string, input: object, commit: string, runId: string): any =>
-		ops.runCiOp(name, input, {
-			sha: commit,
-			ref: 'refs/heads/main',
-			pr: null,
-			event: 'push',
-			runId
-		});
+		runCi(name, input, claims.main(commit, { runId }));
 	const merge = async (pr: number, commit: string, input: object) => {
 		const i = await run('intent.create', { title: `#${pr}` });
 		await run('intent.update', { intent: i.id, pr_number: pr });

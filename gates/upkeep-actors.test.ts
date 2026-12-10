@@ -8,12 +8,12 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import neon from '../neon';
+import { useLocal } from '../test/helpers/local';
 
 const SECRET = 'polar_whs_upkeep_secret';
 const PRODUCT = 'prod_citizen_upkeep';
 let app: any;
-let sql: (q: string, p?: unknown[]) => Promise<any[]>;
-let stop = async () => {};
+const { sql } = useLocal('upkeep-actors', { env: { MAIA_COMMIT: 'a'.repeat(40) } });
 const states: Record<string, any> = {};
 const failing = new Set<string>();
 const asked: string[] = [];
@@ -59,17 +59,6 @@ const gen = (xs: any[]) =>
 	};
 
 beforeAll(async () => {
-	process.env.MAIA_COMMIT = 'a'.repeat(40);
-	const { startLocal } = await import('../api/local');
-	stop = (
-		await startLocal({
-			dataDir: 'memory://',
-			apiUrl: 'http://localhost:0',
-			filesDir: `/tmp/maia-upkeep-actors-${process.pid}`
-		})
-	).stop;
-	const { getAdapters } = await import('../api/adapters');
-	sql = (q, p = []) => getAdapters().db.query(q, p);
 	app = (await import('../api/index')).app;
 	const hooks: any[] = [];
 	const { setPolar } = await import('../api/billing/polar');
@@ -107,7 +96,6 @@ beforeAll(async () => {
 });
 afterAll(async () => {
 	(await import('../api/billing/polar')).setPolar(null as never);
-	await stop();
 });
 
 test('billing and brain are actor kinds with a tick, writing through the polar and brain adapters', async () => {

@@ -5,41 +5,23 @@
 // active version passed, judges those values again for this run, and only then is nothing
 // measured. A new or changed gate, a failed verdict, another tree or a tighter baseline means
 // measuring again, and a forged claim of 'already passed' is refused.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import type { CiClaims } from '../api/ci';
 import { activeGate } from '../test/helpers/active-gate';
-import type { User } from '../api/identity';
+import { claims, gateDef, recordingForge } from '../test/helpers/fixtures';
+import { actors, useLocal } from '../test/helpers/local';
 
-let run: (name: string, input?: object) => Promise<any>;
-let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
-let stop = async () => {};
-const person: User = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
+const person = actors.admin;
 /** What GitHub knows: each commit's tree and parents. */
 const commits = new Map<string, { tree: string; parents: string[] }>();
-
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-testedonce-${process.pid}`
-	});
-	stop = local.stop;
-	const ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, person);
-	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
-	const { setForge } = await import('../api/forge');
-	setForge({
-		check: async () => {},
-		pulls: async () => ({}),
-		commit: async (sha: string) => {
-			const c = commits.get(sha);
-			if (!c) throw new Error('unknown commit');
-			return c;
-		}
-	});
+const { forge } = recordingForge({
+	commit: async (sha: string) => {
+		const c = commits.get(sha);
+		if (!c) throw new Error('unknown commit');
+		return c;
+	}
 });
-afterAll(() => stop());
+const { run, ci } = useLocal('gate-testedonce', { forge });
 
 let n = 0;
 /** A commit GitHub knows, with a tree and parents. */
@@ -55,25 +37,15 @@ const queue = (sha: string, pr: number): CiClaims => ({
 	event: 'merge_group',
 	runId: `q${sha}`
 });
-const push = (sha: string, branch: 'main' | 'next'): CiClaims => ({
-	sha,
-	ref: `refs/heads/${branch}`,
-	pr: null,
-	event: 'push',
-	branch,
-	runId: `p${branch}${sha}`
-});
+const push = (sha: string, branch: 'main' | 'next'): CiClaims =>
+	claims.main(sha, { branch, runId: `p${branch}${sha}` });
 
 async function gate(title: string, rule = '== 1', runner = 'test') {
-	const g = await activeGate(person, {
-		title,
-		runner,
-		spec: { path: `gates/${title}.ts` },
-		rule,
-		strength: runner === 'test' ? 'tested' : 'measured',
-		scope: 'global',
-		source: { base64: Buffer.from(`// ${title}`).toString('base64') }
-	});
+	const strength = runner === 'test' ? 'tested' : 'measured';
+	const g = await activeGate(
+		person,
+		gateDef(`gates/${title}.ts`, { title, runner, rule, strength, scope: 'global' })
+	);
 	return g as { id: string; def_hash: string };
 }
 /** Reports every planned gate: tests 1, metrics `metric` (or the given value for one gate). */

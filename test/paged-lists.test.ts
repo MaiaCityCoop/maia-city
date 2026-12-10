@@ -1,28 +1,15 @@
 // I-198: every list op pages. A page holds at most limit rows; asking again from the cursor gives the
 // next rows, none skipped or repeated; a page shorter than limit is the last; a limit above the
 // op's ceiling is refused; and no collection op in the golden surface is left without a limit.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
-import type { User } from '../api/identity';
+import { expect, test } from 'bun:test';
 import { resolve } from 'node:path';
+import { useLocal } from './helpers/local';
 
-let runOp: (name: string, input: unknown, user: User) => Promise<unknown>;
-let stop = async () => {};
-const admin: User = { id: 'u-pager', name: 'Pia', role: 'admin', liveRole: 'admin', agent: false };
-
-beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-paged-${process.pid}`
-	});
-	stop = local.stop;
-	({ runOp } = await import('../api/ops'));
-});
-afterAll(() => stop());
+const { run: runOp, sql, actors } = useLocal('paged');
+const admin = actors.admin;
 
 type Row = { id: string; name: string };
-const run = (name: string, input: object = {}) => runOp(name, input, admin) as Promise<Row[]>;
+const run = (name: string, input: object = {}) => runOp(name, input) as Promise<Row[]>;
 
 test('intent.list pages: limit rows at a time, from the cursor, the last page short', async () => {
 	for (let n = 1; n <= 5; n++) await runOp('intent.create', { title: `Paged ${n}` }, admin);
@@ -54,9 +41,8 @@ test('a limit above the ceiling, or a cursor that is not an offset, is refused',
 });
 
 test('maia.history pages from the newest message back, each page shown oldest first', async () => {
-	const { getAdapters } = await import('../api/adapters');
 	for (let n = 1; n <= 5; n++)
-		await getAdapters().db.query(
+		await sql(
 			`INSERT INTO maia_message (id, user_id, role, content, steps) VALUES ($1, $2, 'user', $3, '[]')`,
 			[crypto.randomUUID(), admin.id, `message ${n}`]
 		);

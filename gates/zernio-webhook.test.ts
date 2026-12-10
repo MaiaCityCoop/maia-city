@@ -6,7 +6,7 @@
 // or active flag differ, and removes duplicates. A test delivery proves Zernio's signature matches
 // what api/zernio.ts checks. The secret is never printed. Nothing here reaches Zernio: a stub
 // stands in for it.
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { beforeAll, expect, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { LIVE_API_URL, ZERNIO_WEBHOOK_URL } from '../api/urls';
@@ -17,6 +17,7 @@ import {
 	planWebhook,
 	type ZernioWebhook
 } from '../scripts/zernio-webhook';
+import { useLocal } from '../test/helpers/local';
 
 const SECRET = 'gate-secret-0123456789abcdef';
 const URL_LIVE = `${LIVE_API_URL}/webhooks/zernio`;
@@ -145,19 +146,11 @@ function stubZernio(initial: ZernioWebhook[], endpoint: (body: string, sig: stri
 // api/zernio.ts and api/config.ts load inside a running local API, as in every environment.
 let verifySignature: (secret: string, body: string, header: string | null) => boolean;
 let appConfig: any;
-let stop = async () => {};
+useLocal('gate-zernio-webhook');
 beforeAll(async () => {
-	const { startLocal } = await import('../api/local');
-	const local = await startLocal({
-		dataDir: 'memory://',
-		apiUrl: 'http://localhost:0',
-		filesDir: `/tmp/maia-gate-zernio-webhook-${process.pid}`
-	});
-	stop = local.stop;
 	({ verifySignature } = await import('../api/zernio'));
 	({ config: appConfig } = await import('../api/config'));
 });
-afterAll(() => stop());
 
 /** Our live endpoint, as api/zernio.ts judges it. */
 const live = (body: string, sig: string) => (verifySignature(SECRET, body, sig) ? 200 : 401);
