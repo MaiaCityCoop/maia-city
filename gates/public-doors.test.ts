@@ -91,7 +91,10 @@ test('every webhook goes through the one verifier, and no route reads an unsigne
 	// The signature checks and the duplicate rule are called from api/inbound.ts only.
 	const callers = API.filter((f) => f !== 'api/inbound.ts').filter((f) =>
 		/\b(verifyGithub|verifySignature|verifyWebhook)\(|isPostmark\(|\b(github|inbound)_delivery\b|\bcontent_zernio_event\b/.test(
-			read(f).replace(/export function (verifyGithub|verifySignature|verifyWebhook)\(/g, '')
+			read(f).replace(
+				/export function (verifyGithub|verifySignature|verifyWebhook|isPostmark)\(/g,
+				''
+			)
 		)
 	);
 	expect(callers).toEqual([]);

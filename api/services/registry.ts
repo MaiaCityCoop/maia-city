@@ -64,7 +64,7 @@ export const SECRETS = {
 	},
 	postmark: {
 		env: 'POSTMARK_SERVER_TOKEN',
-		owners: ['api/mail/index.ts', 'api/inbound.ts'],
+		owners: ['api/mail/index.ts'],
 		hosts: ['api.postmarkapp.com'],
 		description: "Postmark's server token; its webhooks authenticate with a pair derived from it."
 	},

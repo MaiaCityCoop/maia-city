@@ -3,10 +3,10 @@
 // follows is one rule for all: the duplicate key comes only from what the provider signed, a signed
 // time must fall within one window, and each key applies once, remembered far longer than the
 // window, in one table (inbound_delivery). Routes call verifyInbound and once, nothing else.
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import * as z from 'zod';
 import { TOLERANCE_S, verifyWebhook } from './billing/polar-events';
-import { postmarkWebhookAuth } from './mail/webhook';
+import { isPostmark } from './mail';
 import { webhookSecret } from './ops/billing';
 import { verifyGithub } from './ops/github-events';
 import type { OpContext } from './ops/registry';
@@ -24,16 +24,6 @@ export const WINDOW_S = TOLERANCE_S;
 export const KEEP_DAYS = 30;
 
 const digest = (body: string) => createHash('sha256').update(body).digest('hex');
-
-/** True only for Postmark's own basic auth (derived from the server token), in constant time. */
-function isPostmark(header: string | undefined) {
-	const token = credential('postmark');
-	if (!token || !header?.startsWith('Basic ')) return false;
-	const { Username, Password } = postmarkWebhookAuth(token);
-	const want = Buffer.from(`${Username}:${Password}`);
-	const got = Buffer.from(Buffer.from(header.slice(6), 'base64').toString('utf8'));
-	return got.length === want.length && timingSafeEqual(got, want);
-}
 
 /** The key Zernio signed: the event's own id inside the body (I-244: read through a schema). */
 const zernioKey = z.object({ id: z.string().min(1) });
