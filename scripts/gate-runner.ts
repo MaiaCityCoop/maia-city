@@ -264,7 +264,10 @@ async function passedTogether(gates: Gate[]): Promise<Map<string, Result>> {
 	);
 	await inParallel(groups, lanes, async (group, lane) => {
 		const paths = group.map((g) => g.spec.path);
-		const run = await measureShared(WS, paths, lane).catch(() => null);
+		const run = await measureShared(WS, paths, lane).catch((e: unknown) => {
+			console.log(`::warning::${paths.length} test gates not measured together: ${why(e)}`);
+			return null;
+		});
 		if (run?.code !== 0) return;
 		for (const g of group) {
 			const suite = suiteValue(run.report, g.spec.path);
