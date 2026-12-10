@@ -3,7 +3,7 @@
 import * as z from 'zod';
 import { author, id, live, project, session, sessionOf, text, tx } from './brain-store';
 import { upkeep } from './brain-upkeep';
-import { defineOp, OpError } from './registry';
+import { defineOp, OpError, one } from './registry';
 
 export const brainLifeOps = [
 	defineOp({
@@ -43,11 +43,12 @@ export const brainLifeOps = [
 			// I-244: read and write the confidence in one transaction, the row locked, so two verdicts
 			// at once both count.
 			return tx(ctx, async (q) => {
-				const [b] = await q<{ confidence: number; status: string }>(
-					'SELECT confidence, status FROM brain_belief WHERE id = $1 FOR UPDATE',
-					[belief]
+				const b = await one(
+					q<{ confidence: number; status: string }>(
+						'SELECT confidence, status FROM brain_belief WHERE id = $1 FOR UPDATE',
+						[belief]
+					)
 				);
-				if (!b) throw new OpError(404, 'not_found');
 				if (b.status === 'retired') throw new OpError(400, 'bad_input: retired');
 				if (i.verdict === 'decline' || i.verdict === 'not_now')
 					return { belief, confidence: b.confidence };

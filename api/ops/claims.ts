@@ -12,7 +12,7 @@ import {
 	LEASE_S,
 	moveIntent
 } from './intents';
-import { defineOp, OpError, type OpContext } from './registry';
+import { defineOp, OpError, type OpContext, one } from './registry';
 import { NEED_LEVELS, waitsOf, waitText } from './needs';
 import { startWorker, tellIntents } from './worker';
 import { CLAIM_LOCK, transaction } from './tx';
@@ -77,11 +77,9 @@ export const claimOps = [
 				const id = await intentId(ctx, i.intent);
 				// I-289: waits for the edits under way (they hold it shared) and holds off new ones.
 				await ctx.db.query(`SELECT pg_advisory_xact_lock(${CLAIM_LOCK('$1::text')})`, [id]);
-				const [intent] = await ctx.db.query<{ state: string }>(
-					'SELECT state FROM intent WHERE id = $1',
-					[id]
+				const intent = await one(
+					ctx.db.query<{ state: string }>('SELECT state FROM intent WHERE id = $1', [id])
 				);
-				if (!intent) throw new OpError(404, 'not_found');
 				// I-187: any idea is claimed to be defined, delegated or not; it stays an idea until the
 				// session defines it, and the board shows it under Define with its holder.
 				if (!HOLDABLE.includes(intent.state))
@@ -200,13 +198,14 @@ export const claimOps = [
 		}),
 		run: async (ctx, i) => {
 			const id = await intentId(ctx, i.intent);
-			const [row] = await ctx.db.query<{
-				state: string;
-				delegate_to: string | null;
-				name: string;
-				title: string;
-			}>(`SELECT state, delegate_to, 'I-' || seq AS name, title FROM intent WHERE id = $1`, [id]);
-			if (!row) throw new OpError(404, 'not_found');
+			const row = await one(
+				ctx.db.query<{
+					state: string;
+					delegate_to: string | null;
+					name: string;
+					title: string;
+				}>(`SELECT state, delegate_to, 'I-' || seq AS name, title FROM intent WHERE id = $1`, [id])
+			);
 			if (i.to && !['idea', 'defined', 'working'].includes(row.state))
 				throw new OpError(400, `not_delegable: ${row.state}`);
 			await ctx.db.query(
@@ -242,18 +241,19 @@ export const claimOps = [
 		}),
 		run: async (ctx, i) => {
 			const id = await intentId(ctx, i.intent);
-			const [row] = await ctx.db.query<{
-				state: string;
-				name: string;
-				title: string;
-				free: boolean;
-			}>(
-				`SELECT i.state, 'I-' || i.seq AS name, i.title,
+			const row = await one(
+				ctx.db.query<{
+					state: string;
+					name: string;
+					title: string;
+					free: boolean;
+				}>(
+					`SELECT i.state, 'I-' || i.seq AS name, i.title,
 				        (i.delegate_to = 'claude' AND i.pr_number IS NULL) AS free
 				 FROM intent i WHERE i.id = $1`,
-				[id]
+					[id]
+				)
 			);
-			if (!row) throw new OpError(404, 'not_found');
 			if (!HOLDABLE.includes(row.state)) throw new OpError(400, `landed: ${row.state}`);
 			const keys = i.needs.map((n) => String(n.intent));
 			const named = await ctx.db.query<{ id: string; key: string }>(
