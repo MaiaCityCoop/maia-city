@@ -65,6 +65,7 @@ test('the board and the API read one declaration of the states and their sets', 
 	expect(HOLDABLE).toBe(life.HOLDABLE);
 	expect(DELIVERED).toBe(life.DELIVERED);
 	// Every named set is made of declared states.
+	const declared: readonly string[] = life.STATES;
 	for (const set of [life.HOLDABLE, life.DELIVERED, life.IN_FLIGHT, life.OPEN])
-		for (const s of set) expect(life.STATES).toContain(s);
+		for (const s of set) expect(declared).toContain(s);
 });
