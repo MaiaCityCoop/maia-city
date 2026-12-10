@@ -8,11 +8,14 @@
 // them all, and fires the worker again for a delegation whose draft never opened.
 import { log } from '../log';
 import { LABEL, needs, type PrFacts } from '../stall';
-import type { PrFacts as Stored } from '../../src/lib/waiting';
+import type { Forge } from '../forge';
 import { sendAll } from './forge-outbox';
 import { HOLDABLE } from './intents';
 import type { OpContext } from './registry';
 import { relaunchPending } from './worker';
+
+/** What pr_facts stores of a PR: what the forge read (api stays below src, G-249). */
+type Stored = Awaited<ReturnType<Forge['pulls']>>[number];
 
 type Row = {
 	pr_number: number;
