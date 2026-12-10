@@ -11,7 +11,8 @@ export {
 	limitFor,
 	parseRule,
 	type Op,
-	type Rule
+	type Rule,
+	TOLERANCE_CAP
 } from './rule';
 export {
 	indexTree,

@@ -11,6 +11,7 @@
 		chips,
 		gateLine,
 		gateOrder,
+		loud,
 		numbersLine,
 		principleLines,
 		type ReleaseIntent,
@@ -115,7 +116,7 @@
 					{#if i.gates.length}
 						<ul class="gates" aria-label={`Gate changes by ${i.name}`}>
 							{#each gateOrder(i.gates) as g (g.name)}
-								<li title={g.title} class:loud={g.loosens}>{gateLine(g)}</li>
+								<li title={g.title} class:loud={loud(g)}>{gateLine(g)}</li>
 							{/each}
 						</ul>
 					{/if}

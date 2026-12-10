@@ -11,7 +11,7 @@ import { send } from './forge-outbox';
 import { appendTrace, moveIntent } from './intents';
 import { CHALLENGE_MS, passkeyOptions, verifyPasskey } from './passkey';
 import { defineOp, OpError, type OpContext, one } from './registry';
-import { reviewed, type Shown } from './release-review';
+import { reviewed, securityChanges, type Shown } from './release-review';
 
 const uuid = z.uuid();
 
@@ -196,13 +196,15 @@ export const releaseOps = [
 		name: 'release.pending',
 		kind: 'query',
 		description:
-			"The release waiting in Proposal for a passkey signature: its next commit and the intents it carries, each with what the signer reviews (I-272): the goal's First principles, its gate changes with rule, the rule replaced and loosens, the risk areas its merge touched (null: unknown), quiet (tests and gates only) and numbers (fix rounds, reverts, idea to proposal in seconds); null when none.",
+			"The release waiting in Proposal for a passkey signature: its next commit and the intents it carries, each with what the signer reviews (I-272): the goal's First principles, its gate changes with rule, the rule replaced and loosens, the risk areas its merge touched (null: unknown), quiet (tests and gates only) and numbers (fix rounds, reverts, idea to proposal in seconds); security_changed on a gate and security_changes on the release name every Security gate whose source or rule changed (I-396), for the signer to read; null when none.",
 		input: z.object({}),
 		run: async (ctx) => {
 			const [r] = await ctx.db.query<{ intents: Shown[] }>(
 				`SELECT ${STATUS_COLUMNS} FROM release r WHERE r.state = 'pending' ORDER BY r.seq DESC LIMIT 1`
 			);
-			return r ? { ...r, intents: await reviewed(ctx, r.intents) } : null;
+			if (!r) return null;
+			const intents = await reviewed(ctx, r.intents);
+			return { ...r, intents, security_changes: securityChanges(intents) };
 		}
 	}),
 	defineOp({
