@@ -27,7 +27,7 @@ test("the pill's right wing is the account button with the person's initial", ()
 });
 
 test('the menu shows name and role, signs out, closes on Escape or outside, stays on screen', () => {
-	const menu = pill.slice(pill.indexOf('<div class="account" role="menu"'));
+	const menu = pill.slice(pill.search(/<div\s+class="account\b[^"]*"\s+role="menu"/));
 	expect(menu).toMatch(/\{me\.name\}/);
 	expect(menu).toMatch(/\{me\.role\}/);
 	expect(menu).toMatch(/role="menuitem"[^>]*onclick=\{onSignOut\}[^>]*>Sign out</);

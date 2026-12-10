@@ -43,7 +43,7 @@
 	{type}
 	{disabled}
 	{onclick}
-	class="hex {variant}"
+	class="hex {variant} text-md tracking-button"
 	style="width: {width ? `${width}px` : '100%'}; height: {height}px"
 	bind:this={el}
 	bind:clientWidth={measured}
@@ -65,8 +65,6 @@
 		background: none;
 		font-family: var(--display);
 		font-weight: 500;
-		font-size: 14px;
-		letter-spacing: 0.08em;
 		text-transform: uppercase;
 		white-space: nowrap;
 		transition: transform 0.15s;

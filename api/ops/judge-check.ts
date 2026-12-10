@@ -4,7 +4,7 @@
 // 0 not reported, 1 open'). Now every change to an intent's todos posts the check again from the
 // PR's last finished run: same plan and verdicts, the open work as it stands now.
 import type { CiClaims } from '../ci';
-import { IS_OPEN } from '../intent-lifecycle';
+import { BUILDING, IS_OPEN, STATE_IN } from '../intent-lifecycle';
 import type { OpContext } from './registry';
 
 type LastRun = { run_id: string; commit_sha: string; ref: string; pr: number; head_sha: string };
@@ -55,7 +55,7 @@ export async function recheckTodo(ctx: OpContext, todo: string) {
 export async function recheckOpen(ctx: OpContext, merged: number) {
 	const open = await ctx.db.query<{ id: string }>(
 		`SELECT id FROM intent WHERE pr_number IS NOT NULL AND pr_number <> $1
-		 AND state IN ('defined', 'working')`,
+		 AND ${STATE_IN('state', BUILDING)}`,
 		[merged]
 	);
 	// One PR's recheck failing must not stop the others; its next run judges it anyway.

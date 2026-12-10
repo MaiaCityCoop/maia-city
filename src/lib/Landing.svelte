@@ -151,7 +151,7 @@
 		<!-- Static, trusted asset: the approved Dawn scene (night city, singularity, solarpunk city). -->
 		{@html scene}
 	</div>
-	<p class="worlds" aria-hidden="true">
+	<p class="worlds text-2xs" aria-hidden="true">
 		<span>You work to survive.</span><span>Robots work. We own them.</span>
 	</p>
 
@@ -174,13 +174,15 @@
 
 	<div class="ground">
 		<div class="spread">
-			<h1>We build the world<br /><span>after the<br />singularity.</span></h1>
+			<h1 class="text-display tracking-tight">
+				We build the world<br /><span>after the<br />singularity.</span>
+			</h1>
 			<div class="rule" aria-hidden="true"></div>
 			<div class="pitch">
-				<p class="lead">
+				<p class="lead text-2xl tracking-tight">
 					One solarpunk city at a time.<br /><span>First in game, then for real.</span>
 				</p>
-				<p class="sub">
+				<p class="sub text-sm">
 					Maia City is the world’s first civilization-scale builder game, where you own the future
 					and get paid living in a food forest city.
 				</p>
@@ -190,12 +192,14 @@
 		<div class="actions">
 			<div class="corner">
 				<p class="brand">
-					<span class="name">Maia City</span><span class="tag">Capital of Abundance</span>
+					<span class="name text-md">Maia City</span><span class="tag text-2xs tracking-label">
+						Capital of Abundance
+					</span>
 				</p>
-				<nav class="legal" aria-label="Account and legal">
+				<nav class="legal text-xs tracking-button" aria-label="Account and legal">
 					<a href={resolve('site-notice/')}>Site notice</a>
 					<a href={resolve('privacy-policy/')}>Privacy</a>
-					<button type="button" class="pill" onclick={onSignIn}>Sign in</button>
+					<button type="button" class="pill tracking-button" onclick={onSignIn}>Sign in</button>
 				</nav>
 			</div>
 			<HexButton ripple width={CTA_W} height={ROW} inset={GAP} onclick={onJoin} bind:el={ctaEl}>
@@ -275,13 +279,9 @@
 	}
 	.name {
 		font-weight: 600;
-		font-size: 15px;
-		letter-spacing: 0.02em;
 	}
 	.tag {
 		font-weight: 300;
-		font-size: 9px;
-		letter-spacing: 0.16em;
 		text-transform: uppercase;
 		color: var(--gold);
 	}
@@ -346,9 +346,7 @@
 		font-family: inherit;
 		color: var(--cream);
 		font-weight: 800;
-		font-size: 46px;
 		line-height: 0.95;
-		letter-spacing: -0.045em;
 	}
 	h1 span,
 	.lead span {
@@ -371,15 +369,12 @@
 	.lead {
 		margin: 0;
 		font-weight: 700;
-		font-size: 29px;
 		line-height: 1.08;
-		letter-spacing: -0.03em;
 	}
 	.sub {
 		margin: 0;
 		max-width: 470px;
 		font-family: var(--mono);
-		font-size: 13px;
 		line-height: 1.65;
 		opacity: 0.72;
 	}
@@ -395,8 +390,6 @@
 		display: flex;
 		gap: 18px;
 		font-family: var(--mono);
-		font-size: 11px;
-		letter-spacing: 0.08em;
 		text-transform: uppercase;
 	}
 	.legal a,
@@ -406,7 +399,6 @@
 		background: none;
 		color: color-mix(in srgb, var(--cream) 55%, transparent);
 		font: inherit;
-		letter-spacing: inherit;
 		text-transform: inherit;
 		text-decoration: none;
 	}
@@ -421,7 +413,6 @@
 		height: 26px;
 		padding: 0 12px;
 		border: 1.5px solid color-mix(in srgb, var(--cream) 35%, transparent);
-		border-radius: 999px;
 		color: var(--cream);
 	}
 	.legal .pill:hover {
@@ -518,13 +509,9 @@
 		}
 		h1 {
 			text-align: center;
-			font-size: 32px;
 		}
 		.rule {
 			display: none;
-		}
-		.lead {
-			font-size: 20px;
 		}
 		.sub {
 			margin: 0 auto;
@@ -563,9 +550,7 @@
 			margin: 0;
 			padding: 14px 20px 0;
 			font-family: var(--display);
-			font-size: 10px;
 			line-height: 1.4;
-			letter-spacing: 0.04em;
 			text-transform: uppercase;
 		}
 		.worlds span:last-child {

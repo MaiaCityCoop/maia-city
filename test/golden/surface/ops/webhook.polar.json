@@ -1,0 +1,26 @@
+{
+	"name": "webhook.polar",
+	"kind": "mutation",
+	"capability": "webhook.polar",
+	"input": {
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"properties": {
+			"id": {
+				"type": "string",
+				"minLength": 1
+			},
+			"at": {
+				"default": null,
+				"type": ["string", "null"]
+			},
+			"body": {
+				"type": "string"
+			},
+			"event": {
+				"type": "string"
+			}
+		},
+		"required": ["id", "body"]
+	}
+}
