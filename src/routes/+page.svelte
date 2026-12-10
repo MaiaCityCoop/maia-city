@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { errorText } from '../lib/error-text';
+	import { errorText } from '../lib/data.svelte';
 	import { onMount } from 'svelte';
 	import { updated } from '$app/state';
 	import { authClient, clearSession, completeHandoff, redeemHandoff, type Me } from '#lib/api.ts';

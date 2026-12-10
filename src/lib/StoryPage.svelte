@@ -2,10 +2,9 @@
 	// I-127: one story and its posts: what each would say, where, its state and planned time, its
 	// link once posted and its failure. The only thing a person does here is approve, one post or
 	// all that wait, with buttons (G-5); agents draft and edit through MCP.
-	import { errorText } from './error-text';
+	import { errorText, op } from './data.svelte';
 	import Markdown from './Markdown.svelte';
 	import ProgressBar from './ProgressBar.svelte';
-	import { op } from './intents.svelte';
 	import * as v from './stories-view';
 	import AsideMeta from './shell/AsideMeta.svelte';
 	import { useShell } from './shell/slots.svelte';

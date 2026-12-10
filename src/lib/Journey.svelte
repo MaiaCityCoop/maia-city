@@ -4,9 +4,8 @@
 	// level 3 by invitation (24 h to pay through the Polar checkout), citizen, villager. The server
 	// decides every level (onboarding.status); buttons only here, the email and code fields live in
 	// EmailLevel.svelte (G-5). Levels and game are mocks.
+	import { errorText, op } from './data.svelte';
 	import EmailLevel from './EmailLevel.svelte';
-	import { errorText } from './error-text';
-	import { op } from './intents.svelte';
 
 	type Status = {
 		level: 1 | 2 | 3;
