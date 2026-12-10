@@ -66,6 +66,7 @@
 
 {#if release}
 	<button
+		type="button"
 		class="sign"
 		disabled={busy}
 		title={`${release.name}: next ${release.next_sha.slice(0, 7)}, ${release.intents.map((i) => i.name).join(', ')}`}
@@ -85,20 +86,26 @@
 					<summary>
 						<span class="rtitle"><b>{i.name}</b> {i.title}</span>
 						<span class="chips">
-							{#each chips(i) as c (c.text)}<span class="chip" class:loud={c.loud}>
+							{#each chips(i) as c (c.text)}
+								<span class="chip" class:loud={c.loud}>
 									{c.text}
-								</span>{/each}
+								</span>
+							{/each}
 						</span>
-						{#if i.numbers}<span class="meta">{numbersLine(i)}</span>{/if}
+						{#if i.numbers}
+							<span class="meta">{numbersLine(i)}</span>
+						{/if}
 					</summary>
 					<dl class="principles">
 						{#each principleLines(i.principles) as p, k (k)}
 							{@const key = `${i.id}:${k}`}
 							<div>
-								{#if p.label}<dt>{p.label}</dt>{/if}
+								{#if p.label}
+									<dt>{p.label}</dt>
+								{/if}
 								<dd class:clamp={!more[key]}>{p.text}</dd>
 								{#if p.text.length > 90}
-									<button class="more" onclick={() => (more[key] = !more[key])}>
+									<button type="button" class="more" onclick={() => (more[key] = !more[key])}>
 										{more[key] ? 'less' : 'more'}
 									</button>
 								{/if}
@@ -113,20 +120,26 @@
 						</ul>
 					{/if}
 					<p class="links">
-						{#if i.pr_number}<a href={`${REPO}/pull/${i.pr_number}/files`} target="_blank">
-								diff
-							</a>{/if}
-						{#if onOpen}<button class="more" onclick={() => onOpen(i.name)}>
+						{#if i.pr_number}
+							<a href={`${REPO}/pull/${i.pr_number}/files`} target="_blank"> diff </a>
+						{/if}
+						{#if onOpen}
+							<button type="button" class="more" onclick={() => onOpen(i.name)}>
 								open {i.name}
-							</button>{/if}
+							</button>
+						{/if}
 					</p>
 				</details>
 			</li>
 		{/each}
 	</ul>
 {/if}
-{#if note}<p class="note" role="status">{note}</p>{/if}
-{#if failed}<p class="note" role="alert">{failed}</p>{/if}
+{#if note}
+	<p class="note" role="status">{note}</p>
+{/if}
+{#if failed}
+	<p class="note" role="alert">{failed}</p>
+{/if}
 
 <style>
 	.review {
