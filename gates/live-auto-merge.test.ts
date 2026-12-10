@@ -1,5 +1,7 @@
 // G (I-251) Live switches a PR's auto-merge on itself, on every push.
 // v2 (I-379): this is main's file; the active version had diverged from it since #672.
+// v3 (I-398): the forge's network is injected with useNetwork, never by swapping globalThis.fetch
+//   (egress no longer reads it); a version that still swaps it dials GitHub for real and fails.
 // 2026-12-10: a workflow minted the App's token after every CI run only to switch auto-merge on,
 // though live already hears every push through GitHub's webhook. Now:
 //   - a ready PR into main from this repository gets auto-merge switched on by live, through the
