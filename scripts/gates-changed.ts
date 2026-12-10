@@ -9,7 +9,7 @@ import { bytesToHex } from '@noble/hashes/utils.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
-import { judgeChange } from '../api/gates/rule';
+import { judgeChange } from '../api/gates';
 import { measure, type Measurable } from './gate-measure';
 import { inParallel } from './pool';
 
