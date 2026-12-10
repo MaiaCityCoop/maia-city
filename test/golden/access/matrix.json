@@ -1,5 +1,8 @@
 {
 	"admin": [
+		"actor.get",
+		"actor.kinds",
+		"actor.send",
 		"app.boot",
 		"artifact.add",
 		"artifact.author",
