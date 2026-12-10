@@ -64,9 +64,9 @@ test('one close-tab shape: a half circle, for both drawers and the chat', () => 
 		const r = rule(layout, `:global(.close-tab.${side})`);
 		expect(decl(r, 'border-radius')).toMatch(/999px/);
 	}
-	expect(chat).toMatch(
-		/<button class="control close-tab down" aria-label="Close" onclick=\{onClose\}>/
-	);
+	// I-283: the chat's tab is the card's own (its colour), so it is not a dark control; its look
+	// and place are held by gates/chat-phone.test.ts.
+	expect(chat).toMatch(/<button class="close-tab down" aria-label="Close" onclick=\{onClose\}>/);
 });
 
 test("each aside's button is a dark control, and its drawer's close tab while open", () => {
@@ -103,8 +103,9 @@ test('the chat has no header, sits lower and is a little larger', () => {
 	expect(markup).not.toContain('<header>');
 	expect(markup).not.toMatch(/orchestrates intents/i);
 	const c = rule(chat, '.chat');
-	// Before: bottom 6.5rem, width min(36rem, ...), max-height min(70vh, 40rem).
-	expect(decl(c, 'bottom')).toBe('calc(var(--pill-safe) + 5.25rem)');
+	// Before: bottom 6.5rem, width min(36rem, ...), max-height min(70vh, 40rem). I-283: its close
+	// tab's lower edge keeps the bar's gap above the pill (gates/chat-phone.test.ts).
+	expect(decl(c, 'bottom')).toBe('calc(var(--pill-safe) + 1rem + var(--pill-height) * 1.5)');
 	const width = Number(decl(c, 'width')?.match(/^min\(([\d.]+)rem/)?.[1]);
 	expect(width).toBeGreaterThan(36);
 	expect(width).toBeLessThanOrEqual(42);
