@@ -49,6 +49,7 @@ type Measured = {
 		ci_minutes: number | null;
 		fix_rounds: number | null;
 	};
+	runner_queue: { p80_seconds: number | null; source: string };
 	ceilings: Ceiling[];
 	quality: { revert_rate: number; unmeasured_on_main: string[] };
 	first: { prs: number; green: number };
@@ -61,7 +62,10 @@ export function targetsOf(m: Measured): Target[] {
 	const values: Record<Name, [number | null, string]> = {
 		merged_per_day: [m.flow.merged_per_day, 'flow: merges in the window per day'],
 		actions_at_once: [actions?.used ?? null, `ceilings: ${actions?.source ?? 'none'}`],
-		runner_queue_seconds: [null, 'not measured yet: GitHub job queue times are not read'],
+		runner_queue_seconds: [
+			m.runner_queue.p80_seconds,
+			`runner_queue p80: ${m.runner_queue.source}`
+		],
 		ci_minutes_per_merge: [merges ? m.cost_per_merge.ci_minutes : null, 'cost_per_merge'],
 		gate_verdicts_per_merge: [merges ? m.cost_per_merge.gate_verdicts : null, 'cost_per_merge'],
 		fix_rounds_per_merge: [merges ? m.cost_per_merge.fix_rounds : null, 'cost_per_merge'],

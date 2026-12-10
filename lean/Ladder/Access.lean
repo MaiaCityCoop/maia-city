@@ -26,10 +26,20 @@ Proved of the real files (by the kernel, `decide +kernel`):
 - client_groups_are_agent_groups: a group an agent client is given is marked agent, and no role
   puts a person in one.
 
+Hash-locked (I-363): a proof gate (runner proof, spec.path this file) holds these bytes. The judge
+writes the locked copy over the workspace and builds module Ladder.Access, so a PR cannot weaken a
+statement; changing this file needs a new version of that gate. AccessSpec.lean holds only the
+shapes, and AccessData.lean is generated and held by gates/access-proved.test.ts.
+
 Left out on purpose: clientIs matches a client name as a case-insensitive prefix ('Claude Code'
 also matches 'Claude Code (dev)'). Here a client is one of the names the files mention, or none.
 -/
 namespace Ladder.Access
+
+/-- Membership by Nat.beq, which the kernel computes directly on numerals. -/
+def mem (c : Nat) : List Nat → Bool
+  | [] => false
+  | x :: xs => Nat.beq x c || mem c xs
 
 /-- The n-th element, structurally, so the kernel reduces it quickly. -/
 def nth? {α : Type} : List α → Nat → Option α
