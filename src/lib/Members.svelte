@@ -1,10 +1,9 @@
 <script lang="ts">
 	// I-165: the admin Members page. Its two controls, the Invite button and the role select, are
 	// Samuel's explicit exception to the agent-driven UI (G-5); both only call ops.
-	import { errorText } from './error-text';
+	import { errorText, op } from './data.svelte';
 	import { onMount } from 'svelte';
 	import type { Me, Role } from './api';
-	import { op } from './intents.svelte';
 
 	let { me }: { me: Me } = $props();
 

@@ -4,10 +4,10 @@
 	// /profile/. Everything here is Better Auth on the account system (live), which every
 	// environment's browser already talks to: no op of ours in between. Admins manage other people
 	// in Members; everyone manages themselves here. Typing happens only in RenameField (G-5).
+	import { errorText } from './data.svelte';
 	import { onMount } from 'svelte';
 	import { authClient, refreshToken } from './api';
 	import EmailLevel from './EmailLevel.svelte';
-	import { errorText } from './error-text';
 	import RenameField from './RenameField.svelte';
 
 	let { onChanged, onSignOut }: { onChanged: () => void; onSignOut: () => void } = $props();

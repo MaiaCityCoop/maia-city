@@ -3,9 +3,8 @@
 	// a recall), fibres are links. Drag to turn, wheel or pinch to zoom (wheel only while the map has
 	// focus), arrows and + - 0 from the keyboard, hover to light a memory and its ties, click to open
 	// it. Loaded only when opened; it reads brain.graph and writes nothing.
+	import { errorText, op } from './data.svelte';
 	import { onMount } from 'svelte';
-	import { errorText } from './error-text';
-	import { op } from './intents.svelte';
 	import * as g from './brain-graph';
 
 	let { memory, onMemory }: { memory: string | null; onMemory: (id: string) => void } = $props();
