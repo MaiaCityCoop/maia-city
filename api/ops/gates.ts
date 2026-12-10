@@ -73,10 +73,12 @@ type AuditRow = {
 	intents: { name: string; state: string }[];
 	last_main: { pass: boolean; value: number; ms: number | null; commit_sha: string } | null;
 };
-const STATUSES = ['measured', 'building', 'text', 'idle', 'draft', 'retired'] as const;
+const STATUSES = ['measured', 'stage', 'building', 'text', 'idle', 'draft', 'retired'] as const;
 
 function auditStatus(g: AuditRow, onMain: Set<string>): (typeof STATUSES)[number] {
 	if (g.state !== 'active') return g.state === 'draft' ? 'draft' : 'retired';
+	// I-371: a reported gate is judged on every push to its stage (stage.report, runtime.report).
+	if (g.runner in REPORTED) return 'stage';
 	if (!RUNNABLE.includes(g.runner)) return 'text';
 	if (onMain.has(g.id)) return 'measured';
 	return g.intents.some((i) => i.state !== 'archived') ? 'building' : 'idle';
@@ -329,7 +331,7 @@ export const gateOps = [
 		name: 'gate.audit',
 		kind: 'query',
 		description:
-			"What really measures each gate, and which active gates have no Skill yet (no_skill, I-69). status: measured (every PR and every push to main), building (only its own intent's PR), text (instructions only, never scored), idle (active, but nothing measures it), draft, retired. Pushes to next and live measure no gates. last_main is the latest verdict on main (value, ms), never a PR's.",
+			"What really measures each gate, and which active gates have no Skill yet (no_skill, I-69). status: measured (every PR and every push to main), stage (a duration or runtime gate, judged on every push to its stage: main, next or live), building (only its own intent's PR), text (instructions only, never scored), idle (active, but nothing measures it), draft, retired. last_main is the latest verdict on main (value, ms), never a PR's.",
 		input: z.object({}),
 		run: async (ctx) => {
 			const onMain = new Set((await plannedGates(ctx, null)).map((g) => g.gate_id));
