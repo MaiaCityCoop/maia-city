@@ -171,9 +171,8 @@ test('a worker runs the lanes and then the gate check before every push', () => 
 	// Defined before built: the board shows the intent as defined while its code is written.
 	const define = worker.slice(worker.indexOf('4. If the trace'), worker.indexOf('5. Build it'));
 	expect(define).toMatch(/define it first, before you write\s+any code/);
-	const fixing = worker.slice(
-		worker.indexOf('## Labeled needs-fixing'),
-		worker.indexOf('## Ending')
-	);
-	expect(fixing).toContain('bun run gates:changed');
+	// Every place that runs the lanes before a push (a new draft, a fix round) runs the gate check next.
+	const lanes = [...worker.matchAll(/bun run ci:lanes/g)].map((m) => m.index);
+	expect(lanes.length).toBeGreaterThan(1);
+	for (const at of lanes) expect(worker.slice(at, at + 400)).toContain('bun run gates:changed');
 });
