@@ -11,7 +11,7 @@
 	import GateRow from './GateRow.svelte';
 	import ProgressBar from './ProgressBar.svelte';
 	import { countsOf, progress } from './progress';
-	import { SKILLS } from './skills';
+	import { SKILLS } from '../../api/shared';
 	import TraceItem from './TraceItem.svelte';
 	import AsideMeta from './shell/AsideMeta.svelte';
 	import AsideSection from './shell/AsideSection.svelte';

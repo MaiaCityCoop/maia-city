@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { CHECK } from '../api/checks';
 import { API } from '../api/provenance';
 import { retry } from '../api/retry';
-import type { PrFacts } from '../src/lib/waiting';
+import type { PrFacts } from '../api/shared';
 
 export const EVERY_MS = 30_000;
 
