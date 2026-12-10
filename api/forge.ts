@@ -8,6 +8,8 @@ import { CHECK } from './checks';
 import { config } from './config';
 import { API, gh } from './forge-http';
 import { pipelineMethods } from './forge-pipeline';
+import { noOpenPr, prMethods, type PrWrite } from './forge-pr';
+export { noOpenPr, type PrWrite };
 import type { Statement } from './provenance';
 import type { Action, Facts } from './reconcile';
 import type { TreeEntry } from './gates';
@@ -53,6 +55,8 @@ export type Forge = {
 	 * already clean to merge is merged at the head live saw.
 	 */
 	autoMerge?(pr: AutoMerge): Promise<'enabled' | 'merged'>;
+	/** I-299: opens (or updates, and marks ready) the PR of an intent's branch as the App. */
+	openPr?(o: PrWrite): Promise<number>;
 	/** I-252: what the healing pass reads: branch heads, open PRs, recent workflow runs. */
 	pipelineFacts?(): Promise<Pick<Facts, 'branches' | 'prs' | 'runs'>>;
 	/** I-252: carries out one healing action (an alarm is live's to raise, not GitHub's). */
@@ -270,6 +274,7 @@ function appForge(appId: string, pem: string, repo: string): Forge {
 			return { tree: c.tree.sha, parents: c.parents.map((p) => p.sha) };
 		},
 		...pipelineMethods(repo, installationToken),
+		...prMethods(repo, installationToken),
 		async autoMerge(pr) {
 			const token = await installationToken();
 			const res = await gh<{ errors?: { message: string }[] }>('/graphql', token, {

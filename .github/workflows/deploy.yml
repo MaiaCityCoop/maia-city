@@ -76,6 +76,15 @@ jobs:
         with:
           neon-branch: ${{ github.ref_name }}
 
+      # I-132, I-299: live's Zernio webhook is ensured right after the API it points at is deployed:
+      # exactly one webhook for the post events, signed with ZERNIO_WEBHOOK_SECRET, and a test
+      # delivery the live API must accept. Idempotent. Its keys are the workflow's live-only env
+      # above; it prints ids, URLs and status codes, never the secret. It once ran in a workflow of
+      # its own on every Deploy run, a runner taken for a relay.
+      - name: Zernio webhook
+        if: github.ref_name == 'live'
+        run: bun scripts/zernio-webhook.ts
+
       # The Neon half of the adapter contract (database, live queries and files), on staging only.
       # I-199: the files part needs Neon Object Storage's keys, which the deploy's own env pull
       # leaves out (the functions get theirs from Neon); they are pulled for this step alone.

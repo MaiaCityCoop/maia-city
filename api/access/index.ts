@@ -15,6 +15,11 @@ export type Capability = {
 	description: string;
 	/** Never for an agent, whoever it acts for (a release signature, a post approval). */
 	humanOnly?: boolean;
+	/**
+	 * I-305: grants access (a role). Human-only whatever humanOnly says, and the op asks the person
+	 * for a fresh passkey step-up where the environment holds passkeys (api/ops/passkey.ts).
+	 */
+	grantsAccess?: boolean;
 	/** Only for an agent whose OAuth client is one of these (by name, case-insensitive). */
 	clients?: string[];
 	/** The code an agent or client refusal throws (403), instead of forbidden. */
@@ -44,7 +49,8 @@ const FIELD = [
 	'onboarding.invite.without_citizenship',
 	'onboarding.invite.self',
 	'brain.unfenced',
-	'brain.person_rule'
+	'brain.person_rule',
+	'outside.unfenced'
 ] as const;
 export type FieldCapability = (typeof FIELD)[number];
 export const fieldCapabilities = (): readonly string[] => FIELD;
@@ -82,6 +88,12 @@ const holds = (groups: string[], capability: string) =>
 const clientIs = (client: string | null | undefined, name: string) =>
 	new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(client ?? '');
 
+/** Never for an agent: human-only, or it grants access (I-305). */
+const peopleOnly = (spec: Capability) => !!(spec.humanOnly || spec.grantsAccess);
+
+/** True when a capability grants access, so its op asks for a passkey step-up (I-305). */
+export const grantsAccess = (capability: string) => !!CAPS[capability]?.grantsAccess;
+
 /** True for an agent, a fact about the principal for behaviour that is not access (a recall). */
 export const isAgent = (user: User) => user.agent === true;
 
@@ -93,7 +105,7 @@ export function authorize(user: User, capability: string): void {
 	const spec = CAPS[capability];
 	if (!spec) throw new OpError(403, 'forbidden');
 	const agent = isAgent(user);
-	if (agent && spec.humanOnly) throw new OpError(403, spec.denied ?? 'forbidden');
+	if (agent && peopleOnly(spec)) throw new OpError(403, spec.denied ?? 'forbidden');
 	if (spec.clients && !(agent && spec.clients.some((c) => clientIs(user.client, c))))
 		throw new OpError(403, spec.denied ?? 'forbidden');
 	if (!holds(groupsOf(user), capability)) throw new OpError(403, spec.refused ?? 'forbidden');
@@ -122,7 +134,7 @@ export function may(user: User, capability: FieldCapability | string): boolean {
 
 /** True when it is offered to agents at all: declared, not browser plumbing, not human-only. */
 const offered = (capability: string) =>
-	!!CAPS[capability] && CAPS[capability].offered !== false && !CAPS[capability].humanOnly;
+	!!CAPS[capability] && CAPS[capability].offered !== false && !peopleOnly(CAPS[capability]);
 
 /** What an agent's catalog lists: what it may run and is offered to agents. */
 export const listedFor = (user: User, capability: string) =>

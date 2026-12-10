@@ -8,13 +8,9 @@
 // message to the billing actor, whose effects go through the outbox's polar adapter; the reconcile
 // is that actor's hourly tick.
 import { getPolar } from '../billing/polar';
-import {
-	RELEVANT,
-	verifyWebhook,
-	type CustomerState,
-	type WebhookHeaders
-} from '../billing/polar-events';
-import { sync, webhookSecret } from './billing';
+import { RELEVANT, type CustomerState } from '../billing/polar-events';
+import type { Inbound } from '../inbound';
+import { sync } from './billing';
 import { backfill, keepInvoices, mirrorEvent } from './billing-mirror';
 import { writeCitizen } from './citizen';
 import { tx, type Q } from './brain-store';
@@ -81,21 +77,14 @@ const userOf = (e: Event) => {
 };
 
 /**
- * One webhook: verified on the raw body first (401 otherwise, nothing read), then kept raw and
- * mirrored once per webhook-id (I-150). For citizenship, customer.state_changed carries the state
+ * One webhook, already verified and claimed once by the route (I-308, api/inbound.ts): kept raw
+ * and mirrored (I-150). For citizenship, customer.state_changed carries the state
  * itself; a subscription event makes the billing actor ask Polar for the customer's state, and an
  * order event makes it keep the order's invoice (I-267: messages, their Polar calls effects through
  * the outbox, handled at once as far as Polar answers). Every other event leaves citizenship as it is.
  */
-export async function handleWebhook(
-	ctx: OpContext,
-	h: WebhookHeaders,
-	raw: string,
-	now = new Date()
-) {
-	const secret = await webhookSecret(ctx);
-	if (!secret || !verifyWebhook(secret, h, raw, Math.floor(now.getTime() / 1000)))
-		return { status: 401 as const, body: { error: 'bad_signature' } };
+export async function handleWebhook(ctx: OpContext, inbound: Inbound, now = new Date()) {
+	const raw = inbound.body;
 	const parsed = eventSchema.safeParse(JSON.parse(raw));
 	if (!parsed.success) return { status: 400 as const, body: { error: 'bad_payload' } };
 	const event = parsed.data;
@@ -106,18 +95,17 @@ export async function handleWebhook(
 	const carried = type === 'customer.state_changed' ? polarState.safeParse(event.data) : null;
 	const state = relevant && carried?.success ? toState(carried.data) : null;
 	const body = await tx(ctx, async (q) => {
-		const [claimed] = await q(
+		await q(
 			`INSERT INTO billing_event (webhook_id, type, user_id, payload) VALUES ($1, $2, $3, $4)
-			 ON CONFLICT DO NOTHING RETURNING webhook_id`,
-			[h.id, type, user, raw]
+			 ON CONFLICT DO NOTHING`,
+			[inbound.id, type, user, raw]
 		);
-		if (!claimed) return { applied: false, duplicate: true };
 		await mirrorEvent(q, type, event.data);
 		if (!relevant) return { applied: false };
 		const citizen = state ? await writeCitizen(q, state, now) : null;
 		return { applied: state !== null, citizen };
 	});
-	if ('duplicate' in body || !getPolar()) return { status: 200 as const, body };
+	if (!getPolar()) return { status: 200 as const, body };
 	const order = event.data?.id;
 	const asks = [
 		...(relevant && !state && user ? [{ type: 'customer', payload: { user } }] : []),

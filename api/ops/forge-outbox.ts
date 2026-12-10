@@ -16,7 +16,7 @@
 import { type Adapter, adapterOf } from '../actors';
 import { getFire } from '../cloud-worker';
 import { config } from '../config';
-import { type AutoMerge, type Check, getForge } from '../forge';
+import { type AutoMerge, type Check, getForge, noOpenPr, type PrWrite } from '../forge';
 import type { Action } from '../reconcile';
 import { canonical } from '../gates';
 import { log } from '../log';
@@ -61,6 +61,7 @@ export type Write =
 	| { kind: 'automerge'; pr: AutoMerge }
 	/** I-252: one action of the healing pass (re-run, cancel, start, reopen, land, drop). */
 	| { kind: 'heal'; action: Exclude<Action, { do: 'alarm' }> }
+	| ({ kind: 'pr' } & PrWrite) // I-299: an intent's PR, opened or updated; one per branch
 	/** I-250, I-285: a fire naming the intent it starts or wakes; I-287: did is its trace title. */
 	| { kind: 'fire'; intent: string; text: string; did?: string }
 	/** I-262: one mail of a flow, sent once (its id is its mail actor's key). */
@@ -104,6 +105,7 @@ export function keyOf(w: Write): string {
 		return `polar:${w.op}${'user' in w ? `:${w.user}` : 'order' in w ? `:${w.order}` : ''}`;
 	if (w.kind === 'upkeep') return 'upkeep:brain';
 	if (w.kind === 'automerge') return `automerge:${w.pr.number}`;
+	if (w.kind === 'pr') return `pr:${w.branch}`;
 	if (w.kind === 'heal') return `heal:${healSubject(w.action)}`;
 	return `dispatch:${w.event}:${w.subject ?? canonical(w.payload)}`;
 }
@@ -259,6 +261,7 @@ async function deliver(ctx: OpContext, w: Write, left: Map<string, number>): Pro
 		if (!forge.heal) throw new Error('no_heal');
 		return forge.heal(w.action);
 	}
+	if (w.kind === 'pr') return { number: await (forge.openPr ?? noOpenPr)(w) };
 	if (!forge.dispatch) throw new Error('no_dispatch');
 	return forge.dispatch(w.event, w.payload);
 }

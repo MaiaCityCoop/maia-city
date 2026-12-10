@@ -1,31 +1,28 @@
-// I-220: GitHub's webhook (the avenMAIA App's). Its X-Hub-Signature-256 (HMAC-SHA256 of the raw
-// body, with the secret set on live only) is checked before anything is read; without a secret
-// every call is refused, and the reconcile pass's refresh still brings PR state back. Each
-// delivery applies once (X-GitHub-Delivery).
+// I-220: GitHub's webhook (the avenMAIA App's). I-308: verified through the one inbound door
+// (api/inbound.ts): its X-Hub-Signature-256 over the raw body, with the secret set on live only, is
+// checked before anything is read, and each signed body applies once (GitHub signs no delivery id).
+// Without a secret every call is refused; the reconcile pass's refresh still brings PR state back.
 import { Hono } from 'hono';
-import type { User } from '../identity';
+import { systemPrincipal } from '../principal';
+import { once, verifyInbound } from '../inbound';
 import { contextFor } from '../ops';
-import { applyDelivery, verifyGithub } from '../ops/github-events';
-import { credential } from '../services';
-
-/** GitHub, as the writer of what it reports: no person, no agent, no role to act with. */
-const GITHUB: User = {
-	id: 'github',
-	name: 'GitHub',
-	role: 'traveler',
-	liveRole: 'traveler',
-	agent: false
-};
+import { applyDelivery } from '../ops/github-events';
 
 export const githubWebhook = new Hono();
 
 githubWebhook.post('/', async (c) => {
-	const raw = await c.req.text();
-	if (!verifyGithub(credential('githubWebhook'), raw, c.req.header('x-hub-signature-256') ?? null))
-		return c.json({ error: 'bad_signature' }, 401);
-	const id = c.req.header('x-github-delivery');
+	const ctx = contextFor(systemPrincipal('github', 'GitHub'));
+	const inbound = await verifyInbound(ctx, 'github', c.req.raw);
+	if (!inbound) return c.json({ error: 'bad_signature' }, 401);
 	const event = c.req.header('x-github-event');
-	if (!id || !event) return c.json({ error: 'not_a_delivery' }, 400);
+	if (!event) return c.json({ error: 'not_a_delivery' }, 400);
 	if (event === 'ping') return c.json({ pong: true });
-	return c.json(await applyDelivery(contextFor(GITHUB), id, event, JSON.parse(raw)));
+	return c.json(
+		await once(
+			ctx,
+			inbound,
+			() => applyDelivery(ctx, inbound.id, event, JSON.parse(inbound.body)),
+			{ duplicate: true }
+		)
+	);
 });
