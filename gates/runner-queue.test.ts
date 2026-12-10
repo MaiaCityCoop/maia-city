@@ -6,12 +6,12 @@
 // forge it stays null, never met by default.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { Forge } from '../api/forge';
-import { JOB_SAMPLE, jobQueues, sampleRuns } from '../api/forge-pipeline';
 import type { User } from '../api/identity';
 
 let run: (name: string, input?: object) => Promise<any>;
 let setForge: (f: Forge | null) => void = () => {};
 let stop = async () => {};
+let pipeline: typeof import('../api/forge-pipeline');
 const person: User = { id: 'u-ada', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
 const H = 3_600_000;
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -28,6 +28,7 @@ beforeAll(async () => {
 	run = (name, input = {}) => ops.runOp(name, input, person);
 	({ setForge } = await import('../api/forge'));
 	setForge(null);
+	pipeline = await import('../api/forge-pipeline');
 });
 afterAll(async () => {
 	setForge(null);
@@ -37,7 +38,7 @@ afterAll(async () => {
 test("a job's queue is created to started; a job that never started or was skipped has none", () => {
 	const t = Date.parse('2026-12-10T10:00:00Z');
 	expect(
-		jobQueues([
+		pipeline.jobQueues([
 			{ created_at: iso(t), started_at: iso(t + 12_000), conclusion: 'success' },
 			{ created_at: iso(t), started_at: iso(t + 40_000), conclusion: 'failure' },
 			{ created_at: iso(t), started_at: null, conclusion: null },
@@ -49,6 +50,7 @@ test("a job's queue is created to started; a job that never started or was skipp
 });
 
 test('only the newest completed runs are sampled, one request each', () => {
+	const { JOB_SAMPLE, sampleRuns } = pipeline;
 	const runs = Array.from({ length: JOB_SAMPLE + 10 }, (_, i) => ({
 		id: i,
 		started: i * 1000,
