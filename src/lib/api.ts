@@ -77,6 +77,9 @@ let cached: { token: string; exp: number } | null = null;
 let pending: Promise<string | null> | null = null;
 async function fetchToken(): Promise<string | null> {
 	const res = await authFetch('/api/auth/token');
+	// I-304: a session made before tokens were bound to one environment, or for another one, mints
+	// nothing: drop it so the next sign-in makes one for this page.
+	if (res.status === 401 || res.status === 403) localStorage.removeItem(JAR_KEY);
 	if (!res.ok) return null;
 	const { token } = (await res.json()) as { token: string };
 	cached = { token, exp: JSON.parse(atob(token.split('.')[1])).exp };

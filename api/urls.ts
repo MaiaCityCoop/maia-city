@@ -1,6 +1,11 @@
 // The fixed public addresses, free of runtime env so CI scripts can import them too (I-132).
 // api/config.ts re-exports them.
 
+/** live only. */
+export const LIVE_ORIGIN = 'https://maia.city';
+/** next at /, main at /main/, PR previews at /pr-N/. */
+export const STAGING_ORIGIN = 'https://next.maia.city';
+
 /** The live API: https://<live branch id>-api<function host suffix>. */
 export const LIVE_API_URL =
 	'https://br-silent-hall-bh3dqkli-api.compute.c-10.eu-central-1.aws.neon.tech';
