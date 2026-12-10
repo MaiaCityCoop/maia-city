@@ -2,6 +2,9 @@
 // No package imports: these jobs never run `bun install`.
 import { retry, type RetryOptions } from '../api/retry';
 
+/** The repository every gh call from a sandbox names (I-269): origin may point at a proxy there. */
+export const REPO = 'MaiaCityCoop/maia.city';
+
 export function tools(dir: string) {
 	const sh = (cmd: string[]) => {
 		const p = Bun.spawnSync(cmd, { cwd: dir });
