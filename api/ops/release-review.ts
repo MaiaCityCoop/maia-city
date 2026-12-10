@@ -164,7 +164,11 @@ export async function reviewed(ctx: OpContext, intents: Shown[]) {
  * I-396: every Security gate whose definition changed in the release. Its rule may read the same
  * while its source no longer holds anything, so the signer reads the new source before signing.
  */
-export function securityChanges(intents: { gates: { name: string; security_changed?: boolean }[] }[]) {
-	const names = intents.flatMap((i) => i.gates.filter((g) => g.security_changed).map((g) => g.name));
+export function securityChanges(
+	intents: { gates: { name: string; security_changed?: boolean }[] }[]
+) {
+	const names = intents.flatMap((i) =>
+		i.gates.filter((g) => g.security_changed).map((g) => g.name)
+	);
 	return [...new Set(names)];
 }

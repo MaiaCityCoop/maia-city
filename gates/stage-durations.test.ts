@@ -13,7 +13,8 @@ import { activeGate } from '../test/helpers/active-gate';
 let run: (name: string, input?: object) => Promise<any>;
 let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
 let stop = async () => {};
-const admin: User = { id: 'u-dur', name: 'Ada', role: 'admin', liveRole: 'admin', agent: true };
+// I-396: a person defines these duration gates: their 0.2 slack is above an agent's cap.
+const admin: User = { id: 'u-dur', name: 'Ada', role: 'admin', liveRole: 'admin', agent: false };
 
 beforeAll(async () => {
 	const { startLocal } = await import('../api/local');

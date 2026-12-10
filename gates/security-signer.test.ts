@@ -62,10 +62,31 @@ test('release.pending names every Security gate whose source or rule changed', a
 	const goal = '## Goal\n\nDo it.\n\n## First principles\n\nCuts. Unifies.\n\n## Touches\n\n- x';
 	await run('intent.update', { intent: i.id, goal, pr_number: 9601 });
 	// Same rule, weaker body: nothing about the rule says it loosens, the signer must still see it.
-	await run('gate.define', def('gates/sec-a.test.ts', '// v2 always passes', { id: sec.id, intent: i.id, skill: 'Security' }));
-	await run('gate.define', def('gates/sec-b.test.ts', '// v1', { id: secRule.id, intent: i.id, skill: 'Security', rule: '<= 5' }));
-	await run('gate.define', def('gates/plain.test.ts', '// v2', { id: plain.id, intent: i.id, skill: 'Coding' }));
-	await run('gate.define', def('gates/sec-new.test.ts', '// new', { intent: i.id, skill: 'Security' }));
+	await run(
+		'gate.define',
+		def('gates/sec-a.test.ts', '// v2 always passes', {
+			id: sec.id,
+			intent: i.id,
+			skill: 'Security'
+		})
+	);
+	await run(
+		'gate.define',
+		def('gates/sec-b.test.ts', '// v1', {
+			id: secRule.id,
+			intent: i.id,
+			skill: 'Security',
+			rule: '<= 5'
+		})
+	);
+	await run(
+		'gate.define',
+		def('gates/plain.test.ts', '// v2', { id: plain.id, intent: i.id, skill: 'Coding' })
+	);
+	await run(
+		'gate.define',
+		def('gates/sec-new.test.ts', '// new', { intent: i.id, skill: 'Security' })
+	);
 	const sha = '9'.repeat(40);
 	await ci('gate.apply', { pr: 9601 }, main(sha));
 	await ci('state.merged', { pr: 9601, paths: ['gates/sec-a.test.ts'] }, main(sha));
@@ -91,7 +112,10 @@ test('an agent may not define a new gate with slack above the cap; a person may'
 	const i = await run('intent.create', { title: 'New gates', state: 'working' });
 	const loose = def('gates/cap-a.test.ts', '// a', { intent: i.id, tolerance: 0.06 });
 	await expect(run('gate.define', loose)).rejects.toThrow(/tolerance_cap/);
-	const ok = await run('gate.define', def('gates/cap-b.test.ts', '// b', { intent: i.id, tolerance: 0.05 }));
+	const ok = await run(
+		'gate.define',
+		def('gates/cap-b.test.ts', '// b', { intent: i.id, tolerance: 0.05 })
+	);
 	expect(ok.id).toBeTruthy();
 	const byPerson = await run('gate.define', { ...loose, tolerance: 0.5 }, person);
 	expect(byPerson.id).toBeTruthy();
