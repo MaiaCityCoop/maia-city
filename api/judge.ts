@@ -1,7 +1,8 @@
 // The judge (I-1): the only code that writes verdicts and baselines. CI reports a
 // measurement; the judge checks it against the active gate version and decides.
 import type { CiClaims } from './ci';
-import { improves, judgeChange } from './gates';
+import { improves, judgeChange, sealOf } from './gates';
+import { judgeKey } from './judge-seal';
 import { keptInputs } from './ops/verdict-inputs';
 import { proposedChanges } from './ops/gate-changes';
 import { appendTrace, storeBlob } from './ops/intents';
@@ -164,9 +165,24 @@ export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
 	const measurementId = await measure('accepted', null, logHash);
 	const verdictId = crypto.randomUUID();
 	const inputHash = await keptInputs(ctx, ci, r);
+	const key = judgeKey();
+	const seal =
+		key &&
+		sealOf(key, {
+			id: verdictId,
+			gate_id: gate.id,
+			def_hash: r.def_hash,
+			commit_sha: ci.sha,
+			ref: ci.ref,
+			pr_number: ci.pr,
+			value: judged,
+			pass,
+			input_hash: inputHash,
+			judge: JUDGE
+		});
 	await ctx.db.query(
-		`INSERT INTO verdict (id, gate_id, def_hash, commit_sha, value, pass, judge, measurement_id, limit_value, ref, pr_number, input_hash)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+		`INSERT INTO verdict (id, gate_id, def_hash, commit_sha, value, pass, judge, measurement_id, limit_value, ref, pr_number, input_hash, seal)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
 		[
 			verdictId,
 			gate.id,
@@ -179,7 +195,8 @@ export async function judgeReport(ctx: OpContext, ci: CiClaims, r: Report) {
 			limit,
 			ci.ref,
 			ci.pr,
-			inputHash
+			inputHash,
+			seal
 		]
 	);
 
