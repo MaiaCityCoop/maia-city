@@ -6,7 +6,7 @@
 // append-only and are not read here.
 import { expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 
 const KEPT = [
 	/oauth-protected-resource/g,
@@ -37,9 +37,10 @@ test('nothing in the code says resource, outside the OAuth standard and the view
 	expect(left).toEqual([]);
 });
 
-test('no op keeps an old resource.* name', () => {
-	// The ops' surface as golden keeps it (G-43: regenerated on every op change).
-	const names = readdirSync('test/golden/surface/ops').map((f) => f.replace(/\.json$/, ''));
+test('no op keeps an old resource.* name', async () => {
+	// The ops' surface as the code declares it (I-332).
+	const { surface } = await import('../scripts/golden');
+	const names = (await surface()).ops.map((o) => o.name);
 	expect(names.filter((n) => n.startsWith('resource.'))).toEqual([]);
 	expect(names.filter((n) => n.startsWith('artifact.')).length).toBeGreaterThan(5);
-});
+}, 30_000);
