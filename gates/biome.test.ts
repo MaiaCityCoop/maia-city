@@ -59,9 +59,20 @@ test('every rule switched off says why, in a comment on its line or the line abo
 	expect(unexplained).toEqual([]);
 });
 
+// The repository's own files: a gate source that lives only on live and that CI writes into the
+// workspace for its run is not the tree (I-358).
+const tracked = () => {
+	const r = spawnSync('git', ['ls-files', '-z'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+	if (r.status !== 0) return ['.'];
+	return r.stdout.split('\0').filter((f) => f && existsSync(f));
+};
+
 test('biome ci passes on the tree', () => {
 	const bin = 'node_modules/.bin/biome';
 	expect(existsSync(bin), 'Biome is not installed').toBe(true);
-	const r = spawnSync(bin, ['ci', '.', '--colors=off'], { encoding: 'utf8' });
+	const r = spawnSync(bin, ['ci', '--colors=off', '--no-errors-on-unmatched', ...tracked()], {
+		encoding: 'utf8',
+		maxBuffer: 64 * 1024 * 1024
+	});
 	expect(r.status, `${r.stdout}\n${r.stderr}`.slice(-4000)).toBe(0);
 });
