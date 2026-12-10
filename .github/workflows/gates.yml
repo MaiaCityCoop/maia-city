@@ -21,6 +21,8 @@ permissions:
   contents: read
   id-token: write
   pull-requests: read
+  # I-242: on next, the deploy's neon/deployed mark starts Neon's switch.
+  statuses: read
 
 jobs:
   gates:

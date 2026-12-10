@@ -38,6 +38,7 @@ import { trainRange } from './train';
 import { OpCallError, tolerant } from './state-sync';
 import { branchReport, holds } from './branch-intents';
 import { githubLookup, landedPr } from './landed-pr';
+import { commitStatuses, deployedAt, neonSwitch } from './neon-switch';
 
 const MODE = /^--(plan|measure|report)$/.exec(process.argv[2] ?? '')?.[1] ?? null;
 const ARGS = MODE ? process.argv.slice(3) : process.argv.slice(2);
@@ -138,7 +139,10 @@ async function waitServed(branch: 'next' | 'live') {
 		// I-95: next serves a new commit within seconds; look every 2 s, not with a 30 s backoff.
 		{ attempts: Number.POSITIVE_INFINITY, baseMs: 2_000, maxMs: 2_000, deadlineMs: 15 * 60_000 }
 	);
+	// I-242: the first moment the environment served this commit ends Neon's switch.
+	servedAt ??= Date.now() / 1000;
 }
+let servedAt: number | undefined;
 
 /**
  * On next and live: once the environment serves this commit, advance the intents whose
@@ -418,21 +422,33 @@ async function queue(status: 'queued' | 'dropped', gates: string[]) {
  * I-67: the push job reports how long its stage took, from its first step (STAGE_STARTED, set by
  * the workflow) or, without it, from this process's start. Duration gates judge it.
  */
+type StageReport = { stage: string; seconds?: number; switch?: number; verdicts: Verdict[] };
 const STAGE_STARTED =
 	Number(process.env.STAGE_STARTED) || Math.floor((Date.now() - performance.now()) / 1000);
 async function exitStage(code: number): Promise<never> {
 	// Only a push has a stage, and its time never turns the run red: a failed report only warns.
 	if (!/^refs\/heads\/(main|next|live)$/.test(REF)) process.exit(code);
 	const seconds = Math.max(1, Math.round(Date.now() / 1000 - STAGE_STARTED));
+	// I-242: on next, the part of the stage Neon kept the old version answering is not ours.
+	const neonWait =
+		REF === 'refs/heads/next' && servedAt !== undefined
+			? neonSwitch({
+					deployed: deployedAt(
+						commitStatuses(process.env.GITHUB_REPOSITORY ?? 'MaiaCityCoop/maia.city', SHA)
+					),
+					served: servedAt,
+					stageStarted: STAGE_STARTED
+				})
+			: undefined;
 	const r = await tolerant('stage.report', () =>
-		callLive<{ stage: string; verdicts: Verdict[] }>('stage.report', { seconds })
+		callLive<StageReport>('stage.report', { seconds, switch: neonWait })
 	).catch((e: Error) => {
 		console.log(`::warning::stage.report failed: ${e.message}`);
 		return null;
 	});
 	if (r)
 		console.log(
-			`${r.stage} stage took ${seconds} s${r.verdicts.map((v) => `; ${v.gate} ${v.pass ? 'PASS' : 'FAIL'} median ${v.value} (<= ${v.limit})`).join('')}`
+			`${r.stage} stage took ${seconds} s${r.switch ? ` (Neon's switch ${r.switch} s, ours ${r.seconds} s)` : ''}${r.verdicts.map((v) => `; ${v.gate} ${v.pass ? 'PASS' : 'FAIL'} median ${v.value} (<= ${v.limit})`).join('')}`
 		);
 	process.exit(code);
 }
