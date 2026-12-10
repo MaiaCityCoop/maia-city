@@ -23,6 +23,15 @@
 						"maximum": 9007199254740991
 					}
 				]
+			},
+			"sources": {
+				"minItems": 1,
+				"maxItems": 300,
+				"type": "array",
+				"items": {
+					"type": "string",
+					"pattern": "^G-\\d+$"
+				}
 			}
 		},
 		"required": ["intent"]

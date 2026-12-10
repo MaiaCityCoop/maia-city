@@ -382,18 +382,19 @@ export async function moveIntent(
 		[id, to]
 	);
 	await endClaim(ctx, id, from, to);
+	if (from !== to && (DELIVERED as readonly string[]).includes(to)) {
+		// I-260: it landed (or reached live); the delegations that waited for it may start. I-265:
+		// its own actor hears it landed. Before the state record, which stays the newest (G-21).
+		// worker.ts imports this module, so it is loaded when an intent moves that far.
+		const { startFreed } = await import('./worker');
+		await startFreed(ctx, id, from, to);
+	}
 	const done = await appendTrace(ctx, {
 		about: [id],
 		kind: 'state',
 		title: `${from} -> ${to}`,
 		description: why
 	});
-	if (from !== to && (DELIVERED as readonly string[]).includes(to)) {
-		// I-260: it landed (or reached live); the delegations that waited for it may start.
-		// worker.ts imports this module, so it is loaded when an intent moves that far.
-		const { startFreed } = await import('./worker');
-		await startFreed(ctx, id, from, to);
-	}
 	return done;
 }
 
@@ -416,6 +417,9 @@ async function prOpened(
 			title: `Delegation cleared: PR #${pr} opened`,
 			description: `Was delegated to ${wasDelegated}; the work continues on the PR.`
 		});
+	// I-265: its actor hears it, so the flow says working. worker.ts imports this module.
+	const { tellIntents } = await import('./worker');
+	await tellIntents(ctx, [{ key: id, type: 'linked', payload: { pr } }]);
 	if (state === 'defined') return moveIntent(ctx, id, 'defined', 'working', `PR #${pr} opened`);
 	return null;
 }
