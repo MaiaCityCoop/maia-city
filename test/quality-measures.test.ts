@@ -28,6 +28,9 @@ const on = (files: Record<string, string>, name: string, setup?: (dir: string) =
 	}
 };
 const lines = (...l: string[]) => l.join('\n');
+/** A tree's own scripts/golden.ts, whose surface() answers these ops (I-332). */
+const surfaceOf = (ops: object[]) =>
+	`export const surface = async () => (${JSON.stringify({ ops, routes: [] })});\n`;
 /** Fixture lines with a ~ inside each directive, so this file does not hold the directives itself. */
 const unmask = (...l: string[]) => lines(...l).replaceAll('~', '');
 
@@ -199,9 +202,7 @@ describe('rule 50: every op is run by a test', () => {
 	test('an op no test names is found; one named in quotes is not', () => {
 		const r = on(
 			{
-				'test/golden/surface/ops/a.run.json': '{}',
-				'test/golden/surface/ops/b.run.json': '{}',
-				'test/golden/surface/ops/c.run.json': '{}',
+				'scripts/golden.ts': surfaceOf(['a.run', 'b.run', 'c.run'].map((name) => ({ name }))),
 				'test/x.test.ts': "await run('a.run', {});",
 				'gates/y.test.ts': 'await run("b.run", {});',
 				'gates/arch/z.ts': "const ignored = 'c.run';"

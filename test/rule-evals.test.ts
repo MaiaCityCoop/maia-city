@@ -1,8 +1,8 @@
 // I-212 (I-186 family 7, evals): a guideline rule earns its place by changing what an agent does.
-// The fixed task set (test/evals/rule-set.json) is run by an agent with and without one rule in
+// The fixed task set (api/evals/rule-set.json) is run by an agent with and without one rule in
 // its instructions; the lift is the difference in tasks passed. The recording
-// (test/evals/rule-scores.json) is written by scripts/rule-evals.ts with a real model; the gate
-// (gates/evals/rule-lift.ts) only reads it and counts the rules that show no lift.
+// (test/evals/rule-scores.json) is proposed by live's rule-evals actor with a real model (I-223);
+// the gate (gates/evals/rule-lift.ts) only reads it and counts the rules that show no lift.
 import { describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,10 +13,12 @@ import {
 	type RuleSet,
 	type Scores,
 	checkTask,
-	loadSet,
 	noLift,
-	ruleHash
-} from './evals/rule-set';
+	plays,
+	ruleHash,
+	score,
+	SET
+} from '../api/evals/rule-set';
 
 const ROOT = resolve(import.meta.dir, '..');
 
@@ -77,10 +79,13 @@ describe('rule evals', () => {
 		expect(checkTask(task, [])).toBe(false);
 	});
 
-	test('the runner asks through ask() with and without the rule and scores the lift', async () => {
+	test('each play asks through ask() with or without the rule, and the plays score the lift', async () => {
 		process.env.API_URL ??= 'http://localhost:0';
-		const { runSet } = await import('./evals/rule-run');
-		const scores = await runSet(scripted(), set, 'scripted');
+		const { playOne } = await import('../api/evals/rule-run');
+		const passed: Record<string, boolean> = {};
+		for (const p of plays(set)) passed[p.id] = (await playOne(scripted(), set, p)).passed;
+		expect(Object.keys(passed).length).toBe(4);
+		const scores = score(set, passed, 'scripted');
 		const s = scores.rules['G-150'];
 		expect(s.with).toBe(1);
 		expect(s.without).toBe(0);
@@ -100,7 +105,7 @@ describe('rule evals', () => {
 	});
 
 	test('the fixed set covers every guideline rule with at least two checkable tasks', () => {
-		const fixed = loadSet();
+		const fixed = SET;
 		expect(fixed.rules.map((r) => r.gate).sort()).toEqual(
 			['G-10', 'G-43', 'G-51', 'G-150', 'G-157'].sort()
 		);
@@ -114,8 +119,9 @@ describe('rule evals', () => {
 		const dir = mkdtempSync(join(tmpdir(), 'i212-'));
 		try {
 			mkdirSync(join(dir, 'test/evals'), { recursive: true });
+			mkdirSync(join(dir, 'api/evals'), { recursive: true });
 			const write = (scores: Scores | null) => {
-				writeFileSync(join(dir, 'test/evals/rule-set.json'), JSON.stringify(set));
+				writeFileSync(join(dir, 'api/evals/rule-set.json'), JSON.stringify(set));
 				if (scores) writeFileSync(join(dir, 'test/evals/rule-scores.json'), JSON.stringify(scores));
 			};
 			const measure = () =>
