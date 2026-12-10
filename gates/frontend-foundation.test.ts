@@ -1,5 +1,5 @@
 // I-326 (I-312 slice 1): the frontend's foundation. One data layer (src/lib/data.svelte.ts: op,
-// allPages, resource, action, errorText), one formatter (src/lib/format.ts), the tokens and global
+// allPages, query, action, errorText), one formatter (src/lib/format.ts), the tokens and global
 // primitives in +layout.svelte, and this slice's own files at 0 on G-353's measure
 // (gates/arch/frontend-copies.ts).
 import { expect, test } from 'bun:test';
@@ -8,9 +8,9 @@ import { existsSync, readFileSync } from 'node:fs';
 
 const read = (f: string) => readFileSync(f, 'utf8');
 
-test('one data layer: op, allPages, resource, action and errorText live in data.svelte.ts', () => {
+test('one data layer: op, allPages, query, action and errorText live in data.svelte.ts', () => {
 	const data = read('src/lib/data.svelte.ts');
-	for (const name of ['op', 'allPages', 'resource', 'action', 'errorText'])
+	for (const name of ['op', 'allPages', 'query', 'action', 'errorText'])
 		expect(data).toMatch(new RegExp(`export (?:const|async function|function) ${name}\\b`));
 	// polling only while the tab is visible, seeded from IndexedDB
 	expect(data).toContain('visibilitychange');

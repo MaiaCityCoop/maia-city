@@ -1,5 +1,5 @@
 // I-312, I-326: the one data layer of the frontend. Every view asks live through op (the same ops
-// the MCP offers), reads a query through resource (loading, error, a seed from IndexedDB, polling
+// the MCP offers), reads a query through query() (loading, error, a seed from IndexedDB, polling
 // only while the tab is visible) and runs a change through action (busy, error). What a caught
 // error says is written here once (errorText); a view draws it with <Async> or the global .error.
 import { apiJson } from './api';
@@ -28,7 +28,7 @@ export async function allPages<T>(name: string, input: object = {}, limit = 500)
 	}
 }
 
-export type Resource<T> = {
+export type Query<T> = {
 	/** The last answer; undefined until the first one (or the stored seed) arrives. */
 	readonly value: T | undefined;
 	/** What the last failed fetch said; null once one succeeds. */
@@ -45,10 +45,10 @@ export type Resource<T> = {
  * the tab shows again). With `seed` (a name for the query) the stored answer paints at once from
  * IndexedDB while the fetch runs (I-234), and the fresh answer is stored for the next load.
  */
-export function resource<T>(
+export function query<T>(
 	fn: () => Promise<T>,
 	{ seed, every }: { seed?: string; every?: number } = {}
-): Resource<T> {
+): Query<T> {
 	let value = $state<T | undefined>();
 	let error = $state<string | null>(null);
 	let loading = $state(true);
