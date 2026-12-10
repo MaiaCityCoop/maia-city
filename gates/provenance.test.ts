@@ -62,7 +62,7 @@ test('the deploy attests the API bundle and the site before it ships them', () =
 	expect(deploy.indexOf('uses: ./.github/actions/deploy-env')).toBeLessThan(
 		deploy.indexOf('peaceiris/actions-gh-pages')
 	);
-	expect(action.match(/uses: actions\/attest-build-provenance@v2/g)).toHaveLength(2);
+	expect(action.match(/uses: actions\/attest-build-provenance@[0-9a-f]{40}\b/g)).toHaveLength(2);
 });
 
 test('/health names the bundle it serves next to the commit', async () => {

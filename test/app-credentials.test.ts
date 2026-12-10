@@ -44,10 +44,11 @@ test('the multi-line PEM goes on as one line and comes back as the same key', as
 	);
 });
 
-test('the deploy sets the App secrets on live only', () => {
+test('the deploy sets the App secrets on live only, on the deploy step (I-381)', () => {
 	const wf = Bun.YAML.parse(readFileSync('.github/workflows/deploy.yml', 'utf8')) as {
-		env: Record<string, string>;
+		jobs: { deploy: { steps: { uses?: string; with?: Record<string, string> }[] } };
 	};
+	const step = wf.jobs.deploy.steps.find((s) => s.uses === './.github/actions/deploy-env')!;
 	for (const k of ['MAIA_BOT_APP_ID', 'MAIA_BOT_PRIVATE_KEY'])
-		expect(wf.env[k]).toBe(`\${{ github.ref_name == 'live' && secrets.${k} || '' }}`);
+		expect(step.with?.[k]).toBe(`\${{ github.ref_name == 'live' && secrets.${k} || '' }}`);
 });

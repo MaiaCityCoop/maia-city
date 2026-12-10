@@ -151,8 +151,10 @@ test('no runner opens PRs for agents, and no workflow only relays another run', 
 test("Zernio's webhook is ensured by the live deploy, with its secrets as env only", () => {
 	expect(existsSync('.github/workflows/zernio-webhook.yml')).toBe(false);
 	const deploy = Bun.YAML.parse(readFileSync('.github/workflows/deploy.yml', 'utf8')) as {
-		env: Record<string, string>;
-		jobs: Record<string, { steps: { if?: string; run?: string; name?: string }[] }>;
+		jobs: Record<
+			string,
+			{ steps: { if?: string; run?: string; name?: string; env?: Record<string, string> }[] }
+		>;
 	};
 	const steps = deploy.jobs.deploy.steps;
 	const at = steps.findIndex((s) => s.run?.includes('bun scripts/zernio-webhook.ts'));
@@ -160,7 +162,8 @@ test("Zernio's webhook is ensured by the live deploy, with its secrets as env on
 	expect(steps[at].if).toBe("github.ref_name == 'live'");
 	// After the API it checks is deployed.
 	expect(at).toBeGreaterThan(steps.findIndex((s) => JSON.stringify(s).includes('deploy-env')));
-	expect(deploy.env.ZERNIO_API_KEY).toContain('secrets.ZERNIO_API_KEY');
-	expect(deploy.env.ZERNIO_WEBHOOK_SECRET).toContain('secrets.ZERNIO_WEBHOOK_SECRET');
+	// I-381: the keys are set on this step alone.
+	expect(steps[at].env?.ZERNIO_API_KEY).toContain('secrets.ZERNIO_API_KEY');
+	expect(steps[at].env?.ZERNIO_WEBHOOK_SECRET).toContain('secrets.ZERNIO_WEBHOOK_SECRET');
 	expect(steps[at].run).not.toMatch(/secrets\.|ZERNIO/);
 });

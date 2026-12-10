@@ -33,18 +33,18 @@ jobs:
     steps:
       - name: Mint the App token
         id: app
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
         with:
           app-id: ${{ secrets.MAIA_BOT_APP_ID }}
           private-key: ${{ secrets.MAIA_BOT_PRIVATE_KEY }}
       - name: Check out main
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: MaiaCityCoop/maia.city
           ref: main
           fetch-depth: 0
           token: ${{ steps.app.outputs.token }}
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       - name: Merge the tested main commit into next
         run: bun scripts/promote-run.ts .
         env:
@@ -62,18 +62,18 @@ jobs:
     steps:
       - name: Mint the App token
         id: app
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
         with:
           app-id: ${{ secrets.MAIA_BOT_APP_ID }}
           private-key: ${{ secrets.MAIA_BOT_PRIVATE_KEY }}
       - name: Check out main
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: MaiaCityCoop/maia.city
           ref: main
           fetch-depth: 0
           token: ${{ steps.app.outputs.token }}
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       - name: Merge the signed next commit into live
         run: bun scripts/promote-run.ts .
         env:
@@ -99,7 +99,7 @@ jobs:
       - name: Mint the App token
         if: steps.release.outputs.signed == 'true'
         id: app
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
         with:
           app-id: ${{ secrets.MAIA_BOT_APP_ID }}
           private-key: ${{ secrets.MAIA_BOT_PRIVATE_KEY }}

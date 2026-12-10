@@ -81,7 +81,8 @@ test('no App key outside CI: nothing reads it but the token-minting step', () =>
 	const files = tracked().filter((f) => /\.(ts|tsx|sh|yml|json)$/.test(f) && !isTest(f));
 	const readers = files.filter((f) => /MAIA_BOT_PRIVATE_KEY/.test(readFileSync(f, 'utf8')));
 	for (const f of readers) {
-		if (f.startsWith('.github/workflows/')) continue;
+		// I-381: live's deploy hands it through its own action (.github/actions) to the neon deploy step.
+		if (f.startsWith('.github/workflows/') || f.startsWith('.github/actions/')) continue;
 		// The API reads it on live only (the judge's check runs); never a script on an agent machine.
 		expect(f.startsWith('api/') || f === 'neon.ts', `${f} reads the App key`).toBe(true);
 	}
