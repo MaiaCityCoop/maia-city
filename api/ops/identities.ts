@@ -8,7 +8,7 @@ import type { Database } from '../adapters';
 import { tx, type Q } from './brain-store';
 import { link } from './intents';
 import { offsetOf, paged, PAGING } from './page';
-import { defineOp, OpError, type OpContext } from './registry';
+import { defineOp, OpError, type OpContext, one } from './registry';
 
 const TXID = 'pg_current_xact_id()::text AS txid';
 const uuid = z.uuid();
@@ -91,11 +91,12 @@ export async function accountFor(
 }
 
 async function identityOrThrow(ctx: OpContext, id: string) {
-	const [i] = await ctx.db.query<{ id: string; kind: string | null; name: string }>(
-		'SELECT id, kind, name FROM identity WHERE id = $1',
-		[id]
+	const i = await one(
+		ctx.db.query<{ id: string; kind: string | null; name: string }>(
+			'SELECT id, kind, name FROM identity WHERE id = $1',
+			[id]
+		)
 	);
-	if (!i) throw new OpError(404, 'not_found');
 	return i;
 }
 
@@ -109,11 +110,9 @@ async function dropIfEmpty(q: Q, id: string) {
 }
 
 async function getIdentity(ctx: OpContext, id: string) {
-	const [identity] = await ctx.db.query(
-		`SELECT ${IDENTITY_COLUMNS} FROM identity i WHERE i.id = $1`,
-		[id]
+	const identity = await one(
+		ctx.db.query(`SELECT ${IDENTITY_COLUMNS} FROM identity i WHERE i.id = $1`, [id])
 	);
-	if (!identity) throw new OpError(404, 'not_found');
 	const artifacts = await ctx.db.query(
 		`SELECT DISTINCT ON (s.id) s.id, s.kind, s.subtype, s.title, s.url, s.created_at, a.platform, a.handle
 		 FROM ref r JOIN identity_account a ON a.id = r.to_id JOIN artifact s ON s.id = r.from_id
@@ -253,15 +252,16 @@ export const identityOps = [
 			"Move one account to another identity, or (no to) split it off into an identity of its own. What the account authored moves with it. An identity left with no account is removed. A member's Maia City account never moves.",
 		input: z.object({ account: uuid, to: uuid.optional() }),
 		run: async (ctx, { account, to }) => {
-			const [a] = await ctx.db.query<{
-				identity_id: string;
-				platform: string;
-				handle: string;
-				source: string;
-			}>('SELECT identity_id, platform, handle, source FROM identity_account WHERE id = $1', [
-				account
-			]);
-			if (!a) throw new OpError(404, 'not_found');
+			const a = await one(
+				ctx.db.query<{
+					identity_id: string;
+					platform: string;
+					handle: string;
+					source: string;
+				}>('SELECT identity_id, platform, handle, source FROM identity_account WHERE id = $1', [
+					account
+				])
+			);
 			if (a.source === 'member')
 				throw new OpError(400, 'member_account: a member stays their own identity');
 			if (to === a.identity_id) return { identity: to };
@@ -322,8 +322,7 @@ export const identityOps = [
 				.max(20)
 		}),
 		run: async (ctx, { artifact, authors }) => {
-			const [r] = await ctx.db.query('SELECT 1 FROM artifact WHERE id = $1', [artifact]);
-			if (!r) throw new OpError(404, 'not_found');
+			const r = await one(ctx.db.query('SELECT 1 FROM artifact WHERE id = $1', [artifact]));
 			const bad = authors.find((a) => !accountOf(a.url));
 			if (bad) throw new OpError(400, `not_an_account: ${bad.url}`);
 			let txid = '';
