@@ -9,10 +9,10 @@
 //     wait, each with why (a timer, a retry after an error, or due for the next pass);
 //   - only admins read either;
 //   - the Flows view replaces Automations: an admins' app, its own chunk, read-only, reading only
-//     actor.flows, actor.route and mail.flows; mail flows are drawn beside the actor lanes until
-//     mail runs on actors (I-262).
+//     actor.flows, actor.route and mail.flows; since I-317 mail is drawn like every actor, on the
+//     flow canvas (src/lib/flow), and mail.flows only shows a mail actor's mail.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import * as z from 'zod';
 import type { User } from '../api/identity';
 import type { OpContext } from '../api/ops/registry';
@@ -190,7 +190,11 @@ test('the Flows view replaces Automations: an admins’ app, its own chunk, read
 	expect(page).not.toMatch(/Automations/);
 
 	// The view and its parts read only the flows, the routes and the mail flows, and take no input.
-	const parts = ['src/lib/Flows.svelte', 'src/lib/FlowLane.svelte', 'src/lib/MailLane.svelte'];
+	// I-317: the lanes became one node canvas under src/lib/flow (gates/flow-canvas.test.ts).
+	const parts = [
+		'src/lib/Flows.svelte',
+		...readdirSync(root + 'src/lib/flow').map((f) => `src/lib/flow/${f}`)
+	];
 	const ops = new Set<string>();
 	for (const p of parts) {
 		const src = read(p);
