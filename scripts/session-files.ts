@@ -41,6 +41,18 @@ const imageOf = (b: Block) => {
 		: undefined;
 };
 
+/** The content blocks of a transcript line a person's turn wrote; none for any other line. */
+function userBlocks(line: string): Block[] {
+	let entry: Block;
+	try {
+		entry = JSON.parse(line);
+	} catch {
+		return []; // not a JSON line: a transcript may end mid-write
+	}
+	const msg = (entry.message ?? {}) as Block;
+	return entry.type === 'user' && Array.isArray(msg.content) ? (msg.content as Block[]) : [];
+}
+
 /**
  * Every image a Claude Code transcript (one JSON entry a line) holds, oldest first and each once:
  * a person's pasted images and the images in tool results (screenshots, image files read).
@@ -58,23 +70,13 @@ export function transcriptImages(jsonl: string): SessionFile[] {
 		const name = `${pastedByPerson ? 'pasted' : 'screenshot'}-${n}.${extensionOf(img.mediaType)}`;
 		out.push({ name, title, bytes: new Uint8Array(Buffer.from(img.data, 'base64')) });
 	};
-	for (const line of jsonl.split('\n')) {
-		let entry: Block;
-		try {
-			entry = JSON.parse(line);
-		} catch {
-			continue;
-		}
-		const msg = (entry.message ?? {}) as Block;
-		if (entry.type !== 'user' || !Array.isArray(msg.content)) continue;
-		for (const b of msg.content as Block[]) {
-			const img = imageOf(b);
-			if (img) add(img, true);
-			if (b.type === 'tool_result' && Array.isArray(b.content))
-				for (const c of b.content as Block[]) {
-					const inner = imageOf(c);
-					if (inner) add(inner, false);
-				}
+	for (const b of jsonl.split('\n').flatMap(userBlocks)) {
+		const img = imageOf(b);
+		if (img) add(img, true);
+		const inner = b.type === 'tool_result' && Array.isArray(b.content) ? b.content : [];
+		for (const c of inner as Block[]) {
+			const shot = imageOf(c);
+			if (shot) add(shot, false);
 		}
 	}
 	return out;
