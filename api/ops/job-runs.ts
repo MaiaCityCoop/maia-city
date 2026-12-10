@@ -1,29 +1,22 @@
 // I-277: live keeps a log of its Neon scheduled runs, so missed runs can be counted. The job router
 // writes one row per run (path, started, ended, ok); throughput reads the cron slots in a window that
-// had no run. neon.ts's triggers are the source; SCHEDULE mirrors them and a gate holds the two equal.
+// had no run. I-335: the JOBS table (api/jobs.ts) is the one source; neon.ts's triggers are built
+// from it, and SCHEDULE and MIN_INTERVAL_S below are views of it, never copies.
+import { JOBS } from '../jobs';
 import { log } from '../log';
 import type { OpContext } from './registry';
 
-/** Each scheduled path and its cron, as neon.ts's triggers say. */
-export const SCHEDULE: Record<string, string> = {
-	'/jobs/actors': '* * * * *',
-	'/jobs/reconcile': '*/10 * * * *',
-	'/jobs/watch': '5-59/10 * * * *'
-};
+/** Each scheduled path and its cron, as the JOBS table (and so neon.ts's triggers) say. */
+export const SCHEDULE: Record<string, string> = Object.fromEntries(
+	Object.entries(JOBS).flatMap(([path, j]) => (j.cron ? [[path, j.cron]] : []))
+);
 
 const KEEP_MS = 30 * 86_400_000;
 
-/**
- * I-308: the least time between two runs of each job path, about half its schedule's period. A job
- * is public (Neon's schedule sends no secret) and reads third parties (GitHub, Zernio, Polar), so a
- * call sooner than this after the last one does nothing: anyone may call, but no oftener than this.
- */
-export const MIN_INTERVAL_S: Record<string, number> = {
-	'/jobs/actors': 30,
-	'/jobs/reconcile': 300,
-	'/jobs/pr-facts': 300,
-	'/jobs/watch': 300
-};
+/** I-308: the least time between two runs of each job path (JOBS' minInterval). */
+export const MIN_INTERVAL_S: Record<string, number> = Object.fromEntries(
+	Object.entries(JOBS).map(([path, j]) => [path, j.minInterval])
+);
 
 /**
  * Takes the path's slot: true when its last run began at least MIN_INTERVAL_S ago (or never), and
