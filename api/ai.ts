@@ -12,7 +12,7 @@ import { log } from './log';
 import { OpError } from './ops/registry';
 import { type Prompt, promptTag } from './prompts';
 import { credential } from './services';
-import { egress } from './services/transport';
+import { egress } from './services';
 
 export type ToolCall = {
 	id: string;

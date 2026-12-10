@@ -1,6 +1,6 @@
 // I-336: the Forge port: what live asks of GitHub, every method required, and fakeForge, which
 // builds a whole one from the methods a test gives. api/forge.ts is its GitHub App adapter.
-import type { PrFacts } from '../src/lib/waiting';
+import type { PrFacts } from './shared';
 import type { PrWrite } from './forge-pr';
 import type { RevertResult, RevertWrite } from './forge-revert';
 import type { TreeEntry } from './gates';

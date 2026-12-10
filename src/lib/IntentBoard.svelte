@@ -10,7 +10,7 @@
 	import ProgressBar from './ProgressBar.svelte';
 	import { progress, type Counts } from './progress';
 	import { COLUMN_HINT, COLUMN_LABEL, COLUMNS, columnOf, type Column } from './stages';
-	import { waitingReason } from './waiting';
+	import { waitingReason } from '../../api/shared';
 
 	let { onOpen }: { onOpen: (name: string) => void } = $props();
 

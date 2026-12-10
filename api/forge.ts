@@ -3,7 +3,7 @@
 // on live the App's key signs a JWT for an installation token; tests install a recorder.
 import { createPrivateKey } from 'node:crypto';
 import { SignJWT } from 'jose';
-import type { PrCheck, PrFacts } from '../src/lib/waiting';
+import type { PrCheck, PrFacts } from './shared';
 /** I-319: what pr_facts stores of a PR, for api code that must not reach into src (G-249). */
 export type { PrFacts };
 import { CHECK, checkState as classify, type CheckContext } from './checks';

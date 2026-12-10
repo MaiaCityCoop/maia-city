@@ -1,7 +1,7 @@
 // I-61: the facts of every open PR. I-220: GitHub's webhook stores them in pr_facts as they
 // change; this reads them, and the board follows the same rows live (intent.live_prs).
 import * as z from 'zod';
-import type { PrFacts } from '../../src/lib/waiting';
+import type { PrFacts } from '../shared';
 import { IS_HOLDABLE } from '../intent-lifecycle';
 import { intentId, intentKey } from './intents';
 import { defineOp, one } from './registry';

@@ -1,5 +1,5 @@
 // I-126 Content 1: stories and their posts. Agents draft over MCP; a person approves each post.
-// The model (types, limits, columns) is src/lib/content.ts, shared with the view.
+// The model (types, limits, columns) is api/shared/content.ts, shared with the view.
 import * as z from 'zod';
 import {
 	columnOf,
@@ -9,7 +9,7 @@ import {
 	type PostContent,
 	type PostState,
 	type PostType
-} from '../../src/lib/content';
+} from '../shared';
 import { author } from './brain-store';
 import { defineOp, OpError, type OpContext, one } from './registry';
 
