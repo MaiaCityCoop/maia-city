@@ -364,7 +364,25 @@ export async function throughput(ctx: OpContext, w: Win, window: string[]) {
 	return {
 		flow,
 		cost_per_merge: costOf(r, w, flow.merged, spans),
+		runner_queue: queueOf(r.runs, w),
 		ceilings,
 		nearest: nearest?.name ?? null
+	};
+}
+
+/** I-273: each sampled job's wait for a runner, in seconds: count, median and p80. */
+function queueOf(runs: RunTime[] | null, w: Win) {
+	const ms = (runs ?? [])
+		.filter((x) => x.started >= w.start && x.started < w.end)
+		.flatMap((x) => x.queued ?? [])
+		.sort((a, b) => a - b);
+	const s = (q: number) => (ms.length ? round(rank(ms, q)! / 1000, 1) : null);
+	return {
+		jobs: ms.length,
+		median_seconds: s(0.5),
+		p80_seconds: s(0.8),
+		source: runs
+			? "GitHub's jobs through the forge: created to started, for the newest completed runs"
+			: 'unknown: no forge here'
 	};
 }
