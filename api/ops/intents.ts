@@ -8,7 +8,22 @@ import { CLAIM_LOCK, inTransaction, transaction } from './tx';
 import { intentTwins } from './duplicates';
 import { recheckTodo } from './judge-check';
 import { waitsOf } from './needs';
-import { DELIVERED, openWork } from './open-work';
+import { openWork } from './open-work';
+import {
+	BUILDING,
+	forward,
+	HOLDABLE,
+	IS_DELIVERED,
+	IS_OPEN,
+	isDelivered,
+	type IntentState,
+	MOVE_SQL,
+	STATE_IS,
+	STATE_IN,
+	STATE_NOT_IN,
+	STATES,
+	UNBUILT
+} from '../intent-lifecycle';
 import { defineOp, OpError, type OpContext, one } from './registry';
 import { offsetOf, paged, PAGING } from './page';
 import { thumbnailFor } from './thumbnails';
@@ -32,17 +47,8 @@ type QueueRow = {
 const TXID = 'pg_current_xact_id()::text AS txid';
 export type Write = { id: string; txid: string };
 
-export const STATES = [
-	'idea',
-	'defined',
-	'working',
-	'merged',
-	'proposal',
-	'shipping',
-	'live',
-	'archived'
-] as const;
-export type IntentState = (typeof STATES)[number];
+// I-294: the lifecycle is declared once; its old importers keep reading it here.
+export { HOLDABLE, STATES, type IntentState } from '../intent-lifecycle';
 
 export interface Intent {
 	id: string;
@@ -62,7 +68,7 @@ export interface Intent {
 
 export const BOARD_SQL = `SELECT id, seq, title, description, state, position, branch, pr_number, updated_at, state_since, delegate_to,
 	needs_decision, queued_at, next_at
-	FROM intent WHERE state <> 'archived' ORDER BY position, seq`;
+	FROM intent WHERE ${IS_OPEN('state')} ORDER BY position, seq`;
 export const REQUIRES_SQL = `SELECT from_id, to_id FROM ref WHERE rel = 'requires' ORDER BY from_id, to_id`;
 /** I-8: held claims for the board. No now() in a live query: the client compares expires_at. */
 export const CLAIMS_SQL = `SELECT intent_id, agent, actor, claimed_at, expires_at FROM claim
@@ -78,7 +84,7 @@ const OWN_PASS = `(SELECT v.pass FROM verdict v
 	WHERE v.gate_id = g.id
 	  AND v.def_hash = coalesce((SELECT c.def_hash FROM gate_change c
 	                             WHERE c.intent_id = i.id AND c.gate_id = g.id), g.def_hash)
-	  AND CASE WHEN i.state IN ('merged', 'proposal', 'shipping', 'live')
+	  AND CASE WHEN ${IS_DELIVERED('i.state')}
 	           THEN v.ref IN ('refs/heads/main', 'refs/heads/next', 'refs/heads/live')
 	           WHEN i.pr_number IS NOT NULL THEN v.pr_number = i.pr_number
 	           ELSE v.ref = 'refs/heads/main' END
@@ -97,12 +103,6 @@ const uuid = z.uuid();
 // I-37: the goal says how first principles apply: a "## First principles" heading with text under it.
 const FIRST_PRINCIPLES = /^##[ \t]+first principles[ \t]*$((?:\n(?!#).*)*)/im;
 const hasFirstPrinciples = (goal: string) => /\S/.test(FIRST_PRINCIPLES.exec(goal)?.[1] ?? '');
-
-/** I-144: a move into a delivered state from before it; moves back (a revert) stay free. */
-const forward = (from: string, to: string) => {
-	const at = (DELIVERED as readonly string[]).indexOf(to);
-	return at >= 0 && !DELIVERED.slice(at).some((s) => s === from);
-};
 
 export async function intentId(ctx: OpContext, key: z.infer<typeof intentKey>): Promise<string> {
 	const s = String(key);
@@ -134,7 +134,7 @@ export async function link(ctx: OpContext, from: string, rel: string, to: string
  */
 async function refuseDelivered(ctx: OpContext, intent: string) {
 	const [row] = await ctx.db.query(
-		`SELECT 1 FROM intent WHERE id = $1 AND state IN ('merged', 'proposal', 'shipping', 'live')`,
+		`SELECT 1 FROM intent WHERE id = $1 AND ${IS_DELIVERED('state')}`,
 		[intent]
 	);
 	if (row) throw new OpError(403, 'gate_pipeline: retire the gate on an intent instead');
@@ -188,9 +188,6 @@ export const holderOf = (ctx: OpContext) => ctx.user.session ?? `user:${ctx.user
 
 /** I-8: how long a claim lasts without a heartbeat or an edit by its holder. */
 export const LEASE_S = 600;
-
-/** States a session may hold (I-8, I-187): an idea it starts on, and the work before it lands. */
-export const HOLDABLE = ['idea', 'defined', 'working'];
 
 /**
  * I-245: a claim lives only while its intent is in work. A move out of the working states (merged,
@@ -331,7 +328,7 @@ export async function overlapsOf(ctx: OpContext, id: string, goal: string) {
 	if (!mine.length) return { touches: mine, overlaps: [] as Overlap[] };
 	const others = await ctx.db.query<{ name: string; title: string; state: string; goal: string }>(
 		`SELECT 'I-' || seq AS name, title, state, goal FROM intent
-		 WHERE id <> $1 AND state IN ('defined', 'working') ORDER BY seq`,
+		 WHERE id <> $1 AND ${STATE_IN('state', BUILDING)} ORDER BY seq`,
 		[id]
 	);
 	const overlaps = others
@@ -365,7 +362,11 @@ async function noOverlap(ctx: OpContext, id: string, goal: string) {
 		);
 }
 
-/** Moves an intent from one state to another and records it on its trace, with the reason. */
+/**
+ * Moves an intent from the state its caller read to another and records it on its trace, with the
+ * reason. Compare-and-set (I-294): when the intent has already left from (a promotion, another
+ * pass), nothing moves, nothing is traced, and it answers null.
+ */
 export async function moveIntent(
 	ctx: OpContext,
 	id: string,
@@ -373,12 +374,10 @@ export async function moveIntent(
 	to: string,
 	why: string
 ) {
-	await ctx.db.query(
-		`UPDATE intent SET state = $2, state_since = now(), updated_at = now() WHERE id = $1`,
-		[id, to]
-	);
+	const [moved] = await ctx.db.query<Write>(MOVE_SQL, [id, from, to, null]);
+	if (!moved) return null;
 	await endClaim(ctx, id, from, to);
-	if (from !== to && (DELIVERED as readonly string[]).includes(to)) {
+	if (from !== to && isDelivered(to)) {
 		// I-260: it landed (or reached live); the delegations that waited for it may start. I-265:
 		// its own actor hears it landed. Before the state record, which stays the newest (G-21).
 		// worker.ts imports this module, so it is loaded when an intent moves that far.
@@ -443,7 +442,7 @@ export async function linkPrByTitle(
 		`WITH before AS (SELECT id, delegate_to FROM intent WHERE seq = $1)
 		 UPDATE intent SET pr_number = $2, delegate_to = NULL, delegated_at = NULL, updated_at = now()
 		 WHERE seq = $1 AND pr_number IS NULL
-		   AND (state IN ('defined', 'working') OR (state = 'idea' AND delegate_to = 'claude'))
+		   AND (${STATE_IN('state', BUILDING)} OR (${STATE_IS('state', 'idea')} AND delegate_to = 'claude'))
 		 RETURNING id, state, (SELECT delegate_to FROM before) AS was_delegated`,
 		[seq, pr]
 	);
@@ -577,7 +576,7 @@ export const intentOps = [
 				        c.agent AS claim_agent, c.actor AS claim_actor, c.claimed_at, c.expires_at AS claim_expires_at
 				 FROM intent i
 				 LEFT JOIN claim c ON c.intent_id = i.id AND c.holder IS NOT NULL AND c.expires_at > now()
-				 WHERE (i.state = 'archived') = $1 ORDER BY i.position, i.seq LIMIT $2 OFFSET $3`,
+				 WHERE (${STATE_IS('i.state', 'archived')}) = $1 ORDER BY i.position, i.seq LIMIT $2 OFFSET $3`,
 				[archived ?? false, limit, offsetOf(cursor)]
 			)
 	}),
@@ -594,7 +593,7 @@ export const intentOps = [
 				          row_number() OVER (PARTITION BY i.delegate_to IS NOT DISTINCT FROM 'claude'
 				                             ORDER BY i.position, i.seq) AS rank
 				   FROM intent i
-				   WHERE i.state IN ('idea', 'defined', 'working') AND i.pr_number IS NULL
+				   WHERE ${STATE_IN('i.state', HOLDABLE)} AND i.pr_number IS NULL
 				     AND i.needs_decision IS NULL
 				     AND NOT EXISTS (SELECT 1 FROM claim c WHERE c.intent_id = i.id
 				                     AND c.holder IS NOT NULL AND c.expires_at > now())
@@ -665,7 +664,7 @@ export const intentOps = [
 				          WHERE r.from_id = i.id AND r.rel = 'todo') AS todos,
 				        (SELECT count(*)::int FROM ref r JOIN todo t ON t.id = r.to_id
 				          WHERE r.from_id = i.id AND r.rel = 'todo' AND t.done) AS done
-				 FROM intent i WHERE i.state <> 'archived'`
+				 FROM intent i WHERE ${IS_OPEN('i.state')}`
 			);
 			return Object.fromEntries(rows.map(({ id, ...c }) => [id, c]));
 		}
@@ -875,14 +874,13 @@ export const intentOps = [
 					const open = await openWork(ctx, id);
 					if (open.length) throw new OpError(400, `open_work: ${open.join('; ')}`);
 				}
-				const w = await one(
-					ctx.db.query<Write>(
-						`UPDATE intent SET state = $2, position = coalesce($3, position), updated_at = now(),
-					   state_since = CASE WHEN state = $2 THEN state_since ELSE now() END
-					 WHERE id = $1 RETURNING id, ${TXID}`,
-						[id, i.state, i.position ?? null]
-					)
-				);
+				const [w] = await ctx.db.query<Write>(MOVE_SQL, [
+					id,
+					before.state,
+					i.state,
+					i.position ?? null
+				]);
+				if (!w) throw new OpError(400, 'conflict: the intent moved meanwhile; read it again');
 				if (before.state === i.state) return w;
 				await endClaim(ctx, id, before.state, i.state);
 				const t = await appendTrace(ctx, {
@@ -894,7 +892,7 @@ export const intentOps = [
 				// I-58: the session that defined what it holds builds on; Define is for being defined.
 				if (i.state !== 'defined' || !(await holds(ctx, id))) return { id, txid: t.txid };
 				const on = await moveIntent(ctx, id, 'defined', 'working', 'Defined by its claim holder');
-				return { id, txid: on.txid };
+				return { id, txid: (on ?? t).txid };
 			});
 		}
 	}),
@@ -981,7 +979,7 @@ export const intentOps = [
 			return fenced(ctx, await todoOwners(ctx, id), async (ctx) => {
 				const [built] = await ctx.db.query(
 					`SELECT 1 FROM ref r JOIN intent i ON i.id = r.from_id
-				 WHERE r.to_id = $1 AND r.rel = 'todo' AND i.state NOT IN ('idea', 'defined', 'archived')`,
+				 WHERE r.to_id = $1 AND r.rel = 'todo' AND ${STATE_NOT_IN('i.state', UNBUILT)}`,
 					[id]
 				);
 				if (built) throw new OpError(400, 'open_work: drop the todo with a reason instead');
