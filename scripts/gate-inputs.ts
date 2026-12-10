@@ -6,7 +6,7 @@
 // gate is measured every time.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, normalize, relative, sep } from 'node:path';
-import type { Entry } from '../api/gates/inputs';
+import type { Entry } from '../api/gates';
 
 /** The syscalls that read or probe a path, and the ones that make a closure unknowable. */
 export const TRACED = [

@@ -7,7 +7,7 @@
 // it; a manifest a PR's own run reports is never kept; a closure that cannot be known runs.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { CiClaims } from '../api/ci';
-import { activeGate } from '../test/helpers/active-gate';
+import { activeGate, asUser } from '../test/helpers/active-gate';
 
 let run: (name: string, input?: object) => Promise<any>;
 let ci: (name: string, input: object, claims: CiClaims) => Promise<any>;
@@ -26,7 +26,7 @@ beforeAll(async () => {
 	});
 	stop = local.stop;
 	const ops = await import('../api/ops');
-	run = (name, input = {}) => ops.runOp(name, input, person);
+	run = (name, input = {}) => ops.runOp(name, input, asUser(person));
 	ci = (name, input, claims) => ops.runCiOp(name, input, claims);
 	const { setForge } = await import('../api/forge');
 	const known = (sha: string) => {

@@ -96,6 +96,9 @@ async function run(cmd: string[], trace?: string) {
  * the judge may reuse its verdict elsewhere. Needs strace; without it nothing is recorded.
  */
 const RECORDS = MODE === null && !!Bun.which('strace');
+// No system package is installed at run time (I-79): without the image's strace nothing is recorded.
+if (MODE === null && !RECORDS)
+	console.log('::warning::no strace on this runner: gate inputs are not recorded (I-239)');
 const ABS_WS = resolve(WS);
 let traces = 0;
 

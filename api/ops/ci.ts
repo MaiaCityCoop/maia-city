@@ -3,7 +3,8 @@
 import * as z from 'zod';
 import type { CiClaims } from '../ci';
 import { CHECK_NAME, getForge } from '../forge';
-import { applyGateChanges, judgeReport, restoreGateChanges, reuseVerdicts } from '../judge';
+import { applyGateChanges, judgeReport, restoreGateChanges } from '../judge';
+import { reuseVerdicts } from '../reuse';
 import { carryCiPass, recordCiPass } from './ci-pass';
 import { send } from './forge-outbox';
 import { proposedChanges, withChanges } from './gate-changes';

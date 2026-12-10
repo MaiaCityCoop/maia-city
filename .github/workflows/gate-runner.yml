@@ -156,10 +156,6 @@ jobs:
         working-directory: runner
       - run: bun install --frozen-lockfile
         working-directory: ws
-      # I-239: each gate runs under strace, so the judge learns what it read (its input closure) and
-      # can reuse the verdict wherever git says those inputs are unchanged.
-      - name: Install strace
-        run: command -v strace || (sudo apt-get update -qq && sudo apt-get install -y -qq strace)
       - name: Measure every gate and report to live's judge
         id: measure
         env:

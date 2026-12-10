@@ -10,7 +10,7 @@ import { API, gh } from './forge-http';
 import { pipelineMethods } from './forge-pipeline';
 import type { Statement } from './provenance';
 import type { Action, Facts } from './reconcile';
-import type { TreeEntry } from './gates/inputs';
+import type { TreeEntry } from './gates';
 import type { Ruleset } from './rulesets';
 import { credential, egress } from './services';
 
