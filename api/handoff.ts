@@ -2,12 +2,13 @@ import type { BetterAuthPlugin } from 'better-auth';
 import { createAuthEndpoint, sessionMiddleware, APIError } from 'better-auth/api';
 import { setSessionCookie } from 'better-auth/cookies';
 import * as z from 'zod';
-import { isLocalOrigin } from './config';
+import { audienceFor, isLocalOrigin } from './audience';
 
 /**
  * Local dev sign-in: passkeys are bound to the GitHub Pages site, so localhost
- * borrows a live session. The live site (signed in) asks for a one-time code
- * for a localhost origin; localhost redeems it for its own live session.
+ * borrows the account. The live site (signed in) asks for a one-time code (60 s,
+ * single use) for a localhost origin; localhost redeems it for a session bound to
+ * the local audience (I-304): it signs localhost in, never live.
  */
 export const handoff = () =>
 	({
@@ -42,7 +43,10 @@ export const handoff = () =>
 						throw new APIError('UNAUTHORIZED', { message: 'Hand-off code expired' });
 					const user = await ctx.context.internalAdapter.findUserById(v.value);
 					if (!user) throw new APIError('UNAUTHORIZED', { message: 'Unknown account' });
-					const session = await ctx.context.internalAdapter.createSession(user.id);
+					// I-304: localhost gets a local session; it can never mint a token for live.
+					const session = await ctx.context.internalAdapter.createSession(user.id, false, {
+						audience: audienceFor('localhost')
+					});
 					if (!session) throw new APIError('INTERNAL_SERVER_ERROR');
 					await setSessionCookie(ctx, { session, user });
 					return ctx.json({ ok: true });
