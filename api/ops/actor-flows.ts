@@ -144,6 +144,10 @@ type Waiting = {
 	retry: boolean;
 };
 
+/** The round trips a subject ($1) took part in: the correlations of its steps. */
+const TRIPS = `SELECT correlation FROM trace
+               WHERE kind = 'step' AND subject = $1 AND correlation IS NOT NULL`;
+
 /** Why a message still waits: a timer not yet due, a retry after an error, or due for the next pass. */
 const why = (w: Waiting) => (w.retry ? 'retry' : w.timer ? 'timer' : 'due');
 
@@ -157,8 +161,6 @@ export async function route(ctx: OpContext, subject: string) {
 	const key = subject.slice(at + 1);
 	const actor = actorKind(kind);
 	if (!actor || !key) throw new OpError(404, 'unknown_actor');
-	const trips = `SELECT correlation FROM trace
-	               WHERE kind = 'step' AND subject = $1 AND correlation IS NOT NULL`;
 	const [row] = await ctx.db.query<{ state: string }>(
 		'SELECT state FROM actor WHERE kind = $1 AND key = $2',
 		[kind, key]
@@ -168,7 +170,7 @@ export async function route(ctx: OpContext, subject: string) {
 		        data->>'outcome' AS outcome, data->>'error' AS error, (data->>'attempt')::int AS attempt,
 		        at, cause AS message, data->>'caused_by' AS caused_by, correlation
 		 FROM trace
-		 WHERE kind = 'step' AND (subject = $1 OR correlation IN (${trips}))
+		 WHERE kind = 'step' AND (subject = $1 OR correlation IN (${TRIPS}))
 		 ORDER BY seq DESC LIMIT $2`,
 		[subject, ROUTE_STEPS]
 	);
@@ -177,7 +179,7 @@ export async function route(ctx: OpContext, subject: string) {
 		        deliver_at > now() AS timer, coalesce(retry_at > now(), false) AS retry
 		 FROM actor_message
 		 WHERE handled_at IS NULL
-		   AND ((kind = $2 AND key = $3) OR correlation IN (${trips}))
+		   AND ((kind = $2 AND key = $3) OR correlation IN (${TRIPS}))
 		 ORDER BY seq LIMIT 50`,
 		[subject, kind, key]
 	);

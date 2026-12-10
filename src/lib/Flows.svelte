@@ -96,7 +96,12 @@
 	{#if lanes === null && !error}<p role="status">Loading…</p>{/if}
 
 	{#if picked}
-		<aside class="route" aria-label={`Route of ${picked}`} aria-busy={!route && !routeError}>
+		<div
+			class="route"
+			role="region"
+			aria-label={`Route of ${picked}`}
+			aria-busy={!route && !routeError}
+		>
 			<h3>Route of {picked}</h3>
 			{#if routeError}<p class="error" role="alert">{routeError}</p>{/if}
 			{#if route}
@@ -126,7 +131,7 @@
 					</ul>
 				{/if}
 			{/if}
-		</aside>
+		</div>
 	{/if}
 
 	{#each lanes ?? [] as lane (lane.kind)}
